@@ -636,6 +636,39 @@ with patch.object(evidence, "_REFERENCE_BATCH_CHARS", 24):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
+    def test_reference_evidence_reuses_normalized_query_and_preserves_row_positions(self):
+        fixture = """
+import hashlib
+import json
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+from tools.postprocess import contamination_reference_evidence as evidence
+
+reference = Path(sys.argv[1])
+raw = "".join(json.dumps({"text": text}) + "\\n" for text in ("abcdef", "bcdefg", "bcdefg", "zzzzzzzz")).encode()
+reference.write_bytes(raw)
+texts = ["  ＡＢＣＤＥＦＧ", "zzzzzz", "abcdefg", "x", " ABCDEFG\\u3000"]
+with patch.object(evidence, "_REFERENCE_BATCH_CHARS", 32):
+    with patch.object(evidence, "_grams", wraps=evidence._grams) as grams:
+        matches, pooled, sizes, digest = evidence.reference_evidence(iter(texts), reference, 6, "text")
+        assert [call.args[0] for call in grams.call_args_list] == ["abcdefg", "zzzzzz", "x"]
+assert [item["reference_line"] for item in matches] == [1, 4, 1, None, 1]
+assert [item["matching_ngram_count"] for item in matches] == [1, 1, 1, 0, 1]
+assert [item["overlap_ratio"] for item in matches] == [.5, 1., .5, 0., .5]
+assert pooled == [2, 1, 2, 0, 2]
+assert sizes == [2, 1, 2, 0, 2]
+assert digest == hashlib.sha256(raw).hexdigest()
+"""
+        completed = subprocess.run(
+            [sys.executable, "-c", fixture, str(self.root / "reference.jsonl")],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
     def test_reference_evidence_tracks_single_document_matches(self):
         reference = self.root / "reference.jsonl"
         reference.write_text(

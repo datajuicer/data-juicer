@@ -123,6 +123,19 @@ The command verifies pooled overlap using the supplied strings and scoring setti
 
 For an exact queue from a bounded window, export a global shortlist with one extra row. For example, use a pooled review budget of 639 for a 638-row window. Then pass `--budget 319 --certify-tail` to evidence generation. The last row supplies an upper bound for excluded rows. If that bound can outrank the reranked cutoff, the command preserves the existing output and reports that the window needs to grow. When the global review returns all eligible rows, rerank that complete list directly.
 
+The evidence tool can also read ordered score manifests directly and do both steps in one process.
+
+```bash
+python -m tools.postprocess.contamination_reference_evidence \
+  --shard-manifest job-0/manifest.json job-1/manifest.json \
+  --reference benchmark.jsonl --ngram-size 13 --threshold 0.3 \
+  --budget 319 --candidate-window 2552 --unique-id-key id \
+  --require-score-provenance --payload-column id --payload-column text \
+  --output review-with-evidence.parquet
+```
+
+This path selects the pooled window, verifies scores during one reference scan, then finds the first prefix whose next pooled row certifies the final queue. The output metadata records the certified prefix length. If the supplied window contains every eligible row, the tool can rerank the complete set directly. Increase `--candidate-window` if no prefix can be certified.
+
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
 
 For multi-suite scores, heterogeneous payloads, or overlapping retries, combine the review options as needed.

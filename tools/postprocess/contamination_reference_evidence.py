@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import heapq
 import json
 import math
 import re
@@ -14,7 +15,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from data_juicer.utils.constant import Fields, StatsKeys
-from tools.postprocess.contamination_review import _atomic_output, _file_version
+from tools.postprocess.contamination_review import _atomic_output, _file_version, build_review_queue
 
 EVIDENCE_COLUMN = "reference_evidence"
 EVIDENCE_TYPE = pa.struct(
@@ -77,10 +78,26 @@ def reference_evidence(texts, reference, size, reference_text_key, *, lowercase=
     return evidence, pooled, [len(query) for query in queries], digest.hexdigest()
 
 
-def enrich_reference_evidence(
-    candidates,
+def _first_certified_prefix(evidence, ratios, counts, budget):
+    # Each next pooled score upper-bounds all later single-reference scores.
+    top = []
+    for index, (ratio, count) in enumerate(zip(ratios, counts, strict=True)):
+        if len(top) == budget and top[0][:2] >= (ratio, count):
+            return [-row for _, _, row in sorted(top, reverse=True)], index
+        if index == len(evidence) - 1:
+            break
+        row = evidence[index]
+        priority = (row["overlap_ratio"], row["matching_ngram_count"], -index)
+        if len(top) < budget:
+            heapq.heappush(top, priority)
+        elif priority > top[0]:
+            heapq.heapreplace(top, priority)
+    raise ValueError("the pooled boundary can outrank the reranked queue; increase the shortlist")
+
+
+def _annotate_table(
+    table,
     reference,
-    output,
     *,
     ngram_size=13,
     text_key="text",
@@ -92,14 +109,8 @@ def enrich_reference_evidence(
     budget=None,
     certify_tail=False,
 ):
-    """Add evidence and optionally rerank the supplied shortlist by one-reference overlap."""
-    candidates, reference, output = (Path(path).resolve() for path in (candidates, reference, output))
-    if output in (candidates, reference):
-        raise ValueError("output must be distinct from the candidate and reference files")
     if ngram_size <= 0 or (budget is not None and budget <= 0):
         raise ValueError("n-gram size and optional budget must be positive")
-    candidate_version, reference_version = _file_version(candidates), _file_version(reference)
-    table = pq.read_table(candidates)
     if EVIDENCE_COLUMN in table.column_names:
         raise ValueError(f"candidate file already has a {EVIDENCE_COLUMN!r} column")
     if text_key not in table.column_names or Fields.stats not in table.column_names:
@@ -142,17 +153,17 @@ def enrich_reference_evidence(
         raise ValueError("tail certification requires a shortlist in pooled score order")
 
     table = table.append_column(EVIDENCE_COLUMN, pa.array(evidence, type=EVIDENCE_TYPE))
-    if budget is not None:
+    certified_window = None
+    if certify_tail:
+        ranked, certified_window = _first_certified_prefix(evidence, ratios, counts, budget)
+        table = table.take(pa.array(ranked, type=pa.int64()))
+    elif budget is not None:
         # Python's stable sort preserves the original shortlist order on ties.
         ranked = sorted(
-            range(len(evidence) - int(certify_tail)),
+            range(len(evidence)),
             key=lambda index: (evidence[index]["overlap_ratio"], evidence[index]["matching_ngram_count"]),
             reverse=True,
         )[:budget]
-        if certify_tail:
-            lowest = evidence[ranked[-1]]
-            if (lowest["overlap_ratio"], lowest["matching_ngram_count"]) < (ratios[-1], counts[-1]):
-                raise ValueError("the pooled boundary can outrank the reranked queue; increase the shortlist")
         table = table.take(pa.array(ranked, type=pa.int64()))
     metadata = dict(table.schema.metadata or {})
     metadata.pop(b"huggingface", None)
@@ -165,19 +176,87 @@ def enrich_reference_evidence(
             "normalize_whitespace": normalize_whitespace,
             "reference_text_key": reference_text_key,
             "certified_against_tail": certify_tail,
+            "certified_candidate_window": certified_window,
         },
         sort_keys=True,
     ).encode("utf-8")
+    return table.replace_schema_metadata(metadata)
+
+
+def enrich_reference_evidence(candidates, reference, output, **options):
+    """Add evidence and optionally rerank the supplied shortlist by one-reference overlap."""
+    candidates, reference, output = (Path(path).resolve() for path in (candidates, reference, output))
+    if output in (candidates, reference):
+        raise ValueError("output must be distinct from the candidate and reference files")
+    candidate_version, reference_version = _file_version(candidates), _file_version(reference)
+    table = _annotate_table(pq.read_table(candidates), reference, **options)
     with _atomic_output(output) as temporary:
-        pq.write_table(table.replace_schema_metadata(metadata), temporary)
+        pq.write_table(table, temporary)
         if _file_version(candidates) != candidate_version or _file_version(reference) != reference_version:
             raise ValueError("candidate or reference file changed during evidence generation")
     return table.num_rows
 
 
+def rerank_review_manifests(
+    shard_manifest,
+    reference,
+    output,
+    *,
+    budget,
+    candidate_window,
+    threshold,
+    unique_id_key=None,
+    payload_columns=None,
+    require_score_provenance=False,
+    ratio_key=StatsKeys.contamination_ratio,
+    count_key=StatsKeys.contamination_ngram_count,
+    **options,
+):
+    """Build and rerank a single pooled shortlist, certifying before publishing."""
+    reference, output = (Path(path).resolve() for path in (reference, output))
+    if reference == output:
+        raise ValueError("output must be distinct from the reference file")
+    if budget is None or budget <= 0 or candidate_window is None or candidate_window < budget or threshold is None:
+        raise ValueError(
+            "manifest reranking requires a threshold and a candidate window at least as large as the budget"
+        )
+    reference_version = _file_version(reference)
+
+    def annotate(table):
+        result = _annotate_table(
+            table,
+            reference,
+            budget=budget,
+            ratio_key=ratio_key,
+            count_key=count_key,
+            certify_tail=len(table) > candidate_window,
+            **options,
+        )
+        if _file_version(reference) != reference_version:
+            raise ValueError("reference file changed during evidence generation")
+        return result
+
+    return build_review_queue(
+        None,
+        output,
+        budget=candidate_window + 1,
+        threshold=threshold,
+        ratio_key=ratio_key,
+        count_key=count_key,
+        unique_id_key=unique_id_key,
+        payload_columns=payload_columns,
+        require_score_provenance=require_score_provenance,
+        shard_manifest=shard_manifest,
+        _transform_queue=annotate,
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    for name in ("candidates", "reference", "output"):
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--candidates", type=Path)
+    inputs.add_argument("--shard-manifest", nargs="+", type=Path, help="Ordered score manifests for a certified review")
+    for name in ("reference", "output"):
         parser.add_argument(f"--{name}", required=True, type=Path)
     parser.add_argument("--ngram-size", default=13, type=int)
     parser.add_argument("--text-key", default="text")
@@ -192,9 +271,33 @@ def main():
         action="store_true",
         help="Use the last row as a withheld pooled boundary and verify the reranked queue against it",
     )
+    parser.add_argument("--candidate-window", type=int, help="Maximum pooled window for manifest reranking")
+    parser.add_argument("--threshold", type=float, help="Pooled rejection threshold for manifest reranking")
+    parser.add_argument("--unique-id-key", help="Use at most one shortlist slot per stable record ID")
+    parser.add_argument("--payload-column", dest="payload_columns", action="append", help="Include a source column")
+    parser.add_argument("--require-score-provenance", action="store_true")
     args = parser.parse_args()
     try:
-        count = enrich_reference_evidence(**vars(args))
+        options = vars(args)
+        manifests = options.pop("shard_manifest")
+        candidates = options.pop("candidates")
+        certify_tail = options.pop("certify_tail")
+        if manifests is not None:
+            if certify_tail:
+                raise ValueError("manifest reranking certifies the boundary automatically")
+            count = rerank_review_manifests(manifests, **options)
+        else:
+            for key in (
+                "candidate_window",
+                "threshold",
+                "unique_id_key",
+                "payload_columns",
+                "require_score_provenance",
+            ):
+                value = options.pop(key)
+                if value is not None and value is not False:
+                    raise ValueError(f"{key.replace('_', '-')} requires --shard-manifest")
+            count = enrich_reference_evidence(candidates, certify_tail=certify_tail, **options)
     except (OSError, ValueError, pa.ArrowException) as exc:
         parser.error(str(exc))
     print(f"Wrote {count} records with reference evidence to {args.output}")

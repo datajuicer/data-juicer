@@ -592,6 +592,42 @@ class ContaminationReviewTest(unittest.TestCase):
             enrich_reference_evidence(candidates, reference, self.output, ngram_size=2)
         self.assertEqual(self.output.read_bytes(), previous)
 
+    def test_manifest_evidence_rerank_certifies_before_replacing_output(self):
+        from tools.postprocess.contamination_reference_evidence import rerank_review_manifests
+
+        reference = self.root / "reference.jsonl"
+        reference.write_text(
+            "".join(json.dumps({"text": text}) + "\n" for text in ("abc", "cdef", "wxyz")),
+            encoding="utf-8",
+        )
+        first = self.write_shard("first.parquet", [(1, 1.0, 5), (2, 1.0, 3)])
+        second = self.write_shard("second.parquet", [(3, 1.0, 2), (4, 1.0, 1)])
+        for path, texts in ((first, ["abcdef", "wxyz"]), (second, ["cde", "ab"])):
+            pq.write_table(pq.read_table(path).set_column(1, "text", pa.array(texts)), path)
+        manifests = [self.root / name for name in ("first.json", "second.json")]
+        for path, manifest in zip((first, second), manifests, strict=True):
+            self.review.write_shard_manifest([path], manifest)
+        opts = dict(budget=1, threshold=0.3, ngram_size=2, unique_id_key="id", payload_columns=["id", "text"])
+        pq.write_table(pa.table({"id": [0]}), self.output)
+        previous = self.output.read_bytes()
+
+        with self.assertRaisesRegex(ValueError, "pooled boundary can outrank"):
+            rerank_review_manifests(manifests, reference, self.output, candidate_window=1, **opts)
+        self.assertEqual(self.output.read_bytes(), previous)
+
+        self.assertEqual(rerank_review_manifests(manifests, reference, self.output, candidate_window=3, **opts), 1)
+        result = pq.read_table(self.output)
+        self.assertEqual(result["id"].to_pylist(), [2])
+        metadata = json.loads(result.schema.metadata[b"reference_evidence"])
+        self.assertEqual(metadata["certified_candidate_window"], 2)
+        self.assertTrue(metadata["certified_against_tail"])
+
+        # The caller can also supply an upper limit beyond the eligible row count.
+        self.assertEqual(rerank_review_manifests(manifests, reference, self.output, candidate_window=6, **opts), 1)
+        result = pq.read_table(self.output)
+        self.assertEqual(result["id"].to_pylist(), [2])
+        self.assertFalse(json.loads(result.schema.metadata[b"reference_evidence"])["certified_against_tail"])
+
     def test_review_reserves_groups_and_fills_unavailable_seats_globally(self):
         first = self.write_shard("first.parquet", [(1, 0.99, 9), (2, 0.98, 8), (3, 0.8, 5)])
         second = self.write_shard("second.parquet", [(4, 0.97, 7), (3, 0.75, 4), (5, 0.77, 6)])

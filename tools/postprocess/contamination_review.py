@@ -565,6 +565,7 @@ def build_review_queue(
     group_reservations=None,
     payload_columns=None,
     shard_manifest=None,
+    _transform_queue=None,
 ):
     """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns."""
     suite_reservations = {} if suite_reservations is None else suite_reservations
@@ -655,6 +656,8 @@ def build_review_queue(
     queue = _load_candidates(
         shards, queue_schema, candidates, batch_size, union_payload_columns or project_payload, project_payload
     )
+    if _transform_queue is not None:
+        queue = _transform_queue(queue)
     with _atomic_output(output) as temporary:
         pq.write_table(queue, temporary)
         for shard, version in zip(shards, versions, strict=True):

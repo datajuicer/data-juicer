@@ -118,9 +118,9 @@ class BenchmarkContaminationFilter(Filter):
             threshold. The aggregate stats are the maximum ratio and hit
             count across suites. Multi-suite scoring defaults to batched
             execution when row-level error skipping is disabled. The standalone
-            scorer can also batch valid rows and retry a failed batch one row
-            at a time when skip_op_error is enabled. An explicit batch_mode
-            setting overrides these defaults.
+            scorer retries row-local errors individually when skip_op_error is
+            enabled. Batch-level errors still trigger a row-by-row retry.
+            An explicit batch_mode setting overrides these defaults.
         :param contamination_breakdown_key: stats field for per-suite scores
             and fingerprints of the scoring configuration and normalized
             input text in multi-suite mode.
@@ -534,26 +534,36 @@ class BenchmarkContaminationFilter(Filter):
     @convert_arrow_to_python
     def _score_suite_batch_with_row_fallback(self, samples, context=False):
         input_keys = tuple(samples)
+        failed_rows = set()
         try:
             # Scoring changes top-level stats fields. Copy them so a failed
             # batch can be retried against the original per-row stats.
             columns = {Fields.stats: [copy(stats) for stats in samples[Fields.stats]]}
             if self.text_key in input_keys:
                 columns[self.text_key] = samples[self.text_key]
-            scored = self.compute_stats_batched(columns, context=context)
-            return {Fields.stats: scored[Fields.stats]}
+            scored = self.compute_stats_batched(columns, context=context, failed_rows=failed_rows)
+            batch_stats = scored[Fields.stats]
         except Exception:
-            columns = {key: samples[key] for key in input_keys}
-            kept = {key: [] for key in columns}
-            for offset in range(len(columns[Fields.stats])):
+            # A batch-level error cannot be attributed to an individual row.
+            batch_stats = None
+        if batch_stats is not None and not failed_rows:
+            return {Fields.stats: batch_stats}
+
+        columns = {key: samples[key] for key in input_keys}
+        kept = {key: [] for key in columns}
+        for offset in range(len(columns[Fields.stats])):
+            if batch_stats is None or offset in failed_rows:
                 row = {key: [values[offset]] for key, values in columns.items()}
                 scored = self.compute_stats(row, context=context)
                 if scored[Fields.stats]:
                     for key, values in kept.items():
                         values.append(scored[key][0])
-            return kept
+            else:
+                for key, values in kept.items():
+                    values.append(batch_stats[offset] if key == Fields.stats else columns[key][offset])
+        return kept
 
-    def compute_stats_batched(self, samples, context=False):
+    def compute_stats_batched(self, samples, context=False, *, failed_rows=None):
         if self._suite_blocks is None:
             return super().compute_stats_batched(samples, context=context)
         if Fields.stats not in samples:
@@ -566,14 +576,20 @@ class BenchmarkContaminationFilter(Filter):
             texts = [None] * len(stats_column)
         pending = []
         size = 0
-        for text, stats in zip(texts, stats_column, strict=True):
-            text = self._normalize(text)
-            signature = hashlib.sha256(text.encode("utf-8")).hexdigest()
-            if self._suite_stats_current(stats, signature):
-                continue
-            hashes = np.unique(self._ngram_hashes(text))
-            if not hashes.size or hashes.size > MAX_BATCH_HASHES:
-                self._set_suite_stats(stats, signature, hashes.size, self._count_suite_hits(hashes))
+        for offset, (text, stats) in enumerate(zip(texts, stats_column, strict=True)):
+            try:
+                text = self._normalize(text)
+                signature = hashlib.sha256(text.encode("utf-8")).hexdigest()
+                if self._suite_stats_current(stats, signature):
+                    continue
+                hashes = np.unique(self._ngram_hashes(text))
+                if not hashes.size or hashes.size > MAX_BATCH_HASHES:
+                    self._set_suite_stats(stats, signature, hashes.size, self._count_suite_hits(hashes))
+                    continue
+            except Exception:
+                if failed_rows is None:
+                    raise
+                failed_rows.add(offset)
                 continue
             if size + hashes.size > MAX_BATCH_HASHES:
                 self._score_hash_batch(pending)

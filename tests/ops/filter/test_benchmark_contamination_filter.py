@@ -402,11 +402,17 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertEqual([row["id"] for row in expected_retained], [3, 6])
 
         batched = BenchmarkContaminationFilter(**options)
-        with patch.object(batched, "compute_stats_batched", wraps=batched.compute_stats_batched) as score_batch:
+        with (
+            patch.object(batched, "compute_stats_batched", wraps=batched.compute_stats_batched) as score_batch,
+            patch.object(batched, "_compute_suite_stats", wraps=batched._compute_suite_stats) as score_row,
+        ):
             scores = batched.run(Dataset.from_list(records), reduce=False).to_list()
             self.assertEqual(score_batch.call_count, 3)
+            self.assertEqual(score_row.call_count, 4)
         self.assertEqual(scores, expected_scores)
         self.assertEqual(batched.run(Dataset.from_list(records)).to_list(), expected_retained)
+        with patch.object(batched, "_score_hash_batch", side_effect=RuntimeError("injected batch-level failure")):
+            self.assertEqual(batched.run(Dataset.from_list(records), reduce=False).to_list(), expected_scores)
 
     def test_suite_stats_refresh_after_text_rewrite(self):
         op = BenchmarkContaminationFilter(

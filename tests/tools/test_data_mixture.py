@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import io
 import json
@@ -13,6 +14,7 @@ from datasets import Dataset, concatenate_datasets
 
 from data_juicer.utils.data_mixture import (
     quality_weighted_rows,
+    shard_manifest_path,
     shuffle_rows,
     token_budget_shards,
     write_jsonl_shards,
@@ -179,6 +181,97 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                 write_streamed_jsonl_shards(broken_rows(), str(output), budget=3)
             self.assertEqual(output.read_text(encoding="utf-8"), "existing\n")
             self.assertEqual(list(output.parent.iterdir()), [output])
+
+    def test_manifest_export_rerun_publishes_only_current_shards(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "mixed.jsonl"
+            manifest = shard_manifest_path(output)
+            source = root / "input.jsonl"
+            rows = [{"id": index, "text": "é b c"} for index in range(12)]
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            argv = [
+                "data_mixture.py",
+                "--data_path",
+                str(source),
+                "--export_path",
+                str(output),
+                "--num_proc",
+                "1",
+                "--shard_by_tokens",
+                "--token_budget",
+                "10",
+                "--publish_manifest",
+            ]
+            with patch.object(sys, "argv", argv):
+                self.mixture.run_mixture()
+            old = json.loads(manifest.read_text(encoding="utf-8"))
+            with patch.object(sys, "argv", [*argv, "--max_samples", "2"]):
+                self.mixture.run_mixture()
+            new = json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(old["rows"], 12)
+            self.assertEqual(new["rows"], 2)
+            self.assertEqual(len(old["shards"]), 4)
+            self.assertEqual(len(new["shards"]), 1)
+            self.assertNotEqual(Path(old["shards"][0]["path"]).parent, Path(new["shards"][0]["path"]).parent)
+            self.assertEqual(list(root.glob("mixed*.jsonl")), [])
+            for snapshot in (old, new):
+                self.assertEqual(snapshot["version"], 1)
+                self.assertEqual(snapshot["format"], "jsonl")
+                self.assertEqual(snapshot["tokens"], snapshot["rows"] * 3)
+                self.assertEqual(snapshot["token_budget"], 10)
+                exported = []
+                for entry in snapshot["shards"]:
+                    payload = (root / entry["path"]).read_bytes()
+                    self.assertEqual(len(payload), entry["bytes"])
+                    self.assertEqual(hashlib.sha256(payload).hexdigest(), entry["sha256"])
+                    shard_rows = [json.loads(line) for line in payload.splitlines()]
+                    self.assertEqual(len(shard_rows), entry["rows"])
+                    self.assertEqual(len(shard_rows) * 3, entry["tokens"])
+                    exported.extend(shard_rows)
+                if snapshot is old:
+                    self.assertEqual(exported, rows)
+                else:
+                    self.assertEqual(len(exported), 2)
+                    self.assertTrue(all(row in rows for row in exported))
+
+    def test_manifest_keeps_previous_generation_on_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "mixed.jsonl"
+            write_streamed_jsonl_shards([{"text": "previous"}], str(output), budget=2, publish_manifest=True)
+            manifest = shard_manifest_path(output)
+            previous = manifest.read_bytes()
+            entries = set(root.iterdir())
+            original_replace = Path.replace
+
+            def fail_manifest_replace(path, target):
+                if target == manifest:
+                    raise OSError("simulated manifest replacement failure")
+                return original_replace(path, target)
+
+            with self.assertRaises(TypeError):
+                rows = [{"text": "new shard"}, {"text": object()}]
+                write_streamed_jsonl_shards(rows, str(output), budget=2, publish_manifest=True)
+            self.assertEqual(manifest.read_bytes(), previous)
+            self.assertEqual(set(root.iterdir()), entries)
+
+            with patch.object(Path, "replace", fail_manifest_replace):
+                with self.assertRaisesRegex(OSError, "simulated manifest replacement failure"):
+                    write_streamed_jsonl_shards([{"text": "new"}], str(output), budget=2, publish_manifest=True)
+            self.assertEqual(manifest.read_bytes(), previous)
+            self.assertEqual(set(root.iterdir()), entries)
+            shard = root / json.loads(previous)["shards"][0]["path"]
+            self.assertEqual(json.loads(shard.read_text(encoding="utf-8")), {"text": "previous"})
+
+    def test_manifest_can_publish_empty_shard_set(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "mixed.jsonl"
+            write_streamed_jsonl_shards([{"text": "previous"}], str(output), budget=2, publish_manifest=True)
+            result = write_streamed_jsonl_shards([], str(output), budget=2, publish_manifest=True)
+            self.assertEqual(result, ([], 0, 0))
+            manifest = json.loads(shard_manifest_path(output).read_text(encoding="utf-8"))
+            self.assertEqual((manifest["shards"], manifest["rows"], manifest["tokens"]), ([], 0, 0))
 
     def test_streamed_single_and_empty_output_names(self):
         with tempfile.TemporaryDirectory() as directory:

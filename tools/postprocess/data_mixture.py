@@ -2,6 +2,7 @@ import argparse
 import random
 import shlex
 from itertools import repeat
+from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
@@ -11,6 +12,7 @@ from data_juicer.core.exporter import Exporter
 from data_juicer.utils.data_mixture import (
     build_token_counter,
     quality_weighted_indices,
+    shard_manifest_path,
     write_streamed_jsonl_shards,
 )
 
@@ -74,6 +76,11 @@ def parse_args():
         "A single row larger than the budget is allowed to exceed it.",
     )
     parser.add_argument(
+        "--publish_manifest",
+        action="store_true",
+        help="Publish token-budget JSONL shards through an atomic <export_path>.manifest.json.",
+    )
+    parser.add_argument(
         "--tokenizer",
         default="whitespace",
         help="Token counter: 'whitespace' (default, no model), 'tiktoken', " "or a Hugging Face tokenizer name.",
@@ -100,6 +107,8 @@ def parse_args():
         parser.error("--max_samples must be a positive integer")
     if args.shard_by_tokens and (args.token_budget is None or args.token_budget <= 0):
         parser.error("--shard_by_tokens requires a positive --token_budget")
+    if args.publish_manifest and (not args.shard_by_tokens or Path(args.export_path).suffix.lower() != ".jsonl"):
+        parser.error("--publish_manifest requires --shard_by_tokens and a .jsonl export path")
     if args.quality_weight < 0:
         parser.error("--quality_weight must be >= 0")
 
@@ -191,8 +200,11 @@ def run_mixture():
             budget=args.token_budget,
             token_counter=build_token_counter(args.tokenizer),
             text_field=args.text_field,
+            publish_manifest=args.publish_manifest,
         )
         print(f"wrote {len(written)} shard(s), {count} rows, {tokens} tokens (budget {args.token_budget}/shard)")
+        if args.publish_manifest:
+            print(f"published {shard_manifest_path(Path(args.export_path))}")
     else:
         written, count, _ = write_streamed_jsonl_shards(rows, args.export_path)
         print(f"wrote {len(written)} file(s), {count} rows")

@@ -58,6 +58,35 @@ For example, `--data_path 1 a.jsonl 3 b.jsonl --max_samples 1000` exports
 
 **Note:** All datasets must have the same meta field, so we can use [HuggingFace Datasets](https://huggingface.co/docs/datasets/index) to align their features.
 
+#### Publish a complete set of token-budget shards
+
+```shell
+python tools/postprocess/data_mixture.py --data_path 1 a.jsonl 3 b.jsonl \
+    --export_path output/mixed.jsonl --shard_by_tokens --token_budget 500000 --publish_manifest
+```
+
+Read `output/mixed.jsonl.manifest.json` once at the start of a job. Its `shards`
+array lists paths relative to the manifest in training order, along with each
+shard's row count, token count, byte size and SHA-256 checksum. An empty export
+has an empty `shards` array.
+
+```python
+import json
+from pathlib import Path
+
+from datasets import Dataset, load_dataset
+
+path = Path("output/mixed.jsonl.manifest.json")
+manifest = json.loads(path.read_text(encoding="utf-8"))
+files = [str(path.parent / shard["path"]) for shard in manifest["shards"]]
+dataset = load_dataset("json", data_files=files, split="train") if files else Dataset.from_list([])
+```
+
+The manifest switches atomically after the entire new shard set is written to
+a separate directory. Previous directories remain available to readers that
+already opened an older manifest. Retire them only after their readers finish.
+Keep the manifest and its referenced directories together when moving an export.
+
 ### Deserialize meta fields in jsonl file
 
 This tool is usually used with [serialize_meta.py](../preprocess/serialize_meta.py) to deserialize the specified field into the original format.

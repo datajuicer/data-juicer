@@ -5,13 +5,16 @@ without loading a full Data-Juicer pipeline. The CLI in
 ``tools/postprocess/data_mixture.py`` wires them to a loaded dataset.
 """
 
+import hashlib
 import json
 import math
 import random
+import shutil
 import tempfile
 from itertools import groupby
 from pathlib import Path
 from typing import Callable, Iterable, List, Sequence
+from uuid import uuid4
 
 
 def whitespace_token_count(text: str) -> int:
@@ -150,6 +153,50 @@ def _count_row_tokens(row, counter, text_field):
     return counter("" if text is None else str(text))
 
 
+def shard_manifest_path(destination: Path) -> Path:
+    return destination.with_name(f"{destination.name}.manifest.json")
+
+
+def _publish_shard_manifest(destination, directory, staged, budget):
+    stage = directory / "shards"
+    stage.mkdir()
+    generation = destination.with_name(f"{destination.name}.shards-{uuid4().hex}")
+    entries = []
+    for index, (path, rows, tokens) in enumerate(staged):
+        shard = path.replace(_shard_path(str(stage / destination.name), index, len(staged)))
+        checksum = hashlib.sha256()
+        with shard.open("rb") as data:
+            for block in iter(lambda: data.read(1024 * 1024), b""):
+                checksum.update(block)
+        entries.append(
+            {
+                "path": (Path(generation.name) / shard.name).as_posix(),
+                "rows": rows,
+                "tokens": tokens,
+                "bytes": shard.stat().st_size,
+                "sha256": checksum.hexdigest(),
+            }
+        )
+
+    manifest = {
+        "version": 1,
+        "format": "jsonl",
+        "token_budget": budget,
+        "rows": sum(entry["rows"] for entry in entries),
+        "tokens": sum(entry["tokens"] for entry in entries),
+        "shards": entries,
+    }
+    pending = directory / "manifest.json"
+    pending.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    stage.replace(generation)
+    try:
+        pending.replace(shard_manifest_path(destination))
+    except OSError:
+        shutil.rmtree(generation, ignore_errors=True)
+        raise
+    return [str(destination.parent / entry["path"]) for entry in entries]
+
+
 def write_streamed_jsonl_shards(
     rows: Iterable[dict],
     export_path: str,
@@ -157,13 +204,17 @@ def write_streamed_jsonl_shards(
     budget: int | None = None,
     token_counter: Callable[[str], int] = whitespace_token_count,
     text_field: str = "text",
+    publish_manifest: bool = False,
 ) -> tuple[List[str], int, int]:
     """Write rows in one pass, returning paths, row count, and token count.
 
     Stage files beside the export destination. This keeps partially encoded rows
     out of the destination and lets the final shard count determine the names.
+    Manifest mode publishes the complete shard set with a single pointer update.
     """
     destination = Path(export_path)
+    if publish_manifest and (budget is None or destination.suffix.lower() != ".jsonl"):
+        raise ValueError("publish_manifest requires a token budget and a .jsonl export path")
     destination.parent.mkdir(parents=True, exist_ok=True)
     if budget is None:
         assigned = ((0, row, 0) for row in rows)
@@ -174,18 +225,26 @@ def write_streamed_jsonl_shards(
     encode = json.JSONEncoder(ensure_ascii=False).encode
     row_count = token_count = 0
     with tempfile.TemporaryDirectory(prefix=".mixture-", dir=destination.parent) as directory:
+        root = Path(directory)
         staged = []
         for index, group in groupby(assigned, key=lambda entry: entry[0]):
-            path = Path(directory) / str(index)
+            path = root / str(index)
+            first_row, first_token = row_count, token_count
             with path.open("w", encoding="utf-8") as handle:
                 for _, row, count in group:
                     handle.write(encode(row) + "\n")
                     row_count += 1
                     token_count += count
-            staged.append(path)
+            staged.append((path, row_count - first_row, token_count - first_token))
         if not staged and budget is None:
-            empty = Path(directory) / "0"
+            empty = root / "0"
             empty.touch()
-            staged.append(empty)
-        written = [str(path.replace(_shard_path(export_path, index, len(staged)))) for index, path in enumerate(staged)]
+            staged.append((empty, 0, 0))
+        if publish_manifest:
+            written = _publish_shard_manifest(destination, root, staged, budget)
+        else:
+            written = [
+                str(path.replace(_shard_path(export_path, index, len(staged))))
+                for index, (path, _, _) in enumerate(staged)
+            ]
     return written, row_count, token_count

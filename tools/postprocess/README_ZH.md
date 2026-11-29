@@ -50,6 +50,18 @@ python tools/postprocess/data_mixture.py  --help
 
 **注意事项:** 所有数据集必须具有相同的元字段，从而可以使用 [HuggingFace Datasets](https://huggingface.co/docs/datasets/index) 来对齐它们的特征。
 
+#### 使用清单发布按 token 预算切分的数据集
+
+```shell
+python tools/postprocess/data_mixture.py --data_path 1 a.jsonl 3 b.jsonl \
+    --export_path output/mixed.jsonl --shard_by_tokens --token_budget 500000 --publish_manifest
+```
+
+下游任务启动时读取一次 `output/mixed.jsonl.manifest.json`，按 `shards` 数组的顺序加载分片。
+数组内的 `path` 相对于清单所在目录，每项还记录行数、token 数、字节数和 SHA-256。空导出对应空数组。
+导出完成后，清单会一次性切换到新目录。旧目录保留给仍在读取旧清单的任务，待这些任务结束后再清理。
+移动导出结果时，请同时复制清单及它引用的分片。加载示例见 [英文文档](README.md#publish-a-complete-set-of-token-budget-shards)。
+
 ### 反序列化 jsonl 文件中的元字段
 
 该工具通常和 [serialize_meta.py](../preprocess/serialize_meta.py) 配合使用，将指定字段反序列化为原始格式。

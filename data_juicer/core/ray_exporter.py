@@ -143,17 +143,15 @@ class RayExporter:
         export_format = suffix
         return export_format
 
-    def _export_impl(self, dataset, export_path, columns=None):
+    def _export_impl(self, dataset, export_path):
         """
         Export a dataset to specific path.
 
         :param dataset: the dataset to export.
         :param export_path: the path to export the dataset.
-        :param columns: the columns to export.
         :return:
         """
-        # Handle empty dataset case - Ray returns None for columns() on empty datasets
-        # Check if dataset is empty by calling columns() regardless of columns parameter
+        # Filters and deduplicators can add fields after the input schema was read.
         cols = dataset.columns()
         if cols is None:
             # Empty dataset with unknown schema - create an empty file
@@ -163,12 +161,10 @@ class RayExporter:
                 pass  # Create empty file
             return
 
-        # Use provided columns or infer from dataset
-        feature_fields = columns if columns else cols
         removed_fields = []
         if not self.keep_stats_in_res_ds:
             extra_fields = {Fields.stats, Fields.meta}
-            removed_fields.extend(list(extra_fields.intersection(feature_fields)))
+            removed_fields.extend(extra_fields.intersection(cols))
         if not self.keep_hashes_in_res_ds:
             extra_fields = {
                 HashKeys.hash,
@@ -177,7 +173,7 @@ class RayExporter:
                 HashKeys.imagehash,
                 HashKeys.videohash,
             }
-            removed_fields.extend(list(extra_fields.intersection(feature_fields)))
+            removed_fields.extend(extra_fields.intersection(cols))
 
         if len(removed_fields):
             dataset = dataset.drop_columns(removed_fields)
@@ -235,10 +231,10 @@ class RayExporter:
         Export method for a dataset.
 
         :param dataset: the dataset to export.
-        :param columns: the columns to export.
+        :param columns: legacy input column hint retained for caller compatibility.
         :return:
         """
-        self._export_impl(dataset, self.export_path, columns)
+        self._export_impl(dataset, self.export_path)
 
     @staticmethod
     def write_json(dataset, export_path, **kwargs):

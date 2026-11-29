@@ -1,12 +1,15 @@
 import gzip
 import hashlib
+import heapq
 import io
 import json
 import logging
+import math
 import os
 import re
 import tempfile
 import unicodedata
+from itertools import islice
 from pathlib import Path
 
 import numpy as np
@@ -14,6 +17,7 @@ import pyarrow as pa
 import pyarrow.compute as pc
 
 from data_juicer.utils.constant import Fields, StatsKeys
+from data_juicer.utils.ray_utils import is_ray_mode
 
 from ..base_op import DEFAULT_BATCH_SIZE, OPERATORS, Filter
 
@@ -45,6 +49,8 @@ class BenchmarkContaminationFilter(Filter):
     memory footprint small enough to be shared by many worker processes.
     """
 
+    _NON_FINGERPRINT_ATTRS = Filter._NON_FINGERPRINT_ATTRS | {"trace_order"}
+
     def __init__(
         self,
         benchmark_path: str = None,
@@ -58,6 +64,7 @@ class BenchmarkContaminationFilter(Filter):
         contamination_ngram_count_key: str = StatsKeys.contamination_ngram_count,
         *args,
         index_cache_dir: str = None,
+        trace_order: str = "input",
         **kwargs,
     ):
         """
@@ -111,6 +118,10 @@ class BenchmarkContaminationFilter(Filter):
             indexes across runs. Entries are keyed by reference content and
             indexing settings. Set to None to disable the cache. Entries can
             be removed between runs to reclaim disk space.
+        :param trace_order: order of rejected rows in the standalone trace.
+            ``input`` records rows in input order. ``highest_overlap`` ranks
+            rows by descending contamination ratio, then by matching n-gram
+            count and input order. Both respect the configured trace limit.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -121,6 +132,10 @@ class BenchmarkContaminationFilter(Filter):
             raise ValueError(f"ngram_size must be a positive integer, got {ngram_size}")
         if threshold < 0:
             raise ValueError(f"threshold must be non-negative, got {threshold}")
+        if trace_order not in ("input", "highest_overlap"):
+            raise ValueError(f"trace_order must be 'input' or 'highest_overlap', got {trace_order!r}")
+        if trace_order == "highest_overlap" and is_ray_mode():
+            raise ValueError("trace_order='highest_overlap' is supported by the standalone executor")
 
         self.benchmark_path = benchmark_path
         self.benchmark_text_key = benchmark_text_key
@@ -132,6 +147,7 @@ class BenchmarkContaminationFilter(Filter):
         self.contamination_ratio_key = contamination_ratio_key
         self.contamination_ngram_count_key = contamination_ngram_count_key
         self.index_cache_dir = Path(index_cache_dir) if index_cache_dir else None
+        self.trace_order = trace_order
 
         self._index = self._build_index(benchmark_path)
 
@@ -398,24 +414,47 @@ class BenchmarkContaminationFilter(Filter):
     def _ratio_mask(stats, ratio_key, threshold):
         return pc.less_equal(pc.struct_field(stats, [ratio_key]), threshold)
 
-    def _trace_rejections(self, tracer, dataset, ratio_key, threshold):
-        # Walk logical rows in input order, including datasets with an existing
-        # index mapping. Decode full records only when writing a trace entry.
+    def _rejected_batches(self, dataset, ratio_key, threshold):
+        """Yield the score batches and positions of rejected logical rows."""
         projected = dataset.with_format("arrow", columns=[Fields.stats])
         offset = 0
         batch_size = self.batch_size if self.batch_size and self.batch_size > 0 else DEFAULT_BATCH_SIZE
         for batch in projected.iter(batch_size=batch_size):
-            if tracer.is_collection_complete(self._name):
-                break
-            rejected = pc.invert(self._ratio_mask(batch[Fields.stats], ratio_key, threshold))
-            for index in pc.indices_nonzero(rejected).to_pylist():
-                if not tracer.collect_filter_sample(self._name, dataset[offset + index], False):
-                    return
+            stats = batch[Fields.stats]
+            rejected = pc.indices_nonzero(pc.invert(self._ratio_mask(stats, ratio_key, threshold)))
+            if len(rejected):
+                yield offset, stats, rejected
             offset += batch.num_rows
 
-    def _filter_dataset(self, dataset, *, tracer=None):
-        ratio_key = self.contamination_ratio_key
-        original_format = dataset.format
+    def _rejection_ranks(self, batches, ratio_key):
+        count_key = self.contamination_ngram_count_key
+        for offset, stats, rejected in batches:
+            ratios = pc.take(pc.struct_field(stats, [ratio_key]), rejected).to_pylist()
+            count_field = stats.type.get_field_index(count_key)
+            if count_field >= 0 and pa.types.is_integer(stats.type[count_field].type):
+                counts = pc.take(pc.struct_field(stats, [count_key]), rejected).to_pylist()
+            else:
+                counts = [0] * len(rejected)
+            for index, ratio, count in zip(rejected.to_pylist(), ratios, counts):
+                # Earlier logical rows win ties, regardless of physical shards.
+                yield (-math.inf if math.isnan(ratio) else ratio, count or 0, -(offset + index))
+
+    def _trace_rejections(self, tracer, dataset, ratio_key, threshold):
+        if tracer.is_collection_complete(self._name):
+            return
+        batches = self._rejected_batches(dataset, ratio_key, threshold)
+        if self.trace_order == "highest_overlap":
+            ranks = heapq.nlargest(tracer.show_num, self._rejection_ranks(batches, ratio_key))
+            positions = (-index for _, _, index in ranks)
+        else:
+            positions = (offset + index for offset, _, rejected in batches for index in rejected.to_pylist())
+
+        # Decode complete records only for trace entries.
+        for index in islice(positions, tracer.show_num):
+            if not tracer.collect_filter_sample(self._name, dataset[index], False):
+                break
+
+    def _can_reduce_columnar(self, dataset, original_format, ratio_key):
         if (
             getattr(self.process, "__wrapped__", None) != self.process_single
             or type(self).process_single is not BenchmarkContaminationFilter.process_single
@@ -425,15 +464,22 @@ class BenchmarkContaminationFilter(Filter):
             or type(self.threshold) not in (float, int)
             or (isinstance(self.threshold, int) and self.threshold > 2**53)
         ):
-            return super()._filter_dataset(dataset, tracer=tracer)
+            return False
 
         # The scorer writes a non-null double. Fall back for user-supplied stats
         # with another type or missing values, so the usual predicate handles errors.
         stats_type = dataset.data.schema.field(Fields.stats).type
         if not pa.types.is_struct(stats_type) or stats_type.get_field_index(ratio_key) < 0:
-            return super()._filter_dataset(dataset, tracer=tracer)
+            return False
         ratios = pc.struct_field(dataset.data.column(Fields.stats), [ratio_key])
-        if ratios.type != pa.float64() or ratios.null_count:
+        return ratios.type == pa.float64() and not ratios.null_count
+
+    def _filter_dataset(self, dataset, *, tracer=None):
+        ratio_key = self.contamination_ratio_key
+        original_format = dataset.format
+        if not self._can_reduce_columnar(dataset, original_format, ratio_key):
+            if tracer is not None and len(dataset) and self.trace_order == "highest_overlap":
+                raise ValueError("trace_order='highest_overlap' requires columnar contamination scores")
             return super()._filter_dataset(dataset, tracer=tracer)
 
         # Only the score column is needed here. Keep this scan inline and avoid

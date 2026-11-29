@@ -86,7 +86,9 @@ Example output (`sample_trace-words_num_filter.jsonl`):
 
 Only samples that fail the filter are collected; samples passing the filter are skipped.
 
-With columnar reduction in the standalone `benchmark_contamination_filter`, rejected samples are traced in input order after scoring. `trace_num` caps the number of complete rejection records, including the contamination ratio and matching n-gram count. The scoring worker count does not affect which rows are traced.
+With columnar reduction in the standalone `benchmark_contamination_filter`, rejected samples are traced in input order after scoring by default. `trace_num` caps the number of complete rejection records, including the contamination ratio and matching n-gram count.
+
+Set `trace_order: highest_overlap` in the operator configuration to prioritize higher overlap ratios. Equal ratios are ordered by matching n-gram count, then by input position. Missing counts rank as zero and NaN ratios rank after numeric scores. For a standalone job that loads several input shards, the limit applies to the combined dataset. The retained dataset follows input order.
 
 ### Deduplicator Tracing
 

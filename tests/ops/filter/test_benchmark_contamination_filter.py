@@ -200,6 +200,31 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         entry = json.loads(Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8"))
         self.assertEqual(entry["id"], 0)
 
+    def test_trace_ranks_rejected_rows_across_batches_with_stable_ties(self):
+        op = BenchmarkContaminationFilter(
+            threshold=0.2, batch_size=2, auto_op_parallelism=False, trace_order="highest_overlap"
+        )
+        stats = [(0.9, 500), (0.0, 0), (1.0, 9), (1.0, None), (1.0, 9), (1.0, 12), (0.95, 22), (float("nan"), 1200)]
+        dataset = Dataset.from_list(
+            [
+                {
+                    "id": index,
+                    "text": str(index),
+                    Fields.stats: {op.contamination_ratio_key: ratio, op.contamination_ngram_count_key: count},
+                }
+                for index, (ratio, count) in enumerate(stats)
+            ]
+        ).select([3, 4, 6, 0, 2, 1, 5, 7])
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=3)
+        self.assertEqual(list(op.run(dataset, tracer=tracer)["id"]), [1])
+        entries = Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line)["id"] for line in entries], [5, 4, 2])
+
+    def test_trace_order_can_reuse_existing_scores(self):
+        standard = BenchmarkContaminationFilter(benchmark_path=self.bench_path)
+        ranked = BenchmarkContaminationFilter(benchmark_path=self.bench_path, trace_order="highest_overlap")
+        self.assertEqual(standard._fingerprint_bytes(), ranked._fingerprint_bytes())
+
     def test_run_keeps_strict_error_for_null_ratio(self):
         op = BenchmarkContaminationFilter(auto_op_parallelism=False)
         dataset = Dataset.from_list(
@@ -347,6 +372,8 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             BenchmarkContaminationFilter(benchmark_path=self.bench_path, tokenization="sentence")
         with self.assertRaises(ValueError):
             BenchmarkContaminationFilter(benchmark_path=self.bench_path, ngram_size=0)
+        with self.assertRaisesRegex(ValueError, "trace_order"):
+            BenchmarkContaminationFilter(benchmark_path=self.bench_path, trace_order="random")
 
     def test_second_benchmark_does_not_reuse_stats(self):
         """Two benchmarks in one recipe must not share their stats fields.

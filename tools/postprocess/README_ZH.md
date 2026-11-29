@@ -2,6 +2,16 @@
 
 [`tools/postprocess`](.) 中的脚本用于对 Data-Juicer 处理后的数据集进行 token 计数、数据混合、元字段反序列化等操作。
 
+独立分片作业可以通过 [contamination_review.py](contamination_review.py) 共用一份污染复核预算。使用相同的参考数据与打分设置，并在每个作业中按 Parquet 格式通过 `benchmark_contamination_filter.stats_export_path` 导出筛选前的打分数据。按输入顺序传入各作业的输出文件。
+
+```shell
+python tools/postprocess/contamination_review.py \
+    --shards scored-000.parquet scored-001.parquet scored-002.parquet \
+    --threshold 0.3 --budget 319 --output review.parquet
+```
+
+脚本从相同字段及类型的文件中按重叠率、匹配 n-gram 数和输入顺序选取最多 319 条拒绝记录。它先扫描统计列，再读取候选所在行组。自定义统计字段可以通过 `--ratio-key` 和 `--count-key` 指定。
+
 ## 用法
 
 ### 为数据集计算token数目

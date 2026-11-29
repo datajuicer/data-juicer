@@ -79,3 +79,15 @@ python tools/postprocess/deserialize_meta.py --help
 - `num_proc` (optional): number of process workers. Default it's 1.
 
 **Note:** After deserialization, all serialized fields in the original file will be placed in `'serialized_key'`, this is to ensure that the fields generated after data-juicer processing will not conflict with the original meta fields.
+
+### Build one contamination review queue from independently scored shards
+
+Use [contamination_review.py](contamination_review.py) to allocate one review budget across several completed Data-Juicer jobs. For each shard, configure `benchmark_contamination_filter.stats_export_path` to export the scored rows before filtering. Use Parquet as the recipe's export format, and give each job a distinct scored output path. Score all shards with the same reference and operator settings.
+
+```shell
+python tools/postprocess/contamination_review.py \
+    --shards scored-000.parquet scored-001.parquet scored-002.parquet \
+    --threshold 0.3 --budget 319 --output review.parquet
+```
+
+List the immutable scored files in the intended input order. They should have the same columns and types. The queue contains up to `--budget` complete rejected rows, ordered by descending overlap ratio, descending matching n-gram count, then input position. Missing matching counts rank as zero, and NaN overlap ratios rank after numeric ratios. Use `--ratio-key` and `--count-key` for custom stats names. The selector scans the stats column in batches and reads full rows from the row groups containing the selected candidates.

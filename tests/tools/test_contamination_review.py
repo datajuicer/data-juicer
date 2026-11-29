@@ -1,0 +1,91 @@
+import importlib.util
+import math
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+import pyarrow as pa
+import pyarrow.parquet as pq
+
+from data_juicer.utils.constant import Fields, StatsKeys
+from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
+
+
+class ContaminationReviewTest(DataJuicerTestCaseBase):
+    def setUp(self):
+        super().setUp()
+        script = Path(__file__).resolve().parents[2] / "tools/postprocess/contamination_review.py"
+        spec = importlib.util.spec_from_file_location("contamination_review", script)
+        self.review = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.review)
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.output = self.root / "review.parquet"
+
+    def write_shard(self, name, items):
+        path = self.root / name
+        table = pa.Table.from_pylist(
+            [
+                {
+                    "id": row_id,
+                    "text": f"document {row_id}",
+                    Fields.stats: {
+                        StatsKeys.contamination_ratio: ratio,
+                        StatsKeys.contamination_ngram_count: count,
+                    },
+                }
+                for row_id, ratio, count in items
+            ]
+        )
+        pq.write_table(table, path, row_group_size=2)
+        return path
+
+    def test_rank_across_shards_and_keep_full_precision(self):
+        shard_a = self.write_shard(
+            "a.parquet",
+            [(0, 0.3, 999), (1, 1.0, 10), (2, 0.9, 1000), (3, math.nextafter(0.9, 1), 1), (4, math.nan, 1000)],
+        )
+        shard_b = self.write_shard("b.parquet", [(5, 1.0, 10), (6, 1.0, 11), (7, 0.8, None), (8, 0.1, 0)])
+        for budget, expected in [(6, [6, 1, 5, 3, 2, 7]), (10, [6, 1, 5, 3, 2, 7, 4])]:
+            with self.subTest(budget=budget):
+                count = self.review.build_review_queue([shard_a, shard_b], self.output, budget=budget, threshold=0.3, batch_size=1)
+                self.assertEqual(count, len(expected))
+                rows = pq.read_table(self.output).to_pylist()
+                self.assertEqual([row["id"] for row in rows], expected)
+                self.assertEqual([row["text"] for row in rows], [f"document {row_id}" for row_id in expected])
+                self.assertEqual(rows[3][Fields.stats][StatsKeys.contamination_ratio], math.nextafter(0.9, 1))
+
+    def test_writes_empty_parquet_with_the_input_schema(self):
+        shard = self.write_shard("a.parquet", [(1, 0.0, 0), (2, 0.3, 20)])
+        size = self.review.build_review_queue([shard], self.output, budget=319, threshold=0.3)
+        self.assertEqual(size, 0)
+        self.assertEqual(pq.read_table(self.output).schema, pq.read_schema(shard))
+
+    def test_rejects_duplicate_inputs_and_output_alias(self):
+        shard = self.write_shard("a.parquet", [(1, 0.7, 10)])
+        with self.assertRaisesRegex(ValueError, "exactly once"):
+            self.review.build_review_queue([shard, shard], self.output, budget=319, threshold=0.3)
+        with self.assertRaisesRegex(ValueError, "distinct"):
+            self.review.build_review_queue([shard], shard, budget=319, threshold=0.3)
+
+    def test_incomplete_scores_leave_the_existing_queue_intact(self):
+        shard = self.write_shard("a.parquet", [(1, 0.7, 10), (2, None, 5)])
+        self.output.write_bytes(b"existing output")
+        with self.assertRaisesRegex(ValueError, "missing contamination ratio"):
+            self.review.build_review_queue([shard], self.output, budget=319, threshold=0.3)
+        self.assertEqual(self.output.read_bytes(), b"existing output")
+
+    def test_rejects_replaced_input_before_publishing(self):
+        shard = self.write_shard("a.parquet", [(1, 0.7, 10)])
+        load = self.review._load_candidates
+
+        def replace_shard(*args):
+            queue = load(*args)
+            self.write_shard("a.parquet", [(2, 1.0, 20), (3, 0.8, 15)])
+            return queue
+
+        with patch.object(self.review, "_load_candidates", side_effect=replace_shard):
+            with self.assertRaisesRegex(ValueError, "changed during selection"):
+                self.review.build_review_queue([shard], self.output, budget=319, threshold=0.3)
+        self.assertFalse(self.output.exists())

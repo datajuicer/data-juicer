@@ -16,6 +16,8 @@ python tools/postprocess/contamination_review.py \
 
 使用 `--group-key language --reserve-group zh 80`，可为顶层语言字段取值为 `zh` 的拒绝记录预留最多 80 个席位。可重复设置其他分组，空余席位按全局排名补齐，最终队列按全局分数排序。分组席位与参考套件席位共用总预算。
 
+候选队列使用单个 JSONL 参考文件和字符 n-gram 打分时，可运行 `python -m tools.postprocess.contamination_reference_evidence`，传入 `--candidates`、`--reference`、`--ngram-size` 和 `--output`。工具核对原始重叠分数，为每条候选写入最佳单篇重叠率和参考文件中从 1 开始的行号。输出元数据记录参考文件 SHA-256 和归一化设置。默认保持候选顺序，传入 `--budget 319` 可在给定候选集合内按单篇重叠率选出最多 319 条。
+
 在污染筛选算子中设置 `record_score_provenance: true`，可按当前文本重新打分，并随分数记录实际参考索引和打分配置的摘要。同一流程中的多个污染筛选算子应分别设置重叠率和匹配数的字段名。包含来源字段的分片会逐行校验摘要。设置 `--require-score-provenance` 可要求所有输入分片提供来源。复核阈值单独应用于已导出的分数。
 
 按计划中的评分作业列表，在各分片导出完成后生成复跑清单。清单固定分片顺序，记录每个 Parquet 文件的行数和 SHA-256。

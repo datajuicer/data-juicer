@@ -111,6 +111,16 @@ Paths on the same drive are relative to the manifest directory. Keep the same di
 
 Use `--group-key language --reserve-group zh 80` to reserve up to 80 slots for flagged records whose top-level `language` field equals `zh`. Repeat `--reserve-group VALUE COUNT` for other values of the same column. The queue fills unused slots from the global ranking and presents the selected records in global score order. Group and suite reservations share the same overall budget.
 
+For a shortlist scored against one JSONL reference with character n-grams, record the best matching reference line for each candidate.
+
+```bash
+python -m tools.postprocess.contamination_reference_evidence \
+  --candidates shortlist.parquet --reference benchmark.jsonl --ngram-size 13 \
+  --output shortlist-with-evidence.parquet
+```
+
+The command verifies pooled overlap using the supplied text and scoring settings, then adds the best single-reference overlap and a one-based JSONL line number. Reference SHA-256 and normalization settings are stored in the output metadata. Keep the text and score columns in the shortlist. By default the command preserves shortlist order. Add `--budget 319` to choose up to 319 rows from a larger shortlist by single-reference overlap. The result depends on the supplied candidate set.
+
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
 
 For multi-suite scores, heterogeneous payloads, or overlapping retries, combine the review options as needed.

@@ -554,6 +554,34 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
 
+    def test_reference_evidence_tracks_single_document_matches(self):
+        from tools.postprocess.contamination_reference_evidence import enrich_reference_evidence
+
+        reference = self.root / "reference.jsonl"
+        reference.write_text(
+            "".join(json.dumps({"text": text}) + "\n" for text in ("abc", "cdef", "  ＷＸＹＺ  ", "wxyz")),
+            encoding="utf-8",
+        )
+        candidates = self.write_shard("scored.parquet", [(1, 1.0, 5), (2, 1.0, 3)])
+        table = pq.read_table(candidates).set_column(1, "text", pa.array(["abcdef", "wxyz"]))
+        pq.write_table(table, candidates)
+        self.assertEqual(enrich_reference_evidence(candidates, reference, self.output, ngram_size=2), 2)
+        rows = pq.read_table(self.output).to_pylist()
+        self.assertEqual([row["id"] for row in rows], [1, 2])
+        self.assertEqual(
+            rows[0]["reference_evidence"], {"reference_line": 2, "matching_ngram_count": 3, "overlap_ratio": 0.6}
+        )
+        self.assertEqual(
+            rows[1]["reference_evidence"], {"reference_line": 3, "matching_ngram_count": 3, "overlap_ratio": 1.0}
+        )
+        self.assertEqual(enrich_reference_evidence(candidates, reference, self.output, ngram_size=2, budget=1), 1)
+        self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
+        previous = self.output.read_bytes()
+        reference.write_text(json.dumps({"text": "unrelated"}) + "\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "pooled overlap differs"):
+            enrich_reference_evidence(candidates, reference, self.output, ngram_size=2)
+        self.assertEqual(self.output.read_bytes(), previous)
+
     def test_review_reserves_groups_and_fills_unavailable_seats_globally(self):
         first = self.write_shard("first.parquet", [(1, 0.99, 9), (2, 0.98, 8), (3, 0.8, 5)])
         second = self.write_shard("second.parquet", [(4, 0.97, 7), (3, 0.75, 4), (5, 0.77, 6)])

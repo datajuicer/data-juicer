@@ -453,7 +453,7 @@ class BTSUnionFind:
         local_only = parallel_num == 1 and parallel_id == 0
         edge_uids = np.empty(len(parent), dtype=dtype)
         edge_parents = np.empty(len(parent), dtype=dtype)
-        owned_parent = {}
+        foreign_uids = []
         edge_count = 0
         for u, v in parent.items():
             owned = local_only or u // BATCH_SIZE % parallel_num == parallel_id
@@ -461,10 +461,24 @@ class BTSUnionFind:
                 edge_uids[edge_count] = u
                 edge_parents[edge_count] = v
                 edge_count += 1
-            if not local_only and owned:
-                owned_parent[u] = v
-        if local_only:
+            if not owned:
+                foreign_uids.append(u)
+
+        if len(foreign_uids) * 2 <= len(parent):
+            # A copy avoids rebuilding most of the dictionary on locally dominated shards.
             owned_parent = parent.copy()
+            for u in foreign_uids:
+                del owned_parent[u]
+        else:
+            # Both iterations follow parent insertion order. Skip foreign keys without a set or a full copy.
+            owned_parent = {}
+            foreign_iter = iter(foreign_uids)
+            next_foreign = next(foreign_iter, None)
+            for u, v in parent.items():
+                if u == next_foreign:
+                    next_foreign = next(foreign_iter, None)
+                else:
+                    owned_parent[u] = v
         return edge_uids[:edge_count], edge_parents[:edge_count], owned_parent
 
     def find(self, x):

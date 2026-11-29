@@ -61,6 +61,7 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
     def test_communication_keeps_full_snapshot_with_independent_owned_parents(self):
         prior = {3: -1, 1004: -5, 2006: 3, 3007: 3}
         for partitions, expected_local, expected_edges in (
+            (4, {3: -1}, [(1004, -5), (3007, 3)]),
             (3, {3: -1, 3007: 3}, [(1004, -5), (3007, 3)]),
             (1, prior, [(3007, 3)]),
         ):
@@ -72,8 +73,8 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                     actor.communication()
                 uids, roots = set_edge_buffer.call_args.args
                 self.assertEqual(list(zip(uids.tolist(), roots.tolist())), expected_edges)
-                self.assertEqual(actor.parent, expected_local)
-                self.assertEqual(actor.old_parent, prior)
+                self.assertEqual(list(actor.parent.items()), list(expected_local.items()))
+                self.assertEqual(list(actor.old_parent.items()), list(prior.items()))
                 actor.parent[3] = -2
                 self.assertEqual(actor.old_parent, prior)
 

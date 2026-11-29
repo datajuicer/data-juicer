@@ -159,6 +159,52 @@ class ContaminationReviewTest(unittest.TestCase):
             )
         self.assertFalse(self.output.exists())
 
+    def test_reserved_suites_share_rows_and_release_unused_slots(self):
+        provenance = contamination_provenance_key(StatsKeys.contamination_ratio)
+        fixtures = [
+            (0, 1.0, 1.0, 100),
+            (1, 0.2, 1.0, 92),
+            (2, 0.1, 0.98, 98),
+            (3, 0.2, 0.97, 97),
+            (4, 0.7, 0.1, 7),
+            (5, 0.2, 0.1, 2),
+        ]
+        rows = [
+            {
+                "id": row_id,
+                "text": str(row_id),
+                Fields.stats: {
+                    StatsKeys.contamination_ratio: max(math_score, language_score),
+                    StatsKeys.contamination_ngram_count: count,
+                    provenance: "a" * 64,
+                    "custom.breakdown": {
+                        "suites": {
+                            "math.dev": {"ratio": math_score, "ngram_count": count},
+                            "language": {"ratio": language_score, "ngram_count": count},
+                        }
+                    },
+                },
+            }
+            for row_id, math_score, language_score, count in fixtures
+        ]
+        paths = [self.root / "first.parquet", self.root / "second.parquet"]
+        for i, path in enumerate(paths):
+            pq.write_table(pa.Table.from_pylist(rows[i::2]), path, row_group_size=2)
+        options = dict(budget=4, threshold=0.3, require_score_provenance=True, suite_breakdown_key="custom.breakdown")
+        self.review.build_review_queue(paths, self.output, **options)
+        self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [0, 1, 2, 3])
+
+        for reservations in ({"math.dev": 2, "language": 2}, {"math.dev": 3}):
+            with self.subTest(reservations=reservations):
+                self.review.build_review_queue(paths, self.output, **options, suite_reservations=reservations)
+                self.assertEqual(pq.read_table(self.output).to_pylist(), [rows[i] for i in (0, 1, 2, 4)])
+
+        prior = self.output.read_bytes()
+        for reservations, error in (({"math.dev": 5}, "review budget"), ({"unknown": 1}, "unknown scored suite")):
+            with self.subTest(reservations=reservations), self.assertRaisesRegex(ValueError, error):
+                self.review.build_review_queue(paths, self.output, **options, suite_reservations=reservations)
+        self.assertEqual(self.output.read_bytes(), prior)
+
     def test_rejects_replaced_input_before_publishing(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])
         load = self.review._load_candidates

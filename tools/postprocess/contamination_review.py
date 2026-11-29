@@ -45,7 +45,47 @@ def _shortlist_batch(rejected, scores, counts, budget):
     return pc.take(rejected, positions), pc.take(scores, positions), pc.take(counts, positions)
 
 
-def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, budget, require_score_provenance):
+def _suite_rank_paths(stats_type, breakdown_key, reservations):
+    if not reservations:
+        return []
+    breakdown = stats_type.get_field_index(breakdown_key)
+    if breakdown < 0 or not pa.types.is_struct(stats_type[breakdown].type):
+        raise ValueError(f"expected a {breakdown_key!r} struct for suite reservations")
+    breakdown_type = stats_type[breakdown].type
+    suites = breakdown_type.get_field_index("suites")
+    if suites < 0 or not pa.types.is_struct(breakdown_type[suites].type):
+        raise ValueError(f"expected named suites in {breakdown_key!r}")
+    suites_type = breakdown_type[suites].type
+    paths = []
+    for name in reservations:
+        suite = suites_type.get_field_index(name)
+        if suite < 0 or not pa.types.is_struct(suites_type[suite].type):
+            raise ValueError(f"unknown scored suite {name!r}")
+        suite_type = suites_type[suite].type
+        ratio = suite_type.get_field_index("ratio")
+        count = suite_type.get_field_index("ngram_count")
+        if (
+            ratio < 0
+            or count < 0
+            or not (pa.types.is_floating(suite_type[ratio].type) and pa.types.is_integer(suite_type[count].type))
+        ):
+            raise ValueError(f"expected a floating-point ratio and integer n-gram count for suite {name!r}")
+        paths.extend((breakdown_key, "suites", name, field) for field in ("ratio", "ngram_count"))
+    return paths
+
+
+def _scan_scores(
+    shards,
+    schema,
+    ratio_key,
+    count_key,
+    threshold,
+    batch_size,
+    budget,
+    require_score_provenance,
+    suite_reservations,
+    suite_breakdown_key,
+):
     stats_index = schema.get_field_index(Fields.stats)
     if stats_index < 0 or not pa.types.is_struct(schema[stats_index].type):
         raise ValueError(f"expected a {Fields.stats!r} struct in scored Parquet shards")
@@ -67,10 +107,11 @@ def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, bu
         if not (pa.types.is_string(provenance_type) or pa.types.is_large_string(provenance_type)):
             raise ValueError(f"expected a string score provenance field {provenance_key!r}")
         rank_keys.append(provenance_key)
-    columns = [f"{Fields.stats}.{key}" for key in rank_keys]
+    rank_paths = [(key,) for key in rank_keys] + _suite_rank_paths(stats_type, suite_breakdown_key, suite_reservations)
+    columns = [".".join((Fields.stats, *path)) for path in rank_paths]
     # Parquet joins path components with dots. A literal dotted field can
     # collide with a nested path, so use the whole struct for ambiguous names.
-    if any("." in key for key in rank_keys) or any(path in schema.names for path in columns):
+    if any("." in field for path in rank_paths for field in path) or any(path in schema.names for path in columns):
         columns = [Fields.stats]
 
     expected_provenance = None
@@ -97,17 +138,71 @@ def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, bu
                         raise ValueError(f"missing contamination ratio in {path}, row group {group}")
                     # Match the filter predicate, including rejected NaN ratios.
                     rejected = pc.indices_nonzero(pc.invert(pc.less_equal(ratios, threshold)))
-                    scores = pc.take(ratios, rejected)
-                    if count_index < 0:
-                        counts = pa.repeat(0, len(rejected))
-                    else:
-                        counts = pc.fill_null(pc.take(pc.struct_field(stats, [count_key]), rejected), 0)
-                    rejected, scores, counts = _shortlist_batch(rejected, scores, counts, budget)
+                    counts = pc.struct_field(stats, [count_key]) if count_index >= 0 else None
+                    global_counts = (
+                        pc.fill_null(pc.take(counts, rejected), 0)
+                        if counts is not None
+                        else pa.repeat(0, len(rejected))
+                    )
+                    rows, scores, shortlist_counts = _shortlist_batch(
+                        rejected, pc.take(ratios, rejected), global_counts, budget
+                    )
                     for row, ratio, count in zip(
-                        rejected.to_pylist(), scores.to_pylist(), counts.to_pylist(), strict=True
+                        rows.to_pylist(), scores.to_pylist(), shortlist_counts.to_pylist(), strict=True
                     ):
-                        yield Candidate(ratio, count, shard, group, offset + row)
+                        candidate = Candidate(ratio, count, shard, group, offset + row)
+                        yield None, candidate.priority(), candidate
+                    for name, seats in suite_reservations.items():
+                        suite = pc.struct_field(stats, [suite_breakdown_key, "suites", name])
+                        suite_ratios = pc.struct_field(suite, ["ratio"])
+                        suite_counts = pc.struct_field(suite, ["ngram_count"])
+                        if suite_ratios.null_count or suite_counts.null_count:
+                            raise ValueError(
+                                f"missing contamination score for suite {name!r} in {path}, row group {group}"
+                            )
+                        eligible = pc.filter(rejected, pc.greater(pc.take(suite_ratios, rejected), threshold))
+                        rows, scores, local_counts = _shortlist_batch(
+                            eligible, pc.take(suite_ratios, eligible), pc.take(suite_counts, eligible), seats
+                        )
+                        overall_ratios = pc.take(ratios, rows).to_pylist()
+                        overall_counts = (
+                            pc.fill_null(pc.take(counts, rows), 0).to_pylist()
+                            if counts is not None
+                            else [0] * len(rows)
+                        )
+                        for row, ratio, count, overall_ratio, overall_count in zip(
+                            rows.to_pylist(),
+                            scores.to_pylist(),
+                            local_counts.to_pylist(),
+                            overall_ratios,
+                            overall_counts,
+                            strict=True,
+                        ):
+                            priority = (ratio, count, -shard, -group, -(offset + row))
+                            yield name, priority, Candidate(overall_ratio, overall_count, shard, group, offset + row)
                     offset += batch.num_rows
+
+
+def _select_candidates(ranked, budget, suite_reservations):
+    capacities = {None: budget, **suite_reservations}
+    heaps = {name: [] for name in capacities}
+    for name, priority, item in ranked:
+        heap = heaps[name]
+        if len(heap) < capacities[name]:
+            heapq.heappush(heap, (priority, item))
+        elif priority > heap[0][0]:
+            heapq.heapreplace(heap, (priority, item))
+
+    globally_ranked = sorted(heaps[None], reverse=True)
+    if not suite_reservations:
+        return [item for _, item in globally_ranked]
+
+    selected = {(item.shard, item.row_group, item.row): item for name in suite_reservations for _, item in heaps[name]}
+    for _, item in globally_ranked:
+        if len(selected) == budget:
+            break
+        selected[(item.shard, item.row_group, item.row)] = item
+    return sorted(selected.values(), key=Candidate.priority, reverse=True)
 
 
 def _load_candidates(shards, schema, candidates, batch_size):
@@ -157,8 +252,19 @@ def build_review_queue(
     count_key=StatsKeys.contamination_ngram_count,
     batch_size=2048,
     require_score_provenance=False,
+    suite_reservations=None,
+    suite_breakdown_key="contamination_breakdown",
 ):
-    """Write the highest-priority rejected rows to one Parquet review queue."""
+    """Write a ranked queue, optionally including each named suite's highest-scoring rejections."""
+    suite_reservations = {} if suite_reservations is None else suite_reservations
+    if (
+        any(
+            not isinstance(name, str) or not name.strip() or type(seats) is not int or seats <= 0
+            for name, seats in suite_reservations.items()
+        )
+        or sum(suite_reservations.values()) > budget
+    ):
+        raise ValueError("suite reservations must be positive and fit within the review budget")
     shards = [Path(shard).resolve() for shard in shards]
     output = Path(output).resolve()
     if not shards or len(set(shards)) != len(shards):
@@ -172,9 +278,18 @@ def build_review_queue(
     with pq.ParquetFile(shards[0]) as first:
         schema = first.schema_arrow
     rejected = _scan_scores(
-        shards, schema, ratio_key, count_key, threshold, batch_size, budget, require_score_provenance
+        shards,
+        schema,
+        ratio_key,
+        count_key,
+        threshold,
+        batch_size,
+        budget,
+        require_score_provenance,
+        suite_reservations,
+        suite_breakdown_key,
     )
-    candidates = heapq.nlargest(budget, rejected, key=Candidate.priority)
+    candidates = _select_candidates(rejected, budget, suite_reservations)
     queue = _load_candidates(shards, schema, candidates, batch_size)
     for shard, version in zip(shards, versions, strict=True):
         if _file_version(shard) != version:
@@ -203,9 +318,22 @@ def main():
     parser.add_argument(
         "--require-score-provenance", action="store_true", help="Require matching recorded scoring digests"
     )
+    parser.add_argument(
+        "--reserve-suite",
+        action="append",
+        default=[],
+        nargs=2,
+        metavar=("NAME", "COUNT"),
+        help="Include up to COUNT rejected rows ranked by this suite's overlap, then fill globally",
+    )
+    parser.add_argument("--suite-breakdown-key", default="contamination_breakdown")
     args = parser.parse_args()
     try:
-        rows = build_review_queue(**vars(args))
+        reservations = {name: int(seats) for name, seats in args.reserve_suite}
+        if len(reservations) != len(args.reserve_suite):
+            raise ValueError("provide each reserved suite name exactly once")
+        del args.reserve_suite
+        rows = build_review_queue(**vars(args), suite_reservations=reservations)
     except (OSError, ValueError, pa.ArrowException) as exc:
         parser.error(str(exc))
     print(f"Wrote {rows} review records to {args.output}")

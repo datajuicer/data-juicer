@@ -286,6 +286,42 @@ class ContaminationParquetExportTest(unittest.TestCase):
             self.assertEqual(len({row[key] for row in stats.to_pylist()}), 1)
             self.assertEqual(list(retained["id"]), ["at-threshold", "clean"])
 
+    def test_stats_export_projection_preserves_typed_scores_and_retained_payload(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            reference = Path(temp_dir) / "benchmark.txt"
+            reference.write_text("abc", encoding="utf-8")
+            scored_path = Path(temp_dir) / "scored.parquet"
+            options = dict(
+                benchmark_path=str(reference),
+                ngram_size=1,
+                threshold=0.3,
+                num_proc=1,
+                auto_op_parallelism=False,
+                stats_export_path=str(scored_path),
+                record_score_provenance=True,
+            )
+            dataset = Dataset.from_dict(
+                {"id": ["rejected", "retained"], "text": ["abc", "xyz"], "attachment": [b"left", b"right"]}
+            )
+            exporter = Exporter(str(Path(temp_dir) / "retained.parquet"))
+            full = BenchmarkContaminationFilter(**options)
+            with patch("data_juicer.ops.base_op.free_models", new=lambda: None):
+                expected_retained = full.run(dataset, exporter=exporter).to_list()
+                expected_export = pq.read_table(scored_path)
+                self.assertIn("attachment", expected_export.column_names)
+                for selected in (["id", "text"], []):
+                    with self.subTest(columns=selected):
+                        op = BenchmarkContaminationFilter(**options, stats_export_columns=selected)
+                        self.assertEqual(op._fingerprint_bytes(), full._fingerprint_bytes())
+                        self.assertEqual(op.run(dataset, exporter=exporter).to_list(), expected_retained)
+                        expected_columns = expected_export.select([*selected, Fields.stats])
+                        self.assertTrue(pq.read_table(scored_path).equals(expected_columns))
+                previous = scored_path.read_bytes()
+                invalid = BenchmarkContaminationFilter(**options, stats_export_columns=["absent"])
+                with self.assertRaisesRegex(ValueError, "unknown stats export columns: absent"):
+                    invalid.run(dataset, exporter=exporter)
+                self.assertEqual(scored_path.read_bytes(), previous)
+
 
 if __name__ == "__main__":
     unittest.main()

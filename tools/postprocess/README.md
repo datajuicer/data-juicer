@@ -84,6 +84,8 @@ python tools/postprocess/deserialize_meta.py --help
 
 Use [contamination_review.py](contamination_review.py) to allocate one review budget across several completed Data-Juicer jobs. For each shard, configure `benchmark_contamination_filter.stats_export_path` to export the scored rows before filtering. Use Parquet as the recipe's export format, and give each job a distinct scored output path. Score all shards with the same reference and operator settings.
 
+For standalone jobs with large media or embedding fields, set `stats_export_columns: [id, text]` on the filter to write those fields and the complete score struct. This reduces the scored shards before the review job reads them. Include any IDs or other payload needed for review. The pipeline's retained dataset still includes its original payload.
+
 ```shell
 python tools/postprocess/contamination_review.py \
     --shards scored-000.parquet scored-001.parquet scored-002.parquet \

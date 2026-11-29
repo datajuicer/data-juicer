@@ -812,10 +812,12 @@ class Mapper(OP):
 
 class Filter(OP):
     _supported_exec_modes = ("default", "ray", "ray_partitioned")
+    _NON_FINGERPRINT_ATTRS = OP._NON_FINGERPRINT_ATTRS | {"stats_export_columns"}
 
     _BASE_PARAMS = {
         **OP._BASE_PARAMS,
         "stats_export_path": (None, None),
+        "stats_export_columns": (list[str], None),
         "min_closed_interval": (bool, True),
         "max_closed_interval": (bool, True),
         "reversed_range": (bool, False),
@@ -840,6 +842,10 @@ class Filter(OP):
         :param history_key: the key name of field that stores history of
             queries and responses
 
+        :param stats_export_columns: top-level columns to export alongside the
+            complete stats field at stats_export_path in the standalone executor.
+            None exports all columns. An empty list exports only stats.
+
         :param min_closed_interval: whether the min_val of the specified filter range is a closed interval. It's True
             by default.
         :param max_closed_interval: whether the max_val of the specified filter range is a closed interval. It's True
@@ -849,6 +855,14 @@ class Filter(OP):
         """
         super(Filter, self).__init__(*args, **kwargs)
         self.stats_export_path = kwargs.get("stats_export_path", None)
+        self.stats_export_columns = kwargs.get("stats_export_columns", None)
+        if self.stats_export_columns is not None:
+            if self.stats_export_path is None or is_ray_mode():
+                raise ValueError("stats_export_columns requires stats_export_path and the standalone executor")
+            if not isinstance(self.stats_export_columns, list) or any(
+                not isinstance(name, str) or not name for name in self.stats_export_columns
+            ):
+                raise ValueError("stats_export_columns must be a list of nonempty top-level column names")
 
         # filter strategy related
         self.min_closed_interval = kwargs.get("min_closed_interval", True)
@@ -956,7 +970,15 @@ class Filter(OP):
             desc=self._name + "_compute_stats",
         )
         if exporter and self.stats_export_path is not None:
-            exporter.export_compute_stats(new_dataset, self.stats_export_path)
+            stats_dataset = new_dataset
+            if self.stats_export_columns is not None:
+                requested = {Fields.stats, *self.stats_export_columns}
+                if missing := requested.difference(new_dataset.column_names):
+                    raise ValueError(f"unknown stats export columns: {', '.join(sorted(missing))}")
+                stats_dataset = new_dataset.select_columns(
+                    [name for name in new_dataset.column_names if name in requested]
+                )
+            exporter.export_compute_stats(stats_dataset, self.stats_export_path)
         if reduce:
             # Wrap process method with tracer for sample-level collection
             from data_juicer.core.tracer import should_trace_op

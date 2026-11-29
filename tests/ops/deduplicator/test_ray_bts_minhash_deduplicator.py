@@ -17,6 +17,7 @@ from data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator import (
     RayBTSMinhashDeduplicatorWithUid,
     _group_contiguous_uid_ranges,
     _group_edges_by_destination,
+    _group_uid_columns,
     _hash_pair_dtype,
     _parent_to_arrays,
     _union_edges,
@@ -55,6 +56,27 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
             with self.subTest(chunks=chunks):
                 self.assertIsNone(_group_contiguous_uid_ranges(pa.chunked_array(chunks), parallel_num=2))
         self.assertEqual(_group_contiguous_uid_ranges(pa.chunked_array([[]], type=pa.uint64()), parallel_num=2), {})
+
+    def test_uid_column_queries_preserve_integer_values_and_offsets(self):
+        cases = (
+            (pa.int8(), [-128, 0, -2, 127]),
+            (pa.int64(), [-(1 << 63), 12, -1001, (1 << 63) - 1]),
+            (pa.uint64(), [(1 << 64) - 1, 7, 1 << 63, 1001]),
+        )
+        for dtype, values in cases:
+            with self.subTest(dtype=dtype):
+                column = pa.chunked_array([values[:1], [], values[1:]], type=dtype)
+                groups = _group_uid_columns(column, parallel_num=4)
+                actual = []
+                for owner, (uids, rows) in groups.items():
+                    self.assertEqual(uids.tolist(), [values[row] for row in rows])
+                    self.assertTrue(all(uid // 1000 % 4 == owner for uid in uids.tolist()))
+                    actor = BTSUnionFind(256, 4, owner, [], 20, 10)
+                    actor.parent = set(values[::2])
+                    actual.extend(actor.dup_idx_columns((uids, rows)).tolist())
+                self.assertEqual(sorted(actual), [0, 2])
+        self.assertIsNone(_group_uid_columns(pa.chunked_array([[2, None]], type=pa.int64()), parallel_num=4))
+        self.assertIsNone(_group_uid_columns(pa.chunked_array([[2.0, 4.0]]), parallel_num=4))
 
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)

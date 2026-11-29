@@ -110,6 +110,27 @@ def _group_contiguous_uid_ranges(uids, parallel_num):
     return queries
 
 
+def _group_uid_columns(uids, parallel_num):
+    """Pack non-consecutive integer UIDs and input row offsets by actor."""
+    if not pa.types.is_integer(uids.type) or uids.null_count:
+        return None
+
+    values = uids.to_numpy(zero_copy_only=False)
+    # Widen narrow integers for division and preserve the full unsigned domain.
+    routing_values = values.astype(np.uint64 if pa.types.is_unsigned_integer(uids.type) else np.int64, copy=False)
+    destinations = ((routing_values // BATCH_SIZE) % parallel_num).astype(np.intp, copy=False)
+    order = np.argsort(destinations, kind="stable")
+    offsets = np.empty(parallel_num + 1, dtype=np.intp)
+    offsets[0] = 0
+    np.cumsum(np.bincount(destinations, minlength=parallel_num), out=offsets[1:])
+    queries = {}
+    for owner, (start, end) in enumerate(zip(offsets[:-1], offsets[1:])):
+        if start != end:
+            rows = order[start:end]
+            queries[owner] = (values[rows], rows)
+    return queries
+
+
 def _group_edges_by_destination(uids, parents, parallel_num):
     """Pack edges into one array grouped by their destination actor.
 
@@ -571,6 +592,12 @@ class BTSUnionFind:
             if uid in parent
         ]
 
+    def dup_idx_columns(self, query):
+        uids, rows = query
+        parent = self.parent
+        duplicates = np.fromiter((uid in parent for uid in uids.tolist()), dtype=np.bool_, count=len(uids))
+        return rows[duplicates]
+
 
 def get_remote_classes(actor_memory: Optional[int] = None):
     """Get remote versions of classes with Ray decorators applied at runtime.
@@ -990,6 +1017,9 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         uids = samples[HashKeys.uid]
         query_dict = _group_contiguous_uid_ranges(uids, self.union_find_parallel_num)
         query_method = "dup_idx_ranges"
+        if query_dict is None:
+            query_method = "dup_idx_columns"
+            query_dict = _group_uid_columns(uids, self.union_find_parallel_num)
         if query_dict is None:
             query_method = "dup_idx"
             query_dict = {}

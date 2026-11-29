@@ -21,15 +21,21 @@ def file_version(path):
 
 
 @contextmanager
-def atomic_output(path):
+def _temporary_output(path):
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False) as file:
         temporary = Path(file.name)
     try:
         yield temporary
-        os.replace(temporary, path)
     finally:
         temporary.unlink(missing_ok=True)
+
+
+@contextmanager
+def atomic_output(path):
+    with _temporary_output(path) as temporary:
+        yield temporary
+        os.replace(temporary, path)
 
 
 def shard_receipt(path):
@@ -53,11 +59,7 @@ def validate_shard_paths(shards, output):
         raise ValueError("output must be distinct from the scored shards")
 
 
-def write_shard_manifest(shards, output):
-    """Pin the expected order, row counts and SHA-256 of completed score exports."""
-    output = Path(output).resolve()
-    shards = [Path(shard).resolve() for shard in shards]
-    validate_shard_paths(shards, output)
+def _manifest_records(shards, output):
     versions = [file_version(shard) for shard in shards]
     records = []
     for shard in shards:
@@ -68,10 +70,33 @@ def write_shard_manifest(shards, output):
             # A manifest and its shards can live on different Windows drives.
             path = shard.as_posix()
         records.append({"path": path, "rows": rows, "sha256": checksum})
-    with atomic_output(output) as temporary:
-        manifest = {"version": SHARD_MANIFEST_VERSION, "shards": records}
-        temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-        for shard, version in zip(shards, versions, strict=True):
-            if file_version(shard) != version:
-                raise ValueError(f"scored shard changed while writing manifest: {shard}")
+    return records, versions
+
+
+def write_shard_manifest(shards, output, *, discard_unpublished=None):
+    """Publish completed scores and optionally clean up a known unpublished generation."""
+    may_be_published = False
+    try:
+        output = Path(output).resolve()
+        shards = [Path(shard).resolve() for shard in shards]
+        validate_shard_paths(shards, output)
+        records, versions = _manifest_records(shards, output)
+        with _temporary_output(output) as temporary:
+            manifest = {"version": SHARD_MANIFEST_VERSION, "shards": records}
+            temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            for shard, version in zip(shards, versions, strict=True):
+                if file_version(shard) != version:
+                    raise ValueError(f"scored shard changed while writing manifest: {shard}")
+            # An interrupt can land after replacement, and another writer may
+            # already have superseded this manifest. Preserve possible snapshots.
+            may_be_published = True
+            try:
+                os.replace(temporary, output)
+            except OSError:
+                may_be_published = False
+                raise
+    except BaseException:
+        if discard_unpublished is not None and not may_be_published:
+            discard_unpublished()
+        raise
     return len(records)

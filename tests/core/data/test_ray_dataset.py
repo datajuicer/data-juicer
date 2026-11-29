@@ -50,7 +50,7 @@ class RayFilterStatsExportTest(DataJuicerTestCaseBase):
 
         from data_juicer.core.data.ray_dataset import RayDataset
         from data_juicer.ops.filter.benchmark_contamination_filter import BenchmarkContaminationFilter
-        from data_juicer.utils.scored_shard_manifest import shard_receipt
+        from data_juicer.utils import scored_shard_manifest
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -81,12 +81,13 @@ class RayFilterStatsExportTest(DataJuicerTestCaseBase):
                 rows = set()
                 for entry in json.loads(snapshot)["shards"]:
                     path = scores / entry["path"]
-                    self.assertEqual(shard_receipt(path), (entry["rows"], entry["sha256"]))
+                    self.assertEqual(scored_shard_manifest.shard_receipt(path), (entry["rows"], entry["sha256"]))
                     rows.update(pq.read_table(path)["id"].to_pylist())
                 return rows
 
             export("first")
             first = manifest.read_bytes()
+            published = set(scores.iterdir())
             write_parquet = ray.data.Dataset.write_parquet
 
             def fail_after_writing_a_part(data, path):
@@ -99,6 +100,14 @@ class RayFilterStatsExportTest(DataJuicerTestCaseBase):
                     export("failed")
 
             self.assertEqual(manifest.read_bytes(), first)
+            self.assertEqual(set(scores.iterdir()), published)
+
+            with patch.object(scored_shard_manifest, "shard_receipt", side_effect=OSError("Receipt read failed")):
+                with self.assertRaisesRegex(OSError, "Receipt read failed"):
+                    export("invalid")
+
+            self.assertEqual(manifest.read_bytes(), first)
+            self.assertEqual(set(scores.iterdir()), published)
             self.assertEqual([row["id"] for row in export("retry")], ["retry-clean"])
             self.assertEqual(snapshot_rows(first), {"first-match", "first-clean"})
             self.assertEqual(snapshot_rows(manifest.read_bytes()), {"retry-match", "retry-clean"})

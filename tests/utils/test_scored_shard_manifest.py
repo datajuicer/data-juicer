@@ -3,7 +3,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pyarrow as pa
 import pyarrow.parquet as pq
@@ -63,3 +63,37 @@ class ScoredShardManifestTest(unittest.TestCase):
                 scored_shard_manifest.write_shard_manifest([scored], self.output)
         self.assertEqual(self.output.read_bytes(), previous)
         self.assertEqual(list(self.output.parent.iterdir()), [self.output])
+
+    def test_failed_replacement_discards_unpublished_shards(self):
+        first = self.write_scored_shard("first.parquet", 1)
+        second = self.write_scored_shard("second.parquet", 2)
+        scored_shard_manifest.write_shard_manifest([first], self.output)
+        previous = self.output.read_bytes()
+
+        with patch.object(scored_shard_manifest.os, "replace", side_effect=PermissionError("Manifest is locked")):
+            with self.assertRaisesRegex(PermissionError, "Manifest is locked"):
+                scored_shard_manifest.write_shard_manifest([second], self.output, discard_unpublished=second.unlink)
+
+        self.assertTrue(first.is_file())
+        self.assertFalse(second.exists())
+        self.assertEqual(self.output.read_bytes(), previous)
+        self.assertEqual(list(self.output.parent.iterdir()), [self.output])
+
+    def test_interrupt_after_replacement_preserves_published_shards(self):
+        scored = self.write_scored_shard("scores.parquet", 1)
+        replace = scored_shard_manifest.os.replace
+        discard = Mock(side_effect=scored.unlink)
+
+        def replace_then_interrupt(source, destination):
+            replace(source, destination)
+            raise KeyboardInterrupt
+
+        with patch.object(scored_shard_manifest.os, "replace", side_effect=replace_then_interrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                scored_shard_manifest.write_shard_manifest([scored], self.output, discard_unpublished=discard)
+
+        discard.assert_not_called()
+        record = json.loads(self.output.read_bytes())["shards"][0]
+        self.assertEqual(
+            scored_shard_manifest.shard_receipt(self.output.parent / record["path"]), (record["rows"], record["sha256"])
+        )

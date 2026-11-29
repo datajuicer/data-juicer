@@ -51,13 +51,15 @@ def _write_scored_parquet_with_manifest(data, path):
     root = Path(path.removeprefix("local://")).resolve()
     root.mkdir(parents=True, exist_ok=True)
     generation = Path(tempfile.mkdtemp(prefix="scored-", dir=root))
+    discard = partial(shutil.rmtree, generation, ignore_errors=True)
     try:
         # Ray pins writes with the local:// scheme to the driver's node.
         data.write_parquet(f"local://{generation.as_posix()}")
+        shards = sorted(generation.glob("*.parquet"))
     except BaseException:
-        shutil.rmtree(generation, ignore_errors=True)
+        discard()
         raise
-    write_shard_manifest(sorted(generation.glob("*.parquet")), root / "manifest.json")
+    write_shard_manifest(shards, root / "manifest.json", discard_unpublished=discard)
 
 
 def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):

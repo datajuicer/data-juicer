@@ -36,6 +36,8 @@ HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
 
 # Keep in sync with document_minhash_deduplicator._MINHASH_PERMUTATION_BLOCK_BYTES.
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+# Deduplicate across several permutation blocks before processing their hashes.
+_MINHASH_SHINGLE_BLOCK_ROWS = 1 << 17
 
 
 def _unique_shingle_blocks(tokens, tokens_per_block):
@@ -43,7 +45,10 @@ def _unique_shingle_blocks(tokens, tokens_per_block):
     tokens = iter(tokens)
     block = set()
     while batch := set(islice(tokens, tokens_per_block)):
-        block.update(batch)
+        if block:
+            block.update(batch)
+        else:
+            block = batch
         if len(block) >= tokens_per_block:
             yield block
             block = set()
@@ -51,19 +56,27 @@ def _unique_shingle_blocks(tokens, tokens_per_block):
         yield block
 
 
+def _shingle_hash_blocks(tokens, tokens_per_block):
+    for shingles in _unique_shingle_blocks(tokens, _MINHASH_SHINGLE_BLOCK_ROWS):
+        hv = np.fromiter((sha1_hash32(token) for token in shingles), dtype=np.uint64, count=len(shingles))
+        for start in range(0, len(hv), tokens_per_block):
+            yield hv[start : start + tokens_per_block]
+
+
 def _minhash_values_from_tokens(tokens, perm_a, perm_b, num_permutation, block_bytes=_MINHASH_PERMUTATION_BLOCK_BYTES):
     """Fold unique shingles in bounded blocks, retaining uint32 signature semantics."""
     bytes_per_token = num_permutation * np.dtype(np.uint64).itemsize
     tokens_per_block = max(1, block_bytes // bytes_per_token)
-    hash_values = np.full(num_permutation, MAX_HASH, dtype=np.uint32)
-    for shingles in _unique_shingle_blocks(tokens, tokens_per_block):
-        hv = np.fromiter((sha1_hash32(token) for token in shingles), dtype=np.uint64, count=len(shingles))
-        # Coalescing can produce up to two blocks of hashes. Bound the
-        # permutation workspace separately.
-        for start in range(0, len(hv), tokens_per_block):
-            block = hv[start : start + tokens_per_block]
-            phv = ((block[:, None] * perm_a[None, :] + perm_b) % MERSENNE_PRIME).astype(np.uint32)
-            np.minimum(hash_values, phv.min(axis=0), out=hash_values)
+    hash_values = None
+    for block in _shingle_hash_blocks(tokens, tokens_per_block):
+        phv = ((block[:, None] * perm_a[None, :] + perm_b) % MERSENNE_PRIME).astype(np.uint32)
+        block_min = phv.min(axis=0)
+        if hash_values is None:
+            hash_values = block_min
+        else:
+            np.minimum(hash_values, block_min, out=hash_values)
+    if hash_values is None:
+        return np.full(num_permutation, MAX_HASH, dtype=np.uint32)
     return hash_values
 
 
@@ -744,7 +757,8 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         if self.tokenization == "character":
 
             def tokenization_func(text):
-                return (str.encode(text[i : i + self.window_size]) for i in range(len(text) - self.window_size + 1))
+                size = self.window_size
+                return (str.encode(text[i : i + size]) for i in range(len(text) - size + 1))
 
         elif self.tokenization == "punctuation":
 

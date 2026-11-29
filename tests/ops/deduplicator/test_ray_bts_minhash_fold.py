@@ -99,7 +99,8 @@ class MinhashFoldTest(unittest.TestCase):
         tokens = [f"token{i}".encode() for i in range(500)] * 8
         perm_a, perm_b = _make_perms(64)
         expected = _reference_minhash_values(tokens, perm_a, perm_b)
-        actual = _minhash_values_from_tokens(iter(tokens), perm_a, perm_b, 64, block_bytes=31 * 64 * 8)
+        with patch.object(minhash_module, "_MINHASH_SHINGLE_BLOCK_ROWS", 31):
+            actual = _minhash_values_from_tokens(iter(tokens), perm_a, perm_b, 64, block_bytes=31 * 64 * 8)
         np.testing.assert_array_equal(actual, expected)
 
     def test_cpu_tokenization_keeps_existing_window_boundaries(self):

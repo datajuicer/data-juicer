@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 from functools import partial
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import pyarrow
@@ -18,6 +21,7 @@ from data_juicer.ops.base_op import DEFAULT_BATCH_SIZE, TAGGING_OPS
 from data_juicer.ops.grouper.key_value_grouper import KeyValueGrouper
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.file_utils import is_remote_path
+from data_juicer.utils.scored_shard_manifest import write_shard_manifest
 from data_juicer.utils.webdataset_utils import _custom_default_decoder
 
 
@@ -40,8 +44,20 @@ def get_abs_path(path, dataset_dir):
     full_path = os.path.abspath(path)
     if os.path.exists(full_path):
         return full_path
-    else:
-        return path
+    return path
+
+
+def _write_scored_parquet_with_manifest(data, path):
+    root = Path(path.removeprefix("local://")).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    generation = Path(tempfile.mkdtemp(prefix="scored-", dir=root))
+    try:
+        # Ray pins writes with the local:// scheme to the driver's node.
+        data.write_parquet(f"local://{generation.as_posix()}")
+    except BaseException:
+        shutil.rmtree(generation, ignore_errors=True)
+        raise
+    write_shard_manifest(sorted(generation.glob("*.parquet")), root / "manifest.json")
 
 
 def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):
@@ -320,6 +336,11 @@ class RayDataset(DJDataset):
                     if tracer and should_trace_op(tracer, op._name) and original_process:
                         op.process = original_process
             elif isinstance(op, Filter):
+                stats_path = os.fspath(op.stats_export_path) if op.stats_export_path is not None else None
+                if op.stats_export_manifest:
+                    local_path = stats_path.removeprefix("local://")
+                    if "://" in local_path or not local_path.rstrip("/\\").lower().endswith(".parquet"):
+                        raise ValueError("stats_export_manifest requires a local .parquet stats_export_path")
                 scored_data = self.data
                 # Use cached_columns instead of self.data.columns() to avoid breaking pipeline
                 add_stats_column = Fields.stats not in cached_columns
@@ -366,11 +387,12 @@ class RayDataset(DJDataset):
                         compute=compute,
                         runtime_env=op.runtime_env,
                     )
-                if use_instance_for_ray_tasks or (op.stats_export_path is not None and op.stats_export_reuse_scored):
+                if use_instance_for_ray_tasks or (stats_path is not None and op.stats_export_reuse_scored):
                     scored_data = scored_data.materialize()
-                if op.stats_export_path is not None:
-                    stats_path = os.fspath(op.stats_export_path)
-                    if os.path.splitext(stats_path.rstrip("/\\"))[1].lower() == ".parquet":
+                if stats_path is not None:
+                    if op.stats_export_manifest:
+                        _write_scored_parquet_with_manifest(scored_data, stats_path)
+                    elif os.path.splitext(stats_path.rstrip("/\\"))[1].lower() == ".parquet":
                         scored_data.write_parquet(stats_path)
                     else:
                         scored_data.write_json(stats_path, force_ascii=False)

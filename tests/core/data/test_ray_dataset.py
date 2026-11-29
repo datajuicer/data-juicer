@@ -44,6 +44,66 @@ class RayKeyValueGrouperTest(DataJuicerTestCaseBase):
 
 class RayFilterStatsExportTest(DataJuicerTestCaseBase):
     @TEST_TAG("ray")
+    def test_manifest_publishes_completed_generations_and_preserves_previous_snapshot(self):
+        import pyarrow.parquet as pq
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+        from data_juicer.ops.filter.benchmark_contamination_filter import BenchmarkContaminationFilter
+        from data_juicer.utils.scored_shard_manifest import shard_receipt
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "benchmark.txt"
+            match = "overlapping language target"
+            reference.write_text(match + "\n", encoding="utf-8")
+            scores = root / "scores.parquet"
+            manifest = scores / "manifest.json"
+
+            def export(revision):
+                rows = [
+                    {"id": revision + "-match", "text": match},
+                    {"id": revision + "-clean", "text": "ordinary green leaves"},
+                ]
+                dataset = RayDataset(ray.data.from_items(rows), auto_op_parallelism=False)
+                op = BenchmarkContaminationFilter(
+                    benchmark_path=str(reference),
+                    ngram_size=5,
+                    threshold=0.3,
+                    num_proc=1,
+                    stats_export_path=str(scores),
+                    stats_export_manifest=True,
+                    stats_export_reuse_scored=True,
+                )
+                return dataset.process(op).data.take_all()
+
+            def snapshot_rows(snapshot):
+                rows = set()
+                for entry in json.loads(snapshot)["shards"]:
+                    path = scores / entry["path"]
+                    self.assertEqual(shard_receipt(path), (entry["rows"], entry["sha256"]))
+                    rows.update(pq.read_table(path)["id"].to_pylist())
+                return rows
+
+            export("first")
+            first = manifest.read_bytes()
+            write_parquet = ray.data.Dataset.write_parquet
+
+            def fail_after_writing_a_part(data, path):
+                write_parquet(data.limit(1), path)
+                self.assertEqual(sum(1 for shard in Path(path.removeprefix("local://")).glob("*.parquet")), 1)
+                raise OSError("Export stopped")
+
+            with patch.object(ray.data.Dataset, "write_parquet", new=fail_after_writing_a_part):
+                with self.assertRaisesRegex(OSError, "Export stopped"):
+                    export("failed")
+
+            self.assertEqual(manifest.read_bytes(), first)
+            self.assertEqual([row["id"] for row in export("retry")], ["retry-clean"])
+            self.assertEqual(snapshot_rows(first), {"first-match", "first-clean"})
+            self.assertEqual(snapshot_rows(manifest.read_bytes()), {"retry-match", "retry-clean"})
+
+    @TEST_TAG("ray")
     def test_parquet_score_shards_include_rows_before_filtering(self):
         import pyarrow.parquet as pq
         import ray

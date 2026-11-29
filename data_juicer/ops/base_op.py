@@ -818,12 +818,13 @@ class Mapper(OP):
 
 class Filter(OP):
     _supported_exec_modes = ("default", "ray", "ray_partitioned")
-    _NON_FINGERPRINT_ATTRS = OP._NON_FINGERPRINT_ATTRS | {"stats_export_reuse_scored"}
+    _NON_FINGERPRINT_ATTRS = OP._NON_FINGERPRINT_ATTRS | {"stats_export_reuse_scored", "stats_export_manifest"}
 
     _BASE_PARAMS = {
         **OP._BASE_PARAMS,
         "stats_export_path": (None, None),
         "stats_export_reuse_scored": (bool, None),
+        "stats_export_manifest": (bool, None),
         "min_closed_interval": (bool, True),
         "max_closed_interval": (bool, True),
         "reversed_range": (bool, False),
@@ -853,6 +854,10 @@ class Filter(OP):
             False. The complete scored data can spill to disk if it exceeds
             available Ray object store memory.
 
+        :param stats_export_manifest: with the ray executor, publish a completed
+            stats export to manifest.json under a local .parquet stats_export_path. Each
+            successful write has its own shard directory. Defaults to False.
+
         :param min_closed_interval: whether the min_val of the specified filter range is a closed interval. It's True
             by default.
         :param max_closed_interval: whether the max_val of the specified filter range is a closed interval. It's True
@@ -863,8 +868,11 @@ class Filter(OP):
         super(Filter, self).__init__(*args, **kwargs)
         self.stats_export_path = kwargs.get("stats_export_path", None)
         self.stats_export_reuse_scored = kwargs.get("stats_export_reuse_scored", False)
+        self.stats_export_manifest = kwargs.get("stats_export_manifest", False)
         if self.stats_export_reuse_scored and self.stats_export_path is None:
             raise ValueError("stats_export_reuse_scored requires stats_export_path")
+        if self.stats_export_manifest and self.stats_export_path is None:
+            raise ValueError("stats_export_manifest requires stats_export_path")
 
         # filter strategy related
         self.min_closed_interval = kwargs.get("min_closed_interval", True)
@@ -952,6 +960,8 @@ class Filter(OP):
         raise NotImplementedError
 
     def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
+        if self.stats_export_manifest:
+            raise ValueError("stats_export_manifest requires the ray executor")
         dataset = super(Filter, self).run(dataset)
         new_dataset = dataset.map(
             self.compute_stats,

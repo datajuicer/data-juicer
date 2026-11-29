@@ -2,8 +2,12 @@ import gzip
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.filter.benchmark_contamination_filter import (
@@ -126,6 +130,31 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             {"text": UNRELATED_EN},
         ]
         self.assertEqual(self._run_filter(ds_list, op), [{"text": UNRELATED_EN}])
+
+    def test_reference_reuses_normalized_text_within_cache_limits(self):
+        records = ["  ＣＡＴ  ", "cat", "elephant", "ＥＬＥＰＨＡＮＴ", "cactus"]
+        with open(self.bench_path, "w", encoding="utf-8") as stream:
+            for text in records:
+                stream.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+        operator_name = BenchmarkContaminationFilter.__module__
+        ngram_hashes = BenchmarkContaminationFilter._ngram_hashes
+        expected = BenchmarkContaminationFilter(benchmark_path=self.bench_path, ngram_size=3)
+        limits = [("INDEX_SEEN_TEXTS", 1), ("INDEX_SEEN_TEXT_BYTES", sys.getsizeof("cat"))]
+        for setting, limit in limits:
+            with (
+                self.subTest(setting=setting),
+                patch(f"{operator_name}.{setting}", limit),
+                patch.object(
+                    BenchmarkContaminationFilter, "_ngram_hashes", autospec=True, side_effect=ngram_hashes
+                ) as hashes,
+            ):
+                op = BenchmarkContaminationFilter(
+                    benchmark_path=self.bench_path, ngram_size=3, deduplicate_reference_texts=True
+                )
+                self.assertEqual(
+                    [call.args[1] for call in hashes.call_args_list], ["cat", "elephant", "elephant", "cactus"]
+                )
+                np.testing.assert_array_equal(op._index, expected._index)
 
     def test_benchmark_text_key(self):
         bench_path = os.path.join(self.tmp_dir, "bench_qa.jsonl")

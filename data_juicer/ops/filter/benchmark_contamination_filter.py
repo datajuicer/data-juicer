@@ -4,6 +4,7 @@ import json
 import logging
 import os
 import re
+import sys
 import unicodedata
 
 import numpy as np
@@ -15,6 +16,9 @@ from ..base_op import OPERATORS, Filter
 logger = logging.getLogger(__name__)
 
 OP_NAME = "benchmark_contamination_filter"
+# Bound exact-text reuse when several suites share reference records.
+INDEX_SEEN_TEXTS = 65536
+INDEX_SEEN_TEXT_BYTES = 32 * 1024 * 1024
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -50,6 +54,7 @@ class BenchmarkContaminationFilter(Filter):
         contamination_ratio_key: str = StatsKeys.contamination_ratio,
         contamination_ngram_count_key: str = StatsKeys.contamination_ngram_count,
         *args,
+        deduplicate_reference_texts: bool = False,
         **kwargs,
     ):
         """
@@ -99,6 +104,10 @@ class BenchmarkContaminationFilter(Filter):
             sample contaminated against its benchmark.
         :param contamination_ngram_count_key: the stats field that
             stores the number of matching n-grams.
+        :param deduplicate_reference_texts: skip repeated normalized reference
+            texts before generating n-grams. Enable for references with substantial
+            repetition. Uses a bounded set during index construction and preserves
+            the resulting index and scores. Defaults to False.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -117,6 +126,7 @@ class BenchmarkContaminationFilter(Filter):
         self.lowercase = lowercase
         self.normalize_whitespace = normalize_whitespace
         self.threshold = threshold
+        self.deduplicate_reference_texts = deduplicate_reference_texts
         self.contamination_ratio_key = contamination_ratio_key
         self.contamination_ngram_count_key = contamination_ngram_count_key
 
@@ -139,14 +149,17 @@ class BenchmarkContaminationFilter(Filter):
         if not os.path.exists(benchmark_path):
             raise ValueError(f"benchmark file {benchmark_path!r} does not exist")
 
-        hashes = []
-        for raw_text in self._iter_benchmark_texts(benchmark_path):
-            text = self._normalize(raw_text)
-            hashes.append(self._ngram_hashes(text))
+        texts = self._iter_benchmark_texts(benchmark_path)
+        if self.deduplicate_reference_texts:
+            hashes = [self._ngram_hashes(text) for text in self._distinct_normalized_texts(texts)]
+        else:
+            hashes = [self._ngram_hashes(self._normalize(text)) for text in texts]
 
         if not hashes:
             logger.warning(
-                "benchmark file %r contains no usable text, %s " "will keep every sample.", benchmark_path, OP_NAME
+                "benchmark file %r contains no usable text, %s " "will keep every sample.",
+                benchmark_path,
+                OP_NAME,
             )
             return empty
 
@@ -169,8 +182,28 @@ class BenchmarkContaminationFilter(Filter):
         keep[0] = True
         np.not_equal(merged[1:], merged[:-1], out=keep[1:])
         index = merged[keep]
-        logger.info("%s indexed %d distinct %d-grams from %r", OP_NAME, index.size, self.ngram_size, benchmark_path)
+        logger.info(
+            "%s indexed %d distinct %d-grams from %r",
+            OP_NAME,
+            index.size,
+            self.ngram_size,
+            benchmark_path,
+        )
         return index
+
+    def _distinct_normalized_texts(self, texts):
+        seen_texts = set()
+        remaining_text_bytes = INDEX_SEEN_TEXT_BYTES
+        for text in texts:
+            normalized = self._normalize(text)
+            if normalized in seen_texts:
+                continue
+            if len(seen_texts) < INDEX_SEEN_TEXTS:
+                text_bytes = sys.getsizeof(normalized)
+                if text_bytes <= remaining_text_bytes:
+                    seen_texts.add(normalized)
+                    remaining_text_bytes -= text_bytes
+            yield normalized
 
     def _iter_benchmark_texts(self, path):
         """Yield the raw text of every benchmark record."""

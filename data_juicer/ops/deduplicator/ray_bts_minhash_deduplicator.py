@@ -65,9 +65,8 @@ def _shingle_hash_groups(tokens):
     for shingles in _unique_shingle_blocks(tokens, _MINHASH_SHINGLE_BLOCK_ROWS):
         hashes = np.fromiter((sha1_hash32(token) for token in shingles), dtype=np.uint64, count=len(shingles))
         if previous is not None:
-            # Single-group documents never allocate a table. The sentinel
-            # is outside the range of SHA-1's 32-bit digests.
-            recent = np.full(_MINHASH_DIGEST_CACHE_SIZE, 1 << 32, dtype=np.uint64)
+            # Allocate the table on the second group.
+            recent = np.zeros(_MINHASH_DIGEST_CACHE_SIZE, dtype=np.uint32)
             recent[previous & mask] = previous
             previous = None
         if recent is None:
@@ -76,7 +75,8 @@ def _shingle_hash_groups(tokens):
             slots = hashes & mask
             # An index collision can evict a digest, but only an exact match
             # can suppress another permutation of that digest.
-            unseen = recent[slots] != hashes
+            # Zero marks an empty slot. A zero digest always gets processed.
+            unseen = (recent[slots] != hashes) | (hashes == 0)
             recent[slots] = hashes
             hashes = hashes[unseen]
         yield hashes

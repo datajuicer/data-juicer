@@ -5,13 +5,17 @@ import logging
 import os
 import re
 import unicodedata
+from copy import copy
+from functools import partial
 
 import numpy as np
 import pyarrow as pa
 
 from data_juicer.utils.constant import Fields, StatsKeys
+from data_juicer.utils.fingerprint_utils import generate_fingerprint
+from data_juicer.utils.ray_utils import is_ray_mode
 
-from ..base_op import OPERATORS, Filter
+from ..base_op import OPERATORS, Filter, convert_arrow_to_python
 
 logger = logging.getLogger(__name__)
 
@@ -113,16 +117,18 @@ class BenchmarkContaminationFilter(Filter):
             normalization settings. A row is dropped if any suite exceeds
             threshold. The aggregate stats are the maximum ratio and hit
             count across suites. Multi-suite scoring defaults to batched
-            execution when row-level error skipping is disabled. An explicit
-            batch_mode setting overrides this default.
+            execution when row-level error skipping is disabled. The standalone
+            scorer can also batch valid rows and retry a failed batch one row
+            at a time when skip_op_error is enabled. An explicit batch_mode
+            setting overrides these defaults.
         :param contamination_breakdown_key: stats field for per-suite scores
             and fingerprints of the scoring configuration and normalized
             input text in multi-suite mode.
         :param args: extra args
         :param kwargs: extra args
         """
-        # Keep row-level error skipping when requested. Explicit batch mode still
-        # follows the framework's batch-level fault tolerance.
+        # The standalone stats map can batch separately from the scalar
+        # row-tolerant filter and tracer.
         if benchmark_suites is not None and kwargs.get("batch_mode") is None and not kwargs.get("skip_op_error"):
             kwargs["batch_mode"] = True
         super().__init__(*args, **kwargs)
@@ -498,6 +504,54 @@ class BenchmarkContaminationFilter(Filter):
 
     def _creates_stats_column(self):
         return self._suite_blocks is not None and self.is_batched_op()
+
+    def _map_stats(self, dataset):
+        if (
+            self._suite_blocks is None
+            or self.batch_mode is not None
+            or not self.skip_op_error
+            or self.turbo
+            or self.text_key == Fields.stats
+            or is_ray_mode()
+            or type(self) is not BenchmarkContaminationFilter
+            or getattr(self.compute_stats, "__wrapped__", None) != self.compute_stats_single
+        ):
+            return super()._map_stats(dataset)
+
+        scorer = self._score_suite_batch_with_row_fallback
+        options = {
+            "num_proc": self.runtime_np(),
+            "with_rank": self.use_cuda(),
+            "batched": True,
+            "batch_size": self.batch_size,
+            "desc": self._name + "_compute_stats",
+        }
+        # The bound scorer provides the operator fingerprint. The partial
+        # leaves the stats map's batch size explicit in NestedDataset.
+        fingerprint = generate_fingerprint(dataset, scorer, **options)
+        return dataset.map(partial(scorer), new_fingerprint=fingerprint, **options)
+
+    @convert_arrow_to_python
+    def _score_suite_batch_with_row_fallback(self, samples, context=False):
+        input_keys = tuple(samples)
+        try:
+            # Scoring changes top-level stats fields. Copy them so a failed
+            # batch can be retried against the original per-row stats.
+            columns = {Fields.stats: [copy(stats) for stats in samples[Fields.stats]]}
+            if self.text_key in input_keys:
+                columns[self.text_key] = samples[self.text_key]
+            scored = self.compute_stats_batched(columns, context=context)
+            return {Fields.stats: scored[Fields.stats]}
+        except Exception:
+            columns = {key: samples[key] for key in input_keys}
+            kept = {key: [] for key in columns}
+            for offset in range(len(columns[Fields.stats])):
+                row = {key: [values[offset]] for key, values in columns.items()}
+                scored = self.compute_stats(row, context=context)
+                if scored[Fields.stats]:
+                    for key, values in kept.items():
+                        values.append(scored[key][0])
+            return kept
 
     def compute_stats_batched(self, samples, context=False):
         if self._suite_blocks is None:

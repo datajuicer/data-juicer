@@ -375,6 +375,39 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
                 contamination_breakdown_key="contamination_ratio",
             )
 
+    def test_tolerant_suite_batches_preserve_scalar_error_handling(self):
+        records = [
+            {
+                "id": i,
+                "text": text,
+                "payload": f"record-{i}",
+                Fields.stats: None if i in {0, 1, 2, 4} else {"existing": i},
+            }
+            for i, text in enumerate(
+                [BENCH_EN, BENCH_ZH, UNRELATED_EN, "x", BENCH_EN, BENCH_EN, UNRELATED_EN, BENCH_ZH]
+            )
+        ]
+        options = {
+            "benchmark_suites": {"a": self.bench_path, "b": self.bench_path},
+            "threshold": 0.5,
+            "skip_op_error": True,
+            "auto_op_parallelism": False,
+            "num_proc": None,
+            "batch_size": 3,
+        }
+        scalar = BenchmarkContaminationFilter(**options, batch_mode=False)
+        expected_scores = scalar.run(Dataset.from_list(records), reduce=False).to_list()
+        expected_retained = scalar.run(Dataset.from_list(records)).to_list()
+        self.assertEqual([row["id"] for row in expected_scores], [3, 5, 6, 7])
+        self.assertEqual([row["id"] for row in expected_retained], [3, 6])
+
+        batched = BenchmarkContaminationFilter(**options)
+        with patch.object(batched, "compute_stats_batched", wraps=batched.compute_stats_batched) as score_batch:
+            scores = batched.run(Dataset.from_list(records), reduce=False).to_list()
+            self.assertEqual(score_batch.call_count, 3)
+        self.assertEqual(scores, expected_scores)
+        self.assertEqual(batched.run(Dataset.from_list(records)).to_list(), expected_retained)
+
     def test_suite_stats_refresh_after_text_rewrite(self):
         op = BenchmarkContaminationFilter(
             benchmark_suites={"math": self.bench_path},

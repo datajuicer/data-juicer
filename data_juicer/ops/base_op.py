@@ -951,15 +951,18 @@ class Filter(OP):
         """
         raise NotImplementedError
 
-    def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
-        dataset = super(Filter, self).run(dataset)
-        new_dataset = dataset.map(
+    def _map_stats(self, dataset):
+        return dataset.map(
             self.compute_stats,
             num_proc=self.runtime_np(),
             with_rank=self.use_cuda(),
             batch_size=self.batch_size,
             desc=self._name + "_compute_stats",
         )
+
+    def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
+        dataset = super(Filter, self).run(dataset)
+        new_dataset = self._map_stats(dataset)
         if exporter and self.stats_export_path is not None:
             exporter.export_compute_stats(new_dataset, self.stats_export_path)
         if reduce:

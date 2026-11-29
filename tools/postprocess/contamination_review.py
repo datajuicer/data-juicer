@@ -33,7 +33,21 @@ class Candidate(NamedTuple):
         return ratio, self.count, -self.shard, -self.row_group, -self.row
 
 
-def _shortlist_batch(rejected, scores, counts, budget, identities=None):
+def _shortlist_batch(rejected, scores, counts, budget, identities=None, *, cutoff=None):
+    if cutoff is not None:
+        worst_score, worst_count = cutoff
+        values = scores.to_numpy()
+        tied = values == worst_score
+        if worst_score == -math.inf:
+            tied |= np.isnan(values)
+        # Existing candidates arrived in earlier batches. At equal score and
+        # count their shard and row positions win the tie.
+        keep = np.flatnonzero((values > worst_score) | (tied & (counts.to_numpy() > worst_count)))
+        if len(keep) == 0:
+            return rejected.slice(0, 0), scores.slice(0, 0), counts.slice(0, 0)
+        if len(keep) != len(rejected):
+            rejected, scores, counts = (pc.take(column, keep) for column in (rejected, scores, counts))
+
     order = [("score", "descending"), ("count", "descending"), ("row", "ascending")]
     if identities is not None:
         encoded = pc.dictionary_encode(pc.take(identities, rejected))
@@ -100,6 +114,7 @@ def _scan_scores(
     suite_reservations,
     suite_breakdown_key,
     unique_id_key,
+    cutoffs,
 ):
     stats_index = schema.get_field_index(Fields.stats)
     if stats_index < 0 or not pa.types.is_struct(schema[stats_index].type):
@@ -177,7 +192,7 @@ def _scan_scores(
                         else pa.repeat(0, len(rejected))
                     )
                     rows, scores, shortlist_counts = _shortlist_batch(
-                        rejected, pc.take(ratios, rejected), global_counts, budget, identities
+                        rejected, pc.take(ratios, rejected), global_counts, budget, identities, cutoff=cutoffs.get(None)
                     )
                     row_ids = pc.take(identities, rows).to_pylist() if identities is not None else [None] * len(rows)
                     for row, ratio, count, identity in zip(
@@ -200,6 +215,7 @@ def _scan_scores(
                             pc.take(suite_counts, eligible),
                             seats,
                             identities,
+                            cutoff=cutoffs.get(name),
                         )
                         overall_ratios = pc.take(ratios, rows).to_pylist()
                         overall_counts = (
@@ -238,12 +254,12 @@ class _UniqueShortlist:
         identity = item.identity
         if identity in self.entries:
             if priority <= self.entries[identity][0]:
-                return
+                return False
         elif len(self.entries) == self.budget:
             while self.heap[0][0] != self.entries.get(self.heap[0][1], (None,))[0]:
                 heapq.heappop(self.heap)
             if priority <= self.heap[0][0]:
-                return
+                return False
             _, evicted = heapq.heappop(self.heap)
             del self.entries[evicted]
 
@@ -253,12 +269,17 @@ class _UniqueShortlist:
         if len(self.heap) > 2 * self.budget:
             self.heap = [(rank, key) for key, (rank, _) in self.entries.items()]
             heapq.heapify(self.heap)
+        return True
 
 
-def _select_unique_candidates(ranked, budget, suite_reservations):
+def _select_unique_candidates(ranked, budget, suite_reservations, cutoffs):
     shortlists = {name: _UniqueShortlist(seats) for name, seats in {None: budget, **suite_reservations}.items()}
     for name, priority, item in ranked:
-        shortlists[name].add(priority, item)
+        shortlist = shortlists[name]
+        if shortlist.add(priority, item) and len(shortlist.entries) == shortlist.budget:
+            # A replaced priority may still be at the root. It can only make
+            # this bound lower than the true worst live priority.
+            cutoffs[name] = shortlist.heap[0][0][:2]
     selected = {}
     for name in suite_reservations:
         for _, item in shortlists[name].entries.values():
@@ -272,7 +293,7 @@ def _select_unique_candidates(ranked, budget, suite_reservations):
     return sorted(selected.values(), key=Candidate.priority, reverse=True)
 
 
-def _select_candidates(ranked, budget, suite_reservations):
+def _select_candidates(ranked, budget, suite_reservations, cutoffs):
     capacities = {None: budget, **suite_reservations}
     heaps = {name: [] for name in capacities}
     for name, priority, item in ranked:
@@ -281,6 +302,10 @@ def _select_candidates(ranked, budget, suite_reservations):
             heapq.heappush(heap, (priority, item))
         elif priority > heap[0][0]:
             heapq.heapreplace(heap, (priority, item))
+        else:
+            continue
+        if len(heap) == capacities[name]:
+            cutoffs[name] = heap[0][0][:2]
 
     globally_ranked = sorted(heaps[None], reverse=True)
     if not suite_reservations:
@@ -450,6 +475,7 @@ def build_review_queue(
             metadata.pop(b"huggingface", None)
             metadata.pop(b"pandas", None)
             queue_schema = pa.schema(fields, metadata=metadata or None)
+    cutoffs = {}
     rejected = _scan_scores(
         shards,
         shard_schemas,
@@ -463,9 +489,10 @@ def build_review_queue(
         suite_reservations,
         suite_breakdown_key,
         unique_id_key,
+        cutoffs,
     )
     select = _select_unique_candidates if unique_id_key is not None else _select_candidates
-    candidates = select(rejected, budget, suite_reservations)
+    candidates = select(rejected, budget, suite_reservations, cutoffs)
     project_payload = queue_schema is not schema
     queue = _load_candidates(
         shards, queue_schema, candidates, batch_size, union_payload_columns or project_payload, project_payload

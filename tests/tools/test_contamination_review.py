@@ -166,6 +166,77 @@ class ContaminationReviewTest(unittest.TestCase):
         self.review.build_review_queue([shard_a, shard_b], self.output, budget=3, threshold=0.3, batch_size=6)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [6, 2, 3])
 
+    def test_filled_cutoff_prunes_later_ties_and_keeps_unsigned_count_improvements(self):
+        high = 2**63
+        stats = pa.struct(
+            [
+                (StatsKeys.contamination_ratio, pa.float32()),
+                (StatsKeys.contamination_ngram_count, pa.uint64()),
+            ]
+        )
+        schema = pa.schema([("id", pa.string()), ("payload", pa.string()), (Fields.stats, stats)])
+
+        def write(name, rows):
+            path = self.root / name
+            table = pa.Table.from_pylist(
+                [
+                    {
+                        "id": identity,
+                        "payload": payload,
+                        Fields.stats: {
+                            StatsKeys.contamination_ratio: ratio,
+                            StatsKeys.contamination_ngram_count: count,
+                        },
+                    }
+                    for identity, payload, ratio, count in rows
+                ],
+                schema=schema,
+            )
+            pq.write_table(table, path)
+            return path
+
+        before = write("before.parquet", [("top", "old", 1.0, high + 20), ("early", "tie", 0.9, high + 1)])
+        after = write(
+            "after.parquet",
+            [
+                ("tied", "later-tie", 0.9, high + 1),
+                ("winner", "higher-count", 0.9, high + 2),
+                ("top", "new", 1.0, high + 21),
+            ],
+        )
+        original = self.review._shortlist_batch
+        pruned = []
+
+        def track_cutoff(rejected, scores, counts, budget, identities=None, *, cutoff=None):
+            rows, ranks, hits = original(rejected, scores, counts, budget, identities, cutoff=cutoff)
+            if cutoff is not None:
+                pruned.append((len(rejected), rows.to_pylist()))
+            return rows, ranks, hits
+
+        for unique_id_key, expected in ((None, ["new", "old"]), ("id", ["new", "higher-count"])):
+            with (
+                self.subTest(unique_id_key=unique_id_key),
+                patch.object(self.review, "_shortlist_batch", new=track_cutoff),
+            ):
+                self.review.build_review_queue(
+                    [before, after], self.output, budget=2, threshold=0.3, unique_id_key=unique_id_key
+                )
+                self.assertEqual(pq.read_table(self.output)["payload"].to_pylist(), expected)
+        self.assertEqual([num_rows for num_rows, _ in pruned], [3, 3])
+        self.assertTrue(all(set(rows) == {1, 2} for _, rows in pruned))
+
+    def test_cutoff_preserves_nan_ties_at_negative_infinity(self):
+        rows, scores, counts = self.review._shortlist_batch(
+            pa.array([0, 1, 2, 3]),
+            pa.array([math.nan, -math.inf, math.nan, 0.9]),
+            pa.array([3, 3, 4, 0], type=pa.uint64()),
+            budget=4,
+            cutoff=(-math.inf, 3),
+        )
+        self.assertEqual(rows.to_pylist(), [2, 3])
+        self.assertTrue(math.isnan(scores[0].as_py()))
+        self.assertEqual(counts.to_pylist(), [4, 0])
+
     def test_rejects_duplicate_inputs_and_output_alias(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])
         with self.assertRaisesRegex(ValueError, "exactly once"):

@@ -400,20 +400,25 @@ class Exporter:
         self._export_impl(dataset, self.export_path, self.suffix, self.export_stats)
 
     def export_compute_stats(self, dataset, export_path):
-        """Export filter statistics, atomically publishing local single-file output."""
+        """Use the stats destination's format when supported.
+
+        Local single-file output is published atomically.
+        """
         path = os.fspath(export_path)
+        requested = os.path.splitext(path)[1].lower().lstrip(".")
+        suffix = requested if requested in self._router() else self.suffix
         options = {"export_stats": False, "keep_stats_in_res_ds": True}
         # urlparse also interprets a Windows drive letter as a URI scheme.
         has_uri = bool(urlparse(path).scheme and not os.path.splitdrive(path)[0])
         if has_uri or self.storage_options is not None or not self.export_ds or self.export_shard_size > 0:
-            self._export_impl(dataset, export_path, self.suffix, **options)
+            self._export_impl(dataset, export_path, suffix, **options)
             return
 
         destination = Path(path).resolve()
         destination.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(prefix=".dj-stats-", dir=destination.parent) as directory:
             staged = Path(directory) / destination.name
-            self._export_impl(dataset, str(staged), self.suffix, **options)
+            self._export_impl(dataset, str(staged), suffix, **options)
             # On replacement, keep the existing file's access mode.
             try:
                 shutil.copymode(destination, staged)

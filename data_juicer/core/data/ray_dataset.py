@@ -368,7 +368,11 @@ class RayDataset(DJDataset):
                     if use_instance_for_ray_tasks:
                         self.data = self.data.materialize()
                 if op.stats_export_path is not None:
-                    self.data.write_json(op.stats_export_path, force_ascii=False)
+                    stats_path = os.fspath(op.stats_export_path)
+                    if os.path.splitext(stats_path.rstrip("/\\"))[1].lower() == ".parquet":
+                        self.data.write_parquet(stats_path)
+                    else:
+                        self.data.write_json(stats_path, force_ascii=False)
                 if not stats_only:
                     # Wrap process method with tracer for sample-level collection
                     original_process = None

@@ -1,6 +1,8 @@
 import json
 import unittest
 import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
@@ -38,6 +40,40 @@ class RayKeyValueGrouperTest(DataJuicerTestCaseBase):
 
         self.assertEqual(len(actual), 3)
         self.assertEqual(normalize(actual), normalize(expected))
+
+
+class RayFilterStatsExportTest(DataJuicerTestCaseBase):
+    @TEST_TAG("ray")
+    def test_parquet_score_shards_include_rows_before_filtering(self):
+        import pyarrow.parquet as pq
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+        from data_juicer.ops.filter.benchmark_contamination_filter import BenchmarkContaminationFilter
+        from data_juicer.utils.constant import Fields, StatsKeys
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            benchmark = root / "benchmark.txt"
+            benchmark.write_text("overlapping language target\n", encoding="utf-8")
+            scores = root / "scores.PARQUET"
+            dataset = RayDataset(
+                ray.data.from_items(
+                    [{"id": "match", "text": "overlapping language target"}, {"id": "clean", "text": "green leaves"}]
+                ),
+                auto_op_parallelism=False,
+            )
+            op = BenchmarkContaminationFilter(
+                benchmark_path=str(benchmark),
+                ngram_size=5,
+                threshold=0.3,
+                num_proc=1,
+                stats_export_path=str(scores),
+            )
+            self.assertEqual([row["id"] for row in dataset.process(op).data.take_all()], ["clean"])
+            rows = pq.read_table(scores).to_pylist()
+            by_id = {row["id"]: row[Fields.stats][StatsKeys.contamination_ratio] for row in rows}
+            self.assertEqual(by_id, {"match": 1.0, "clean": 0.0})
 
 
 class RayDatasetFuncsTest(DataJuicerTestCaseBase):

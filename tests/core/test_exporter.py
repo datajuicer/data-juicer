@@ -481,6 +481,28 @@ class CoreExporterFileTest(DataJuicerTestCaseBase):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
         super().tearDown()
 
+    def test_filter_stats_use_their_own_format(self):
+        root = Path(self.tmp_dir)
+        retained = root / "retained.jsonl"
+        exporter = self.Exporter(export_path=str(retained), export_stats=False)
+        parquet = root / "scored.PARQUET"
+        exporter.export_compute_stats(self.dataset, parquet)
+        table = pq.read_table(parquet)
+        self.assertEqual(table[self.Fields.stats].to_pylist(), [{"score": 1}, {"score": 2}, {"score": 3}])
+
+        exporter.export(self.dataset)
+        records = [json.loads(line) for line in retained.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(records, [{"text": "text 1"}, {"text": "text 2"}, {"text": "text 3"}])
+
+        parquet_exporter = self.Exporter(export_path=str(root / "retained.parquet"), export_stats=False)
+        stats_json = root / "scores.jsonl"
+        parquet_exporter.export_compute_stats(self.dataset, stats_json)
+        rows = [json.loads(line) for line in stats_json.read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([row[self.Fields.stats]["score"] for row in rows], [1, 2, 3])
+        default = root / "extensionless"
+        parquet_exporter.export_compute_stats(self.dataset, default)
+        self.assertTrue(pq.read_table(default).equals(table))
+
     def test_filter_stats_publish_only_after_successful_parquet_write(self):
         root = Path(self.tmp_dir) / "nested"
         scores = root / "scores.parquet"

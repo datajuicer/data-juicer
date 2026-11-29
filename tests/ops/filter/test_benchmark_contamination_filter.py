@@ -1,4 +1,5 @@
 import gzip
+import hashlib
 import json
 import os
 import shutil
@@ -130,6 +131,28 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             {"text": UNRELATED_EN},
         ]
         self.assertEqual(self._run_filter(ds_list, op), [{"text": UNRELATED_EN}])
+
+    def test_ngram_hashes_match_existing_index_format(self):
+        text = "  Ａ中\t🔬 Cafe\u0301\r\n\u3000x  " * 4
+        module = BenchmarkContaminationFilter.__module__
+        for tokenization, separator in [("char", ""), ("word", " ")]:
+            for size in (1, 2, 13):
+                with self.subTest(tokenization=tokenization, size=size):
+                    op = BenchmarkContaminationFilter(tokenization=tokenization, ngram_size=size)
+                    normalized = op._normalize(text)
+                    tokens = list(normalized) if tokenization == "char" else normalized.split()
+                    grams = (separator.join(tokens[i : i + size]) for i in range(len(tokens) - size + 1))
+                    expected = np.fromiter(
+                        (
+                            int.from_bytes(hashlib.blake2b(gram.encode("utf-8"), digest_size=8).digest(), "big")
+                            for gram in grams
+                        ),
+                        dtype=np.uint64,
+                    )
+                    np.testing.assert_array_equal(op._ngram_hashes(normalized), expected, strict=True)
+                    np.testing.assert_array_equal(op._ngram_hashes(""), expected[:0], strict=True)
+                    with patch(f"{module}.NGRAM_HASH_BLOCK_SIZE", 5):
+                        np.testing.assert_array_equal(op._ngram_hashes(normalized), expected, strict=True)
 
     def test_reference_reuses_normalized_text_within_cache_limits(self):
         records = ["  ＣＡＴ  ", "cat", "elephant", "ＥＬＥＰＨＡＮＴ", "cactus"]

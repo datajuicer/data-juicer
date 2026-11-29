@@ -1,14 +1,18 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
+from data_juicer.ops.deduplicator import ray_bts_minhash_deduplicator as minhash_module
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,
     sha1_hash32,
 )
 from data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator import (
+    RayBTSMinhashDeduplicator,
     _minhash_values_from_tokens,
+    _unique_shingle_blocks,
 )
 
 
@@ -84,6 +88,43 @@ class MinhashFoldTest(unittest.TestCase):
         tokens = [f"w{i}".encode()
                   for i in rng.integers(0, 4096, size=20000)]
         self._check(tokens, 256)
+
+    def test_unique_shingles_are_consumed_in_bounded_blocks(self):
+        tokens = iter([b"a"] * 8 + [b"b", b"c", b"d", b"e", b"f", b"g"])
+        blocks = _unique_shingle_blocks(tokens, 4)
+        self.assertEqual(next(blocks), {b"a", b"b", b"c", b"d", b"e"})
+        self.assertEqual(list(blocks), [{b"f", b"g"}])
+
+    def test_streamed_hash_matches_full_matrix_with_overlapping_blocks(self):
+        tokens = [f"token{i}".encode() for i in range(500)] * 8
+        perm_a, perm_b = _make_perms(64)
+        expected = _reference_minhash_values(tokens, perm_a, perm_b)
+        actual = _minhash_values_from_tokens(iter(tokens), perm_a, perm_b, 64, block_bytes=31 * 64 * 8)
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_cpu_tokenization_keeps_existing_window_boundaries(self):
+        cases = {
+            "character": ("🙂语🙂语", {"🙂语", "语🙂"}),
+            "punctuation": ("红，蓝，", {"红 蓝", "蓝 "}),
+            "space": ("\tred  blue\ncyan red", {"\tred blue\ncyan", "blue\ncyan red"}),
+            "sentencepiece": ("abc", {"ab", "bc"}),
+        }
+        with patch.object(minhash_module, "prepare_sentencepiece_model") as prepare_model:
+            prepare_model.return_value.encode.side_effect = lambda text, out_type: list(text)
+            for mode, (text, expected) in cases.items():
+                with self.subTest(mode=mode):
+                    op = RayBTSMinhashDeduplicator(
+                        tokenization=mode,
+                        tokenizer_model="test-model",
+                        window_size=2,
+                        num_permutations=16,
+                        num_bands=4,
+                        num_rows_per_band=4,
+                    )
+                    tokens = op.tokenization_func(text)
+                    self.assertIs(iter(tokens), tokens)
+                    self.assertEqual(set(tokens), {token.encode() for token in expected})
+                    self.assertEqual(list(op.tokenization_func("")), [])
 
 
 if __name__ == "__main__":

@@ -29,7 +29,21 @@ class Candidate(NamedTuple):
         return ratio, self.count, -self.shard, -self.row_group, -self.row
 
 
-def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size):
+def _shortlist_batch(rejected, scores, counts, budget):
+    if len(rejected) <= budget:
+        return rejected, scores, counts
+
+    # Each batch can contribute at most budget rows to the global top-k.
+    # The row offset breaks ties before Arrow discards the other candidates.
+    ordered_scores = pc.if_else(pc.is_nan(scores), -math.inf, scores)
+    keys = pa.table({"score": ordered_scores, "count": counts, "row": rejected})
+    positions = pc.select_k_unstable(
+        keys, k=budget, sort_keys=[("score", "descending"), ("count", "descending"), ("row", "ascending")]
+    )
+    return pc.take(rejected, positions), pc.take(scores, positions), pc.take(counts, positions)
+
+
+def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, budget):
     stats_index = schema.get_field_index(Fields.stats)
     if stats_index < 0 or not pa.types.is_struct(schema[stats_index].type):
         raise ValueError(f"expected a {Fields.stats!r} struct in scored Parquet shards")
@@ -54,13 +68,16 @@ def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size):
                         raise ValueError(f"missing contamination ratio in {path}, row group {group}")
                     # Match the filter predicate, including rejected NaN ratios.
                     rejected = pc.indices_nonzero(pc.invert(pc.less_equal(ratios, threshold)))
-                    scores = pc.take(ratios, rejected).to_pylist()
+                    scores = pc.take(ratios, rejected)
                     if count_index < 0:
-                        counts = [0] * len(rejected)
+                        counts = pa.repeat(0, len(rejected))
                     else:
-                        counts = pc.take(pc.struct_field(stats, [count_key]), rejected).to_pylist()
-                    for row, ratio, count in zip(rejected.to_pylist(), scores, counts, strict=True):
-                        yield Candidate(ratio, count or 0, shard, group, offset + row)
+                        counts = pc.fill_null(pc.take(pc.struct_field(stats, [count_key]), rejected), 0)
+                    rejected, scores, counts = _shortlist_batch(rejected, scores, counts, budget)
+                    for row, ratio, count in zip(
+                        rejected.to_pylist(), scores.to_pylist(), counts.to_pylist(), strict=True
+                    ):
+                        yield Candidate(ratio, count, shard, group, offset + row)
                     offset += batch.num_rows
 
 
@@ -124,7 +141,7 @@ def build_review_queue(
     versions = [_file_version(shard) for shard in shards]
     with pq.ParquetFile(shards[0]) as first:
         schema = first.schema_arrow
-    rejected = _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size)
+    rejected = _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, budget)
     candidates = heapq.nlargest(budget, rejected, key=Candidate.priority)
     queue = _load_candidates(shards, schema, candidates, batch_size)
     for shard, version in zip(shards, versions, strict=True):

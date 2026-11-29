@@ -23,7 +23,7 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
         self.root = Path(directory.name)
         self.output = self.root / "review.parquet"
 
-    def write_shard(self, name, items):
+    def write_shard(self, name, items, row_group_size=2):
         path = self.root / name
         table = pa.Table.from_pylist(
             [
@@ -38,7 +38,7 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
                 for row_id, ratio, count in items
             ]
         )
-        pq.write_table(table, path, row_group_size=2)
+        pq.write_table(table, path, row_group_size=row_group_size)
         return path
 
     def test_rank_across_shards_and_keep_full_precision(self):
@@ -49,7 +49,9 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
         shard_b = self.write_shard("b.parquet", [(5, 1.0, 10), (6, 1.0, 11), (7, 0.8, None), (8, 0.1, 0)])
         for budget, expected in [(6, [6, 1, 5, 3, 2, 7]), (10, [6, 1, 5, 3, 2, 7, 4])]:
             with self.subTest(budget=budget):
-                count = self.review.build_review_queue([shard_a, shard_b], self.output, budget=budget, threshold=0.3, batch_size=1)
+                count = self.review.build_review_queue(
+                    [shard_a, shard_b], self.output, budget=budget, threshold=0.3, batch_size=1
+                )
                 self.assertEqual(count, len(expected))
                 rows = pq.read_table(self.output).to_pylist()
                 self.assertEqual([row["id"] for row in rows], expected)
@@ -61,6 +63,24 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
         size = self.review.build_review_queue([shard], self.output, budget=319, threshold=0.3)
         self.assertEqual(size, 0)
         self.assertEqual(pq.read_table(self.output).schema, pq.read_schema(shard))
+
+    def test_batch_shortlist_preserves_ties_at_the_budget_cutoff(self):
+        high_count = 2**53 + 1
+        shard_a = self.write_shard(
+            "a.parquet",
+            [
+                (0, math.nan, high_count + 3),
+                (1, 1.0, high_count - 1),
+                (2, 1.0, high_count),
+                (3, 1.0, high_count),
+                (4, 1.0, high_count),
+                (5, 1.0, None),
+            ],
+            row_group_size=6,
+        )
+        shard_b = self.write_shard("b.parquet", [(6, 1.0, high_count + 1), (7, 1.0, high_count)])
+        self.review.build_review_queue([shard_a, shard_b], self.output, budget=3, threshold=0.3, batch_size=6)
+        self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [6, 2, 3])
 
     def test_rejects_duplicate_inputs_and_output_alias(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])

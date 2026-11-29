@@ -36,6 +36,8 @@ HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
 
 # Bound the permutation workspace alongside the per-document digest table.
 _MINHASH_PERMUTATION_BLOCK_BYTES = 4 * 1024 * 1024
+# A document with one bounded set of shingles uses no digest table.
+_MINHASH_SINGLE_GROUP_PERMUTATION_BYTES = 8 * 1024 * 1024
 # Deduplicate across several permutation blocks before processing their hashes.
 _MINHASH_SHINGLE_BLOCK_ROWS = 1 << 17
 _MINHASH_DIGEST_CACHE_SIZE = 1 << 20
@@ -43,6 +45,11 @@ _MINHASH_DIGEST_CACHE_SIZE = 1 << 20
 
 def _unique_shingle_blocks(tokens, tokens_per_block):
     """Coalesce repeated shingles until the unique count reaches one block."""
+    if isinstance(tokens, set) and len(tokens) <= tokens_per_block:
+        if tokens:
+            yield tokens
+        return
+
     tokens = iter(tokens)
     block = set()
     while batch := set(islice(tokens, tokens_per_block)):
@@ -783,7 +790,13 @@ class RayBTSMinhashDeduplicator(Deduplicator):
 
             def tokenization_func(text):
                 size = self.window_size
-                return (str.encode(text[i : i + size]) for i in range(len(text) - size + 1))
+                positions = range(len(text) - size + 1)
+                if len(positions) > _MINHASH_SHINGLE_BLOCK_ROWS:
+                    return (str.encode(text[i : i + size]) for i in positions)
+                if text.isascii():
+                    encoded = text.encode("ascii")
+                    return {encoded[i : i + size] for i in positions}
+                return {str.encode(text[i : i + size]) for i in positions}
 
         elif self.tokenization == "punctuation":
 
@@ -953,11 +966,17 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             if self.ignore_pattern:
                 text = self.ignore_pattern.sub("", text)
 
-            tokens = iter(self.tokenization_func(text))
-            first = next(tokens, None)
-            if first is not None:
+            tokens = self.tokenization_func(text)
+            if isinstance(tokens, set):
+                block_bytes = _MINHASH_SINGLE_GROUP_PERMUTATION_BYTES
+            else:
+                block_bytes = _MINHASH_PERMUTATION_BLOCK_BYTES
+                iterator = iter(tokens)
+                first = next(iterator, None)
+                tokens = () if first is None else chain((first,), iterator)
+            if tokens:
                 hash_values = _minhash_values_from_tokens(
-                    chain((first,), tokens), self.perm_a, self.perm_b, self.num_permutation
+                    tokens, self.perm_a, self.perm_b, self.num_permutation, block_bytes=block_bytes
                 )
                 for i, (start, end) in enumerate(self.hash_ranges):
                     hash_value = i.to_bytes(4, "big") + hash_values[start:end].tobytes()

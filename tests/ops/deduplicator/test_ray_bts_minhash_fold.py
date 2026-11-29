@@ -142,9 +142,24 @@ class MinhashFoldTest(unittest.TestCase):
                         num_rows_per_band=4,
                     )
                     tokens = op.tokenization_func(text)
-                    self.assertIs(iter(tokens), tokens)
+                    if mode != "character":
+                        self.assertIs(iter(tokens), tokens)
                     self.assertEqual(set(tokens), {token.encode() for token in expected})
                     self.assertEqual(list(op.tokenization_func("")), [])
+
+    def test_character_shingling_switches_on_the_number_of_windows(self):
+        op = RayBTSMinhashDeduplicator(
+            tokenization="character", window_size=2, num_permutations=16, num_bands=4, num_rows_per_band=4
+        )
+        with patch.object(minhash_module, "_MINHASH_SHINGLE_BLOCK_ROWS", 3):
+            for text in ("abcd", "é中🙂a", "abcde", "é中🙂ab"):
+                with self.subTest(text=text):
+                    windows = [text[i : i + 2].encode() for i in range(len(text) - 1)]
+                    tokens = op.tokenization_func(text)
+                    self.assertEqual(isinstance(tokens, set), len(windows) <= 3)
+                    expected = _reference_minhash_values(windows, op.perm_a, op.perm_b)
+                    actual = _minhash_values_from_tokens(tokens, op.perm_a, op.perm_b, op.num_permutation)
+                    np.testing.assert_array_equal(actual, expected)
 
 
 if __name__ == "__main__":

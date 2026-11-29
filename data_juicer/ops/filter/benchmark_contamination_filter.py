@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 OP_NAME = "benchmark_contamination_filter"
 SUITE_MASK_BITS = 64
 MAX_BATCH_HASHES = 65536
+SCORE_ROW_POSITION = "__dj__contamination_row_position__"
 HASH_LOOKUP_PREFIX_EDGES = np.arange(1, 64, dtype=np.uint64) << np.uint64(58)
 MIN_PARTITIONED_INDEX_HASHES = 1 << 18
 MIN_PARTITIONED_QUERY_HASHES = 1 << 14
@@ -526,13 +527,61 @@ class BenchmarkContaminationFilter(Filter):
             "batch_size": self.batch_size,
             "desc": self._name + "_compute_stats",
         }
-        # The bound scorer provides the operator fingerprint. The partial
-        # leaves the stats map's batch size explicit in NestedDataset.
+        original_format = dataset.format
+        columns = [name for name in dataset.column_names if name in (self.text_key, Fields.stats)]
+        project = (
+            dataset._indices is None
+            and not options["with_rank"]
+            and original_format["type"] is None
+            and set(original_format["columns"]) == set(dataset.column_names)
+            and len(dataset) > 0
+            and len(columns) < len(dataset.column_names)
+            and SCORE_ROW_POSITION not in columns
+            # Known malformed stats already use the row-local fallback. Avoid
+            # projecting a batch that is expected to lose rows.
+            and not dataset.data.column(Fields.stats).null_count
+        )
+        source = dataset
+        if project:
+            # Avoid rewriting payload columns in every scoring worker's Arrow cache.
+            source = dataset.select_columns(columns)
+            # The result will still reference the original Arrow buffers.
+            source.need_to_cleanup_caches = False
+            options.update(with_indices=True, remove_columns=columns)
+            scorer = self._score_suite_batch_with_positions
         fingerprint = generate_fingerprint(dataset, scorer, **options)
-        return dataset.map(partial(scorer), new_fingerprint=fingerprint, **options)
+        scores = source.map(partial(scorer), new_fingerprint=fingerprint, **options)
+        if not project:
+            return scores
+        if not len(scores):
+            return dataset.select([])
+
+        stats = scores.data.column(Fields.stats)
+        payload = dataset.remove_columns(Fields.stats)
+        if len(scores) != len(dataset):
+            # Unexpected scoring failures can drop rows even for valid input
+            # stats. Compact the selected payload in Arrow before attaching
+            # scores so the reducer sees the same physical and logical rows.
+            positions = scores.data.column(SCORE_ROW_POSITION).to_numpy()
+            payload = payload.select(positions, keep_in_memory=True)
+            if payload._indices is not None:
+                payload = payload.with_format("arrow")
+                payload.need_to_cleanup_caches = False
+                payload = payload.flatten_indices()
+                payload.reset_format()
+        with_stats = payload.add_column(
+            Fields.stats,
+            stats,
+            feature=scores.features[Fields.stats],
+            new_fingerprint=generate_fingerprint(dataset, "attach_contamination_suite_stats", scores._fingerprint),
+        )
+        return with_stats.select_columns(dataset.column_names)
+
+    def _score_suite_batch_with_positions(self, samples, indices):
+        return self._score_suite_batch_with_row_fallback(samples, indices=indices)
 
     @convert_arrow_to_python
-    def _score_suite_batch_with_row_fallback(self, samples, context=False):
+    def _score_suite_batch_with_row_fallback(self, samples, context=False, *, indices=None):
         input_keys = tuple(samples)
         failed_rows = set()
         try:
@@ -547,20 +596,29 @@ class BenchmarkContaminationFilter(Filter):
             # A batch-level error cannot be attributed to an individual row.
             batch_stats = None
         if batch_stats is not None and not failed_rows:
-            return {Fields.stats: batch_stats}
+            result = {Fields.stats: batch_stats}
+            if indices is not None:
+                result[SCORE_ROW_POSITION] = indices
+            return result
 
         columns = {key: samples[key] for key in input_keys}
-        kept = {key: [] for key in columns}
+        output_keys = input_keys if indices is None else (Fields.stats,)
+        kept = {key: [] for key in output_keys}
+        if indices is not None:
+            kept[SCORE_ROW_POSITION] = []
         for offset in range(len(columns[Fields.stats])):
             if batch_stats is None or offset in failed_rows:
                 row = {key: [values[offset]] for key, values in columns.items()}
                 scored = self.compute_stats(row, context=context)
-                if scored[Fields.stats]:
-                    for key, values in kept.items():
-                        values.append(scored[key][0])
+                if not scored[Fields.stats]:
+                    continue
+                for key in output_keys:
+                    kept[key].append(scored[key][0])
             else:
-                for key, values in kept.items():
-                    values.append(batch_stats[offset] if key == Fields.stats else columns[key][offset])
+                for key in output_keys:
+                    kept[key].append(batch_stats[offset] if key == Fields.stats else columns[key][offset])
+            if indices is not None:
+                kept[SCORE_ROW_POSITION].append(indices[offset])
         return kept
 
     def compute_stats_batched(self, samples, context=False, *, failed_rows=None):

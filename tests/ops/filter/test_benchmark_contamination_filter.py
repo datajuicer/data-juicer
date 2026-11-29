@@ -414,6 +414,47 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         with patch.object(batched, "_score_hash_batch", side_effect=RuntimeError("injected batch-level failure")):
             self.assertEqual(batched.run(Dataset.from_list(records), reduce=False).to_list(), expected_scores)
 
+        indexed = Dataset.from_list(records).select([7, 4, 6, 3, 5, 7])
+        self.assertEqual(
+            batched.run(indexed, reduce=False).to_list(), scalar.run(indexed, reduce=False).to_list()
+        )
+        all_invalid = Dataset.from_list(records[:3])
+        self.assertEqual(len(batched.run(all_invalid, reduce=False)), 0)
+
+    def test_projected_suite_scoring_reuses_payload_buffers(self):
+        op = BenchmarkContaminationFilter(
+            benchmark_suites={"math": self.bench_path},
+            skip_op_error=True,
+            num_proc=None,
+            auto_op_parallelism=False,
+        )
+        rows = Dataset.from_dict({"text": [BENCH_EN, UNRELATED_EN], "payload": [b"left", b"right"]})
+        scored = op.run(rows, reduce=False)
+        self.assertEqual(scored.column_names, [*rows.column_names, Fields.stats])
+        self.assertEqual(scored.data["payload"].to_pylist(), rows.data["payload"].to_pylist())
+        self.assertEqual(
+            scored.data["payload"].chunk(0).buffers()[-1].address,
+            rows.data["payload"].chunk(0).buffers()[-1].address,
+        )
+        self.assertEqual(
+            [row["contamination_ratio"] for row in scored[Fields.stats]], [1.0, 0.0]
+        )
+
+        mixed = Dataset.from_dict(
+            {"text": [BENCH_EN, "invalid", UNRELATED_EN], "payload": [b"left", b"skip", b"right"]}
+        )
+        normalize = op._normalize
+
+        def fail_one(text):
+            if text == "invalid":
+                raise ValueError("injected row failure")
+            return normalize(text)
+
+        with patch.object(op, "_normalize", side_effect=fail_one):
+            remaining = op.run(mixed, reduce=False)
+        self.assertEqual(remaining.to_list(), scored.to_list())
+        self.assertEqual(remaining.data.num_rows, 2)
+
     def test_suite_stats_refresh_after_text_rewrite(self):
         op = BenchmarkContaminationFilter(
             benchmark_suites={"math": self.bench_path},

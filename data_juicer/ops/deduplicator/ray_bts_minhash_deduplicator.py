@@ -149,6 +149,32 @@ def _hash_pair_dtype(key_size, uid_dtype=UID_DTYPE):
     return np.dtype([("key", f"S{key_size}"), ("uid", uid_dtype)])
 
 
+def _route_band_columns(key_words, uid_array, live_rows, empty_rows, empty_key, empty_owner, parallel_num):
+    """Return fixed-width keys and UIDs in input order for each partition."""
+    _, band_count, word_count = key_words.shape
+    key_dtype = np.dtype(f"S{word_count * key_words.itemsize}")
+    owners = (key_words[:, :, 1].ravel() % parallel_num).astype(np.intp, copy=False)
+    order = np.argsort(owners, kind="stable")
+    keys = key_words.reshape(-1, word_count).view(key_dtype).ravel()
+    live_rows = np.asarray(live_rows, dtype=np.intp)
+    empty_rows = np.asarray(empty_rows, dtype=np.intp)
+    offset = 0
+    for owner, count in enumerate(np.bincount(owners, minlength=parallel_num)):
+        include_empty = owner == empty_owner and len(empty_rows) > 0
+        if not count and not include_empty:
+            continue
+        positions = order[offset : offset + count]
+        offset += count
+        rows = live_rows[positions // band_count]
+        key_column = keys[positions]
+        if include_empty:
+            key_column = np.concatenate((key_column, np.full(len(empty_rows), empty_key, dtype=key_dtype)))
+            rows = np.concatenate((rows, empty_rows))
+            row_order = np.argsort(rows, kind="stable")
+            key_column, rows = key_column[row_order], rows[row_order]
+        yield owner, key_column, uid_array[rows]
+
+
 def _union_uid_run(union_find, uids):
     """Union one equal-key run in chunks of at most the union threshold."""
     if len(uids) == 1:
@@ -288,13 +314,7 @@ class BTSUnionFind:
         if len(set(map(len, keys))) > 1:
             raise ValueError("MinHash keys must have a fixed width")
 
-        pair_dtype = _hash_pair_dtype(key_size)
-        if self.hash_pair_dtype is None:
-            self.hash_pair_dtype = pair_dtype
-            self.hash_pair_block_rows = max(1, HASH_PAIR_BLOCK_BYTES // pair_dtype.itemsize)
-        elif key_size != self.hash_pair_dtype["key"].itemsize:
-            raise ValueError("MinHash key width changed within one union-find actor")
-
+        self._ensure_hash_pair_layout(key_size)
         uid_dtype = self.hash_pair_dtype["uid"]
         uid_values = (int(pair[1]) for pair in pairs) if uid_dtype.hasobject else (pair[1] for pair in pairs)
         try:
@@ -302,7 +322,28 @@ class BTSUnionFind:
         except OverflowError:
             self._promote_hash_pair_uids()
             uid_array = np.fromiter((int(pair[1]) for pair in pairs), dtype=object, count=len(pairs))
+        self._append_hash_pairs(keys, uid_array)
 
+    def add_hash_pair_columns(self, key_array, uid_array):
+        if len(key_array) == 0:
+            return
+        key_size = key_array.itemsize
+        self._ensure_hash_pair_layout(key_size)
+        if uid_array.dtype.hasobject and not self.hash_pair_dtype["uid"].hasobject:
+            self._promote_hash_pair_uids()
+        # The void view includes trailing zero bytes when building exact keys.
+        keys = key_array.view(f"V{key_size}").tolist()
+        self._append_hash_pairs(keys, uid_array, key_array)
+
+    def _ensure_hash_pair_layout(self, key_size):
+        pair_dtype = _hash_pair_dtype(key_size)
+        if self.hash_pair_dtype is None:
+            self.hash_pair_dtype = pair_dtype
+            self.hash_pair_block_rows = max(1, HASH_PAIR_BLOCK_BYTES // pair_dtype.itemsize)
+        elif key_size != self.hash_pair_dtype["key"].itemsize:
+            raise ValueError("MinHash key width changed within one union-find actor")
+
+    def _append_hash_pairs(self, keys, uid_array, key_array=None):
         uid_dtype = self.hash_pair_dtype["uid"]
 
         first_key = keys[0]
@@ -330,10 +371,12 @@ class BTSUnionFind:
             if not cold_keys:
                 return
             uid_array = np.asarray(cold_uids, dtype=uid_dtype)
+            key_array = None
         else:
             cold_keys = keys
 
-        key_array = np.frombuffer(b"".join(cold_keys), dtype=f"S{key_size}")
+        if key_array is None:
+            key_array = np.frombuffer(b"".join(cold_keys), dtype=self.hash_pair_dtype["key"])
         fingerprints = np.fromiter(map(hash, cold_keys), dtype=UID_DTYPE, count=len(cold_keys))
         pair_count = len(cold_keys)
         offset = 0
@@ -901,8 +944,15 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         """
         Logic for computing minhash values for each text in the input table
         """
-        pairs = {}
-        for text, uid in zip(text_list, uid_list):
+        batch_uids = []
+        band_count = self.num_bands
+        band_rows = self.num_rows_per_band
+        # Grow with nonempty documents. Empty documents have only one band.
+        key_words = np.empty((0, band_count, band_rows + 1), dtype=np.uint32)
+        live_rows = []
+        empty_rows = []
+        for row, (text, uid) in enumerate(zip(text_list, uid_list)):
+            batch_uids.append(uid)
             text = text.as_py()
             if self.lowercase:
                 text = text.lower()
@@ -912,22 +962,36 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             tokens = self.tokenization_func(text)
             if len(tokens) > 0:
                 hash_values = _minhash_values_from_tokens(tokens, self.perm_a, self.perm_b, self.num_permutation)
-                for i, (start, end) in enumerate(self.hash_ranges):
-                    hash_value = i.to_bytes(4, "big") + hash_values[start:end].tobytes()
-                    hash_table_id = hash_values[start] % self.union_find_parallel_num
-                    if hash_table_id not in pairs:
-                        pairs[hash_table_id] = []
-                    pairs[hash_table_id].append((hash_value, uid))
+                index = len(live_rows)
+                if index == len(key_words):
+                    new_capacity = min(max(1024, 2 * index), len(text_list))
+                    larger = np.empty((new_capacity, band_count, band_rows + 1), dtype=np.uint32)
+                    larger[:index, :, 1:] = key_words[:, :, 1:]
+                    key_words = larger
+                key_words[index, :, 1:] = hash_values[: band_count * band_rows].reshape(band_count, band_rows)
+                live_rows.append(row)
             else:
-                if self.empty_hash_table_id not in pairs:
-                    pairs[self.empty_hash_table_id] = []
-                pairs[self.empty_hash_table_id].append((self.empty_hash_value, uid))
+                empty_rows.append(row)
+        try:
+            uid_array = np.fromiter(batch_uids, dtype=UID_DTYPE, count=len(batch_uids))
+        except OverflowError:
+            uid_array = np.fromiter(map(int, batch_uids), dtype=object, count=len(batch_uids))
         result_refs = []
-        for i, p in pairs.items():
+        key_words = key_words[: len(live_rows)]
+        key_words[:, :, 0] = np.arange(band_count, dtype=">u4").view(np.uint32)
+        for i, keys, uids in _route_band_columns(
+            key_words,
+            uid_array,
+            live_rows,
+            empty_rows,
+            self.empty_hash_value,
+            self.empty_hash_table_id,
+            self.union_find_parallel_num,
+        ):
             if len(result_refs) > self.max_pending_filter_tasks:
                 ready_refs, result_refs = ray.wait(result_refs, num_returns=self.num_filter_task_returns)
                 ray.get(ready_refs)
-            result_refs.append(self.union_find_list[i].add_key_value_pairs.remote(p))
+            result_refs.append(self.union_find_list[i].add_hash_pair_columns.remote(keys, uids))
         ray.get(result_refs)
 
     def merge_op_batch(self, object_refs):

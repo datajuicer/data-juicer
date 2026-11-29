@@ -56,12 +56,19 @@ def _shortlist_batch(rejected, scores, counts, budget, identities=None, *, cutof
     order = [("score", "descending"), ("count", "descending"), ("row", "ascending")]
     if identities is not None:
         encoded = pc.dictionary_encode(pc.take(identities, rejected))
-        if len(encoded.dictionary) != len(rejected):
+        duplicates = len(rejected) - len(encoded.dictionary)
+        if duplicates:
             # Repeated IDs must compete once before applying the batch's budget.
             table = pa.table(
                 {"score": pc.if_else(pc.is_nan(scores), -math.inf, scores), "count": counts, "row": rejected}
             )
-            ranked = pc.sort_indices(table, sort_keys=order).to_numpy()
+            # At most `duplicates` rows can be discarded from a ranked prefix.
+            # Select a prefix only when it is small enough to justify the heap.
+            limit = budget + duplicates
+            if limit * 8 <= len(rejected):
+                ranked = pc.select_k_unstable(table, k=limit, sort_keys=order).to_numpy()
+            else:
+                ranked = pc.sort_indices(table, sort_keys=order).to_numpy()
             codes = encoded.indices.to_numpy()[ranked]
             _, first = np.unique(codes, return_index=True)
             positions = pa.array(ranked[np.sort(first)[:budget]])

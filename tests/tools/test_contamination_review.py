@@ -239,6 +239,26 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertTrue(math.isnan(scores[0].as_py()))
         self.assertEqual(counts.to_pylist(), [4, 0])
 
+    def test_bounded_id_shortlist_backfills_past_duplicates(self):
+        # The first three physical rows all share an ID. At equal score and
+        # count, retain its earliest row while backfilling two distinct IDs.
+        shard = self.write_shard(
+            "sparse-retries.parquet",
+            [(0, 1.0, 8), (0, 1.0, 9), (0, 1.0, 9), (1, 1.0, 8), (2, 0.9, 12), (3, 0.9, 12)]
+            + [(i, 0.5, 5) for i in range(4, 50)],
+            row_group_size=52,
+        )
+        table = pq.read_table(shard)
+        pq.write_table(table.append_column("position", pa.array(range(len(table)))), shard)
+        select = self.review.pc.select_k_unstable
+        with patch.object(self.review.pc, "select_k_unstable", wraps=select) as partial_sort:
+            self.review.build_review_queue([shard], self.output, budget=3, threshold=0.3, unique_id_key="id")
+
+        self.assertEqual(partial_sort.call_args.kwargs["k"], 5)
+        queue = pq.read_table(self.output)
+        self.assertEqual(queue["id"].to_pylist(), [0, 1, 2])
+        self.assertEqual(queue["position"].to_pylist(), [1, 3, 4])
+
     def test_rejects_duplicate_inputs_and_output_alias(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])
         with self.assertRaisesRegex(ValueError, "exactly once"):

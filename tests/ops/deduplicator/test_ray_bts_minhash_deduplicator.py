@@ -89,6 +89,47 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                 self.assertCountEqual(second.take_all(), [{"text": text} for text in later_texts])
                 self.assertEqual(first.take_all(), [{"text": "abcdefghij"}])
 
+    @TEST_TAG("ray")
+    def test_runtime_fallback_retries_minhash_with_fresh_state(self):
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        expected = [{"text": "abcdefghij"}, {"text": "klmnopqrst"}]
+        runtime_env = {"env_vars": {"MINHASH_FALLBACK_TEST": "1"}}
+        for op_class in (RayBTSMinhashDeduplicator, RayBTSMinhashDeduplicatorWithUid):
+            with self.subTest(operator=op_class.__name__), TemporaryDirectory() as work_dir:
+                attempts = []
+
+                class FailAfterMerge(op_class):
+                    def merge(self):
+                        super().merge()
+                        attempts.append(self.runtime_env)
+                        if self.runtime_env is not None:
+                            raise RuntimeError("first attempt stopped after merging")
+
+                rows = [row.copy() for row in expected for _ in range(2)]
+                if op_class is RayBTSMinhashDeduplicatorWithUid:
+                    for uid, row in enumerate(rows):
+                        row[HashKeys.uid] = uid
+                dataset = RayDataset(ray.data.from_items(rows, override_num_blocks=1), auto_op_parallelism=False)
+                op = FailAfterMerge(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                    runtime_env=runtime_env,
+                )
+                self.assertCountEqual(dataset.process(op).data.take_all(), expected)
+                self.assertEqual(attempts, [runtime_env, None])
+                self.assertEqual(op.runtime_env, runtime_env)
+
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)
         uids = np.array([-2000, 10, 1500, 3100], dtype=np.int64)

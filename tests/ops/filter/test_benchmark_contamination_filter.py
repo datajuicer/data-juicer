@@ -6,6 +6,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import numpy as np
+
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.filter.benchmark_contamination_filter import (
     BenchmarkContaminationFilter,
@@ -253,6 +255,22 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         revised = BenchmarkContaminationFilter(**opts)
         revised.compute_stats_single(row)
         self.assertEqual(row[Fields.stats]["contamination_ratio"], 0.0)
+
+    def test_suite_index_merges_shared_hashes_and_empty_suites(self):
+        last = np.iinfo(np.uint64).max
+        empty = np.empty(0, dtype=np.uint64)
+        shared = np.array([0, 13, last], dtype=np.uint64)
+        names, hashes, masks = BenchmarkContaminationFilter._merge_suite_indexes(
+            [("a", shared), ("empty", empty), ("b", np.array([13, last], dtype=np.uint64)), ("c", shared)]
+        )
+        self.assertEqual(names, ("a", "empty", "b", "c"))
+        np.testing.assert_array_equal(hashes, shared, strict=True)
+        np.testing.assert_array_equal(masks, np.array([0b1001, 0b1101, 0b1101], dtype=np.uint8), strict=True)
+
+        names, hashes, masks = BenchmarkContaminationFilter._merge_suite_indexes([("a", empty), ("b", empty)])
+        self.assertEqual(names, ("a", "b"))
+        self.assertEqual(hashes.size, 0)
+        np.testing.assert_array_equal(masks, np.empty(0, dtype=np.uint8), strict=True)
 
     def test_suite_membership_crosses_uint64_block_boundary(self):
         empty_path = os.path.join(self.tmp_dir, "empty.txt")

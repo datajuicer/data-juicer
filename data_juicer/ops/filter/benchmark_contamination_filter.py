@@ -189,13 +189,31 @@ class BenchmarkContaminationFilter(Filter):
         names, indexes = zip(*suites)
         if len(indexes) == 1:
             return names, indexes[0], None
-        combined = np.unique(np.concatenate(indexes))
+        combined = np.concatenate(indexes)
         # Use the smallest integer type that fits this block's membership bits.
         mask_dtype = np.min_scalar_type((1 << len(indexes)) - 1)
-        membership = np.zeros(combined.size, dtype=mask_dtype)
+        if not combined.size:
+            return names, combined, np.empty(0, dtype=mask_dtype)
+
+        # Keep the suite bits attached to their hashes during the merge. Stable
+        # indirect sorting can exploit the pre-sorted arrays in the input.
+        order = np.argsort(combined, kind="stable")
+        combined = combined[order]
+        membership = np.empty(combined.size, dtype=mask_dtype)
+        offset = 0
         for bit, index in enumerate(indexes):
-            positions = np.searchsorted(combined, index)
-            membership[positions] |= mask_dtype.type(1 << bit)
+            end = offset + index.size
+            membership[offset:end] = 1 << bit
+            offset = end
+        membership = membership[order]
+        del order
+
+        starts = np.empty(combined.size, dtype=np.bool_)
+        starts[0] = True
+        np.not_equal(combined[1:], combined[:-1], out=starts[1:])
+        if not starts.all():
+            membership = np.bitwise_or.reduceat(membership, np.flatnonzero(starts))
+            combined = combined[starts]
         return names, combined, membership
 
     # ---------------------------------------------------------------- #

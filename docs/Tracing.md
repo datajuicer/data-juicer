@@ -86,6 +86,8 @@ Example output (`sample_trace-words_num_filter.jsonl`):
 
 Only samples that fail the filter are collected; samples passing the filter are skipped.
 
+With columnar reduction in the standalone `benchmark_contamination_filter`, rejected samples are traced in input order after scoring. `trace_num` caps the number of complete rejection records, including the contamination ratio and matching n-gram count. The scoring worker count does not affect which rows are traced.
+
 ### Deduplicator Tracing
 
 For Deduplicator operators, the Tracer records pairs of near-duplicate samples. Each record contains:

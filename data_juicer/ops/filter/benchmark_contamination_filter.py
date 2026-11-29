@@ -15,7 +15,7 @@ import pyarrow.compute as pc
 
 from data_juicer.utils.constant import Fields, StatsKeys
 
-from ..base_op import OPERATORS, Filter
+from ..base_op import DEFAULT_BATCH_SIZE, OPERATORS, Filter
 
 logger = logging.getLogger(__name__)
 
@@ -398,12 +398,26 @@ class BenchmarkContaminationFilter(Filter):
     def _ratio_mask(stats, ratio_key, threshold):
         return pc.less_equal(pc.struct_field(stats, [ratio_key]), threshold)
 
-    def _filter_dataset(self, dataset, *, traced):
+    def _trace_rejections(self, tracer, dataset, ratio_key, threshold):
+        # Walk logical rows in input order, including datasets with an existing
+        # index mapping. Decode full records only when writing a trace entry.
+        projected = dataset.with_format("arrow", columns=[Fields.stats])
+        offset = 0
+        batch_size = self.batch_size if self.batch_size and self.batch_size > 0 else DEFAULT_BATCH_SIZE
+        for batch in projected.iter(batch_size=batch_size):
+            if tracer.is_collection_complete(self._name):
+                break
+            rejected = pc.invert(self._ratio_mask(batch[Fields.stats], ratio_key, threshold))
+            for index in pc.indices_nonzero(rejected).to_pylist():
+                if not tracer.collect_filter_sample(self._name, dataset[offset + index], False):
+                    return
+            offset += batch.num_rows
+
+    def _filter_dataset(self, dataset, *, tracer=None):
         ratio_key = self.contamination_ratio_key
         original_format = dataset.format
         if (
-            traced
-            or getattr(self.process, "__wrapped__", None) != self.process_single
+            getattr(self.process, "__wrapped__", None) != self.process_single
             or type(self).process_single is not BenchmarkContaminationFilter.process_single
             or original_format["type"] is not None
             or original_format["columns"] != dataset.column_names
@@ -411,23 +425,24 @@ class BenchmarkContaminationFilter(Filter):
             or type(self.threshold) not in (float, int)
             or (isinstance(self.threshold, int) and self.threshold > 2**53)
         ):
-            return super()._filter_dataset(dataset, traced=traced)
+            return super()._filter_dataset(dataset, tracer=tracer)
 
         # The scorer writes a non-null double. Fall back for user-supplied stats
         # with another type or missing values, so the usual predicate handles errors.
         stats_type = dataset.data.schema.field(Fields.stats).type
         if not pa.types.is_struct(stats_type) or stats_type.get_field_index(ratio_key) < 0:
-            return super()._filter_dataset(dataset, traced=traced)
+            return super()._filter_dataset(dataset, tracer=tracer)
         ratios = pc.struct_field(dataset.data.column(Fields.stats), [ratio_key])
         if ratios.type != pa.float64() or ratios.null_count:
-            return super()._filter_dataset(dataset, traced=traced)
+            return super()._filter_dataset(dataset, tracer=tracer)
 
         # Only the score column is needed here. Keep this scan inline and avoid
         # serializing the bound predicate (which would carry the whole index).
+        threshold = float(self.threshold)
         filtered = dataset.with_format("arrow").filter(
             self._ratio_mask,
             input_columns=[Fields.stats],
-            fn_kwargs={"ratio_key": ratio_key, "threshold": float(self.threshold)},
+            fn_kwargs={"ratio_key": ratio_key, "threshold": threshold},
             batched=True,
             batch_size=self.batch_size,
             desc=self._name + "_process",
@@ -435,4 +450,6 @@ class BenchmarkContaminationFilter(Filter):
         filtered.set_format(
             output_all_columns=original_format["output_all_columns"], **original_format["format_kwargs"]
         )
+        if tracer is not None and len(filtered) < len(dataset):
+            self._trace_rejections(tracer, dataset, ratio_key, threshold)
         return filtered

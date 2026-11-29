@@ -154,16 +154,35 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertEqual(list(op.run(dataset)["text"]), [BENCH_EN, UNRELATED_EN])
 
     def test_run_traces_rejected_sample_and_restores_predicate(self):
-        dataset = Dataset.from_list([{"id": 1, "text": BENCH_EN}, {"id": 2, "text": UNRELATED_EN}])
-        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, auto_op_parallelism=False, turbo=True)
+        label = "复核\U0001f9ea"
+        dataset = Dataset.from_list(
+            [{"id": 1, "text": BENCH_EN, "label": label}, {"id": 2, "text": UNRELATED_EN, "label": "keep"}]
+        )
+        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, auto_op_parallelism=False)
         tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=1)
         original = op.process
-        with patch.object(op, "_ratio_mask", side_effect=AssertionError("expected traced predicate")):
+        with patch.object(Filter, "_filter_dataset", side_effect=AssertionError("expected columnar trace")):
             result = op.run(dataset, tracer=tracer)
         self.assertEqual(list(result["id"]), [2])
         self.assertIs(op.process, original)
         entry = json.loads(Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8"))
         self.assertEqual(entry["id"], 1)
+        self.assertEqual(entry["label"], label)
+        self.assertEqual(entry[Fields.stats][op.contamination_ratio_key], 1.0)
+
+    def test_run_traces_in_selected_order_and_applies_budget_across_runs(self):
+        op = BenchmarkContaminationFilter(threshold=0.2, batch_size=2, auto_op_parallelism=False)
+        dataset = Dataset.from_list(
+            [
+                {"id": index, "text": str(index), Fields.stats: {op.contamination_ratio_key: ratio}}
+                for index, ratio in enumerate((0.9, 0.0, 0.65, 0.3, 0.1))
+            ]
+        ).select([2, 1, 3, 0, 4])
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=2)
+        for _ in range(2):
+            self.assertEqual(list(op.run(dataset, tracer=tracer)["id"]), [1, 4])
+        entries = Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(line)["id"] for line in entries], [2, 3])
 
     def test_run_keeps_strict_error_for_null_ratio(self):
         op = BenchmarkContaminationFilter(auto_op_parallelism=False)

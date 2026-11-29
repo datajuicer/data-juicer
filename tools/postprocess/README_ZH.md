@@ -14,6 +14,8 @@ python tools/postprocess/contamination_review.py \
 
 在污染筛选算子中设置 `record_score_provenance: true`，可按当前文本重新打分，并随分数记录实际参考索引和打分配置的摘要。同一流程中的多个污染筛选算子应分别设置重叠率和匹配数的字段名。包含来源字段的分片会逐行校验摘要。设置 `--require-score-provenance` 可要求所有输入分片提供来源。复核阈值单独应用于已导出的分数。
 
+[Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) 为嵌套标量列启用了压缩和字典编码，可减少重复摘要的存储开销。逻辑字段类型和摘要一致时，复核工具可以同时读取普通编码和字典编码的分片。
+
 ## 用法
 
 ### 为数据集计算token数目

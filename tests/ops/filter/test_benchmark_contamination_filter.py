@@ -455,6 +455,38 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertEqual(remaining.to_list(), scored.to_list())
         self.assertEqual(remaining.data.num_rows, 2)
 
+    def test_mapped_suite_scoring_preserves_order_and_row_errors(self):
+        options = {
+            "benchmark_suites": {"a": self.bench_path, "b": self.bench_path},
+            "skip_op_error": True,
+            "auto_op_parallelism": False,
+            "batch_size": 2,
+        }
+        rows = [
+            {"id": index, "text": text, Fields.stats: None if index in {1, 4} else {"original": index}}
+            for index, text in enumerate([BENCH_EN, BENCH_ZH, UNRELATED_EN, BENCH_ZH] * 2)
+        ]
+        expected = BenchmarkContaminationFilter(**options, num_proc=1).run(Dataset.from_list(rows), reduce=False)
+        op = BenchmarkContaminationFilter(**options, num_proc=4)
+        with patch("data_juicer.ops.filter.benchmark_contamination_filter.MIN_SHARED_INDEX_BYTES", 1):
+            actual = op.run(Dataset.from_list(rows), reduce=False)
+            # Also exercise cleanup when the callback runs in the parent process.
+            with op._suite_worker(op._score_suite_batch_with_positions, 4) as worker:
+                self.assertTrue(worker.path.is_file())
+                stats = worker({op.text_key: [BENCH_EN], Fields.stats: [{}]}, [0])[Fields.stats]
+                self.assertEqual(stats[0][op.contamination_ratio_key], 1.0)
+            self.assertFalse(worker.path.exists())
+
+            with patch(
+                "data_juicer.ops.filter.benchmark_contamination_filter.tempfile.TemporaryDirectory",
+                side_effect=PermissionError("read-only temporary directory"),
+            ):
+                with op._suite_worker(op._score_suite_batch_with_positions, 4) as fallback:
+                    self.assertEqual(fallback({op.text_key: [BENCH_EN], Fields.stats: [{}]}, [0])[Fields.stats], stats)
+
+        self.assertEqual([row["id"] for row in actual], [0, 2, 3, 5, 6, 7])
+        self.assertEqual(actual.to_list(), expected.to_list())
+
     def test_suite_stats_refresh_after_text_rewrite(self):
         op = BenchmarkContaminationFilter(
             benchmark_suites={"math": self.bench_path},

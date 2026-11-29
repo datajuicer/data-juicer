@@ -1,13 +1,16 @@
 """Select a global contamination review queue from scored Parquet shards."""
 
 import argparse
+import hashlib
 import heapq
+import json
 import math
 import os
 import re
 import tempfile
 from bisect import bisect_left
 from collections import defaultdict
+from contextlib import contextmanager
 from pathlib import Path
 from typing import NamedTuple
 
@@ -18,6 +21,8 @@ import pyarrow.parquet as pq
 
 from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.contamination_provenance import contamination_provenance_key
+
+SHARD_MANIFEST_VERSION = 1
 
 
 class Candidate(NamedTuple):
@@ -420,6 +425,90 @@ def _file_version(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns
 
 
+@contextmanager
+def _atomic_output(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, suffix=path.suffix, delete=False) as file:
+        temporary = Path(file.name)
+    try:
+        yield temporary
+        os.replace(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def _shard_receipt(path):
+    with path.open("rb") as file:
+        with pq.ParquetFile(file) as source:
+            stats = source.schema_arrow.get_field_index(Fields.stats)
+            if stats < 0 or not pa.types.is_struct(source.schema_arrow[stats].type):
+                raise ValueError(f"expected a {Fields.stats!r} struct in scored shard {path}")
+            rows = source.metadata.num_rows
+        file.seek(0)
+        checksum = hashlib.sha256()
+        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+            checksum.update(chunk)
+    return rows, checksum.hexdigest()
+
+
+def _validate_shard_paths(shards, output):
+    if not shards or len(set(shards)) != len(shards):
+        raise ValueError("provide each scored shard path exactly once")
+    if output in shards:
+        raise ValueError("output must be distinct from the scored shards")
+
+
+def write_shard_manifest(shards, output):
+    """Pin the expected order, row counts and SHA-256 of completed score exports."""
+    output = Path(output).resolve()
+    shards = [Path(shard).resolve() for shard in shards]
+    _validate_shard_paths(shards, output)
+    versions = [_file_version(shard) for shard in shards]
+    records = []
+    for shard in shards:
+        rows, checksum = _shard_receipt(shard)
+        try:
+            path = Path(os.path.relpath(shard, output.parent)).as_posix()
+        except ValueError:
+            # A manifest and its shards can live on different Windows drives.
+            path = shard.as_posix()
+        records.append({"path": path, "rows": rows, "sha256": checksum})
+    with _atomic_output(output) as temporary:
+        manifest = {"version": SHARD_MANIFEST_VERSION, "shards": records}
+        temporary.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        for shard, version in zip(shards, versions, strict=True):
+            if _file_version(shard) != version:
+                raise ValueError(f"scored shard changed while writing manifest: {shard}")
+    return len(records)
+
+
+def _read_shard_manifest(path):
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    if (
+        not isinstance(manifest, dict)
+        or type(manifest.get("version")) is not int
+        or manifest["version"] != SHARD_MANIFEST_VERSION
+        or not isinstance(manifest.get("shards"), list)
+        or not manifest["shards"]
+    ):
+        raise ValueError(f"expected a version {SHARD_MANIFEST_VERSION} scored shard manifest: {path}")
+    shards, receipts = [], []
+    for entry in manifest["shards"]:
+        if (
+            not isinstance(entry, dict)
+            or not isinstance(entry.get("path"), str)
+            or not entry["path"].strip()
+            or type(entry.get("rows")) is not int
+            or entry["rows"] < 0
+            or not isinstance(entry.get("sha256"), str)
+            or not re.fullmatch(r"[0-9a-f]{64}", entry["sha256"])
+        ):
+            raise ValueError(f"invalid scored shard manifest entry: {path}")
+        shards.append((path.parent / entry["path"]).resolve())
+        receipts.append((entry["rows"], entry["sha256"]))
+    return shards, receipts
+
+
 def build_review_queue(
     shards,
     output,
@@ -435,6 +524,7 @@ def build_review_queue(
     union_payload_columns=False,
     unique_id_key=None,
     payload_columns=None,
+    shard_manifest=None,
 ):
     """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns."""
     suite_reservations = {} if suite_reservations is None else suite_reservations
@@ -446,16 +536,26 @@ def build_review_queue(
         or sum(suite_reservations.values()) > budget
     ):
         raise ValueError("suite reservations must be positive and fit within the review budget")
-    shards = [Path(shard).resolve() for shard in shards]
     output = Path(output).resolve()
-    if not shards or len(set(shards)) != len(shards):
-        raise ValueError("provide each scored shard path exactly once")
-    if output in shards:
-        raise ValueError("review output must be distinct from the scored shards")
+    receipts = None
+    if shard_manifest is None:
+        shards = [] if shards is None else [Path(shard).resolve() for shard in shards]
+    else:
+        if shards is not None:
+            raise ValueError("provide either scored shard paths or a shard manifest")
+        shard_manifest = Path(shard_manifest).resolve()
+        if shard_manifest == output:
+            raise ValueError("review output must be distinct from the shard manifest")
+        shards, receipts = _read_shard_manifest(shard_manifest)
+    _validate_shard_paths(shards, output)
     if budget <= 0 or batch_size <= 0 or math.isnan(threshold) or threshold < 0:
         raise ValueError("use a positive budget and batch size and a non-negative threshold")
 
     versions = [_file_version(shard) for shard in shards]
+    if receipts is not None:
+        for shard, receipt in zip(shards, receipts, strict=True):
+            if _shard_receipt(shard) != receipt:
+                raise ValueError(f"scored shard does not match manifest row count or SHA-256: {shard}")
     if union_payload_columns:
         shard_schemas = [pq.read_schema(shard) for shard in shards]
         schema = _union_payload_schema(shards, shard_schemas)
@@ -497,27 +597,25 @@ def build_review_queue(
     queue = _load_candidates(
         shards, queue_schema, candidates, batch_size, union_payload_columns or project_payload, project_payload
     )
-    for shard, version in zip(shards, versions, strict=True):
-        if _file_version(shard) != version:
-            raise ValueError(f"scored shard changed during selection: {shard}")
-
-    output.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=output.parent, suffix=".parquet", delete=False) as file:
-        temporary = Path(file.name)
-    try:
+    with _atomic_output(output) as temporary:
         pq.write_table(queue, temporary)
-        os.replace(temporary, output)
-    finally:
-        temporary.unlink(missing_ok=True)
+        for shard, version in zip(shards, versions, strict=True):
+            if _file_version(shard) != version:
+                raise ValueError(f"scored shard changed during selection: {shard}")
     return queue.num_rows
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--shards", nargs="+", type=Path, required=True, help="Scored Parquet files in input order")
-    parser.add_argument("--output", type=Path, required=True, help="Parquet review queue")
-    parser.add_argument("--budget", type=int, required=True, help="Shared review budget across all shards")
-    parser.add_argument("--threshold", type=float, required=True, help="Overlap threshold used when scoring the shards")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--shards", nargs="+", type=Path, help="Scored Parquet files in input order")
+    inputs.add_argument("--shard-manifest", type=Path, help="Verify and use the scored files listed in this manifest")
+    parser.add_argument(
+        "--write-shard-manifest", type=Path, help="Write a scored shard manifest from --shards and exit"
+    )
+    parser.add_argument("--output", type=Path, help="Parquet review queue")
+    parser.add_argument("--budget", type=int, help="Shared review budget across all shards")
+    parser.add_argument("--threshold", type=float, help="Overlap threshold used when scoring the shards")
     parser.add_argument("--ratio-key", default=StatsKeys.contamination_ratio)
     parser.add_argument("--count-key", default=StatsKeys.contamination_ngram_count)
     parser.add_argument("--batch-size", type=int, default=2048)
@@ -548,6 +646,15 @@ def main():
     )
     args = parser.parse_args()
     try:
+        if args.write_shard_manifest is not None:
+            if args.shards is None or any(value is not None for value in (args.output, args.budget, args.threshold)):
+                raise ValueError("--write-shard-manifest requires --shards and runs separately from queue building")
+            count = write_shard_manifest(args.shards, args.write_shard_manifest)
+            print(f"Recorded {count} scored shards in {args.write_shard_manifest}")
+            return
+        if args.output is None or args.budget is None or args.threshold is None:
+            raise ValueError("queue building requires --output, --budget and --threshold")
+        del args.write_shard_manifest
         reservations = {name: int(seats) for name, seats in args.reserve_suite}
         if len(reservations) != len(args.reserve_suite):
             raise ValueError("provide each reserved suite name exactly once")

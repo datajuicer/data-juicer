@@ -1,5 +1,7 @@
 import importlib.util
+import json
 import math
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -514,6 +516,74 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(rejected.returncode, 2, rejected.stderr)
         self.assertIn("score provenance differs", rejected.stderr)
         self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_manifest_pins_ties_and_moves_with_shards(self):
+        shard_a = self.write_shard("a.parquet", [(1, 0.9, 8)])
+        shard_b = self.write_shard("b.parquet", [(2, 0.9, 8)])
+        manifest = self.root / "run.json"
+        command = [sys.executable, "-m", "tools.postprocess.contamination_review"]
+        completed = subprocess.run(
+            command + ["--write-shard-manifest", str(manifest), "--shards", str(shard_b), str(shard_a)],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        records = json.loads(manifest.read_text(encoding="utf-8"))["shards"]
+        self.assertEqual([(record["path"], record["rows"]) for record in records], [("b.parquet", 1), ("a.parquet", 1)])
+        moved = self.root / "copied"
+        moved.mkdir()
+        for path in (shard_a, shard_b, manifest):
+            shutil.move(path, moved / path.name)
+        completed = subprocess.run(
+            command
+            + [
+                "--shard-manifest",
+                str(moved / manifest.name),
+                "--budget",
+                "1",
+                "--threshold",
+                "0.3",
+                "--output",
+                str(self.output),
+            ],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
+
+    def test_manifest_rejects_missing_replaced_or_miscounted_shards(self):
+        shard_a = self.write_shard("a.parquet", [(1, 0.9, 8)])
+        shard_b = self.write_shard("b.parquet", [(2, 0.9, 8)])
+        manifest = self.root / "run.json"
+        self.review.write_shard_manifest([shard_a, shard_b], manifest)
+        self.review.build_review_queue(None, self.output, budget=2, threshold=0.3, shard_manifest=manifest)
+        previous = self.output.read_bytes()
+        shard_bytes = shard_b.read_bytes()
+        shard_b.unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.review.build_review_queue(None, self.output, budget=2, threshold=0.3, shard_manifest=manifest)
+        self.assertEqual(self.output.read_bytes(), previous)
+
+        self.write_shard("b.parquet", [(3, 0.9, 8)])
+        with self.assertRaisesRegex(ValueError, "SHA-256"):
+            self.review.build_review_queue(None, self.output, budget=2, threshold=0.3, shard_manifest=manifest)
+        self.assertEqual(self.output.read_bytes(), previous)
+
+        shard_b.write_bytes(shard_bytes)
+        document = json.loads(manifest.read_text(encoding="utf-8"))
+        document["shards"][1]["rows"] = 2
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "row count"):
+            self.review.build_review_queue(None, self.output, budget=2, threshold=0.3, shard_manifest=manifest)
+        self.assertEqual(self.output.read_bytes(), previous)
+
+        document["shards"][1] = document["shards"][0]
+        manifest.write_text(json.dumps(document), encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "exactly once"):
+            self.review.build_review_queue(None, self.output, budget=2, threshold=0.3, shard_manifest=manifest)
 
     def test_rejects_replaced_input_before_publishing(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])

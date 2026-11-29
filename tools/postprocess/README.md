@@ -96,6 +96,19 @@ List the immutable scored files in the intended input order. They should have th
 
 Set `record_score_provenance: true` on the contamination filter to recompute scores from the current text and include a digest of the effective reference index and scoring settings. Give multiple contamination filters distinct ratio and count keys. The queue builder validates the digest on every row when the provenance field is present. Add `--require-score-provenance` to require provenance on input shards. The review threshold remains a separate queue setting applied to the exported scores.
 
+For a repeatable review, generate a manifest from the planned list of score jobs once all their exports are available. The manifest records the files in input order, with the Parquet row count and SHA-256 for each file.
+
+```shell
+python tools/postprocess/contamination_review.py \
+    --shards scored-000.parquet scored-001.parquet scored-002.parquet \
+    --write-shard-manifest scored-run.json
+python tools/postprocess/contamination_review.py \
+    --shard-manifest scored-run.json \
+    --threshold 0.3 --budget 319 --require-score-provenance --output review.parquet
+```
+
+Paths on the same drive are relative to the manifest directory. Keep the same directory layout to move the run. Manifest review reads each file to verify its checksum before ranking, and preserves any existing queue if a file is missing, changed, or has a different row count. The manifest pins the exported files, while score provenance checks which reference and settings produced their scores.
+
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
 
 For multi-suite scores, heterogeneous payloads, or overlapping retries, combine the review options as needed.

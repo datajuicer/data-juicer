@@ -14,6 +14,19 @@ python tools/postprocess/contamination_review.py \
 
 在污染筛选算子中设置 `record_score_provenance: true`，可按当前文本重新打分，并随分数记录实际参考索引和打分配置的摘要。同一流程中的多个污染筛选算子应分别设置重叠率和匹配数的字段名。包含来源字段的分片会逐行校验摘要。设置 `--require-score-provenance` 可要求所有输入分片提供来源。复核阈值单独应用于已导出的分数。
 
+按计划中的评分作业列表，在各分片导出完成后生成复跑清单。清单固定分片顺序，记录每个 Parquet 文件的行数和 SHA-256。
+
+```shell
+python tools/postprocess/contamination_review.py \
+    --shards scored-000.parquet scored-001.parquet scored-002.parquet \
+    --write-shard-manifest scored-run.json
+python tools/postprocess/contamination_review.py \
+    --shard-manifest scored-run.json \
+    --threshold 0.3 --budget 319 --require-score-provenance --output review.parquet
+```
+
+同一盘符上的分片路径相对于清单所在目录保存。保持目录结构即可搬迁这批产物。清单模式先读取每个文件校验摘要，再进行排名。文件缺失、内容变化或行数不符时，工具保留已有复核结果。
+
 [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) 为嵌套标量列启用了压缩和字典编码，可减少重复摘要的存储开销。逻辑字段类型和摘要一致时，复核工具可以同时读取普通编码和字典编码的分片。
 
 

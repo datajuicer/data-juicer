@@ -12,6 +12,7 @@ from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
 from data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator import (
     RayBTSMinhashDeduplicator,
     _minhash_values_from_tokens,
+    _shingle_hash_groups,
     _unique_shingle_blocks,
 )
 
@@ -102,6 +103,24 @@ class MinhashFoldTest(unittest.TestCase):
         with patch.object(minhash_module, "_MINHASH_SHINGLE_BLOCK_ROWS", 31):
             actual = _minhash_values_from_tokens(iter(tokens), perm_a, perm_b, 64, block_bytes=31 * 64 * 8)
         np.testing.assert_array_equal(actual, expected)
+
+    def test_digest_cache_skips_only_exact_previous_hashes(self):
+        groups = [[b"zero", b"max"], [b"four", b"max-alias"], [b"zero"], [b"four"], [b"four"]]
+        hashes = {b"zero": 0, b"four": 4, b"max": int(MAX_HASH), b"max-alias": int(MAX_HASH)}
+        with (
+            patch.object(minhash_module, "_MINHASH_DIGEST_CACHE_SIZE", 4),
+            patch.object(minhash_module, "_unique_shingle_blocks", return_value=groups),
+            patch.object(minhash_module, "sha1_hash32", side_effect=hashes.__getitem__),
+        ):
+            emitted = [group.tolist() for group in _shingle_hash_groups(iter(()))]
+        self.assertEqual(emitted, [[0, int(MAX_HASH)], [4], [0], [4], []])
+
+    def test_single_shingle_group_does_not_allocate_digest_table(self):
+        with patch.object(minhash_module.np, "full", wraps=np.full) as allocate:
+            emitted = list(_shingle_hash_groups([b"one", b"two"]))
+        allocate.assert_not_called()
+        self.assertEqual(len(emitted), 1)
+        self.assertEqual(set(emitted[0]), {sha1_hash32(b"one"), sha1_hash32(b"two")})
 
     def test_cpu_tokenization_keeps_existing_window_boundaries(self):
         cases = {

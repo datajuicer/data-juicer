@@ -38,6 +38,7 @@ HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
 # Deduplicate across several permutation blocks before processing their hashes.
 _MINHASH_SHINGLE_BLOCK_ROWS = 1 << 17
+_MINHASH_DIGEST_CACHE_SIZE = 1 << 20
 
 
 def _unique_shingle_blocks(tokens, tokens_per_block):
@@ -56,9 +57,33 @@ def _unique_shingle_blocks(tokens, tokens_per_block):
         yield block
 
 
-def _shingle_hash_blocks(tokens, tokens_per_block):
+def _shingle_hash_groups(tokens):
+    """Skip recently emitted digests using a fixed-size, exact-match table."""
+    previous = None
+    recent = None
+    mask = _MINHASH_DIGEST_CACHE_SIZE - 1
     for shingles in _unique_shingle_blocks(tokens, _MINHASH_SHINGLE_BLOCK_ROWS):
-        hv = np.fromiter((sha1_hash32(token) for token in shingles), dtype=np.uint64, count=len(shingles))
+        hashes = np.fromiter((sha1_hash32(token) for token in shingles), dtype=np.uint64, count=len(shingles))
+        if previous is not None:
+            # Single-group documents never allocate a table. The sentinel
+            # is outside the range of SHA-1's 32-bit digests.
+            recent = np.full(_MINHASH_DIGEST_CACHE_SIZE, 1 << 32, dtype=np.uint64)
+            recent[previous & mask] = previous
+            previous = None
+        if recent is None:
+            previous = hashes
+        else:
+            slots = hashes & mask
+            # An index collision can evict a digest, but only an exact match
+            # can suppress another permutation of that digest.
+            unseen = recent[slots] != hashes
+            recent[slots] = hashes
+            hashes = hashes[unseen]
+        yield hashes
+
+
+def _shingle_hash_blocks(tokens, tokens_per_block):
+    for hv in _shingle_hash_groups(tokens):
         for start in range(0, len(hv), tokens_per_block):
             yield hv[start : start + tokens_per_block]
 

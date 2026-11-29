@@ -438,30 +438,34 @@ class BTSUnionFind:
 
     def communication(self):
         try:
-            edge_uids, edge_parents, deleted_uids = self._collect_communication_edges(UID_DTYPE)
+            edge_uids, edge_parents, owned_parent = self._collect_communication_edges(UID_DTYPE)
         except OverflowError:
-            edge_uids, edge_parents, deleted_uids = self._collect_communication_edges(object)
-        self.old_parent = self.parent.copy()
-        for u in deleted_uids:
-            del self.parent[int(u)]
+            edge_uids, edge_parents, owned_parent = self._collect_communication_edges(object)
+        # Retain the full previous graph for the convergence check and next exchange.
+        self.old_parent, self.parent = self.parent, owned_parent
         self.set_edge_buffer(edge_uids, edge_parents)
 
     def _collect_communication_edges(self, dtype):
-        edge_uids = np.empty(len(self.parent), dtype=dtype)
-        edge_parents = np.empty(len(self.parent), dtype=dtype)
-        deleted_uids = np.empty(len(self.parent), dtype=dtype)
+        parent = self.parent
+        previous = self.old_parent
+        parallel_num = self.parallel_num
+        parallel_id = self.parallel_id
+        local_only = parallel_num == 1 and parallel_id == 0
+        edge_uids = np.empty(len(parent), dtype=dtype)
+        edge_parents = np.empty(len(parent), dtype=dtype)
+        owned_parent = {}
         edge_count = 0
-        deleted_count = 0
-        for u, v in self.parent.items():
-            hash_u = u // BATCH_SIZE % self.parallel_num
-            if v != self.old_parent.get(u, u) or (hash_u != self.parallel_id and v not in self.parent):
+        for u, v in parent.items():
+            owned = local_only or u // BATCH_SIZE % parallel_num == parallel_id
+            if v != previous.get(u, u) or (not owned and v not in parent):
                 edge_uids[edge_count] = u
                 edge_parents[edge_count] = v
                 edge_count += 1
-            if hash_u != self.parallel_id:
-                deleted_uids[deleted_count] = u
-                deleted_count += 1
-        return edge_uids[:edge_count], edge_parents[:edge_count], deleted_uids[:deleted_count]
+            if not local_only and owned:
+                owned_parent[u] = v
+        if local_only:
+            owned_parent = parent.copy()
+        return edge_uids[:edge_count], edge_parents[:edge_count], owned_parent
 
     def find(self, x):
         parent = self.parent
@@ -495,10 +499,12 @@ class BTSUnionFind:
         return p
 
     def rebalancing(self):
+        parent = self.parent
+        find = self.find
         new_px_dict = {}
-        for x in self.parent:
+        for x in parent:
             hash_x = x // BATCH_SIZE % self.parallel_num
-            px = self.find(x)
+            px = find(x)
             key = (px, hash_x)
             if key not in new_px_dict:
                 new_px_dict[key] = x
@@ -513,13 +519,12 @@ class BTSUnionFind:
             else:
                 new_px_dict[key] = min(new_px_dict[key], px)
 
-        for x in self.parent:
+        # The first pass flattened every parent link before any shard representative is assigned.
+        for x, root in parent.items():
             hash_x = x // BATCH_SIZE % self.parallel_num
-            px = self.find(x)
-            key = (px, hash_x)
-            if x == new_px_dict[key]:
-                continue
-            self.parent[x] = new_px_dict[key]
+            representative = new_px_dict[(root, hash_x)]
+            if x != representative:
+                parent[x] = representative
 
     def squeeze(self):
         dup_keys = {x for x in self.parent if x // BATCH_SIZE % self.parallel_num == self.parallel_id}

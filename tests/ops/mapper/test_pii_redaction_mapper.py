@@ -223,6 +223,60 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         out = m.process_single({"tool": {"arguments": {"api_key": "sk-abc123", "user_id": "u-42"}}})
         self.assertEqual(out["tool"]["arguments"], {"api_key": "sk-abc123", "user_id": "u-42"})
 
+    def test_json_string_arguments_redacted_after_escapes(self):
+        # In JSON text, escapes such as \n and \u624b sit right before the next token.
+        args = {
+            "body": "Hi,\n13800138000\n110101199003071234\npassword: hunter2\n/home/alice/a.txt",
+            "note": "我的手机13800138000, 邮箱dev@example.com",
+            "log": "user_id=u-42\tdev@example.com",
+            "quote": 'he said "token: abc"',
+        }
+        expected = {
+            "body": "Hi,\n[PHONE_REDACTED]\n[ID_CARD_REDACTED]\npassword: [REDACTED]\n[PATH_REDACTED]",
+            "note": "我的手机[PHONE_REDACTED], 邮箱[EMAIL_REDACTED]",
+            "log": "user_id=[ID_REDACTED]\t[EMAIL_REDACTED]",
+            "quote": 'he said "token: [REDACTED]"',
+        }
+        for ensure_ascii in (True, False):
+            arguments = json.dumps(args, ensure_ascii=ensure_ascii)
+            sample = {
+                "messages": [
+                    {"role": "assistant", "tool_calls": [{"function": {"arguments": arguments}}]},
+                    {"role": "assistant", "tool_use": [{"arguments": arguments}]},
+                    {"role": "assistant", "content": [{"type": "tool_use", "input": arguments}]},
+                ],
+                "tool": {"arguments": arguments},
+            }
+            out = self._m().process_single(sample)
+            messages = out["messages"]
+            for redacted in (
+                messages[0]["tool_calls"][0]["function"]["arguments"],
+                messages[1]["tool_use"][0]["arguments"],
+                messages[2]["content"][0]["input"],
+                out["tool"]["arguments"],
+            ):
+                self.assertEqual(json.loads(redacted), expected)
+                self.assertEqual(redacted.isascii(), ensure_ascii)
+
+    def test_json_string_arguments_stay_valid_json(self):
+        m = self._m()
+        arguments = '{"user_id":42,"phone":13800138000,"count":3,"ok":true,"tags":["dev@example.com",7]}'
+        out = m.process_single({"tool": {"arguments": arguments}})
+        self.assertEqual(
+            out["tool"]["arguments"],
+            '{"user_id":"[ID_REDACTED]","phone":"[PHONE_REDACTED]","count":3,"ok":true,'
+            '"tags":["[EMAIL_REDACTED]",7]}',
+        )
+        # Unchanged JSON keeps its layout, and other text is redacted as plain text.
+        for arguments, expected in (
+            ('{ "count" : 3 }', '{ "count" : 3 }'),
+            ("[1, 2", "[1, 2"),
+            ("path=/home/alice/a.txt", "path=[PATH_REDACTED]"),
+            ('"dev@example.com"', '"[EMAIL_REDACTED]"'),
+        ):
+            out = m.process_single({"tool": {"arguments": arguments}})
+            self.assertEqual(out["tool"]["arguments"], expected)
+
     def test_redact_messages_tool_use_input_and_tool_result_content(self):
         messages = [
             {

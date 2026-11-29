@@ -75,6 +75,93 @@ class RayFilterStatsExportTest(DataJuicerTestCaseBase):
             by_id = {row["id"]: row[Fields.stats][StatsKeys.contamination_ratio] for row in rows}
             self.assertEqual(by_id, {"match": 1.0, "clean": 0.0})
 
+    @TEST_TAG("ray")
+    def test_export_and_filter_can_share_one_scoring_pass(self):
+        import pyarrow.parquet as pq
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+        from data_juicer.ops.filter.benchmark_contamination_filter import BenchmarkContaminationFilter
+        from data_juicer.utils.constant import Fields
+
+        @ray.remote(num_cpus=0)
+        class ScoredRows:
+            def __init__(self):
+                self.count = 0
+
+            def add(self, rows):
+                self.count += rows
+
+            def get(self):
+                return self.count
+
+        rows = [
+            {"id": "match", "text": "overlapping language target", "payload": b"match"},
+            {"id": "clean", "text": "ordinary green leaves", "payload": b"retained"},
+        ]
+        results = []
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "benchmark.txt"
+            reference.write_text(rows[0]["text"] + "\n", encoding="utf-8")
+            for reuse_scored in (False, True):
+                with self.subTest(reuse_scored=reuse_scored):
+                    counter = ScoredRows.remote()
+                    scores = root / f"scores-{reuse_scored}.parquet"
+                    op = BenchmarkContaminationFilter(
+                        benchmark_path=str(reference),
+                        ngram_size=5,
+                        threshold=0.3,
+                        num_proc=1,
+                        stats_export_path=str(scores),
+                        stats_export_reuse_scored=reuse_scored,
+                    )
+                    compute_stats = op.compute_stats
+
+                    def count_scored_rows(batch):
+                        ray.get(counter.add.remote(batch.num_rows))
+                        return compute_stats(batch)
+
+                    op.compute_stats = count_scored_rows
+                    dataset = RayDataset(ray.data.from_items(rows), auto_op_parallelism=False)
+                    retained = dataset.process(op).data.take_all()
+                    scored = {row["id"]: row for row in pq.read_table(scores).to_pylist()}
+                    self.assertEqual(ray.get(counter.get.remote()), len(rows) * (1 if reuse_scored else 2))
+                    self.assertEqual(set(scored), {"match", "clean"})
+                    self.assertEqual(retained, [scored["clean"]])
+                    self.assertEqual(retained[0]["payload"], b"retained")
+                    self.assertIn(Fields.stats, retained[0])
+                    results.append((scored, retained))
+
+        self.assertEqual(results[0], results[1])
+
+    @TEST_TAG("ray")
+    def test_failed_export_leaves_input_available_for_retry(self):
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+        from data_juicer.ops.filter.benchmark_contamination_filter import BenchmarkContaminationFilter
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            reference = root / "benchmark.txt"
+            reference.write_text("overlapping language target\n", encoding="utf-8")
+            source = ray.data.from_items([{"text": "ordinary green leaves"}])
+            dataset = RayDataset(source, auto_op_parallelism=False)
+            op = BenchmarkContaminationFilter(
+                benchmark_path=str(reference),
+                stats_export_path=str(root / "scores.parquet"),
+                stats_export_reuse_scored=True,
+                num_proc=1,
+            )
+            with patch.object(ray.data.Dataset, "write_parquet", side_effect=OSError("Export failed")):
+                with self.assertRaisesRegex(OSError, "Export failed"):
+                    dataset.process(op)
+
+            self.assertIs(dataset.data, source)
+            retained = dataset.process(op).data.take_all()
+            self.assertEqual([row["text"] for row in retained], ["ordinary green leaves"])
+
 
 class RayDatasetFuncsTest(DataJuicerTestCaseBase):
 

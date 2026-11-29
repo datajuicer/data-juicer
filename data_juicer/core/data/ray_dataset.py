@@ -320,18 +320,19 @@ class RayDataset(DJDataset):
                     if tracer and should_trace_op(tracer, op._name) and original_process:
                         op.process = original_process
             elif isinstance(op, Filter):
+                scored_data = self.data
                 # Use cached_columns instead of self.data.columns() to avoid breaking pipeline
-                if Fields.stats not in cached_columns:
+                add_stats_column = Fields.stats not in cached_columns
+                if add_stats_column:
 
                     def process_batch_arrow(table: pyarrow.Table):
                         new_column_data = [{} for _ in range(len(table))]
                         new_talbe = table.append_column(Fields.stats, [new_column_data])
                         return new_talbe
 
-                    self.data = self.data.map_batches(
+                    scored_data = scored_data.map_batches(
                         process_batch_arrow, batch_format="pyarrow", batch_size=DEFAULT_BATCH_SIZE
                     )
-                    cached_columns.add(Fields.stats)
                 prepare_for_ray_map_batches = getattr(op, "_prepare_for_ray_map_batches", None)
                 use_instance_for_ray_tasks = bool(prepare_for_ray_map_batches and prepare_for_ray_map_batches())
                 if use_instance_for_ray_tasks and op.use_ray_actor():
@@ -341,7 +342,7 @@ class RayDataset(DJDataset):
                     )
                 if op.use_ray_actor() and not use_instance_for_ray_tasks:
                     compute = _build_actor_pool_strategy(op.num_proc)
-                    self.data = self.data.map_batches(
+                    scored_data = scored_data.map_batches(
                         op.__class__,
                         fn_args=None,
                         fn_kwargs=None,
@@ -356,7 +357,7 @@ class RayDataset(DJDataset):
                     )
                 else:
                     compute = TaskPoolStrategy(size=op.num_proc)
-                    self.data = self.data.map_batches(
+                    scored_data = scored_data.map_batches(
                         op.compute_stats,
                         batch_size=batch_size,
                         batch_format="pyarrow",
@@ -365,14 +366,14 @@ class RayDataset(DJDataset):
                         compute=compute,
                         runtime_env=op.runtime_env,
                     )
-                    if use_instance_for_ray_tasks:
-                        self.data = self.data.materialize()
+                if use_instance_for_ray_tasks or (op.stats_export_path is not None and op.stats_export_reuse_scored):
+                    scored_data = scored_data.materialize()
                 if op.stats_export_path is not None:
                     stats_path = os.fspath(op.stats_export_path)
                     if os.path.splitext(stats_path.rstrip("/\\"))[1].lower() == ".parquet":
-                        self.data.write_parquet(stats_path)
+                        scored_data.write_parquet(stats_path)
                     else:
-                        self.data.write_json(stats_path, force_ascii=False)
+                        scored_data.write_json(stats_path, force_ascii=False)
                 if not stats_only:
                     # Wrap process method with tracer for sample-level collection
                     original_process = None
@@ -387,7 +388,7 @@ class RayDataset(DJDataset):
                             # The core computation have been done in compute_stats,
                             # and the filter process only performs simple filtering.
                             # cpu and parallelism are not set here
-                            self.data = self.data.map_batches(
+                            scored_data = scored_data.map_batches(
                                 partial(filter_batch, filter_func=op.process),
                                 batch_format="pyarrow",
                                 zero_copy_batch=True,
@@ -395,7 +396,7 @@ class RayDataset(DJDataset):
                                 runtime_env=op.runtime_env,
                             )
                         else:
-                            self.data = self.data.filter(
+                            scored_data = scored_data.filter(
                                 op.process,
                                 runtime_env=op.runtime_env,
                             )
@@ -403,6 +404,9 @@ class RayDataset(DJDataset):
                         # Restore original process method
                         if tracer and should_trace_op(tracer, op._name) and original_process:
                             op.process = original_process
+                self.data = scored_data
+                if add_stats_column:
+                    cached_columns.add(Fields.stats)
             elif isinstance(op, KeyValueGrouper):
                 self.data = op.run_ray(self.data)
             elif isinstance(op, (Deduplicator, Pipeline)):

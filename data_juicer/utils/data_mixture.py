@@ -8,8 +8,10 @@ without loading a full Data-Juicer pipeline. The CLI in
 import json
 import math
 import random
+import tempfile
+from itertools import groupby
 from pathlib import Path
-from typing import Callable, List, Sequence
+from typing import Callable, Iterable, List, Sequence
 
 
 def whitespace_token_count(text: str) -> int:
@@ -68,12 +70,17 @@ def quality_weighted_rows(
     every row is kept exactly once, but high-quality rows tend to appear first.
     ``alpha == 0`` degrades to a uniform shuffle.
     """
+    order = quality_weighted_indices((row.get(quality_field) for row in rows), alpha, seed)
+    return [rows[index] for index in order]
+
+
+def quality_weighted_indices(values, alpha: float, seed: int) -> List[int]:
+    """Rank row indices using only the quality values."""
     if alpha < 0:
         raise ValueError("quality_weight must be >= 0")
     rng = random.Random(seed)
     keyed = []
-    for row in rows:
-        value = row.get(quality_field)
+    for index, value in enumerate(values):
         try:
             quality = float(value)
         except (TypeError, ValueError):
@@ -82,58 +89,35 @@ def quality_weighted_rows(
             quality = 0.0
         weight = (1.0 + quality) ** alpha
         key = rng.random() ** (1.0 / weight)
-        keyed.append((key, row))
+        keyed.append((key, index))
     keyed.sort(key=lambda item: item[0], reverse=True)
-    return [row for _, row in keyed]
+    return [index for _, index in keyed]
 
 
-def token_budget_shards(
-    rows: Sequence[dict],
-    counts: Sequence[int],
-    budget: int,
-    tail_merge_ratio: float = 0.5,
-) -> List[List[dict]]:
-    """Greedily pack rows into shards with at most ``budget`` tokens.
-
-    A single row larger than ``budget`` is allowed to exceed it (it cannot be
-    split); the shard containing it is still emitted. If the final shard is
-    smaller than ``tail_merge_ratio * budget`` it is merged into the previous
-    one to avoid a tiny tail shard.
-    """
+def _token_shard_rows(counted_rows, budget):
+    """Assign consecutive shard IDs without buffering rows."""
     if budget <= 0:
         raise ValueError("token_budget must be positive")
-    if len(rows) != len(counts):
-        raise ValueError("rows and counts must have the same length")
-    if not rows:
-        return []
-
-    shards: List[List[dict]] = []
-    shard_counts: List[int] = []
-    current: List[dict] = []
-    current_tokens = 0
-
-    for row, count in zip(rows, counts):
+    shard = 0
+    tokens = 0
+    has_rows = False
+    for row, count in counted_rows:
         if count < 0:
             raise ValueError("token counts must be non-negative")
-        if current and current_tokens + count > budget:
-            shards.append(current)
-            shard_counts.append(current_tokens)
-            current = []
-            current_tokens = 0
-        current.append(row)
-        current_tokens += count
+        if has_rows and tokens + count > budget:
+            shard += 1
+            tokens = 0
+        has_rows = True
+        tokens += count
+        yield shard, row, count
 
-    if current:
-        shards.append(current)
-        shard_counts.append(current_tokens)
 
-    if len(shards) > 1 and shard_counts[-1] < budget * tail_merge_ratio:
-        shards[-2].extend(shards[-1])
-        shard_counts[-2] += shard_counts[-1]
-        shards.pop()
-        shard_counts.pop()
-
-    return shards
+def token_budget_shards(rows: Sequence[dict], counts: Sequence[int], budget: int) -> List[List[dict]]:
+    """Greedily pack rows into shards, allowing an oversized row on its own."""
+    if len(rows) != len(counts):
+        raise ValueError("rows and counts must have the same length")
+    assigned = _token_shard_rows(zip(rows, counts), budget)
+    return [[row for _, row, _ in group] for _, group in groupby(assigned, key=lambda entry: entry[0])]
 
 
 def _shard_path(export_path: str, index: int, total: int) -> Path:
@@ -161,16 +145,47 @@ def write_jsonl_shards(
     return written
 
 
-def token_budget_for_rows(
-    rows: Sequence[dict],
-    token_counter: Callable[[str], int],
+def _count_row_tokens(row, counter, text_field):
+    text = row.get(text_field)
+    return counter("" if text is None else str(text))
+
+
+def write_streamed_jsonl_shards(
+    rows: Iterable[dict],
+    export_path: str,
+    *,
+    budget: int | None = None,
+    token_counter: Callable[[str], int] = whitespace_token_count,
     text_field: str = "text",
-) -> List[int]:
-    """Count tokens for each row; missing/non-string text counts as 0."""
-    counts = []
-    for row in rows:
-        text = row.get(text_field, "")
-        if not isinstance(text, str):
-            text = str(text) if text is not None else ""
-        counts.append(token_counter(text))
-    return counts
+) -> tuple[List[str], int, int]:
+    """Write rows in one pass, returning paths, row count, and token count.
+
+    Stage files beside the export destination. This keeps partially encoded rows
+    out of the destination and lets the final shard count determine the names.
+    """
+    destination = Path(export_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    if budget is None:
+        assigned = ((0, row, 0) for row in rows)
+    else:
+        counted_rows = ((row, _count_row_tokens(row, token_counter, text_field)) for row in rows)
+        assigned = _token_shard_rows(counted_rows, budget)
+
+    encode = json.JSONEncoder(ensure_ascii=False).encode
+    row_count = token_count = 0
+    with tempfile.TemporaryDirectory(prefix=".mixture-", dir=destination.parent) as directory:
+        staged = []
+        for index, group in groupby(assigned, key=lambda entry: entry[0]):
+            path = Path(directory) / str(index)
+            with path.open("w", encoding="utf-8") as handle:
+                for _, row, count in group:
+                    handle.write(encode(row) + "\n")
+                    row_count += 1
+                    token_count += count
+            staged.append(path)
+        if not staged and budget is None:
+            empty = Path(directory) / "0"
+            empty.touch()
+            staged.append(empty)
+        written = [str(path.replace(_shard_path(export_path, index, len(staged)))) for index, path in enumerate(staged)]
+    return written, row_count, token_count

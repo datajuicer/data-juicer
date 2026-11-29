@@ -9,11 +9,14 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
+from datasets import Dataset, concatenate_datasets
+
 from data_juicer.utils.data_mixture import (
     quality_weighted_rows,
     shuffle_rows,
     token_budget_shards,
     write_jsonl_shards,
+    write_streamed_jsonl_shards,
 )
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -95,13 +98,13 @@ class DataMixtureTest(DataJuicerTestCaseBase):
 
     def test_token_budget_shards_allow_oversized_row(self):
         rows = [{"text": "big"}, {"text": "small"}]
-        shards = token_budget_shards(rows, [100, 1], budget=10, tail_merge_ratio=0.0)
+        shards = token_budget_shards(rows, [100, 1], budget=10)
         self.assertEqual([len(shard) for shard in shards], [1, 1])
 
-    def test_token_budget_shards_merge_small_tail(self):
+    def test_token_budget_shards_keep_small_tail_within_budget(self):
         rows = [{"text": "a"}, {"text": "b"}]
-        shards = token_budget_shards(rows, [6, 1], budget=10, tail_merge_ratio=0.5)
-        self.assertEqual(len(shards), 1)
+        shards = token_budget_shards(rows, [9, 2], budget=10)
+        self.assertEqual(shards, [[rows[0]], [rows[1]]])
 
     def test_shuffle_rows_is_deterministic(self):
         rows = [{"i": i} for i in range(30)]
@@ -158,9 +161,72 @@ class DataMixtureTest(DataJuicerTestCaseBase):
             rows = []
             for shard in shards:
                 shard_rows = [json.loads(line) for line in shard.read_text(encoding="utf-8").splitlines()]
-                self.assertLessEqual(sum(len(row["text"].split()) for row in shard_rows), 12)
+                self.assertLessEqual(sum(len(row["text"].split()) for row in shard_rows), 10)
                 rows.extend(shard_rows)
             self.assertEqual(len(rows), 20)
+
+    def test_streamed_writer_is_one_pass_and_publishes_only_after_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "mixed.jsonl"
+            output.write_text("existing\n", encoding="utf-8")
+
+            def broken_rows():
+                yield {"text": "a b"}
+                yield {"text": "c d"}
+                yield {"text": object()}
+
+            with self.assertRaises(TypeError):
+                write_streamed_jsonl_shards(broken_rows(), str(output), budget=3)
+            self.assertEqual(output.read_text(encoding="utf-8"), "existing\n")
+            self.assertEqual(list(output.parent.iterdir()), [output])
+
+    def test_streamed_single_and_empty_output_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertEqual(write_streamed_jsonl_shards(iter(()), str(root / "none.jsonl"), budget=3), ([], 0, 0))
+            path = root / "empty.jsonl"
+            self.assertEqual(write_streamed_jsonl_shards(iter(()), str(path)), ([str(path)], 0, 0))
+            self.assertEqual(path.read_bytes(), b"")
+            path = root / "one.jsonl"
+            rows = iter([{"text": "é a", "meta": {"lang": "fr"}}, {"text": None}])
+            self.assertEqual(write_streamed_jsonl_shards(rows, str(path), budget=3), ([str(path)], 2, 2))
+            self.assertIn("é", path.read_text(encoding="utf-8"))
+
+    def test_seeded_export_order_preserves_nested_rows(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            rows = [{"text": f"row {index}", "quality": index % 3, "meta": {"source": "real"}} for index in range(12)]
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            output = root / "mixed.jsonl"
+            argv = [
+                "data_mixture.py",
+                "--data_path",
+                str(source),
+                "--export_path",
+                str(output),
+                "--num_proc",
+                "1",
+                "--quality_field",
+                "quality",
+                "--quality_weight",
+                "2",
+                "--shuffle",
+                "--seed",
+                "17",
+            ]
+            with patch.object(sys, "argv", argv):
+                self.mixture.run_mixture()
+            actual = [json.loads(line) for line in output.read_text(encoding="utf-8").splitlines()]
+            expected = shuffle_rows(quality_weighted_rows(rows, "quality", 2, 17), 17)
+            self.assertEqual(actual, expected)
+
+    def test_arrow_reads_repeat_selected_indices_across_source_batches(self):
+        left = Dataset.from_dict({"text": ["a", "b"], "quality": [2, None]})
+        right = Dataset.from_dict({"text": ["c", "d"], "quality": [None, 5]})
+        selected = concatenate_datasets([left, right]).select([3, 0, 3, 1, 2]).select([4, 2, 2, 1])
+        with patch.object(self.mixture, "MIXTURE_GATHER_ROWS", 2):
+            self.assertEqual(list(self.mixture._iter_rows(selected)), selected.to_list())
 
 
 if __name__ == "__main__":

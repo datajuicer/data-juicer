@@ -1,16 +1,22 @@
 import argparse
+import random
 import shlex
+from itertools import repeat
+
+import numpy as np
+import pyarrow as pa
 
 from data_juicer.core.data.dataset_builder import DatasetBuilder, rewrite_cli_datapath
 from data_juicer.core.exporter import Exporter
 from data_juicer.utils.data_mixture import (
     build_token_counter,
-    quality_weighted_rows,
-    shuffle_rows,
-    token_budget_for_rows,
-    token_budget_shards,
-    write_jsonl_shards,
+    quality_weighted_indices,
+    write_streamed_jsonl_shards,
 )
+
+MIXTURE_BATCH_ROWS = 1024
+MIXTURE_GATHER_ROWS = 65536
+MIXTURE_GATHER_BYTES = 64 * 1024**2
 
 
 def parse_args():
@@ -100,15 +106,52 @@ def parse_args():
     return args
 
 
-def _export_rows(rows, args):
-    counter = build_token_counter(args.tokenizer)
-    counts = token_budget_for_rows(rows, counter, args.text_field)
-    shards = token_budget_shards(rows, counts, args.token_budget)
-    written = write_jsonl_shards(shards, args.export_path)
-    print(
-        f"wrote {len(written)} shard(s), {len(rows)} rows, " f"{sum(counts)} tokens (budget {args.token_budget}/shard)"
-    )
-    return written
+def _order_dataset(dataset, args):
+    if args.quality_field:
+        if args.quality_field in dataset.column_names:
+            quality = dataset.select_columns(args.quality_field)
+            values = (row[args.quality_field] for row in _iter_rows(quality))
+        else:
+            values = repeat(None, len(dataset))
+        order = quality_weighted_indices(values, args.quality_weight, args.seed)
+    elif args.shuffle:
+        order = list(range(len(dataset)))
+    else:
+        return dataset
+    if args.shuffle:
+        random.Random(args.seed).shuffle(order)
+    return dataset.select(order)
+
+
+def _iter_rows(dataset):
+    """Read raw Arrow rows in logical order, as Dataset.to_list() does."""
+    table = dataset.data.table
+    if dataset._indices is None:
+        for batch in table.to_reader(max_chunksize=MIXTURE_BATCH_ROWS):
+            yield from batch.to_pylist()
+        return
+
+    # A Dataset selection stores physical indices into the unchanged Arrow data.
+    # Group each output window by its source batch to avoid taking one row at a
+    # time or copying all the source chunks for each window.
+    batches = table.to_batches()
+    offsets = np.cumsum([0, *(len(batch) for batch in batches)])
+    indices = dataset._indices.column(0)
+    # Scale the window down for wider records to limit temporary payload copies.
+    mean_row_bytes = max(1, table.nbytes // max(1, table.num_rows))
+    gather_rows = min(MIXTURE_GATHER_ROWS, max(1, MIXTURE_GATHER_BYTES // mean_row_bytes))
+    for start in range(0, len(indices), gather_rows):
+        positions = indices.slice(start, gather_rows).to_numpy().astype(np.int64, copy=False)
+        sources = np.searchsorted(offsets[1:], positions, side="right")
+        grouped = np.argsort(sources, kind="stable")
+        cuts = np.flatnonzero(np.diff(sources[grouped])) + 1
+        rows = [None] * len(positions)
+        for group in np.split(grouped, cuts):
+            source = sources[group[0]]
+            taken = batches[source].take(pa.array(positions[group] - offsets[source]))
+            for output_index, row in zip(group, taken.to_pylist(), strict=True):
+                rows[output_index] = row
+        yield from rows
 
 
 def run_mixture():
@@ -140,19 +183,19 @@ def run_mixture():
         exporter.export(dataset)
         return
 
-    rows = dataset.to_list()
-    if args.quality_field:
-        rows = quality_weighted_rows(rows, args.quality_field, args.quality_weight, args.seed)
-    if args.shuffle:
-        rows = shuffle_rows(rows, args.seed)
-
+    rows = _iter_rows(_order_dataset(dataset, args))
     if args.shard_by_tokens:
-        _export_rows(rows, args)
-        return
-
-    # Shuffle/quality-only mode: one JSONL file with the reordered rows.
-    written = write_jsonl_shards([rows], args.export_path)
-    print(f"wrote {len(written)} file(s), {len(rows)} rows")
+        written, count, tokens = write_streamed_jsonl_shards(
+            rows,
+            args.export_path,
+            budget=args.token_budget,
+            token_counter=build_token_counter(args.tokenizer),
+            text_field=args.text_field,
+        )
+        print(f"wrote {len(written)} shard(s), {count} rows, {tokens} tokens (budget {args.token_budget}/shard)")
+    else:
+        written, count, _ = write_streamed_jsonl_shards(rows, args.export_path)
+        print(f"wrote {len(written)} file(s), {count} rows")
 
 
 if __name__ == "__main__":

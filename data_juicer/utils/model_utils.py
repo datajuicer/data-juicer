@@ -2436,4 +2436,6 @@ def free_models(clear_model_zoo=True):
             pass
     if clear_model_zoo:
         MODEL_ZOO.clear()
-    torch.cuda.empty_cache()
+    # A CUDA cache can only exist after PyTorch has been loaded in this process.
+    if sys.modules.get("torch") is not None:
+        torch.cuda.empty_cache()

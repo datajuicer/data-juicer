@@ -1,14 +1,21 @@
 import random
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 import numpy as np
 
+from data_juicer.core.data import NestedDataset
+from data_juicer.core.tracer.tracer import Tracer
+from data_juicer.ops.base_op import Deduplicator
 from data_juicer.ops.common.helper_func import split_on_whitespace
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     _MINHASH_PERMUTATION_BLOCK_BYTES,
     MAX_HASH,
     MERSENNE_PRIME,
     DocumentMinhashDeduplicator,
+    DocumentMinhashDeduplicatorWithUid,
     sha1_hash32,
 )
 from data_juicer.utils.constant import HashKeys
@@ -147,6 +154,87 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         op = self._make_op("space")
         result = op.compute_hash({"text": "alpha beta gamma", HashKeys.minhash: ["sentinel"]})
         self.assertEqual(result[HashKeys.minhash], ["sentinel"])
+
+    def test_batched_hashes_keep_rows_and_trace_in_input_order(self):
+        texts = ["a cat sleeps here", "unrelated string", "a cat sleeps here", "a cat sleeps here", "猫睡着了"]
+        dataset = NestedDataset.from_dict(
+            {
+                "text": texts,
+                "id": [10, 4, 6, 2, 1],
+                HashKeys.uid: [10, 4, 6, 2, 1],
+                "meta": [{"labels": [index]} for index in range(len(texts))],
+            }
+        ).select([3, 1, 0, 4, 2])
+        for cls in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid):
+            with self.subTest(operator=cls.__name__), tempfile.TemporaryDirectory() as directory:
+                op = cls(
+                    tokenization="character",
+                    window_size=4,
+                    num_permutations=4,
+                    num_bands=4,
+                    num_rows_per_band=1,
+                    auto_op_parallelism=False,
+                    batch_size=3,
+                )
+                expected_hashes = [reference_minhash(op, row["text"]) for row in dataset]
+                scored = []
+                original_minhash = cls._text_minhash
+
+                def record_signature(operator, text):
+                    scored.append(text)
+                    return original_minhash(operator, text)
+
+                with patch.object(cls, "_text_minhash", record_signature):
+                    hashes = op.run(dataset, reduce=False)
+                self.assertEqual(list(hashes[HashKeys.minhash]), expected_hashes)
+                self.assertEqual(hashes.remove_columns(HashKeys.minhash).to_list(), dataset.to_list())
+                self.assertEqual(len(scored), 4)
+
+                trace_name = f"duplicate-{op._name}.jsonl"
+                baseline = Tracer(Path(directory) / "baseline", show_num=100)
+                with patch.object(cls, "_map_hashes", Deduplicator._map_hashes):
+                    expected = op.run(dataset, tracer=baseline)
+                candidate = Tracer(Path(directory) / "candidate", show_num=100)
+                actual = op.run(dataset, tracer=candidate)
+                self.assertEqual(actual.to_list(), expected.to_list())
+                self.assertEqual(
+                    (Path(candidate.work_dir) / trace_name).read_bytes(),
+                    (Path(baseline.work_dir) / trace_name).read_bytes(),
+                )
+
+    def test_batched_hashes_preserve_single_row_error_handling(self):
+        dataset = NestedDataset.from_dict({"text": ["alpha beta gamma", None, "third sample"], "id": [0, 1, 2]})
+        op = DocumentMinhashDeduplicator(
+            num_permutations=4, num_bands=4, num_rows_per_band=1, auto_op_parallelism=False, batch_size=3
+        )
+        with self.assertRaises(AttributeError):
+            op.run(dataset, reduce=False)
+
+        op = DocumentMinhashDeduplicator(
+            num_permutations=4,
+            num_bands=4,
+            num_rows_per_band=1,
+            auto_op_parallelism=False,
+            batch_size=3,
+            skip_op_error=True,
+        )
+        with patch.object(DocumentMinhashDeduplicator, "_map_hashes", Deduplicator._map_hashes):
+            expected = op.run(dataset, reduce=False)
+        actual = op.run(dataset, reduce=False)
+        self.assertEqual(actual.to_list(), expected.to_list())
+
+    def test_dotted_text_keys_keep_literal_and_nested_lookup(self):
+        dataset = NestedDataset.from_dict({"meta.text": ["literal value"], "meta": [{"text": "nested value"}]})
+        op = DocumentMinhashDeduplicator(
+            text_key="meta.text",
+            window_size=2,
+            num_permutations=4,
+            num_bands=4,
+            num_rows_per_band=1,
+            auto_op_parallelism=False,
+        )
+        for source, text in ((dataset, "literal value"), (dataset.remove_columns("meta.text"), "nested value")):
+            self.assertEqual(list(op.run(source, reduce=False)[HashKeys.minhash]), [reference_minhash(op, text)])
 
     def test_invalid_tokenization_raises(self):
         op = self._make_op("space")

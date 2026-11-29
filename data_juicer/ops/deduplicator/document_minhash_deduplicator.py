@@ -28,6 +28,26 @@ OP_NAME = "document_minhash_deduplicator"
 MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_MINHASH_BATCH_ROWS = 128
+
+
+class _RetryMinhashByRow(Exception):
+    """Use the existing single-row error handling for a failed batch."""
+
+
+def _hash_minhash_batch(samples, operator):
+    hashes = []
+    signatures = {}
+    try:
+        for text in samples[operator.text_key]:
+            if text not in signatures:
+                signatures[text] = operator._text_minhash(text)
+            hashes.append(signatures[text])
+    except Exception as error:
+        if not operator.skip_op_error:
+            raise
+        raise _RetryMinhashByRow from error
+    return {HashKeys.minhash: hashes}
 
 
 def sha1_hash32(data):
@@ -295,8 +315,10 @@ class DocumentMinhashDeduplicator(Deduplicator):
         if HashKeys.minhash in sample:
             return sample
 
-        text = sample[self.text_key]
+        sample[HashKeys.minhash] = self._text_minhash(sample[self.text_key])
+        return sample
 
+    def _text_minhash(self, text):
         if self.lowercase:
             text = text.lower()
         if self.ignore_pattern:
@@ -318,8 +340,35 @@ class DocumentMinhashDeduplicator(Deduplicator):
         if block:
             self._fold_minhash_block(block, hash_values)
 
-        sample[HashKeys.minhash] = [bytes(hash_values[start:end].byteswap().data) for start, end in self.hash_ranges]
-        return sample
+        return [bytes(hash_values[start:end].byteswap().data) for start, end in self.hash_ranges]
+
+    def _map_hashes(self, dataset):
+        # Custom formats, text lookup and overrides rely on the row callback.
+        dataset_format = dataset.format
+        if (
+            type(self) not in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid)
+            or self.is_batched_op()
+            or not self.batch_size
+            or self.batch_size < 0
+            or self.use_cuda()
+            or dataset_format["type"] not in (None, "python")
+            or dataset_format["columns"] != dataset.column_names
+            or "." in self.text_key
+            or self.text_key not in dataset.column_names
+            or HashKeys.minhash in dataset.column_names
+        ):
+            return super()._map_hashes(dataset)
+        try:
+            return dataset.map(
+                _hash_minhash_batch,
+                fn_kwargs={"operator": self},
+                batched=True,
+                batch_size=min(self.batch_size, _MINHASH_BATCH_ROWS),
+                num_proc=self.runtime_np(),
+                desc=self._name + "_compute_hash",
+            )
+        except _RetryMinhashByRow:
+            return super()._map_hashes(dataset)
 
     def _reset_hash_tables(self):
         # each table maps a band hash to the first sample that has it; a

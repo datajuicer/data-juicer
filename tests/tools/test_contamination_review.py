@@ -105,6 +105,49 @@ class ContaminationReviewTest(unittest.TestCase):
         self.review.build_review_queue([shard], self.output, budget=2, threshold=0.3, ratio_key="audit.ratio")
         self.assertEqual(pq.read_table(self.output).to_pylist(), rows[1:])
 
+    def test_review_payload_projection_only_reads_requested_columns(self):
+        provenance = "a" * 64
+        shard = self.write_shard("input.parquet", [(1, 0.7, 7), (2, 0.8, 8)], provenance=provenance)
+        table = (
+            pq.read_table(shard)
+            .append_column("embedding", pa.array([[0.125], [0.25]]))
+            .replace_schema_metadata({b"shared": b"keep", b"pandas": b"full layout"})
+        )
+        pq.write_table(table, shard)
+        options = dict(budget=2, threshold=0.3, require_score_provenance=True, unique_id_key="id")
+        self.review.build_review_queue([shard], self.output, **options)
+        expected = pq.read_table(self.output).select(["text", Fields.stats])
+        original = pq.ParquetFile.iter_batches
+        read_columns = []
+
+        def inspect_projection(source, *args, **kwargs):
+            read_columns.append(kwargs["columns"])
+            yield from original(source, *args, **kwargs)
+
+        with patch.object(pq.ParquetFile, "iter_batches", new=inspect_projection):
+            self.review.build_review_queue([shard], self.output, payload_columns=["text"], **options)
+        self.assertEqual(read_columns[-1], ["text", Fields.stats])
+        self.assertTrue(all(columns is not None and "embedding" not in columns for columns in read_columns))
+        result = pq.read_table(self.output)
+        self.assertEqual(result.schema.metadata, {b"shared": b"keep"})
+        self.assertTrue(result.equals(expected))
+
+        previous = self.output.read_bytes()
+        with self.assertRaisesRegex(ValueError, "unknown review payload columns: typo"):
+            self.review.build_review_queue([shard], self.output, payload_columns=["typo"], **options)
+        self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_review_payload_projection_preserves_literal_dotted_names(self):
+        shard = self.write_shard("input.parquet", [(1, 0.7, 7), (2, 0.8, 8)])
+        table = pq.read_table(shard)
+        table = table.append_column("source", pa.array([{"name": "nested-a"}, {"name": "nested-b"}]))
+        table = table.append_column("source.name", pa.array(["literal-a", "literal-b"]))
+        pq.write_table(table, shard)
+        self.review.build_review_queue([shard], self.output, budget=2, threshold=0.3, payload_columns=["source.name"])
+        queue = pq.read_table(self.output)
+        self.assertEqual(queue.schema.names, [Fields.stats, "source.name"])
+        self.assertEqual(queue["source.name"].to_pylist(), ["literal-b", "literal-a"])
+
     def test_batch_shortlist_preserves_ties_at_the_budget_cutoff(self):
         high_count = 2**53 + 1
         shard_a = self.write_shard(
@@ -381,19 +424,22 @@ class ContaminationReviewTest(unittest.TestCase):
             "2",
             "--batch-size",
             "2",
-            "--shards",
-            str(left),
-            str(right),
         ]
-        completed = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        shards = ["--shards", str(left), str(right)]
+        completed = subprocess.run(command + shards, cwd=root, capture_output=True, text=True)
         self.assertEqual(completed.returncode, 0, completed.stderr)
         queue = pq.read_table(self.output)
         self.assertEqual(queue["id"].to_pylist(), ["retry", "global", "math"])
         self.assertEqual(queue["source_note"].to_pylist(), ["left.parquet", "left.parquet", None])
         self.assertEqual(queue["audit_note"].to_pylist(), [None, None, "right.parquet"])
 
+        selected = command + ["--payload-column", "id", "--payload-column", "audit_note"]
+        projected = subprocess.run(selected + shards, cwd=root, capture_output=True, text=True)
+        self.assertEqual(projected.returncode, 0, projected.stderr)
+        self.assertTrue(pq.read_table(self.output).equals(queue.select(["id", Fields.stats, "audit_note"])))
+
         previous = self.output.read_bytes()
-        rejected = subprocess.run(command + [str(stale)], cwd=root, capture_output=True, text=True)
+        rejected = subprocess.run(selected + shards + [str(stale)], cwd=root, capture_output=True, text=True)
         self.assertEqual(rejected.returncode, 2, rejected.stderr)
         self.assertIn("score provenance differs", rejected.stderr)
         self.assertEqual(self.output.read_bytes(), previous)

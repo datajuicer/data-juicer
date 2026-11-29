@@ -350,7 +350,7 @@ def _align_selected_rows(batch, schema):
     return pa.RecordBatch.from_arrays(arrays, schema=schema)
 
 
-def _load_candidates(shards, schema, candidates, batch_size, union_payload_columns):
+def _load_candidates(shards, schema, candidates, batch_size, align_payload, project_payload):
     by_file = defaultdict(lambda: defaultdict(list))
     for rank, item in enumerate(candidates):
         by_file[item.shard][item.row_group].append((item.row, rank))
@@ -359,18 +359,25 @@ def _load_candidates(shards, schema, candidates, batch_size, union_payload_colum
     ranks = []
     for shard, groups in by_file.items():
         with pq.ParquetFile(shards[shard]) as source:
+            columns = None
+            if project_payload:
+                available = set(source.schema_arrow.names)
+                # Parquet projections use dotted paths. Preserve literal names when
+                # a top-level field could be mistaken for a nested field.
+                if not any("." in name for name in available):
+                    columns = [name for name in schema.names if name in available]
             for group, locations in groups.items():
                 locations.sort()
                 offsets, row_ranks = zip(*locations, strict=True)
                 position = 0
                 start = 0
-                for batch in source.iter_batches(batch_size, row_groups=[group]):
+                for batch in source.iter_batches(batch_size, row_groups=[group], columns=columns):
                     end = start + batch.num_rows
                     stop = bisect_left(offsets, end, lo=position)
                     if stop > position:
                         indices = [offset - start for offset in offsets[position:stop]]
                         selected = batch.take(pa.array(indices, type=pa.int64()))
-                        batches.append(_align_selected_rows(selected, schema) if union_payload_columns else selected)
+                        batches.append(_align_selected_rows(selected, schema) if align_payload else selected)
                         ranks.extend(row_ranks[position:stop])
                         position = stop
                         if position == len(offsets):
@@ -402,8 +409,9 @@ def build_review_queue(
     suite_breakdown_key="contamination_breakdown",
     union_payload_columns=False,
     unique_id_key=None,
+    payload_columns=None,
 ):
-    """Write a ranked queue, optionally including each named suite's highest-scoring rejections."""
+    """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns."""
     suite_reservations = {} if suite_reservations is None else suite_reservations
     if (
         any(
@@ -430,6 +438,18 @@ def build_review_queue(
         with pq.ParquetFile(shards[0]) as first:
             schema = first.schema_arrow
         shard_schemas = [schema] * len(shards)
+    queue_schema = schema
+    if payload_columns is not None:
+        requested = set(payload_columns)
+        missing = requested.difference(schema.names)
+        if missing:
+            raise ValueError(f"unknown review payload columns: {', '.join(sorted(missing))}")
+        fields = [field for field in schema if field.name == Fields.stats or field.name in requested]
+        if len(fields) != len(schema):
+            metadata = dict(schema.metadata or {})
+            metadata.pop(b"huggingface", None)
+            metadata.pop(b"pandas", None)
+            queue_schema = pa.schema(fields, metadata=metadata or None)
     rejected = _scan_scores(
         shards,
         shard_schemas,
@@ -446,7 +466,10 @@ def build_review_queue(
     )
     select = _select_unique_candidates if unique_id_key is not None else _select_candidates
     candidates = select(rejected, budget, suite_reservations)
-    queue = _load_candidates(shards, schema, candidates, batch_size, union_payload_columns)
+    project_payload = queue_schema is not schema
+    queue = _load_candidates(
+        shards, queue_schema, candidates, batch_size, union_payload_columns or project_payload, project_payload
+    )
     for shard, version in zip(shards, versions, strict=True):
         if _file_version(shard) != version:
             raise ValueError(f"scored shard changed during selection: {shard}")
@@ -489,6 +512,13 @@ def main():
         help="Keep optional payload columns from all shards and fill absent values with nulls",
     )
     parser.add_argument("--unique-id-key", help="Use at most one queue slot per stable record ID")
+    parser.add_argument(
+        "--payload-column",
+        dest="payload_columns",
+        action="append",
+        metavar="NAME",
+        help="Keep this top-level payload column and the score struct. Repeat to select more columns.",
+    )
     args = parser.parse_args()
     try:
         reservations = {name: int(seats) for name, seats in args.reserve_suite}

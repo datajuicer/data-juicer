@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 import numpy as np
+import pyarrow as pa
 
 from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.contamination_provenance import (
@@ -319,9 +320,22 @@ class BenchmarkContaminationFilter(Filter):
     # ---------------------------------------------------------------- #
     # operator interface
     # ---------------------------------------------------------------- #
+    def _add_stats_column(self, dataset):
+        fields = [
+            pa.field(self.contamination_ngram_count_key, pa.int64()),
+            pa.field(self.contamination_ratio_key, pa.float64()),
+        ]
+        if self._score_provenance is not None:
+            fields.insert(0, pa.field(self._provenance_key, pa.string()))
+        # An empty Python dict can be inferred as JSON by Datasets.
+        column = pa.StructArray.from_arrays(
+            [pa.nulls(len(dataset), type=field.type) for field in fields], fields=fields
+        )
+        return dataset.add_column(Fields.stats, column)
+
     def compute_stats_single(self, sample, context=False):
         stats = sample[Fields.stats]
-        if self._score_provenance is None and self.contamination_ratio_key in stats:
+        if self._score_provenance is None and stats.get(self.contamination_ratio_key) is not None:
             return sample
 
         text = self._normalize(sample.get(self.text_key))

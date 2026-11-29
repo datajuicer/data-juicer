@@ -554,6 +554,40 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
 
+    def test_review_reserves_groups_and_fills_unavailable_seats_globally(self):
+        first = self.write_shard("first.parquet", [(1, 0.99, 9), (2, 0.98, 8), (3, 0.8, 5)])
+        second = self.write_shard("second.parquet", [(4, 0.97, 7), (3, 0.75, 4), (5, 0.77, 6)])
+        for path, groups in ((first, ["en", "en", "zh"]), (second, ["en", "zh", "zh"])):
+            table = pq.read_table(path).append_column("data.language", pa.array(groups).dictionary_encode())
+            pq.write_table(table, path)
+
+        self.review.build_review_queue(
+            [first, second],
+            self.output,
+            budget=3,
+            threshold=0.3,
+            unique_id_key="id",
+            group_key="data.language",
+            group_reservations={"zh": 2, "missing": 1},
+            payload_columns=["id"],
+        )
+        queue = pq.read_table(self.output)
+        self.assertEqual(queue["id"].to_pylist(), [1, 3, 5])
+        self.assertEqual(queue.column_names, ["id", Fields.stats])
+        previous = self.output.read_bytes()
+
+        with self.assertRaisesRegex(ValueError, "combined suite and group"):
+            self.review.build_review_queue(
+                [first, second],
+                self.output,
+                budget=3,
+                threshold=0.3,
+                group_key="data.language",
+                suite_reservations={"zh": 2},
+                group_reservations={"zh": 2},
+            )
+        self.assertEqual(self.output.read_bytes(), previous)
+
     def test_review_combines_completed_job_manifests_in_order(self):
         first = self.write_shard("first.parquet", [(1, 0.9, 8)])
         second = self.write_shard("second.parquet", [(2, 0.9, 8)])

@@ -106,6 +106,18 @@ def _suite_rank_paths(stats_type, breakdown_key, reservations):
     return paths
 
 
+def _rank_overall_shortlist(name, indices, ratios, counts, budget, identities, cutoffs, shard, group, offset):
+    rows, scores, shortlist_counts = _shortlist_batch(
+        indices, ratios, counts, budget, identities, cutoff=cutoffs.get(name)
+    )
+    row_ids = pc.take(identities, rows).to_pylist() if identities is not None else [None] * len(rows)
+    for row, ratio, count, identity in zip(
+        rows.to_pylist(), scores.to_pylist(), shortlist_counts.to_pylist(), row_ids, strict=True
+    ):
+        candidate = Candidate(ratio, count, shard, group, offset + row, identity)
+        yield name, candidate.priority(), candidate
+
+
 def _scan_scores(
     shards,
     shard_schemas,
@@ -119,6 +131,8 @@ def _scan_scores(
     suite_reservations,
     suite_breakdown_key,
     unique_id_key,
+    group_key,
+    group_reservations,
     cutoffs,
 ):
     stats_index = schema.get_field_index(Fields.stats)
@@ -158,6 +172,17 @@ def _scan_scores(
         if not (pa.types.is_string(id_type) or pa.types.is_large_string(id_type) or pa.types.is_integer(id_type)):
             raise ValueError(f"expected a string or integer record ID column {unique_id_key!r}")
         columns = None if "." in unique_id_key else [*columns, unique_id_key]
+    if group_reservations:
+        index = schema.get_field_index(group_key)
+        if index < 0:
+            raise ValueError(f"missing review group column {group_key!r}")
+        group_type = schema[index].type
+        if pa.types.is_dictionary(group_type):
+            group_type = group_type.value_type
+        if not (pa.types.is_string(group_type) or pa.types.is_large_string(group_type)):
+            raise ValueError(f"expected a string review group column {group_key!r}")
+        if columns is not None:
+            columns = None if "." in group_key else list(dict.fromkeys([*columns, group_key]))
 
     expected_provenance = None
     for shard, (path, shard_schema) in enumerate(zip(shards, shard_schemas, strict=True)):
@@ -166,6 +191,8 @@ def _scan_scores(
                 raise ValueError(f"scored shard schema differs from the first shard: {path}")
             if unique_id_key is not None and shard_schema.get_field_index(unique_id_key) < 0:
                 raise ValueError(f"missing record ID column {unique_id_key!r} in {path}")
+            if group_reservations and shard_schema.get_field_index(group_key) < 0:
+                raise ValueError(f"missing review group column {group_key!r} in {path}")
             for group in range(source.num_row_groups):
                 offset = 0
                 for batch in source.iter_batches(batch_size, row_groups=[group], columns=columns):
@@ -196,15 +223,26 @@ def _scan_scores(
                         if counts is not None
                         else pa.repeat(0, len(rejected))
                     )
-                    rows, scores, shortlist_counts = _shortlist_batch(
-                        rejected, pc.take(ratios, rejected), global_counts, budget, identities, cutoff=cutoffs.get(None)
+                    overall_scores = pc.take(ratios, rejected)
+                    yield from _rank_overall_shortlist(
+                        None, rejected, overall_scores, global_counts, budget, identities, cutoffs, shard, group, offset
                     )
-                    row_ids = pc.take(identities, rows).to_pylist() if identities is not None else [None] * len(rows)
-                    for row, ratio, count, identity in zip(
-                        rows.to_pylist(), scores.to_pylist(), shortlist_counts.to_pylist(), row_ids, strict=True
-                    ):
-                        candidate = Candidate(ratio, count, shard, group, offset + row, identity)
-                        yield None, candidate.priority(), candidate
+                    if group_reservations:
+                        groups = pc.cast(pc.take(batch.column(group_key), rejected), group_type)
+                        for name, seats in group_reservations.items():
+                            positions = pc.indices_nonzero(pc.equal(groups, name))
+                            yield from _rank_overall_shortlist(
+                                ("group", name),
+                                pc.take(rejected, positions),
+                                pc.take(overall_scores, positions),
+                                pc.take(global_counts, positions),
+                                seats,
+                                identities,
+                                cutoffs,
+                                shard,
+                                group,
+                                offset,
+                            )
                     for name, seats in suite_reservations.items():
                         suite = pc.struct_field(stats, [suite_breakdown_key, "suites", name])
                         suite_ratios = pc.struct_field(suite, ["ratio"])
@@ -277,8 +315,8 @@ class _UniqueShortlist:
         return True
 
 
-def _select_unique_candidates(ranked, budget, suite_reservations, cutoffs):
-    shortlists = {name: _UniqueShortlist(seats) for name, seats in {None: budget, **suite_reservations}.items()}
+def _select_unique_candidates(ranked, budget, reservations, cutoffs):
+    shortlists = {name: _UniqueShortlist(seats) for name, seats in {None: budget, **reservations}.items()}
     for name, priority, item in ranked:
         shortlist = shortlists[name]
         if shortlist.add(priority, item) and len(shortlist.entries) == shortlist.budget:
@@ -286,7 +324,7 @@ def _select_unique_candidates(ranked, budget, suite_reservations, cutoffs):
             # this bound lower than the true worst live priority.
             cutoffs[name] = shortlist.heap[0][0][:2]
     selected = {}
-    for name in suite_reservations:
+    for name in reservations:
         for _, item in shortlists[name].entries.values():
             previous = selected.get(item.identity)
             if previous is None or item.priority() > previous.priority():
@@ -298,8 +336,8 @@ def _select_unique_candidates(ranked, budget, suite_reservations, cutoffs):
     return sorted(selected.values(), key=Candidate.priority, reverse=True)
 
 
-def _select_candidates(ranked, budget, suite_reservations, cutoffs):
-    capacities = {None: budget, **suite_reservations}
+def _select_candidates(ranked, budget, reservations, cutoffs):
+    capacities = {None: budget, **reservations}
     heaps = {name: [] for name in capacities}
     for name, priority, item in ranked:
         heap = heaps[name]
@@ -313,10 +351,10 @@ def _select_candidates(ranked, budget, suite_reservations, cutoffs):
             cutoffs[name] = heap[0][0][:2]
 
     globally_ranked = sorted(heaps[None], reverse=True)
-    if not suite_reservations:
+    if not reservations:
         return [item for _, item in globally_ranked]
 
-    selected = {(item.shard, item.row_group, item.row): item for name in suite_reservations for _, item in heaps[name]}
+    selected = {(item.shard, item.row_group, item.row): item for name in reservations for _, item in heaps[name]}
     for _, item in globally_ranked:
         if len(selected) == budget:
             break
@@ -523,11 +561,16 @@ def build_review_queue(
     suite_breakdown_key="contamination_breakdown",
     union_payload_columns=False,
     unique_id_key=None,
+    group_key=None,
+    group_reservations=None,
     payload_columns=None,
     shard_manifest=None,
 ):
     """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns."""
     suite_reservations = {} if suite_reservations is None else suite_reservations
+    group_reservations = {} if group_reservations is None else group_reservations
+    if group_reservations and not group_key:
+        raise ValueError("group reservations require a review group column")
     if (
         any(
             not isinstance(name, str) or not name.strip() or type(seats) is not int or seats <= 0
@@ -536,6 +579,14 @@ def build_review_queue(
         or sum(suite_reservations.values()) > budget
     ):
         raise ValueError("suite reservations must be positive and fit within the review budget")
+    if any(
+        not isinstance(name, str) or not name.strip() or type(seats) is not int or seats <= 0
+        for name, seats in group_reservations.items()
+    ):
+        raise ValueError("group reservations must be positive")
+    reservations = {**suite_reservations, **{("group", name): seats for name, seats in group_reservations.items()}}
+    if sum(reservations.values()) > budget:
+        raise ValueError("combined suite and group reservations must fit within the review budget")
     output = Path(output).resolve()
     receipts = None
     if shard_manifest is None:
@@ -594,10 +645,12 @@ def build_review_queue(
         suite_reservations,
         suite_breakdown_key,
         unique_id_key,
+        group_key,
+        group_reservations,
         cutoffs,
     )
     select = _select_unique_candidates if unique_id_key is not None else _select_candidates
-    candidates = select(rejected, budget, suite_reservations, cutoffs)
+    candidates = select(rejected, budget, reservations, cutoffs)
     project_payload = queue_schema is not schema
     queue = _load_candidates(
         shards, queue_schema, candidates, batch_size, union_payload_columns or project_payload, project_payload
@@ -641,6 +694,15 @@ def main():
         help="Include up to COUNT rejected rows ranked by this suite's overlap, then fill globally",
     )
     parser.add_argument("--suite-breakdown-key", default="contamination_breakdown")
+    parser.add_argument("--group-key", help="Top-level string column containing review group values")
+    parser.add_argument(
+        "--reserve-group",
+        action="append",
+        default=[],
+        nargs=2,
+        metavar=("VALUE", "COUNT"),
+        help="Reserve up to COUNT rejected rows with this group value, then fill globally",
+    )
     parser.add_argument(
         "--union-payload-columns",
         action="store_true",
@@ -668,8 +730,12 @@ def main():
         reservations = {name: int(seats) for name, seats in args.reserve_suite}
         if len(reservations) != len(args.reserve_suite):
             raise ValueError("provide each reserved suite name exactly once")
+        group_reservations = {value: int(seats) for value, seats in args.reserve_group}
+        if len(group_reservations) != len(args.reserve_group):
+            raise ValueError("provide each reserved group value exactly once")
         del args.reserve_suite
-        rows = build_review_queue(**vars(args), suite_reservations=reservations)
+        del args.reserve_group
+        rows = build_review_queue(**vars(args), suite_reservations=reservations, group_reservations=group_reservations)
     except (OSError, ValueError, pa.ArrowException) as exc:
         parser.error(str(exc))
     print(f"Wrote {rows} review records to {args.output}")

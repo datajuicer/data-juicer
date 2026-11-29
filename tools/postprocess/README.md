@@ -109,6 +109,8 @@ python tools/postprocess/contamination_review.py \
 
 Paths on the same drive are relative to the manifest directory. Keep the same directory layout to move the run. If each scoring job has its own manifest, pass their paths to `--shard-manifest` in job order to share one budget. Manifest review reads each file to verify its checksum before ranking, and preserves any existing queue if a file is missing, changed, or has a different row count. The manifest pins the exported files, while score provenance checks which reference and settings produced their scores.
 
+Use `--group-key language --reserve-group zh 80` to reserve up to 80 slots for flagged records whose top-level `language` field equals `zh`. Repeat `--reserve-group VALUE COUNT` for other values of the same column. The queue fills unused slots from the global ranking and presents the selected records in global score order. Group and suite reservations share the same overall budget.
+
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
 
 For multi-suite scores, heterogeneous payloads, or overlapping retries, combine the review options as needed.

@@ -199,11 +199,70 @@ class ContaminationReviewTest(unittest.TestCase):
                 self.review.build_review_queue(paths, self.output, **options, suite_reservations=reservations)
                 self.assertEqual(pq.read_table(self.output).to_pylist(), [rows[i] for i in (0, 1, 2, 4)])
 
+        repeated = [self.root / f"duplicate-{i}.parquet" for i in range(len(paths))]
+        for original, replica in zip(paths, repeated, strict=True):
+            replica.write_bytes(original.read_bytes())
+        self.review.build_review_queue(
+            paths + repeated,
+            self.output,
+            **options,
+            suite_reservations={"math.dev": 2, "language": 2},
+            unique_id_key="id",
+        )
+        self.assertEqual(pq.read_table(self.output).to_pylist(), [rows[i] for i in (0, 1, 2, 4)])
+
         prior = self.output.read_bytes()
         for reservations, error in (({"math.dev": 5}, "review budget"), ({"unknown": 1}, "unknown scored suite")):
             with self.subTest(reservations=reservations), self.assertRaisesRegex(ValueError, error):
                 self.review.build_review_queue(paths, self.output, **options, suite_reservations=reservations)
         self.assertEqual(self.output.read_bytes(), prior)
+
+    def test_unique_review_ranks_distinct_ids_before_batch_cutoff(self):
+        first = self.write_shard(
+            "first.parquet",
+            [(1, 0.99, 99)] * 7 + [(2, 0.88, 8), (3, 0.8, 12)],
+            row_group_size=10,
+            provenance="a" * 64,
+        )
+        second = self.write_shard(
+            "second.parquet",
+            [(2, 0.98, 32), (1, 1.0, 500), (4, 0.95, 12)],
+            row_group_size=10,
+            provenance="a" * 64,
+        )
+        # A later occurrence may have a better rank for the same review identity.
+        for batch_size in (1, 3, 32):
+            self.review.build_review_queue(
+                [first, second],
+                self.output,
+                budget=2,
+                threshold=0.3,
+                batch_size=batch_size,
+                require_score_provenance=True,
+                unique_id_key="id",
+            )
+            queue = pq.read_table(self.output)
+            self.assertEqual(queue["id"].to_pylist(), [1, 2])
+            self.assertEqual(
+                [row[StatsKeys.contamination_ngram_count] for row in queue[Fields.stats].to_pylist()], [500, 32]
+            )
+
+    def test_unique_review_rejects_missing_identity_without_replacing_queue(self):
+        path = self.write_shard("scored.parquet", [(1, 0.8, 8), (None, 0.1, 0)], provenance="a" * 64)
+        self.output.write_bytes(b"previous review")
+        with self.assertRaisesRegex(ValueError, "missing record ID"):
+            self.review.build_review_queue([path], self.output, budget=2, threshold=0.3, unique_id_key="id")
+        self.assertEqual(self.output.read_bytes(), b"previous review")
+
+    def test_unique_shortlist_bounds_stale_priorities(self):
+        shortlist = self.review._UniqueShortlist(2)
+        for step in range(100):
+            item = self.review.Candidate(1.0, step, 0, 0, step, "retry")
+            shortlist.add(item.priority(), item)
+        item = self.review.Candidate(0.8, 80, 0, 0, 100, "second")
+        shortlist.add(item.priority(), item)
+        self.assertEqual(set(shortlist.entries), {"retry", "second"})
+        self.assertLessEqual(len(shortlist.heap), 4)
 
     def test_payload_union_preserves_selected_rows_and_drops_stale_layout_metadata(self):
         first = self.write_shard("first.parquet", [(1, 0.8, 8)], provenance="a" * 64)

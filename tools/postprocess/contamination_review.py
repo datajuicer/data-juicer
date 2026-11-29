@@ -11,6 +11,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import NamedTuple
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
@@ -25,13 +26,27 @@ class Candidate(NamedTuple):
     shard: int
     row_group: int
     row: int
+    identity: str | int | None = None
 
     def priority(self):
         ratio = -math.inf if math.isnan(self.ratio) else self.ratio
         return ratio, self.count, -self.shard, -self.row_group, -self.row
 
 
-def _shortlist_batch(rejected, scores, counts, budget):
+def _shortlist_batch(rejected, scores, counts, budget, identities=None):
+    order = [("score", "descending"), ("count", "descending"), ("row", "ascending")]
+    if identities is not None:
+        encoded = pc.dictionary_encode(pc.take(identities, rejected))
+        if len(encoded.dictionary) != len(rejected):
+            # Repeated IDs must compete once before applying the batch's budget.
+            table = pa.table(
+                {"score": pc.if_else(pc.is_nan(scores), -math.inf, scores), "count": counts, "row": rejected}
+            )
+            ranked = pc.sort_indices(table, sort_keys=order).to_numpy()
+            codes = encoded.indices.to_numpy()[ranked]
+            _, first = np.unique(codes, return_index=True)
+            positions = pa.array(ranked[np.sort(first)[:budget]])
+            return pc.take(rejected, positions), pc.take(scores, positions), pc.take(counts, positions)
     if len(rejected) <= budget:
         return rejected, scores, counts
 
@@ -39,9 +54,7 @@ def _shortlist_batch(rejected, scores, counts, budget):
     # The row offset breaks ties before Arrow discards the other candidates.
     ordered_scores = pc.if_else(pc.is_nan(scores), -math.inf, scores)
     keys = pa.table({"score": ordered_scores, "count": counts, "row": rejected})
-    positions = pc.select_k_unstable(
-        keys, k=budget, sort_keys=[("score", "descending"), ("count", "descending"), ("row", "ascending")]
-    )
+    positions = pc.select_k_unstable(keys, k=budget, sort_keys=order)
     return pc.take(rejected, positions), pc.take(scores, positions), pc.take(counts, positions)
 
 
@@ -86,6 +99,7 @@ def _scan_scores(
     require_score_provenance,
     suite_reservations,
     suite_breakdown_key,
+    unique_id_key,
 ):
     stats_index = schema.get_field_index(Fields.stats)
     if stats_index < 0 or not pa.types.is_struct(schema[stats_index].type):
@@ -114,16 +128,33 @@ def _scan_scores(
     # collide with a nested path, so use the whole struct for ambiguous names.
     if any("." in field for path in rank_paths for field in path) or any(path in schema.names for path in columns):
         columns = [Fields.stats]
+    if unique_id_key is not None:
+        index = schema.get_field_index(unique_id_key)
+        if index < 0 or unique_id_key == Fields.stats:
+            raise ValueError(f"missing record ID column {unique_id_key!r}")
+        id_type = schema[index].type
+        if pa.types.is_dictionary(id_type):
+            id_type = id_type.value_type
+        if not (pa.types.is_string(id_type) or pa.types.is_large_string(id_type) or pa.types.is_integer(id_type)):
+            raise ValueError(f"expected a string or integer record ID column {unique_id_key!r}")
+        columns = None if "." in unique_id_key else [*columns, unique_id_key]
 
     expected_provenance = None
     for shard, (path, shard_schema) in enumerate(zip(shards, shard_schemas, strict=True)):
         with pq.ParquetFile(path) as source:
             if not source.schema_arrow.equals(shard_schema, check_metadata=False):
                 raise ValueError(f"scored shard schema differs from the first shard: {path}")
+            if unique_id_key is not None and shard_schema.get_field_index(unique_id_key) < 0:
+                raise ValueError(f"missing record ID column {unique_id_key!r} in {path}")
             for group in range(source.num_row_groups):
                 offset = 0
                 for batch in source.iter_batches(batch_size, row_groups=[group], columns=columns):
                     stats = batch.column(Fields.stats)
+                    identities = None
+                    if unique_id_key is not None:
+                        identities = pc.cast(batch.column(unique_id_key), id_type)
+                        if identities.null_count:
+                            raise ValueError(f"missing record ID in {path}, row group {group}")
                     if provenance_index >= 0 and batch.num_rows:
                         provenance = pc.struct_field(stats, [provenance_key])
                         if provenance.null_count:
@@ -146,12 +177,13 @@ def _scan_scores(
                         else pa.repeat(0, len(rejected))
                     )
                     rows, scores, shortlist_counts = _shortlist_batch(
-                        rejected, pc.take(ratios, rejected), global_counts, budget
+                        rejected, pc.take(ratios, rejected), global_counts, budget, identities
                     )
-                    for row, ratio, count in zip(
-                        rows.to_pylist(), scores.to_pylist(), shortlist_counts.to_pylist(), strict=True
+                    row_ids = pc.take(identities, rows).to_pylist() if identities is not None else [None] * len(rows)
+                    for row, ratio, count, identity in zip(
+                        rows.to_pylist(), scores.to_pylist(), shortlist_counts.to_pylist(), row_ids, strict=True
                     ):
-                        candidate = Candidate(ratio, count, shard, group, offset + row)
+                        candidate = Candidate(ratio, count, shard, group, offset + row, identity)
                         yield None, candidate.priority(), candidate
                     for name, seats in suite_reservations.items():
                         suite = pc.struct_field(stats, [suite_breakdown_key, "suites", name])
@@ -163,7 +195,11 @@ def _scan_scores(
                             )
                         eligible = pc.filter(rejected, pc.greater(pc.take(suite_ratios, rejected), threshold))
                         rows, scores, local_counts = _shortlist_batch(
-                            eligible, pc.take(suite_ratios, eligible), pc.take(suite_counts, eligible), seats
+                            eligible,
+                            pc.take(suite_ratios, eligible),
+                            pc.take(suite_counts, eligible),
+                            seats,
+                            identities,
                         )
                         overall_ratios = pc.take(ratios, rows).to_pylist()
                         overall_counts = (
@@ -171,17 +207,69 @@ def _scan_scores(
                             if counts is not None
                             else [0] * len(rows)
                         )
-                        for row, ratio, count, overall_ratio, overall_count in zip(
+                        row_ids = (
+                            pc.take(identities, rows).to_pylist() if identities is not None else [None] * len(rows)
+                        )
+                        for row, ratio, count, overall_ratio, overall_count, identity in zip(
                             rows.to_pylist(),
                             scores.to_pylist(),
                             local_counts.to_pylist(),
                             overall_ratios,
                             overall_counts,
+                            row_ids,
                             strict=True,
                         ):
                             priority = (ratio, count, -shard, -group, -(offset + row))
-                            yield name, priority, Candidate(overall_ratio, overall_count, shard, group, offset + row)
+                            yield name, priority, Candidate(
+                                overall_ratio, overall_count, shard, group, offset + row, identity
+                            )
                     offset += batch.num_rows
+
+
+class _UniqueShortlist:
+    """Keep at most the budget's best distinct IDs, with bounded heap bookkeeping."""
+
+    def __init__(self, budget):
+        self.budget = budget
+        self.entries = {}
+        self.heap = []
+
+    def add(self, priority, item):
+        identity = item.identity
+        if identity in self.entries:
+            if priority <= self.entries[identity][0]:
+                return
+        elif len(self.entries) == self.budget:
+            while self.heap[0][0] != self.entries.get(self.heap[0][1], (None,))[0]:
+                heapq.heappop(self.heap)
+            if priority <= self.heap[0][0]:
+                return
+            _, evicted = heapq.heappop(self.heap)
+            del self.entries[evicted]
+
+        self.entries[identity] = (priority, item)
+        heapq.heappush(self.heap, (priority, identity))
+        # Replaced priorities can stay in the heap until they reach its root.
+        if len(self.heap) > 2 * self.budget:
+            self.heap = [(rank, key) for key, (rank, _) in self.entries.items()]
+            heapq.heapify(self.heap)
+
+
+def _select_unique_candidates(ranked, budget, suite_reservations):
+    shortlists = {name: _UniqueShortlist(seats) for name, seats in {None: budget, **suite_reservations}.items()}
+    for name, priority, item in ranked:
+        shortlists[name].add(priority, item)
+    selected = {}
+    for name in suite_reservations:
+        for _, item in shortlists[name].entries.values():
+            previous = selected.get(item.identity)
+            if previous is None or item.priority() > previous.priority():
+                selected[item.identity] = item
+    for _, item in sorted(shortlists[None].entries.values(), reverse=True):
+        if len(selected) == budget:
+            break
+        selected.setdefault(item.identity, item)
+    return sorted(selected.values(), key=Candidate.priority, reverse=True)
 
 
 def _select_candidates(ranked, budget, suite_reservations):
@@ -313,6 +401,7 @@ def build_review_queue(
     suite_reservations=None,
     suite_breakdown_key="contamination_breakdown",
     union_payload_columns=False,
+    unique_id_key=None,
 ):
     """Write a ranked queue, optionally including each named suite's highest-scoring rejections."""
     suite_reservations = {} if suite_reservations is None else suite_reservations
@@ -353,8 +442,10 @@ def build_review_queue(
         require_score_provenance,
         suite_reservations,
         suite_breakdown_key,
+        unique_id_key,
     )
-    candidates = _select_candidates(rejected, budget, suite_reservations)
+    select = _select_unique_candidates if unique_id_key is not None else _select_candidates
+    candidates = select(rejected, budget, suite_reservations)
     queue = _load_candidates(shards, schema, candidates, batch_size, union_payload_columns)
     for shard, version in zip(shards, versions, strict=True):
         if _file_version(shard) != version:
@@ -397,6 +488,7 @@ def main():
         action="store_true",
         help="Keep optional payload columns from all shards and fill absent values with nulls",
     )
+    parser.add_argument("--unique-id-key", help="Use at most one queue slot per stable record ID")
     args = parser.parse_args()
     try:
         reservations = {name: int(seats) for name, seats in args.reserve_suite}

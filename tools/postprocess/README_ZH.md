@@ -12,6 +12,8 @@ python tools/postprocess/contamination_review.py \
 
 脚本从相同字段及类型的文件中按重叠率、匹配 n-gram 数和输入顺序选取最多 319 条拒绝记录。Parquet 字段路径无歧义时，脚本先读取两个排序字段，再从候选所在行组读取完整记录。自定义统计字段可以通过 `--ratio-key` 和 `--count-key` 指定。
 
+在污染筛选算子中设置 `record_score_provenance: true`，可按当前文本重新打分，并随分数记录实际参考索引和打分配置的摘要。同一流程中的多个污染筛选算子应分别设置重叠率和匹配数的字段名。包含来源字段的分片会逐行校验摘要。设置 `--require-score-provenance` 可要求所有输入分片提供来源。复核阈值单独应用于已导出的分数。
+
 ## 用法
 
 ### 为数据集计算token数目

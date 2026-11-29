@@ -4,6 +4,7 @@ import argparse
 import heapq
 import math
 import os
+import re
 import tempfile
 from bisect import bisect_left
 from collections import defaultdict
@@ -15,6 +16,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 from data_juicer.utils.constant import Fields, StatsKeys
+from data_juicer.utils.contamination_provenance import contamination_provenance_key
 
 
 class Candidate(NamedTuple):
@@ -43,7 +45,7 @@ def _shortlist_batch(rejected, scores, counts, budget):
     return pc.take(rejected, positions), pc.take(scores, positions), pc.take(counts, positions)
 
 
-def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, budget):
+def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, budget, require_score_provenance):
     stats_index = schema.get_field_index(Fields.stats)
     if stats_index < 0 or not pa.types.is_struct(schema[stats_index].type):
         raise ValueError(f"expected a {Fields.stats!r} struct in scored Parquet shards")
@@ -54,14 +56,24 @@ def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, bu
     count_index = stats_type.get_field_index(count_key)
     if count_index >= 0 and not pa.types.is_integer(stats_type[count_index].type):
         raise ValueError(f"expected an integer matching n-gram count field {count_key!r}")
+    provenance_key = contamination_provenance_key(ratio_key)
+    provenance_index = stats_type.get_field_index(provenance_key) if provenance_key != count_key else -1
+    if provenance_index < 0 and require_score_provenance:
+        raise ValueError(f"missing score provenance field {provenance_key!r}")
 
     rank_keys = [ratio_key, count_key] if count_index >= 0 else [ratio_key]
+    if provenance_index >= 0:
+        provenance_type = stats_type[provenance_index].type
+        if not (pa.types.is_string(provenance_type) or pa.types.is_large_string(provenance_type)):
+            raise ValueError(f"expected a string score provenance field {provenance_key!r}")
+        rank_keys.append(provenance_key)
     columns = [f"{Fields.stats}.{key}" for key in rank_keys]
     # Parquet joins path components with dots. A literal dotted field can
     # collide with a nested path, so use the whole struct for ambiguous names.
     if any("." in key for key in rank_keys) or any(path in schema.names for path in columns):
         columns = [Fields.stats]
 
+    expected_provenance = None
     for shard, path in enumerate(shards):
         with pq.ParquetFile(path) as source:
             if not source.schema_arrow.equals(schema, check_metadata=False):
@@ -70,6 +82,16 @@ def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, bu
                 offset = 0
                 for batch in source.iter_batches(batch_size, row_groups=[group], columns=columns):
                     stats = batch.column(Fields.stats)
+                    if provenance_index >= 0 and batch.num_rows:
+                        provenance = pc.struct_field(stats, [provenance_key])
+                        if provenance.null_count:
+                            raise ValueError(f"missing score provenance in {path}, row group {group}")
+                        if expected_provenance is None:
+                            expected_provenance = provenance[0].as_py()
+                            if not re.fullmatch(r"[0-9a-f]{64}", expected_provenance):
+                                raise ValueError(f"invalid score provenance in {path}, row group {group}")
+                        if not pc.all(pc.equal(provenance, expected_provenance)).as_py():
+                            raise ValueError(f"score provenance differs in {path}, row group {group}")
                     ratios = pc.struct_field(stats, [ratio_key])
                     if ratios.null_count:
                         raise ValueError(f"missing contamination ratio in {path}, row group {group}")
@@ -134,6 +156,7 @@ def build_review_queue(
     ratio_key=StatsKeys.contamination_ratio,
     count_key=StatsKeys.contamination_ngram_count,
     batch_size=2048,
+    require_score_provenance=False,
 ):
     """Write the highest-priority rejected rows to one Parquet review queue."""
     shards = [Path(shard).resolve() for shard in shards]
@@ -148,7 +171,9 @@ def build_review_queue(
     versions = [_file_version(shard) for shard in shards]
     with pq.ParquetFile(shards[0]) as first:
         schema = first.schema_arrow
-    rejected = _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, budget)
+    rejected = _scan_scores(
+        shards, schema, ratio_key, count_key, threshold, batch_size, budget, require_score_provenance
+    )
     candidates = heapq.nlargest(budget, rejected, key=Candidate.priority)
     queue = _load_candidates(shards, schema, candidates, batch_size)
     for shard, version in zip(shards, versions, strict=True):
@@ -175,6 +200,9 @@ def main():
     parser.add_argument("--ratio-key", default=StatsKeys.contamination_ratio)
     parser.add_argument("--count-key", default=StatsKeys.contamination_ngram_count)
     parser.add_argument("--batch-size", type=int, default=2048)
+    parser.add_argument(
+        "--require-score-provenance", action="store_true", help="Require matching recorded scoring digests"
+    )
     args = parser.parse_args()
     try:
         rows = build_review_queue(**vars(args))

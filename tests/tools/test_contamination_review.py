@@ -8,6 +8,7 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from data_juicer.utils.constant import Fields, StatsKeys
+from data_juicer.utils.contamination_provenance import contamination_provenance_key
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -23,8 +24,9 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
         self.root = Path(directory.name)
         self.output = self.root / "review.parquet"
 
-    def write_shard(self, name, items, row_group_size=2):
+    def write_shard(self, name, items, row_group_size=2, provenance=None):
         path = self.root / name
+        signature = {contamination_provenance_key(StatsKeys.contamination_ratio): provenance} if provenance else {}
         table = pa.Table.from_pylist(
             [
                 {
@@ -33,6 +35,7 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
                     Fields.stats: {
                         StatsKeys.contamination_ratio: ratio,
                         StatsKeys.contamination_ngram_count: count,
+                        **signature,
                     },
                 }
                 for row_id, ratio, count in items
@@ -132,6 +135,27 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
         with self.assertRaisesRegex(ValueError, "missing contamination ratio"):
             self.review.build_review_queue([shard], self.output, budget=319, threshold=0.3)
         self.assertEqual(self.output.read_bytes(), b"existing output")
+
+    def test_validates_provenance_even_for_shards_with_no_rejections(self):
+        first = self.write_shard("a.parquet", [(1, 0.8, 15)], provenance="a" * 64)
+        equivalent = self.write_shard("b.parquet", [(2, 0.7, 10)], provenance="a" * 64)
+        other_reference = self.write_shard("c.parquet", [(3, 0.1, 0)], provenance="b" * 64)
+        rows = self.review.build_review_queue(
+            [first, equivalent], self.output, budget=319, threshold=0.3, require_score_provenance=True
+        )
+        self.assertEqual(rows, 2)
+        valid_queue = self.output.read_bytes()
+        with self.assertRaisesRegex(ValueError, "score provenance differs"):
+            self.review.build_review_queue([first, other_reference], self.output, budget=319, threshold=0.3)
+        self.assertEqual(self.output.read_bytes(), valid_queue)
+
+    def test_explicit_provenance_requirement_rejects_legacy_shards(self):
+        shard = self.write_shard("a.parquet", [(1, 0.8, 15)])
+        with self.assertRaisesRegex(ValueError, "missing score provenance field"):
+            self.review.build_review_queue(
+                [shard], self.output, budget=319, threshold=0.3, require_score_provenance=True
+            )
+        self.assertFalse(self.output.exists())
 
     def test_rejects_replaced_input_before_publishing(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])

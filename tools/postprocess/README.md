@@ -91,3 +91,5 @@ python tools/postprocess/contamination_review.py \
 ```
 
 List the immutable scored files in the intended input order. They should have the same columns and types. The queue contains up to `--budget` complete rejected rows, ordered by descending overlap ratio, descending matching n-gram count, then input position. Missing matching counts rank as zero, and NaN overlap ratios rank after numeric ratios. Use `--ratio-key` and `--count-key` for custom stats names. The selector projects the two ranking fields where their Parquet paths are unambiguous and reads full rows from the row groups containing the selected candidates.
+
+Set `record_score_provenance: true` on the contamination filter to recompute scores from the current text and include a digest of the effective reference index and scoring settings. Give multiple contamination filters distinct ratio and count keys. The queue builder validates the digest on every row when the provenance field is present. Add `--require-score-provenance` to require provenance on input shards. The review threshold remains a separate queue setting applied to the exported scores.

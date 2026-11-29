@@ -9,6 +9,10 @@ import unicodedata
 import numpy as np
 
 from data_juicer.utils.constant import Fields, StatsKeys
+from data_juicer.utils.contamination_provenance import (
+    contamination_provenance_key,
+    contamination_score_provenance,
+)
 
 from ..base_op import OPERATORS, Filter
 
@@ -50,6 +54,7 @@ class BenchmarkContaminationFilter(Filter):
         contamination_ratio_key: str = StatsKeys.contamination_ratio,
         contamination_ngram_count_key: str = StatsKeys.contamination_ngram_count,
         *args,
+        record_score_provenance: bool = False,
         **kwargs,
     ):
         """
@@ -99,6 +104,10 @@ class BenchmarkContaminationFilter(Filter):
             sample contaminated against its benchmark.
         :param contamination_ngram_count_key: the stats field that
             stores the number of matching n-grams.
+        :param record_score_provenance: recompute scores from the current text
+            and record a digest of the effective reference index and scoring
+            settings alongside them. Useful when merging independently scored
+            shards into a shared review queue.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -119,8 +128,27 @@ class BenchmarkContaminationFilter(Filter):
         self.threshold = threshold
         self.contamination_ratio_key = contamination_ratio_key
         self.contamination_ngram_count_key = contamination_ngram_count_key
+        self._provenance_key = contamination_provenance_key(contamination_ratio_key)
+        if record_score_provenance and self._provenance_key == contamination_ngram_count_key:
+            raise ValueError("contamination_ngram_count_key conflicts with the score provenance field")
 
         self._index = self._build_index(benchmark_path)
+        self._score_provenance = None
+        if record_score_provenance:
+            self._score_provenance = contamination_score_provenance(
+                self._index,
+                {
+                    "text_key": self.text_key,
+                    "benchmark_text_key": self.benchmark_text_key,
+                    "ratio_key": self.contamination_ratio_key,
+                    "count_key": self.contamination_ngram_count_key,
+                    "ngram_size": self.ngram_size,
+                    "tokenization": self.tokenization,
+                    "lowercase": self.lowercase,
+                    "normalize_whitespace": self.normalize_whitespace,
+                    "unicode_version": unicodedata.unidata_version,
+                },
+            )
 
     # ---------------------------------------------------------------- #
     # index construction
@@ -292,20 +320,19 @@ class BenchmarkContaminationFilter(Filter):
     # operator interface
     # ---------------------------------------------------------------- #
     def compute_stats_single(self, sample, context=False):
-        # check if it's computed already
-        if self.contamination_ratio_key in sample[Fields.stats]:
+        stats = sample[Fields.stats]
+        if self._score_provenance is None and self.contamination_ratio_key in stats:
             return sample
 
         text = self._normalize(sample.get(self.text_key))
         hashes = np.unique(self._ngram_hashes(text))
-        if hashes.size == 0:
-            sample[Fields.stats][self.contamination_ngram_count_key] = 0
-            sample[Fields.stats][self.contamination_ratio_key] = 0.0
-            return sample
-
         hits = self._count_hits(hashes)
-        sample[Fields.stats][self.contamination_ngram_count_key] = hits
-        sample[Fields.stats][self.contamination_ratio_key] = hits / hashes.size
+        if self._score_provenance is not None:
+            stats[self._provenance_key] = self._score_provenance
+        else:
+            stats.pop(self._provenance_key, None)
+        stats[self.contamination_ngram_count_key] = hits
+        stats[self.contamination_ratio_key] = hits / hashes.size if hashes.size else 0.0
         return sample
 
     def process_single(self, sample):

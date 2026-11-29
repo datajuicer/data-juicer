@@ -10,6 +10,7 @@ from data_juicer.ops.filter.benchmark_contamination_filter import (
     BenchmarkContaminationFilter,
 )
 from data_juicer.utils.constant import Fields
+from data_juicer.utils.contamination_provenance import contamination_provenance_key
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 BENCH_EN = (
@@ -163,6 +164,39 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             fout.write("text\nhello\n")
         with self.assertRaises(ValueError):
             BenchmarkContaminationFilter(benchmark_path=bad_path)
+
+    def test_provenance_recomputes_scores_after_text_changes(self):
+        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, record_score_provenance=True)
+        key = contamination_provenance_key(op.contamination_ratio_key)
+        sample = {"text": BENCH_EN, Fields.stats: {op.contamination_ratio_key: 0.1}}
+        scored = op.compute_stats_single(sample)
+        self.assertEqual(scored[Fields.stats][op.contamination_ratio_key], 1.0)
+        digest = scored[Fields.stats][key]
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
+        scored["text"] = "hi"
+        rescored = op.compute_stats_single(scored)
+        self.assertEqual(rescored[Fields.stats][op.contamination_ratio_key], 0.0)
+        self.assertEqual(rescored[Fields.stats][op.contamination_ngram_count_key], 0)
+        self.assertEqual(rescored[Fields.stats][key], digest)
+
+    def test_provenance_binds_the_effective_index_and_scoring_settings(self):
+        reordered = os.path.join(self.tmp_dir, "reordered.txt")
+        different = os.path.join(self.tmp_dir, "different.txt")
+        with open(reordered, "w", encoding="utf-8") as stream:
+            stream.write(f"{BENCH_ZH}\n{BENCH_EN}\n")
+        with open(different, "w", encoding="utf-8") as stream:
+            stream.write(f"{BENCH_EN}\n")
+
+        def score_provenance(reference, **settings):
+            op = BenchmarkContaminationFilter(benchmark_path=reference, record_score_provenance=True, **settings)
+            key = contamination_provenance_key(op.contamination_ratio_key)
+            return op.compute_stats_single({"text": BENCH_EN, Fields.stats: {}})[Fields.stats][key]
+
+        digest = score_provenance(self.bench_path)
+        self.assertEqual(digest, score_provenance(reordered, threshold=0.3))
+        self.assertNotEqual(digest, score_provenance(different))
+        self.assertNotEqual(digest, score_provenance(self.bench_path, lowercase=False))
 
     def test_invalid_arguments_raise(self):
         with self.assertRaises(ValueError):

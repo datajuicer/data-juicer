@@ -1,5 +1,7 @@
 import importlib.util
 import math
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -325,6 +327,76 @@ class ContaminationReviewTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "different score columns"):
             self.review.build_review_queue([first, no_scores], self.output, **options)
         self.assertEqual(self.output.read_bytes(), b"existing queue")
+
+    def test_cli_combines_suite_reservation_payload_union_and_retry_deduplication(self):
+        root = Path(__file__).resolve().parents[2]
+        provenance = contamination_provenance_key(StatsKeys.contamination_ratio)
+
+        def write(name, records, payload_key, signature="a" * 64):
+            table = pa.Table.from_pylist(
+                [
+                    {
+                        "id": identity,
+                        "text": identity,
+                        payload_key: name,
+                        Fields.stats: {
+                            StatsKeys.contamination_ratio: ratio,
+                            StatsKeys.contamination_ngram_count: int(100 * ratio),
+                            provenance: signature,
+                            "contamination_breakdown": {
+                                "suites": {"math": {"ratio": math_ratio, "ngram_count": int(100 * math_ratio)}}
+                            },
+                        },
+                    }
+                    for identity, ratio, math_ratio in records
+                ]
+            )
+            path = self.root / name
+            pq.write_table(table, path, row_group_size=2)
+            return path
+
+        left = write(
+            "left.parquet",
+            [("retry", 0.99, 0.96), ("global", 0.98, 0.2), ("ordinary", 0.85, 0.2)],
+            "source_note",
+        )
+        right = write("right.parquet", [("retry", 0.99, 0.96), ("math", 0.75, 0.75)], "audit_note")
+        stale = write("stale.parquet", [("below-threshold", 0.2, 0.2)], "audit_note", signature="b" * 64)
+        command = [
+            sys.executable,
+            "-m",
+            "tools.postprocess.contamination_review",
+            "--budget",
+            "3",
+            "--threshold",
+            "0.3",
+            "--output",
+            str(self.output),
+            "--require-score-provenance",
+            "--union-payload-columns",
+            "--unique-id-key",
+            "id",
+            "--reserve-suite",
+            "math",
+            "2",
+            "--batch-size",
+            "2",
+            "--shards",
+            str(left),
+            str(right),
+        ]
+        completed = subprocess.run(command, cwd=root, capture_output=True, text=True)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        queue = pq.read_table(self.output)
+        self.assertEqual(queue["id"].to_pylist(), ["retry", "global", "math"])
+        self.assertEqual(queue["source_note"].to_pylist(), ["left.parquet", "left.parquet", None])
+        self.assertEqual(queue["audit_note"].to_pylist(), [None, None, "right.parquet"])
+
+        previous = self.output.read_bytes()
+        rejected = subprocess.run(command + [str(stale)], cwd=root, capture_output=True, text=True)
+        self.assertEqual(rejected.returncode, 2, rejected.stderr)
+        self.assertIn("score provenance differs", rejected.stderr)
+        self.assertEqual(self.output.read_bytes(), previous)
 
     def test_rejects_replaced_input_before_publishing(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])

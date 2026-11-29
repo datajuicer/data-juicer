@@ -95,3 +95,17 @@ List the immutable scored files in the intended input order. They should have th
 Set `record_score_provenance: true` on the contamination filter to recompute scores from the current text and include a digest of the effective reference index and scoring settings. Give multiple contamination filters distinct ratio and count keys. The queue builder validates the digest on every row when the provenance field is present. Add `--require-score-provenance` to require provenance on input shards. The review threshold remains a separate queue setting applied to the exported scores.
 
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
+
+For multi-suite scores, heterogeneous payloads, or overlapping retries, combine the review options as needed.
+
+```shell
+python -m tools.postprocess.contamination_review \
+    --shards scored-000.parquet scored-001.parquet scored-001-retry.parquet \
+    --threshold 0.3 --budget 319 --require-score-provenance \
+    --reserve-suite gsm8k 64 --union-payload-columns --unique-id-key id \
+    --output review.parquet
+```
+
+- `--reserve-suite NAME COUNT` uses the named suite's overlap ratio and matching count to reserve places for rejected records. Supply this option once per desired suite. The scoring recipe must export a named suite breakdown. Use `--suite-breakdown-key` for a customized field name. Shared candidates take one slot, and global ranking fills unused places.
+- `--union-payload-columns` preserves optional payload columns and fills absent values with typed nulls. All shards must have the same score struct. Payload columns with the same name must have compatible concrete Arrow types.
+- `--unique-id-key COLUMN` makes each stable non-null string or integer ID eligible for one review slot across all files. Use an ID that stays the same when a shard is retried. Each shortlist uses the best-ranked occurrence of that ID.

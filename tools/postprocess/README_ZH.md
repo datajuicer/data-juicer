@@ -16,6 +16,21 @@ python tools/postprocess/contamination_review.py \
 
 [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) 为嵌套标量列启用了压缩和字典编码，可减少重复摘要的存储开销。逻辑字段类型和摘要一致时，复核工具可以同时读取普通编码和字典编码的分片。
 
+
+需要按套件预留名额、合并不同业务列，或复核重跑分片时，可以组合使用以下选项。
+
+```shell
+python -m tools.postprocess.contamination_review \
+    --shards scored-000.parquet scored-001.parquet scored-001-retry.parquet \
+    --threshold 0.3 --budget 319 --require-score-provenance \
+    --reserve-suite gsm8k 64 --union-payload-columns --unique-id-key id \
+    --output review.parquet
+```
+
+- `--reserve-suite NAME COUNT` 按该套件的重叠率和匹配数为拒绝样本预留名额。可指定多个套件，每个套件填一次。评分文件需包含套件明细，自定义字段名可通过 `--suite-breakdown-key` 指定。重叠候选只占一个名额，余量按全局排名补齐。
+- `--union-payload-columns` 保留各分片的业务列，缺失值按类型补空。各分片的分数结构须一致，同名业务列须具有兼容的 Arrow 类型。
+- `--unique-id-key COLUMN` 让同一个非空字符串或整数 ID 在整份队列中只占一个名额。使用分片重跑时保持稳定的 ID。每份候选列表按该 ID 的最高排名记录计算。
+
 ## 用法
 
 ### 为数据集计算token数目

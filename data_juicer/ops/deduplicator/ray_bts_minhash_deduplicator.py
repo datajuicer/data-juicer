@@ -1,5 +1,6 @@
 import os
 import time
+from copy import copy
 from typing import List, Optional, Union
 from uuid import uuid4
 
@@ -972,6 +973,13 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         return samples.select(columns_to_keep).filter(mask)
 
     def run(self, dataset, **kwargs):
+        # A result can be consumed after another call to run(). Its filter must
+        # keep the actors that merged its own input, including their state.
+        execution = copy(self)
+        execution._actors_initialized = False
+        return execution._run(dataset)
+
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()
@@ -1083,7 +1091,7 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
         this deduplicator to the combined dataset, duplicates will be resolved in favor of the entries from A.
     """
 
-    def run(self, dataset, **kwargs):
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()

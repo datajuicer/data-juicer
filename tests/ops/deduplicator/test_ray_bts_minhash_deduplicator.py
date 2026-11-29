@@ -54,14 +54,40 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                 )
                 for _ in range(2)
             ]
-            try:
-                filtered = ops[0].run(source).filter(lambda row: row["group"] == "keep")
-                result = ops[1].run(filtered)
-                self.assertEqual(result.take_all(), [kept])
-            finally:
-                for op in ops:
-                    for actor in (op.union_find_list or []) + (op.remote_edge_buffers or []):
-                        ray.kill(actor)
+            filtered = ops[0].run(source).filter(lambda row: row["group"] == "keep")
+            result = ops[1].run(filtered)
+            self.assertEqual(result.take_all(), [kept])
+
+    @TEST_TAG("ray")
+    def test_reused_operator_keeps_each_lazy_result_bound_to_its_actors(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        for op_class in (RayBTSMinhashDeduplicator, RayBTSMinhashDeduplicatorWithUid):
+            with self.subTest(operator=op_class.__name__), TemporaryDirectory() as work_dir:
+                def source(texts):
+                    rows = [{"text": text} for text in texts]
+                    if op_class is RayBTSMinhashDeduplicatorWithUid:
+                        for uid, row in enumerate(rows):
+                            row[HashKeys.uid] = uid
+                    return ray.data.from_items(rows, override_num_blocks=1)
+
+                op = op_class(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                )
+                first = op.run(source(["abcdefghij", "abcdefghij"]))
+                later_texts = ["klmnopqrst", "uvwxyz0123"]
+                second = op.run(source(later_texts))
+                self.assertCountEqual(second.take_all(), [{"text": text} for text in later_texts])
+                self.assertEqual(first.take_all(), [{"text": "abcdefghij"}])
 
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)

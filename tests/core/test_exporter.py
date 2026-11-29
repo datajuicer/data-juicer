@@ -6,9 +6,11 @@ import shutil
 import tempfile
 import unittest
 import jsonlines as jl
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import pyarrow.parquet as pq
 from datasets import Dataset
 from cryptography.fernet import Fernet
 
@@ -478,6 +480,53 @@ class CoreExporterFileTest(DataJuicerTestCaseBase):
     def tearDown(self):
         shutil.rmtree(self.tmp_dir, ignore_errors=True)
         super().tearDown()
+
+    def test_filter_stats_publish_only_after_successful_parquet_write(self):
+        root = Path(self.tmp_dir) / "nested"
+        scores = root / "scores.parquet"
+        retained = root / "retained.parquet"
+        exporter = self.Exporter(export_path=str(retained), export_stats=False)
+        exporter.export_compute_stats(self.dataset, scores)
+        original = scores.read_bytes()
+        write_parquet = self.Exporter.to_parquet
+
+        def fail_after_partial_write(dataset, path, **options):
+            write_parquet(dataset.select([0]), path, **options)
+            self.assertEqual(scores.read_bytes(), original)
+            raise OSError("injected Parquet write failure")
+
+        with patch.object(self.Exporter, "to_parquet", side_effect=fail_after_partial_write):
+            with self.assertRaisesRegex(OSError, "injected Parquet write failure"):
+                exporter.export_compute_stats(self.dataset.select([1, 2]), scores)
+
+        self.assertEqual(scores.read_bytes(), original)
+        self.assertEqual(list(root.iterdir()), [scores])
+        self.assertFalse(exporter.keep_stats_in_res_ds)
+        exporter.export_compute_stats(self.dataset.select([1, 2]), scores)
+        published = pq.read_table(scores)
+        self.assertEqual(published[self.Fields.stats].to_pylist(), [{"score": 2}, {"score": 3}])
+        exporter.export(self.dataset)
+        self.assertNotIn(self.Fields.stats, pq.read_schema(retained).names)
+
+    def test_filter_stats_keep_previous_export_if_encryption_fails(self):
+        root = Path(self.tmp_dir)
+        key = Fernet.generate_key()
+        key_file = root / "export.key"
+        key_file.write_bytes(key)
+        scores = root / "scores.jsonl"
+        saved_exporter = self.Exporter(
+            export_path=str(scores), encrypt_before_export=True, encryption_key_path=str(key_file)
+        )
+        saved_exporter.export_compute_stats(self.dataset, scores)
+        original = scores.read_bytes()
+
+        with patch.object(saved_exporter, "_encrypt_local_file", side_effect=OSError("injected encryption failure")):
+            with self.assertRaisesRegex(OSError, "injected encryption failure"):
+                saved_exporter.export_compute_stats(self.dataset.select([1]), scores)
+
+        self.assertEqual(scores.read_bytes(), original)
+        self.assertEqual(set(root.iterdir()), {key_file, scores})
+        self.assertEqual(len(Fernet(key).decrypt(original).splitlines()), 3)
 
     def test_meta_stats_json_strings_are_restored_before_export(self):
         ds = Dataset.from_dict({

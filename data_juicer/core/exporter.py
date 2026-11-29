@@ -1,7 +1,10 @@
 import json
 import os
+import shutil
+import tempfile
 from datetime import date
 from multiprocessing import Pool
+from pathlib import Path
 from urllib.parse import urlparse
 
 from datasets import Dataset as HFDataset
@@ -225,7 +228,7 @@ class Exporter:
 
             encrypt_file(path, path, self._fernet)
 
-    def _export_impl(self, dataset, export_path, suffix, export_stats=True):
+    def _export_impl(self, dataset, export_path, suffix, export_stats=True, *, keep_stats_in_res_ds=None):
         """
         Export a dataset to specific path.
 
@@ -233,6 +236,7 @@ class Exporter:
         :param export_path: the path to export the dataset.
         :param suffix: suffix of export path.
         :param export_stats: whether to export stats of dataset.
+        :param keep_stats_in_res_ds: override stats retention for this export only.
         :return:
         """
         if export_stats:
@@ -262,7 +266,8 @@ class Exporter:
 
         if self.export_ds:
             # fetch the corresponding export method according to the suffix
-            if not self.keep_stats_in_res_ds:
+            keep_stats = self.keep_stats_in_res_ds if keep_stats_in_res_ds is None else keep_stats_in_res_ds
+            if not keep_stats:
                 extra_fields = {Fields.stats, Fields.meta}
                 feature_fields = set(dataset.features.keys())
                 removed_fields = extra_fields.intersection(feature_fields)
@@ -395,13 +400,26 @@ class Exporter:
         self._export_impl(dataset, self.export_path, self.suffix, self.export_stats)
 
     def export_compute_stats(self, dataset, export_path):
-        """
-        Export method for saving compute status in filters
-        """
-        keep_stats_in_res_ds = self.keep_stats_in_res_ds
-        self.keep_stats_in_res_ds = True
-        self._export_impl(dataset, export_path, self.suffix, export_stats=False)
-        self.keep_stats_in_res_ds = keep_stats_in_res_ds
+        """Export filter statistics, atomically publishing local single-file output."""
+        path = os.fspath(export_path)
+        options = {"export_stats": False, "keep_stats_in_res_ds": True}
+        # urlparse also interprets a Windows drive letter as a URI scheme.
+        has_uri = bool(urlparse(path).scheme and not os.path.splitdrive(path)[0])
+        if has_uri or self.storage_options is not None or not self.export_ds or self.export_shard_size > 0:
+            self._export_impl(dataset, export_path, self.suffix, **options)
+            return
+
+        destination = Path(path).resolve()
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".dj-stats-", dir=destination.parent) as directory:
+            staged = Path(directory) / destination.name
+            self._export_impl(dataset, str(staged), self.suffix, **options)
+            # On replacement, keep the existing file's access mode.
+            try:
+                shutil.copymode(destination, staged)
+            except FileNotFoundError:
+                pass
+            os.replace(staged, destination)
 
     @staticmethod
     def _row_to_json_serializable(obj):

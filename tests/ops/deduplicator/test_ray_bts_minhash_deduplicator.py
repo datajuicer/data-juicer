@@ -2,6 +2,7 @@ import os
 import random
 import shutil
 import unittest
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
@@ -29,6 +30,38 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 
 
 class RayBTSMinhashStorageTest(unittest.TestCase):
+
+    @TEST_TAG("ray")
+    def test_chained_auto_uid_runs_read_only_their_own_checkpoint(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        kept = {"text": "abcdefghij", "group": "keep"}
+        removed = {"text": "klmnopqrst", "group": "remove"}
+        source = ray.data.from_items([kept, kept, removed, removed], override_num_blocks=1)
+        with TemporaryDirectory() as work_dir:
+            ops = [
+                RayBTSMinhashDeduplicator(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                )
+                for _ in range(2)
+            ]
+            try:
+                filtered = ops[0].run(source).filter(lambda row: row["group"] == "keep")
+                result = ops[1].run(filtered)
+                self.assertEqual(result.take_all(), [kept])
+            finally:
+                for op in ops:
+                    for actor in (op.union_find_list or []) + (op.remote_edge_buffers or []):
+                        ray.kill(actor)
 
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)

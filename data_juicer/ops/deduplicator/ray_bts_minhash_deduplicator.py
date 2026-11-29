@@ -1,6 +1,7 @@
 import os
 import time
 from typing import List, Optional, Union
+from uuid import uuid4
 
 import numpy as np
 import pyarrow as pa
@@ -997,7 +998,9 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
             return new_table
 
-        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
+        # Parquet writes append by default. Keep each run's generated UIDs and
+        # input rows in its own directory until the executor finishes exporting.
+        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
         if self.use_cuda():
             logger.info("Using GPU for MinHash computation")
             # Get available GPU count and set concurrency

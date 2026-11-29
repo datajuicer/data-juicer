@@ -6,9 +6,10 @@ from unittest.mock import Mock
 import pytest
 
 from data_juicer.core.data import NestedDataset
+from data_juicer.ops.filter.video_aspect_ratio_filter import VideoAspectRatioFilter
 from data_juicer.ops.filter.video_duration_filter import VideoDurationFilter
 from data_juicer.ops.filter.video_resolution_filter import VideoResolutionFilter
-from data_juicer.ops.op_fusion import fuse_operators
+from data_juicer.ops.op_fusion import FusedFilter, fuse_operators
 from data_juicer.utils.constant import Fields, StatsKeys
 
 
@@ -65,3 +66,23 @@ def test_duration_closes_reader_when_metadata_lookup_fails(monkeypatch):
     with pytest.raises(RuntimeError, match="metadata lookup failed"):
         VideoDurationFilter().compute_stats_single({"videos": ["clip.mp4"], Fields.stats: {}})
     reader.close.assert_called_once_with()
+
+
+def test_compatible_video_filters_still_fuse():
+    fixtures = Path(__file__).resolve().parents[1] / "data"
+    paths = [str(fixtures / name) for name in ("video1.mp4", "video2.mp4")]
+    dataset = NestedDataset.from_dict({"videos": [[path] for path in paths]})
+    options = {"num_proc": 1, "auto_op_parallelism": False, "skip_op_error": False}
+    ops = [
+        VideoDurationFilter(video_backend="av", **options),
+        VideoResolutionFilter(**options),
+        VideoAspectRatioFilter(min_ratio="1", **options),
+    ]
+    for op in ops:
+        op._op_cfg = {op._name: {}}
+    configured = fuse_operators(ops)
+    groups = [op for op in configured if isinstance(op, FusedFilter)]
+    assert len(groups) == 1
+    assert groups[0].fused_filters == tuple(ops[1:])
+    result = dataset.process(configured, open_monitor=False)
+    assert list(result["videos"]) == [[paths[0]]]

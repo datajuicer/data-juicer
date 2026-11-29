@@ -572,7 +572,7 @@ def build_review_queue(
     group_reservations=None,
     payload_columns=None,
     shard_manifest=None,
-    _transform_queue=None,
+    _materialize_queue=None,
 ):
     """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns."""
     suite_reservations = {} if suite_reservations is None else suite_reservations
@@ -660,11 +660,21 @@ def build_review_queue(
     select = _select_unique_candidates if unique_id_key is not None else _select_candidates
     candidates = select(rejected, budget, reservations, cutoffs)
     project_payload = queue_schema is not schema
-    queue = _load_candidates(
-        shards, queue_schema, candidates, batch_size, union_payload_columns or project_payload, project_payload
-    )
-    if _transform_queue is not None:
-        queue = _transform_queue(queue)
+
+    def load_queue(columns=None, positions=None):
+        read_schema = queue_schema
+        project = project_payload
+        if columns is not None:
+            read_schema = pa.schema([queue_schema.field(name) for name in columns], metadata=queue_schema.metadata)
+            project = True
+        rows = candidates if positions is None else [candidates[index] for index in positions]
+        return _load_candidates(shards, read_schema, rows, batch_size, union_payload_columns or project, project)
+
+    if _materialize_queue is None:
+        queue = load_queue()
+    else:
+        can_project = len(set(schema.names)) == len(schema.names) and not any("." in name for name in schema.names)
+        queue = _materialize_queue(queue_schema, load_queue, can_project)
     with _atomic_output(output) as temporary:
         pq.write_table(queue, temporary)
         for shard, version in zip(shards, versions, strict=True):

@@ -760,6 +760,81 @@ assert digest == hashlib.sha256(raw).hexdigest()
         self.assertEqual(result["id"].to_pylist(), [2])
         self.assertFalse(json.loads(result.schema.metadata[b"reference_evidence"])["certified_against_tail"])
 
+    def test_manifest_certifies_before_loading_final_payload_fields(self):
+        first = self.write_shard("first.parquet", [(1, 1.0, 5), (2, 1.0, 3)])
+        second = self.write_shard("second.parquet", [(3, 1.0, 2), (4, 1.0, 1)])
+        for path, texts in ((first, ["abcdef", "wxyz"]), (second, ["cde", "ab"])):
+            table = pq.read_table(path).set_column(1, "text", pa.array(texts))
+            table = table.append_column("media", pa.array([text.encode() for text in texts]))
+            table = table.append_column("tag", pa.array(texts).dictionary_encode())
+            pq.write_table(table.replace_schema_metadata({b"origin": b"source"}), path, row_group_size=1)
+        manifest = self.root / "scores.json"
+        self.review.write_shard_manifest([first, second], manifest)
+        fixture = """
+import sys
+from pathlib import Path
+from unittest.mock import patch
+
+import pyarrow.parquet as pq
+
+from data_juicer.utils.constant import Fields
+from tools.postprocess import contamination_reference_evidence as evidence
+from tools.postprocess import contamination_review as review
+
+root = Path(sys.argv[1])
+reference = root / "reference.jsonl"
+reference.write_text('{"text":"abc"}\\n{"text":"cdef"}\\n{"text":"wxyz"}\\n', encoding="utf-8")
+manifest = root / "scores.json"
+eager = root / "eager.parquet"
+review.build_review_queue(None, eager, budget=4, threshold=.3, unique_id_key="id", shard_manifest=manifest)
+expected = evidence._annotate_table(pq.read_table(eager), reference, budget=1, ngram_size=2, certify_tail=True)
+pq.write_table(expected, eager)
+output = root / "output.parquet"
+kwargs = dict(budget=1, threshold=.3, unique_id_key="id", ngram_size=2)
+original = review._load_candidates
+with patch.object(review, "_load_candidates", wraps=original) as read:
+    evidence.rerank_review_manifests(manifest, reference, output, candidate_window=3, **kwargs)
+    assert [(call.args[1].names, len(call.args[2])) for call in read.call_args_list] == [
+        (["id", "text", Fields.stats, "tag"], 4), (["media"], 1),
+    ]
+actual = pq.read_table(output)
+assert actual.equals(pq.read_table(eager), check_metadata=True)
+assert actual["id"].to_pylist() == [2] and actual["media"].to_pylist() == [b"wxyz"]
+previous = output.read_bytes()
+with patch.object(review, "_load_candidates", wraps=original) as read:
+    try:
+        evidence.rerank_review_manifests(manifest, reference, output, candidate_window=1, **kwargs)
+    except ValueError as exc:
+        assert "pooled boundary can outrank" in str(exc)
+    else:
+        raise AssertionError("uncertified queue was published")
+    assert [call.args[1].names for call in read.call_args_list] == [["id", "text", Fields.stats, "tag"]]
+assert output.read_bytes() == previous
+
+def change_after_payload(*args):
+    table = original(*args)
+    if "media" in args[1].names:
+        with (root / "first.parquet").open("ab") as stream:
+            stream.write(b"changed")
+    return table
+
+with patch.object(review, "_load_candidates", side_effect=change_after_payload):
+    try:
+        evidence.rerank_review_manifests(manifest, reference, output, candidate_window=3, **kwargs)
+    except ValueError as exc:
+        assert "scored shard changed during selection" in str(exc)
+    else:
+        raise AssertionError("changed shard was published")
+assert output.read_bytes() == previous
+"""
+        completed = subprocess.run(
+            [sys.executable, "-c", fixture, str(self.root.resolve())],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
     def test_review_reserves_groups_and_fills_unavailable_seats_globally(self):
         first = self.write_shard("first.parquet", [(1, 0.99, 9), (2, 0.98, 8), (3, 0.8, 5)])
         second = self.write_shard("second.parquet", [(4, 0.97, 7), (3, 0.75, 4), (5, 0.77, 6)])

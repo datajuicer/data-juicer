@@ -204,7 +204,7 @@ def _first_certified_prefix(evidence, ratios, counts, budget):
     raise ValueError("the pooled boundary can outrank the reranked queue; increase the shortlist")
 
 
-def _annotate_table(
+def _reference_selection(
     table,
     reference,
     *,
@@ -261,11 +261,10 @@ def _annotate_table(
     if certify_tail and any(left < right for left, right in pairwise(zip(ratios, counts, strict=True))):
         raise ValueError("tail certification requires a shortlist in pooled score order")
 
-    table = table.append_column(EVIDENCE_COLUMN, pa.array(evidence, type=EVIDENCE_TYPE))
     certified_window = None
+    ranked = None
     if certify_tail:
         ranked, certified_window = _first_certified_prefix(evidence, ratios, counts, budget)
-        table = table.take(pa.array(ranked, type=pa.int64()))
     elif budget is not None:
         # Python's stable sort preserves the original shortlist order on ties.
         ranked = sorted(
@@ -273,7 +272,8 @@ def _annotate_table(
             key=lambda index: (evidence[index]["overlap_ratio"], evidence[index]["matching_ngram_count"]),
             reverse=True,
         )[:budget]
-        table = table.take(pa.array(ranked, type=pa.int64()))
+    if ranked is not None:
+        evidence = [evidence[index] for index in ranked]
     metadata = dict(table.schema.metadata or {})
     metadata.pop(b"huggingface", None)
     metadata.pop(b"pandas", None)
@@ -289,7 +289,22 @@ def _annotate_table(
         },
         sort_keys=True,
     ).encode("utf-8")
-    return table.replace_schema_metadata(metadata)
+    return ranked, pa.array(evidence, type=EVIDENCE_TYPE), metadata
+
+
+def _annotate_table(table, reference, **options):
+    ranked, evidence, metadata = _reference_selection(table, reference, **options)
+    if ranked is not None:
+        table = table.take(pa.array(ranked, type=pa.int64()))
+    return table.append_column(EVIDENCE_COLUMN, evidence).replace_schema_metadata(metadata)
+
+
+def _contains_dictionary(data_type):
+    if pa.types.is_dictionary(data_type):
+        return True
+    if isinstance(data_type, pa.ExtensionType):
+        return _contains_dictionary(data_type.storage_type)
+    return any(_contains_dictionary(data_type.field(index).type) for index in range(data_type.num_fields))
 
 
 def enrich_reference_evidence(candidates, reference, output, **options):
@@ -331,16 +346,31 @@ def rerank_review_manifests(
         )
     reference_version = _file_version(reference)
 
-    def annotate(table):
-        result = _annotate_table(
-            table,
-            reference,
-            budget=budget,
-            ratio_key=ratio_key,
-            count_key=count_key,
-            certify_tail=len(table) > candidate_window,
-            **options,
-        )
+    def materialize(schema, load_queue, can_project):
+        evidence_fields = {Fields.stats, options.get("text_key", "text"), "id", unique_id_key}
+        # Keep the same dictionary entries when taking the final rows.
+        evidence_fields.update(field.name for field in schema if _contains_dictionary(field.type))
+        early_columns = [name for name in schema.names if name in evidence_fields]
+        late_columns = [name for name in schema.names if name not in evidence_fields]
+        selection_options = {"budget": budget, "ratio_key": ratio_key, "count_key": count_key, **options}
+        if can_project and late_columns and EVIDENCE_COLUMN not in schema.names:
+            shortlist = load_queue(columns=early_columns)
+            ranked, evidence, metadata = _reference_selection(
+                shortlist, reference, certify_tail=len(shortlist) > candidate_window, **selection_options
+            )
+            selected = shortlist.take(pa.array(ranked, type=pa.int64()))
+            payload = load_queue(columns=late_columns, positions=ranked)
+            result = (
+                pa.Table.from_arrays(
+                    [selected[name] if name in evidence_fields else payload[name] for name in schema.names],
+                    schema=schema,
+                )
+                .append_column(EVIDENCE_COLUMN, evidence)
+                .replace_schema_metadata(metadata)
+            )
+        else:
+            table = load_queue()
+            result = _annotate_table(table, reference, certify_tail=len(table) > candidate_window, **selection_options)
         if _file_version(reference) != reference_version:
             raise ValueError("reference file changed during evidence generation")
         return result
@@ -356,7 +386,7 @@ def rerank_review_manifests(
         payload_columns=payload_columns,
         require_score_provenance=require_score_provenance,
         shard_manifest=shard_manifest,
-        _transform_queue=annotate,
+        _materialize_queue=materialize,
     )
 
 

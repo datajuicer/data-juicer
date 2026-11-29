@@ -6,10 +6,11 @@ import tempfile
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier
+from threading import Barrier, local
 from unittest.mock import patch
 
 import numpy as np
+from filelock import Timeout
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.core.tracer import Tracer
@@ -327,7 +328,7 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         cache = Path(self.tmp_dir) / "cache"
         options = dict(benchmark_path=self.bench_path, index_cache_dir=str(cache))
         expected = BenchmarkContaminationFilter(**options)._index
-        entry = next(cache.iterdir())
+        (entry,) = cache.glob("*.bin")
         original = entry.read_bytes()
         entry.write_bytes(original[:-1] + bytes([original[-1] ^ 1]))
         rebuilt = BenchmarkContaminationFilter(**options)
@@ -340,25 +341,48 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             fallback = BenchmarkContaminationFilter(benchmark_path=self.bench_path, index_cache_dir=str(unusable))
         np.testing.assert_array_equal(fallback._index, expected)
 
-    def test_simultaneous_cold_builds_publish_complete_entries(self):
+    def test_simultaneous_misses_share_one_build(self):
         cache = Path(self.tmp_dir) / "cache"
         options = dict(benchmark_path=self.bench_path, index_cache_dir=str(cache))
+        read = BenchmarkContaminationFilter._read_cached_index
         build = BenchmarkContaminationFilter._index_texts
         barrier = Barrier(3, timeout=10)
+        thread = local()
 
-        def synchronized_build(operator, *args):
-            barrier.wait()
-            return build(operator, *args)
+        def synchronized_first_read(path):
+            index = read(path)
+            if not getattr(thread, "first_read", False):
+                thread.first_read = True
+                barrier.wait()
+            return index
 
-        with patch.object(BenchmarkContaminationFilter, "_index_texts", synchronized_build):
+        with (
+            patch.object(BenchmarkContaminationFilter, "_read_cached_index", staticmethod(synchronized_first_read)),
+            patch.object(BenchmarkContaminationFilter, "_index_texts", autospec=True, side_effect=build) as calls,
+        ):
             with ThreadPoolExecutor(max_workers=3) as pool:
                 futures = [pool.submit(BenchmarkContaminationFilter, **options) for _ in range(3)]
                 indexes = [future.result()._index for future in futures]
 
-        self.assertEqual(len(list(cache.iterdir())), 1)
+        calls.assert_called_once()
+        self.assertEqual(len(list(cache.glob("*.bin"))), 1)
         warm = BenchmarkContaminationFilter(**options)._index
         for index in indexes:
             np.testing.assert_array_equal(warm, index)
+
+    def test_lock_timeout_builds_without_publishing(self):
+        cache = Path(self.tmp_dir) / "cache"
+        expected = BenchmarkContaminationFilter(benchmark_path=self.bench_path)._index
+        with (
+            patch(
+                "data_juicer.ops.filter.benchmark_contamination_filter.FileLock.acquire",
+                side_effect=Timeout(str(cache)),
+            ),
+            self.assertLogs(level="WARNING"),
+        ):
+            fallback = BenchmarkContaminationFilter(benchmark_path=self.bench_path, index_cache_dir=str(cache))
+        np.testing.assert_array_equal(fallback._index, expected)
+        self.assertEqual(list(cache.glob("*.bin")), [])
 
     def test_unsupported_format_raises(self):
         bad_path = os.path.join(self.tmp_dir, "bench.csv")

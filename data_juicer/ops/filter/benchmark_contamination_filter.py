@@ -9,12 +9,14 @@ import os
 import re
 import tempfile
 import unicodedata
+from contextlib import nullcontext
 from itertools import islice
 from pathlib import Path
 
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
+from filelock import FileLock, Timeout
 
 from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.ray_utils import is_ray_mode
@@ -25,6 +27,7 @@ logger = logging.getLogger(__name__)
 
 OP_NAME = "benchmark_contamination_filter"
 INDEX_CACHE_VERSION = 1
+INDEX_CACHE_LOCK_TIMEOUT = 300
 INDEX_DTYPE = np.dtype("<u8")
 
 
@@ -116,8 +119,9 @@ class BenchmarkContaminationFilter(Filter):
             stores the number of matching n-grams.
         :param index_cache_dir: optional local directory for reusing reference
             indexes across runs. Entries are keyed by reference content and
-            indexing settings. Set to None to disable the cache. Entries can
-            be removed between runs to reclaim disk space.
+            indexing settings. Concurrent jobs share an index build per
+            cache key. Set to None to disable the cache. Entries can be
+            removed between runs to reclaim disk space.
         :param trace_order: order of rejected rows in the standalone trace.
             ``input`` records rows in input order. ``highest_overlap`` ranks
             rows by descending contamination ratio, then by matching n-gram
@@ -180,6 +184,7 @@ class BenchmarkContaminationFilter(Filter):
 
         # Hash then parse the same open file even if its path is replaced.
         with open(benchmark_path, "rb") as source:
+            lease = None
             cache_path = None
             if self.index_cache_dir is not None:
                 original = os.fstat(source.fileno())
@@ -188,15 +193,30 @@ class BenchmarkContaminationFilter(Filter):
                 if cached is not None:
                     self._check_reference_version(source, original, benchmark_path)
                     return cached
-                source.seek(0)
+                try:
+                    cache_path.parent.mkdir(parents=True, exist_ok=True)
+                    lease = FileLock(str(cache_path.with_suffix(".lock"))).acquire(timeout=INDEX_CACHE_LOCK_TIMEOUT)
+                except (OSError, Timeout) as exc:
+                    logger.warning("could not lock benchmark index cache %s: %s", cache_path, exc)
 
-            reader = gzip.GzipFile(fileobj=source) if compressed else source
-            with io.TextIOWrapper(reader, encoding="utf-8") as text_stream:
-                index = self._index_texts(text_stream, suffix, benchmark_path)
+            with lease if lease is not None else nullcontext():
+                # A different process may have published the index while this one waited.
+                if lease is not None:
+                    cached = self._read_cached_index(cache_path)
+                    if cached is not None:
+                        self._check_reference_version(source, original, benchmark_path)
+                        return cached
                 if cache_path is not None:
-                    self._check_reference_version(source, original, benchmark_path)
-                    self._write_cached_index(cache_path, index)
-            return index
+                    source.seek(0)
+
+                reader = gzip.GzipFile(fileobj=source) if compressed else source
+                with io.TextIOWrapper(reader, encoding="utf-8") as text_stream:
+                    index = self._index_texts(text_stream, suffix, benchmark_path)
+                    if cache_path is not None:
+                        self._check_reference_version(source, original, benchmark_path)
+                    if lease is not None:
+                        self._write_cached_index(cache_path, index)
+                return index
 
     def _index_cache_path(self, source, suffix, compressed):
         settings = [

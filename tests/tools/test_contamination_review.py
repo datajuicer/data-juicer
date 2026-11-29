@@ -577,6 +577,16 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(enrich_reference_evidence(candidates, reference, self.output, ngram_size=2, budget=1), 1)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
         previous = self.output.read_bytes()
+        with self.assertRaisesRegex(ValueError, "pooled boundary can outrank"):
+            enrich_reference_evidence(candidates, reference, self.output, ngram_size=2, budget=1, certify_tail=True)
+        self.assertEqual(self.output.read_bytes(), previous)
+
+        boundary = self.write_shard("boundary.parquet", [(3, 1.0, 1)])
+        boundary_row = pq.read_table(boundary).set_column(1, "text", pa.array(["ab"]))
+        pq.write_table(pa.concat_tables([table, boundary_row]), candidates)
+        enrich_reference_evidence(candidates, reference, self.output, ngram_size=2, budget=1, certify_tail=True)
+        self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
+        previous = self.output.read_bytes()
         reference.write_text(json.dumps({"text": "unrelated"}) + "\n", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "pooled overlap differs"):
             enrich_reference_evidence(candidates, reference, self.output, ngram_size=2)

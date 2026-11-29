@@ -119,7 +119,9 @@ python -m tools.postprocess.contamination_reference_evidence \
   --output shortlist-with-evidence.parquet
 ```
 
-The command verifies pooled overlap using the supplied text and scoring settings, then adds the best single-reference overlap and a one-based JSONL line number. Reference SHA-256 and normalization settings are stored in the output metadata. Keep the text and score columns in the shortlist. By default the command preserves shortlist order. Add `--budget 319` to choose up to 319 rows from a larger shortlist by single-reference overlap. The result depends on the supplied candidate set.
+The command verifies pooled overlap using the supplied strings and scoring settings, then adds the best single-reference overlap and a one-based JSONL line number. Reference SHA-256 and normalization settings are stored in the output metadata. Keep the text and score columns in the shortlist. By default the command preserves shortlist order. Add `--budget 319` to choose up to 319 rows from a larger shortlist by single-reference overlap.
+
+For an exact queue from a bounded window, export a global shortlist with one extra row. For example, use a pooled review budget of 639 for a 638-row window. Then pass `--budget 319 --certify-tail` to evidence generation. The last row supplies an upper bound for excluded rows. If that bound can outrank the reranked cutoff, the command preserves the existing output and reports that the window needs to grow. When the global review returns all eligible rows, rerank that complete list directly.
 
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
 

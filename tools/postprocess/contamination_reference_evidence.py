@@ -7,6 +7,7 @@ import math
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from itertools import pairwise
 from pathlib import Path
 
 import pyarrow as pa
@@ -89,6 +90,7 @@ def enrich_reference_evidence(
     lowercase=True,
     normalize_whitespace=True,
     budget=None,
+    certify_tail=False,
 ):
     """Add evidence and optionally rerank the supplied shortlist by one-reference overlap."""
     candidates, reference, output = (Path(path).resolve() for path in (candidates, reference, output))
@@ -105,6 +107,12 @@ def enrich_reference_evidence(
     stats = table[Fields.stats]
     if not pa.types.is_struct(stats.type) or stats.type.get_field_index(ratio_key) < 0:
         raise ValueError(f"expected a {ratio_key!r} field in {Fields.stats!r}")
+    if not pa.types.is_floating(stats.type.field(ratio_key).type):
+        raise ValueError(f"expected floating-point pooled overlap field {ratio_key!r}")
+    if certify_tail and (budget is None or len(table) <= budget):
+        raise ValueError("tail certification requires a budget and an extra pooled-score boundary row")
+    if certify_tail and not pa.types.is_float64(stats.type.field(ratio_key).type):
+        raise ValueError("tail certification requires double-precision pooled overlap scores")
     ratios = stats.combine_chunks().field(ratio_key).to_pylist()
     counts = (
         stats.combine_chunks().field(count_key).to_pylist()
@@ -127,15 +135,24 @@ def enrich_reference_evidence(
             )
         if count is not None and count != pooled_count:
             raise ValueError(f"pooled matching n-gram count differs at candidate row {index + 1}")
+        if certify_tail and (ratio != expected or count != pooled_count):
+            raise ValueError("tail certification requires exact pooled overlap scores and counts")
+
+    if certify_tail and any(left < right for left, right in pairwise(zip(ratios, counts, strict=True))):
+        raise ValueError("tail certification requires a shortlist in pooled score order")
 
     table = table.append_column(EVIDENCE_COLUMN, pa.array(evidence, type=EVIDENCE_TYPE))
     if budget is not None:
         # Python's stable sort preserves the original shortlist order on ties.
         ranked = sorted(
-            range(len(evidence)),
+            range(len(evidence) - int(certify_tail)),
             key=lambda index: (evidence[index]["overlap_ratio"], evidence[index]["matching_ngram_count"]),
             reverse=True,
         )[:budget]
+        if certify_tail:
+            lowest = evidence[ranked[-1]]
+            if (lowest["overlap_ratio"], lowest["matching_ngram_count"]) < (ratios[-1], counts[-1]):
+                raise ValueError("the pooled boundary can outrank the reranked queue; increase the shortlist")
         table = table.take(pa.array(ranked, type=pa.int64()))
     metadata = dict(table.schema.metadata or {})
     metadata.pop(b"huggingface", None)
@@ -147,6 +164,7 @@ def enrich_reference_evidence(
             "lowercase": lowercase,
             "normalize_whitespace": normalize_whitespace,
             "reference_text_key": reference_text_key,
+            "certified_against_tail": certify_tail,
         },
         sort_keys=True,
     ).encode("utf-8")
@@ -169,6 +187,11 @@ def main():
     parser.add_argument("--lowercase", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--normalize-whitespace", action=argparse.BooleanOptionalAction, default=True)
     parser.add_argument("--budget", type=int, help="Rerank this many shortlist records by one-reference overlap")
+    parser.add_argument(
+        "--certify-tail",
+        action="store_true",
+        help="Use the last row as a withheld pooled boundary and verify the reranked queue against it",
+    )
     args = parser.parse_args()
     try:
         count = enrich_reference_evidence(**vars(args))

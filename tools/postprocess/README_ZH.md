@@ -18,6 +18,8 @@ python tools/postprocess/contamination_review.py \
 
 候选队列使用单个 JSONL 参考文件和字符 n-gram 打分时，可运行 `python -m tools.postprocess.contamination_reference_evidence`，传入 `--candidates`、`--reference`、`--ngram-size` 和 `--output`。工具核对原始重叠分数，为每条候选写入最佳单篇重叠率和参考文件中从 1 开始的行号。输出元数据记录参考文件 SHA-256 和归一化设置。默认保持候选顺序，传入 `--budget 319` 可在给定候选集合内按单篇重叠率选出最多 319 条。
 
+若需要验证较小窗口能否得到全量排序结果，先用全局复核多导出一条记录，例如对 638 条候选请求 639 条。再用 `--budget 319 --certify-tail` 核验，最后一条作为未入选记录的上界。当该上界仍可能超过重排后的截止分数时，工具保留既有输出并提示扩大窗口。若已导出全部可复核记录，可直接全量重排。
+
 在污染筛选算子中设置 `record_score_provenance: true`，可按当前文本重新打分，并随分数记录实际参考索引和打分配置的摘要。同一流程中的多个污染筛选算子应分别设置重叠率和匹配数的字段名。包含来源字段的分片会逐行校验摘要。设置 `--require-score-provenance` 可要求所有输入分片提供来源。复核阈值单独应用于已导出的分数。
 
 按计划中的评分作业列表，在各分片导出完成后生成复跑清单。清单固定分片顺序，记录每个 Parquet 文件的行数和 SHA-256。

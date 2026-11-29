@@ -34,8 +34,8 @@ _OBJECT_EDGE_DTYPE = np.dtype([("u", object), ("v", object)])
 HASH_PAIR_BLOCK_BYTES = 8 << 20
 HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
 
-# Keep in sync with document_minhash_deduplicator._MINHASH_PERMUTATION_BLOCK_BYTES.
-_MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+# Bound the permutation workspace alongside the per-document digest table.
+_MINHASH_PERMUTATION_BLOCK_BYTES = 4 * 1024 * 1024
 # Deduplicate across several permutation blocks before processing their hashes.
 _MINHASH_SHINGLE_BLOCK_ROWS = 1 << 17
 _MINHASH_DIGEST_CACHE_SIZE = 1 << 20

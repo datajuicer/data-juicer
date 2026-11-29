@@ -184,6 +184,22 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         entries = Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8").splitlines()
         self.assertEqual([json.loads(line)["id"] for line in entries], [2, 3])
 
+    def test_columnar_trace_preserves_reordered_format_columns(self):
+        op = BenchmarkContaminationFilter(threshold=0.2, auto_op_parallelism=False)
+        dataset = Dataset.from_list(
+            [
+                {"id": 0, "text": BENCH_EN, Fields.stats: {op.contamination_ratio_key: 0.9}},
+                {"id": 1, "text": UNRELATED_EN, Fields.stats: {op.contamination_ratio_key: 0.0}},
+            ]
+        ).with_format(columns=["text", Fields.stats, "id"])
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=1)
+        with patch.object(Filter, "_filter_dataset", side_effect=AssertionError("expected columnar trace")):
+            result = op._filter_dataset(dataset, tracer=tracer)
+        self.assertEqual(result.format, dataset.format)
+        self.assertEqual(list(result["id"]), [1])
+        entry = json.loads(Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8"))
+        self.assertEqual(entry["id"], 0)
+
     def test_run_keeps_strict_error_for_null_ratio(self):
         op = BenchmarkContaminationFilter(auto_op_parallelism=False)
         dataset = Dataset.from_list(

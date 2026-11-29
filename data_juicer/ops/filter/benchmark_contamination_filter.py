@@ -420,7 +420,7 @@ class BenchmarkContaminationFilter(Filter):
             getattr(self.process, "__wrapped__", None) != self.process_single
             or type(self).process_single is not BenchmarkContaminationFilter.process_single
             or original_format["type"] is not None
-            or original_format["columns"] != dataset.column_names
+            or set(original_format["columns"]) != set(dataset.column_names)
             or Fields.stats not in dataset.column_names
             or type(self.threshold) not in (float, int)
             or (isinstance(self.threshold, int) and self.threshold > 2**53)
@@ -448,7 +448,9 @@ class BenchmarkContaminationFilter(Filter):
             desc=self._name + "_process",
         )
         filtered.set_format(
-            output_all_columns=original_format["output_all_columns"], **original_format["format_kwargs"]
+            columns=original_format["columns"],
+            output_all_columns=original_format["output_all_columns"],
+            **original_format["format_kwargs"],
         )
         if tracer is not None and len(filtered) < len(dataset):
             self._trace_rejections(tracer, dataset, ratio_key, threshold)

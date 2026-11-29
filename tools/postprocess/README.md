@@ -90,7 +90,7 @@ python tools/postprocess/contamination_review.py \
     --threshold 0.3 --budget 319 --output review.parquet
 ```
 
-List the immutable scored files in the intended input order. They should have the same columns and types. The queue contains up to `--budget` complete rejected rows, ordered by descending overlap ratio, descending matching n-gram count, then input position. Missing matching counts rank as zero, and NaN overlap ratios rank after numeric ratios. Use `--ratio-key` and `--count-key` for custom stats names. The selector projects the two ranking fields where their Parquet paths are unambiguous and reads full rows from the row groups containing the selected candidates.
+List the immutable scored files in the intended input order. They should have the same columns and types. By default, the queue contains up to `--budget` complete rejected rows, ordered by descending overlap ratio, descending matching n-gram count, then input position. Missing matching counts rank as zero, and NaN overlap ratios rank after numeric ratios. Use `--ratio-key` and `--count-key` for custom stats names. The selector projects the ranking fields where their Parquet paths are unambiguous and reads the requested payload from the row groups containing the selected candidates.
 
 Set `record_score_provenance: true` on the contamination filter to recompute scores from the current text and include a digest of the effective reference index and scoring settings. Give multiple contamination filters distinct ratio and count keys. The queue builder validates the digest on every row when the provenance field is present. Add `--require-score-provenance` to require provenance on input shards. The review threshold remains a separate queue setting applied to the exported scores.
 
@@ -103,9 +103,11 @@ python -m tools.postprocess.contamination_review \
     --shards scored-000.parquet scored-001.parquet scored-001-retry.parquet \
     --threshold 0.3 --budget 319 --require-score-provenance \
     --reserve-suite gsm8k 64 --union-payload-columns --unique-id-key id \
+    --payload-column id --payload-column text \
     --output review.parquet
 ```
 
 - `--reserve-suite NAME COUNT` uses the named suite's overlap ratio and matching count to reserve places for rejected records. Supply this option once per desired suite. The scoring recipe must export a named suite breakdown. Use `--suite-breakdown-key` for a customized field name. Shared candidates take one slot, and global ranking fills unused places.
 - `--union-payload-columns` preserves optional payload columns and fills absent values with typed nulls. All shards must have the same score struct. Payload columns with the same name must have compatible concrete Arrow types.
 - `--unique-id-key COLUMN` makes each stable non-null string or integer ID eligible for one review slot across all files. Use an ID that stays the same when a shard is retried. Each shortlist uses the best-ranked occurrence of that ID.
+- `--payload-column NAME` limits output to the requested top-level columns and the complete score struct. Repeat it to keep multiple columns. This leaves ranking, ID deduplication, and provenance validation intact. The second pass skips other payload columns when their Parquet paths are unambiguous. If you use ID deduplication and want the ID in the output, include it in the projection.

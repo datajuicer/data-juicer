@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+from datasets import disable_caching, enable_caching, is_caching_enabled
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.core.tracer.tracer import Tracer
@@ -235,6 +236,39 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         )
         for source, text in ((dataset, "literal value"), (dataset.remove_columns("meta.text"), "nested value")):
             self.assertEqual(list(op.run(source, reduce=False)[HashKeys.minhash]), [reference_minhash(op, text)])
+
+    def test_hash_cache_reuses_signatures_across_jobs_and_after_clustering(self):
+        if not is_caching_enabled():
+            enable_caching()
+            self.addCleanup(disable_caching)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input"
+            NestedDataset.from_dict({"text": ["one two three", "one two three", "four five six"]}).save_to_disk(source)
+            dataset = NestedDataset.load_from_disk(source)
+            settings = dict(
+                window_size=2,
+                num_permutations=4,
+                num_bands=4,
+                num_rows_per_band=1,
+                auto_op_parallelism=False,
+            )
+            first = DocumentMinhashDeduplicator(work_dir=str(root / "first"), **settings)
+            second = DocumentMinhashDeduplicator(work_dir=str(root / "second"), **settings)
+            original = first.run(dataset, reduce=False)
+            self.assertTrue(original.cache_files)
+            first.process(original)
+            with patch.object(DocumentMinhashDeduplicator, "_fold_minhash_block", side_effect=AssertionError):
+                for operator in (first, second):
+                    repeated = operator.run(dataset, reduce=False)
+                    self.assertEqual(repeated.cache_files, original.cache_files)
+                    self.assertEqual(repeated.to_list(), original.to_list())
+
+            settings["window_size"] = 3
+            modified = DocumentMinhashDeduplicator(work_dir=str(root / "second"), **settings)
+            changed = modified.run(dataset, reduce=False)
+            self.assertNotEqual(changed.cache_files, original.cache_files)
+            self.assertNotEqual(list(changed[HashKeys.minhash]), list(original[HashKeys.minhash]))
 
     def test_invalid_tokenization_raises(self):
         op = self._make_op("space")

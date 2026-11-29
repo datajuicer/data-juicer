@@ -15,6 +15,7 @@ from typing_extensions import Annotated
 
 from data_juicer.utils.common_utils import iter_column
 from data_juicer.utils.constant import HashKeys
+from data_juicer.utils.fingerprint_utils import generate_fingerprint
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.model_utils import prepare_sentencepiece_model
 
@@ -151,6 +152,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
     - Shingle hashes are folded in bounded blocks instead of materializing every shingle
       and every hash. Shingle hash and permutation buffers are bounded by the block
       size. Tokenization may still materialize all tokens for a document."""
+
+    _NON_FINGERPRINT_ATTRS = Deduplicator._NON_FINGERPRINT_ATTRS | {"hash_tables"}
 
     def __init__(
         self,
@@ -358,14 +361,21 @@ class DocumentMinhashDeduplicator(Deduplicator):
             or HashKeys.minhash in dataset.column_names
         ):
             return super()._map_hashes(dataset)
+        map_options = {
+            "batched": True,
+            "batch_size": min(self.batch_size, _MINHASH_BATCH_ROWS),
+            "num_proc": self.runtime_np(),
+        }
+        # Fingerprint the signature transform directly. Serializing the worker's
+        # kwargs also hashes execution-only state such as the job work directory.
+        fingerprint = generate_fingerprint(dataset, self._text_minhash, **map_options)
         try:
             return dataset.map(
                 _hash_minhash_batch,
                 fn_kwargs={"operator": self},
-                batched=True,
-                batch_size=min(self.batch_size, _MINHASH_BATCH_ROWS),
-                num_proc=self.runtime_np(),
+                new_fingerprint=fingerprint,
                 desc=self._name + "_compute_hash",
+                **map_options,
             )
         except _RetryMinhashByRow:
             return super()._map_hashes(dataset)

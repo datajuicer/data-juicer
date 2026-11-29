@@ -15,7 +15,11 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 from data_juicer.utils.constant import Fields, StatsKeys
-from tools.postprocess.contamination_review import _atomic_output, _file_version, build_review_queue
+from tools.postprocess.contamination_review import (
+    _atomic_output,
+    _file_version,
+    build_review_queue,
+)
 
 EVIDENCE_COLUMN = "reference_evidence"
 EVIDENCE_TYPE = pa.struct(

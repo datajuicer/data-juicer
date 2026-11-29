@@ -19,6 +19,7 @@ from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicatorWithUid,
     sha1_hash32,
 )
+from data_juicer.ops.load import load_ops
 from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -253,8 +254,12 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
                 num_rows_per_band=1,
                 auto_op_parallelism=False,
             )
-            first = DocumentMinhashDeduplicator(work_dir=str(root / "first"), **settings)
-            second = DocumentMinhashDeduplicator(work_dir=str(root / "second"), **settings)
+
+            def configured_operator(work_dir):
+                return load_ops([{"document_minhash_deduplicator": {**settings, "work_dir": str(root / work_dir)}}])[0]
+
+            first = configured_operator("first")
+            second = configured_operator("second")
             original = first.run(dataset, reduce=False)
             self.assertTrue(original.cache_files)
             first.process(original)
@@ -265,7 +270,7 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
                     self.assertEqual(repeated.to_list(), original.to_list())
 
             settings["window_size"] = 3
-            modified = DocumentMinhashDeduplicator(work_dir=str(root / "second"), **settings)
+            modified = configured_operator("second")
             changed = modified.run(dataset, reduce=False)
             self.assertNotEqual(changed.cache_files, original.cache_files)
             self.assertNotEqual(list(changed[HashKeys.minhash]), list(original[HashKeys.minhash]))

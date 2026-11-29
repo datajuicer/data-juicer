@@ -153,7 +153,9 @@ class DocumentMinhashDeduplicator(Deduplicator):
       and every hash. Shingle hash and permutation buffers are bounded by the block
       size. Tokenization may still materialize all tokens for a document."""
 
-    _NON_FINGERPRINT_ATTRS = Deduplicator._NON_FINGERPRINT_ATTRS | {"hash_tables"}
+    # The checkpoint configuration mirrors the initialized parameters and
+    # includes the job's work directory.
+    _NON_FINGERPRINT_ATTRS = Deduplicator._NON_FINGERPRINT_ATTRS | {"hash_tables", "_op_cfg"}
 
     def __init__(
         self,

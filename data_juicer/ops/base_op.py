@@ -941,6 +941,12 @@ class Filter(OP):
         """
         raise NotImplementedError
 
+    def _filter_dataset(self, dataset, *, traced):
+        """Reduce a scored dataset, preserving process callbacks when tracing."""
+        return dataset.filter(
+            self.process, num_proc=self.runtime_np(), batch_size=self.batch_size, desc=self._name + "_process"
+        )
+
     def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
         dataset = super(Filter, self).run(dataset)
         new_dataset = dataset.map(
@@ -964,9 +970,7 @@ class Filter(OP):
                 self.process = wrap_filter_with_tracer(original_process, self._name, tracer, self.is_batched_op())
 
             try:
-                new_dataset = new_dataset.filter(
-                    self.process, num_proc=self.runtime_np(), batch_size=self.batch_size, desc=self._name + "_process"
-                )
+                new_dataset = self._filter_dataset(new_dataset, traced=original_process is not None)
             finally:
                 # Restore original process method
                 if tracer and should_trace_op(tracer, self._name) and original_process:

@@ -12,6 +12,8 @@ from unittest.mock import patch
 import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
+from data_juicer.core.tracer import Tracer
+from data_juicer.ops.base_op import Filter
 from data_juicer.ops.filter.benchmark_contamination_filter import (
     BenchmarkContaminationFilter,
 )
@@ -124,6 +126,55 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertGreater(stats["contamination_ratio"], 0.0)
         self.assertLess(stats["contamination_ratio"], 1.0)
         self.assertGreater(stats["contamination_ngram_count"], 0)
+
+    def test_run_filters_scored_rows_in_order_with_custom_ratio_key(self):
+        ratio_key = "audit.ratio"
+        dataset = Dataset.from_list(
+            [
+                {"id": index, "text": str(index), Fields.stats: {ratio_key: ratio, "other_stat": index}}
+                for index, ratio in enumerate((0.25, 0.5, 0.0, 0.75, float("nan")))
+            ]
+        ).select([2, 4, 3, 0, 1])
+        op = BenchmarkContaminationFilter(
+            contamination_ratio_key=ratio_key, threshold=0.25, batch_size=2, auto_op_parallelism=False
+        )
+        with patch.object(Filter, "_filter_dataset", side_effect=AssertionError("expected batched ratio mask")):
+            result = op.run(dataset)
+        self.assertEqual(list(result["id"]), [2, 0])
+        self.assertEqual(list(result[Fields.stats]), [{ratio_key: 0.0, "other_stat": 2}, {ratio_key: 0.25, "other_stat": 0}])
+        self.assertEqual(result.format, dataset.format)
+
+    def test_run_uses_normal_predicate_for_custom_filter(self):
+        class KeepEverySample(BenchmarkContaminationFilter):
+            def process_single(self, sample):
+                return True
+
+        dataset = Dataset.from_list([{"text": BENCH_EN}, {"text": UNRELATED_EN}])
+        op = KeepEverySample(benchmark_path=self.bench_path, auto_op_parallelism=False)
+        self.assertEqual(list(op.run(dataset)["text"]), [BENCH_EN, UNRELATED_EN])
+
+    def test_run_traces_rejected_sample_and_restores_predicate(self):
+        dataset = Dataset.from_list([{"id": 1, "text": BENCH_EN}, {"id": 2, "text": UNRELATED_EN}])
+        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, auto_op_parallelism=False, turbo=True)
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=1)
+        original = op.process
+        with patch.object(op, "_ratio_mask", side_effect=AssertionError("expected traced predicate")):
+            result = op.run(dataset, tracer=tracer)
+        self.assertEqual(list(result["id"]), [2])
+        self.assertIs(op.process, original)
+        entry = json.loads(Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8"))
+        self.assertEqual(entry["id"], 1)
+
+    def test_run_keeps_strict_error_for_null_ratio(self):
+        op = BenchmarkContaminationFilter(auto_op_parallelism=False)
+        dataset = Dataset.from_list(
+            [
+                {"text": UNRELATED_EN, Fields.stats: {op.contamination_ratio_key: 0.0}},
+                {"text": BENCH_EN, Fields.stats: {op.contamination_ratio_key: None}},
+            ]
+        )
+        with self.assertRaises(TypeError):
+            op.run(dataset)
 
     def test_word_tokenization(self):
         op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, ngram_size=8, tokenization="word")

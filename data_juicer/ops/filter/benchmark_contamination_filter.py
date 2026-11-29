@@ -10,6 +10,8 @@ import unicodedata
 from pathlib import Path
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 
 from data_juicer.utils.constant import Fields, StatsKeys
 
@@ -391,3 +393,46 @@ class BenchmarkContaminationFilter(Filter):
 
     def process_single(self, sample):
         return sample[Fields.stats][self.contamination_ratio_key] <= self.threshold
+
+    @staticmethod
+    def _ratio_mask(stats, ratio_key, threshold):
+        return pc.less_equal(pc.struct_field(stats, [ratio_key]), threshold)
+
+    def _filter_dataset(self, dataset, *, traced):
+        ratio_key = self.contamination_ratio_key
+        original_format = dataset.format
+        if (
+            traced
+            or getattr(self.process, "__wrapped__", None) != self.process_single
+            or type(self).process_single is not BenchmarkContaminationFilter.process_single
+            or original_format["type"] is not None
+            or original_format["columns"] != dataset.column_names
+            or Fields.stats not in dataset.column_names
+            or type(self.threshold) not in (float, int)
+            or (isinstance(self.threshold, int) and self.threshold > 2**53)
+        ):
+            return super()._filter_dataset(dataset, traced=traced)
+
+        # The scorer writes a non-null double. Fall back for user-supplied stats
+        # with another type or missing values, so the usual predicate handles errors.
+        stats_type = dataset.data.schema.field(Fields.stats).type
+        if not pa.types.is_struct(stats_type) or stats_type.get_field_index(ratio_key) < 0:
+            return super()._filter_dataset(dataset, traced=traced)
+        ratios = pc.struct_field(dataset.data.column(Fields.stats), [ratio_key])
+        if ratios.type != pa.float64() or ratios.null_count:
+            return super()._filter_dataset(dataset, traced=traced)
+
+        # Only the score column is needed here. Keep this scan inline and avoid
+        # serializing the bound predicate (which would carry the whole index).
+        filtered = dataset.with_format("arrow").filter(
+            self._ratio_mask,
+            input_columns=[Fields.stats],
+            fn_kwargs={"ratio_key": ratio_key, "threshold": float(self.threshold)},
+            batched=True,
+            batch_size=self.batch_size,
+            desc=self._name + "_process",
+        )
+        filtered.set_format(
+            output_all_columns=original_format["output_all_columns"], **original_format["format_kwargs"]
+        )
+        return filtered

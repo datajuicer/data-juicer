@@ -9,7 +9,7 @@ import jsonlines as jl
 from unittest.mock import patch
 
 import numpy as np
-from datasets import Dataset
+from datasets import Dataset, Features, Image, Value, concatenate_datasets
 from cryptography.fernet import Fernet
 
 from data_juicer.core import Exporter
@@ -560,6 +560,41 @@ class CoreExporterFileTest(DataJuicerTestCaseBase):
         }
         with open(output, encoding="utf-8") as f:
             self.assertEqual(f.read(), json.dumps(expected, ensure_ascii=False) + "\n")
+
+    def test_jsonl_arrow_gather_preserves_duplicates_and_logical_order(self):
+        left = Dataset.from_list([
+            {'id': 0, 'text': '文档', 'items': [{'score': 1}, None]},
+            {'id': 1, 'text': 'café', 'items': []},
+        ])
+        right = Dataset.from_list([
+            {'id': 2, 'text': 'β', 'items': [{'score': 2}]},
+            {'id': 3, 'text': 'δ', 'items': [None, {'score': 3}]},
+        ])
+        dataset = concatenate_datasets([left, right]).select([2, 0, 3, 0, 1])
+        path = os.path.join(self.tmp_dir, 'indexed.jsonl')
+        with patch.object(exporter_module, '_JSONL_GATHER_ROWS', 2):
+            self.Exporter.to_jsonl(dataset, path)
+        expected = ''.join(json.dumps(row, ensure_ascii=False) + '\n' for row in dataset.to_list())
+        with open(path, encoding='utf-8') as stream:
+            self.assertEqual(stream.read(), expected)
+
+    def test_jsonl_keeps_custom_formatter_and_decoding(self):
+        dataset = Dataset.from_dict({'id': [1, 2], 'text': ['a', 'b']}).select([1, 0])
+        formatted = dataset.with_transform(lambda batch: {'text': [text.upper() for text in batch['text']]})
+        path = os.path.join(self.tmp_dir, 'formatted.jsonl')
+        self.Exporter.to_jsonl(formatted, path)
+        with jl.open(path) as reader:
+            self.assertEqual(list(reader), [{'text': 'B'}, {'text': 'A'}])
+
+        media = Dataset.from_dict(
+            {'image': ['fixture.jpg'], 'id': [1]},
+            features=Features({'image': Image(), 'id': Value('int64')}),
+        )
+        with patch.object(Dataset, '__getitem__', return_value={'image': ['decoded'], 'id': [1]}) as getitem:
+            self.Exporter.to_jsonl(media, path)
+        getitem.assert_called_once()
+        with jl.open(path) as reader:
+            self.assertEqual(list(reader), [{'image': 'decoded', 'id': 1}])
 
     def test_json_jsonl_parquet_exports_and_filtered_shards(self):
         jsonl_path = os.path.join(self.tmp_dir, "out.jsonl")

@@ -4,12 +4,71 @@ from datetime import date
 from multiprocessing import Pool
 from urllib.parse import urlparse
 
+import numpy as np
+import pyarrow as pa
 from datasets import Dataset as HFDataset
+from datasets.features.features import require_decoding
 from loguru import logger
 
 from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.file_utils import Sizes, byte_size_to_size_str
 from data_juicer.utils.fs_utils import create_filesystem_for_path
+
+_JSONL_BATCH_ROWS = 1000
+_JSONL_GATHER_ROWS = 8192
+_JSONL_GATHER_BYTES = 16 * 1024**2
+
+
+def _iter_arrow_rows(dataset):
+    table = dataset.data.table
+    if dataset._indices is None:
+        for batch in table.to_reader(max_chunksize=_JSONL_BATCH_ROWS):
+            yield from batch.to_pylist()
+        return
+
+    # Each physical batch can serve all of its rows for the current output
+    # window in one take. Restore logical order after visiting those batches.
+    batches = table.to_batches()
+    offsets = np.cumsum([0, *(len(batch) for batch in batches)])
+    indices = dataset._indices.column(0)
+    mean_row_bytes = max(1, table.nbytes // max(1, table.num_rows))
+    window = min(_JSONL_GATHER_ROWS, max(1, _JSONL_GATHER_BYTES // mean_row_bytes))
+    for start in range(0, len(indices), window):
+        positions = indices.slice(start, window).to_numpy().astype(np.int64, copy=False)
+        sources = np.searchsorted(offsets[1:], positions, side="right")
+        grouped = np.argsort(sources, kind="stable")
+        cuts = np.flatnonzero(np.diff(sources[grouped])) + 1
+        rows = [None] * len(positions)
+        for group in np.split(grouped, cuts):
+            source = sources[group[0]]
+            taken = batches[source].take(pa.array(positions[group] - offsets[source]))
+            for output_index, row in zip(group, taken.to_pylist(), strict=True):
+                rows[output_index] = row
+        yield from rows
+
+
+def _iter_jsonl_rows(dataset):
+    dataset_format = dataset.format
+    if (
+        dataset_format["type"] is None
+        and not dataset_format["format_kwargs"]
+        and dataset_format["columns"] == dataset.column_names
+        and not any(require_decoding(feature) for feature in dataset.features.values())
+    ):
+        yield from _iter_arrow_rows(dataset)
+        return
+
+    # Access the HF formatting and decoding path without NestedQueryDict,
+    # which cannot wrap some nested values such as nulls in list columns.
+    total = len(dataset)
+    for start in range(0, total, _JSONL_BATCH_ROWS):
+        batch = HFDataset.__getitem__(dataset, slice(start, min(total, start + _JSONL_BATCH_ROWS)))
+        if isinstance(batch, dict):
+            keys = tuple(batch)
+            for index in range(len(batch[keys[0]])):
+                yield {key: batch[key][index] for key in keys}
+        else:
+            yield from batch
 
 
 class Exporter:
@@ -433,27 +492,14 @@ class Exporter:
         Write dataset to JSONL with UTF-8 text (no \\uXXXX escape).
         HuggingFace's to_json(force_ascii=False) can still escape in some paths;
         we use a JSON encoder with ensure_ascii=False per row.
-        Use HFDataset.__getitem__ to get raw batch (avoid NestedQueryDict wrapping
-        which fails on None in list columns e.g. response_usage).
         """
-        batch_size = 1000
-        total = len(dataset)
         # Let the encoder handle native values directly. Only values such as
         # dates and NumPy scalars need the Python conversion callback.
         encode = json.JSONEncoder(ensure_ascii=False, default=Exporter._json_default).encode
         os.makedirs(os.path.dirname(os.path.abspath(export_path)), exist_ok=True)
         with open(export_path, "w", encoding="utf-8") as f:
-            for start in range(0, total, batch_size):
-                end = min(start + batch_size, total)
-                batch = HFDataset.__getitem__(dataset, slice(start, end))
-                if isinstance(batch, dict):
-                    keys = list(batch.keys())
-                    for i in range(len(batch[keys[0]])):
-                        row = {k: batch[k][i] for k in keys}
-                        f.write(encode(row) + "\n")
-                else:
-                    for row in batch:
-                        f.write(encode(row) + "\n")
+            for row in _iter_jsonl_rows(dataset):
+                f.write(encode(row) + "\n")
 
     @staticmethod
     def to_jsonl(dataset, export_path, num_proc=1, **kwargs):

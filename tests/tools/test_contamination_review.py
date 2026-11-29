@@ -593,6 +593,49 @@ class ContaminationReviewTest(unittest.TestCase):
             text=True,
         )
 
+    def test_batched_reference_screen_matches_exact_windows_across_boundaries(self):
+        fixture = """
+import hashlib
+import json
+import re
+import sys
+import unicodedata
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+
+from tools.postprocess import contamination_reference_evidence as evidence
+
+ref = Path(sys.argv[1])
+records = ["012345abc", "DEF678901", None, "  ＡＢ  cde\\u3000f😀gh",
+           "aaaaaaaaaaaa", "aaaaaaaaaaaa", "x" * 80 + "LONGTIE", "short longtie"]
+raw = "".join(" \\n" if text is None else json.dumps({"text": text}) + "\\n" for text in records).encode()
+ref.write_bytes(raw)
+texts = ["abcDEF", "ab cde f😀gh", "aaaaaaaa", "LONGTIE", "nonezz"]
+for text in (*texts, "\\x1c\\x85 A\\u2028Ｂ\\u3000c "):
+    assert evidence._normalize_text(text, True, True) == re.sub(r"\\s+", " ", unicodedata.normalize("NFKC", text).lower()).strip()
+
+original = evidence.reference_evidence(texts, ref, 6, "text")
+assert original[0][0]["reference_line"] is None
+assert original[0][2]["reference_line"] == 5
+assert original[0][3]["reference_line"] == 7
+assert original[3] == hashlib.sha256(raw).hexdigest()
+with patch.object(evidence, "_REFERENCE_BATCH_CHARS", 24):
+    with patch.object(evidence, "_screen_reference_batch", wraps=evidence._screen_reference_batch) as screen:
+        assert evidence.reference_evidence(texts, ref, 6, "text") == original
+        assert screen.call_count > 1
+    with patch.object(evidence, "_ngram_bitmap", return_value=np.ones(evidence._NGRAM_BITMAP_SIZE, dtype=np.bool_)):
+        assert evidence.reference_evidence(texts, ref, 6, "text") == original
+"""
+        completed = subprocess.run(
+            [sys.executable, "-c", fixture, str(self.root / "reference.jsonl")],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
     def test_reference_evidence_tracks_single_document_matches(self):
         reference = self.root / "reference.jsonl"
         reference.write_text(

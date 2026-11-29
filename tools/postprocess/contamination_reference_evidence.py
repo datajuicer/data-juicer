@@ -5,12 +5,13 @@ import hashlib
 import heapq
 import json
 import math
-import re
 import unicodedata
 from collections import Counter, defaultdict
-from itertools import pairwise
+from itertools import groupby, islice, pairwise
+from operator import itemgetter
 from pathlib import Path
 
+import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
 
@@ -31,20 +32,99 @@ EVIDENCE_TYPE = pa.struct(
 )
 
 
-def _grams(text, size, lowercase, normalize_whitespace):
+def _normalize_text(text, lowercase, normalize_whitespace):
     if not isinstance(text, str):
         raise ValueError("expected string text in candidates and references")
     text = unicodedata.normalize("NFKC", text)
     if lowercase:
         text = text.lower()
     if normalize_whitespace:
-        text = re.sub(r"\s+", " ", text).strip()
+        text = " ".join(text.split())
+    return text
+
+
+def _grams(text, size):
     return {text[i : i + size] for i in range(len(text) - size + 1)}
+
+
+_REFERENCE_BATCH_CHARS = 128 * 1024
+_NGRAM_BITMAP_SIZE = 1 << 22
+
+
+def _codepoints(text):
+    return np.frombuffer(text.encode("utf-32-le", "surrogatepass"), dtype="<u4")
+
+
+def _ngram_bucket_ids(columns, length):
+    hashes = np.zeros(length, dtype=np.uint32)
+    for column in columns:
+        np.multiply(hashes, 16777619, out=hashes)
+        np.bitwise_xor(hashes, column, out=hashes)
+    return hashes & (_NGRAM_BITMAP_SIZE - 1)
+
+
+def _ngram_bitmap(grams, size):
+    bitmap = np.zeros(_NGRAM_BITMAP_SIZE, dtype=np.bool_)
+    iterator = iter(grams)
+    while chunk := list(islice(iterator, 8192)):
+        columns = _codepoints("".join(chunk)).reshape(-1, size).T
+        bitmap[_ngram_bucket_ids(columns, len(chunk))] = True
+    return bitmap
+
+
+def _screen_reference_batch(batch, size, bitmap):
+    lines, texts = zip(*batch, strict=True)
+    ends = np.cumsum([len(text) for text in texts])
+    starts = np.r_[0, ends[:-1]]
+    chars = _codepoints("".join(texts))
+    windows = len(chars) - size + 1
+    columns = (chars[offset : offset + windows] for offset in range(size))
+    positions = np.flatnonzero(bitmap[_ngram_bucket_ids(columns, windows)])
+    rows = np.searchsorted(ends, positions, side="right")
+    valid = positions + size <= ends[rows]
+    rows, positions = rows[valid], positions[valid]
+    offsets = (positions - starts[rows]).tolist()
+    for row, hits in groupby(zip(rows.tolist(), offsets, strict=True), key=itemgetter(0)):
+        text = texts[row]
+        yield lines[row], {text[offset : offset + size] for _, offset in hits}
+
+
+def _reference_grams(reference, digest, size, field, postings, lowercase, normalize_whitespace):
+    # Fingerprints screen only negatives. Every surviving window still uses
+    # the exact character string when it is looked up in the postings.
+    bitmap = None
+    if 6 <= size <= 32 and 0 < len(postings) <= _NGRAM_BITMAP_SIZE // 4:
+        if reference.stat().st_size >= _REFERENCE_BATCH_CHARS:
+            bitmap = _ngram_bitmap(postings, size)
+    batch = []
+    chars = 0
+    with reference.open("rb") as stream:
+        for line, raw in enumerate(stream, start=1):
+            digest.update(raw)
+            if not raw.strip():
+                continue
+            record = json.loads(raw)
+            if not isinstance(record, dict) or field not in record:
+                raise ValueError(f"missing reference field {field!r} at line {line}")
+            text = _normalize_text(record[field], lowercase, normalize_whitespace)
+            if not postings or len(text) < size:
+                continue
+            if batch and chars + len(text) > _REFERENCE_BATCH_CHARS:
+                yield from _screen_reference_batch(batch, size, bitmap)
+                batch.clear()
+                chars = 0
+            if bitmap is None or len(text) > _REFERENCE_BATCH_CHARS:
+                yield line, _grams(text, size)
+            else:
+                batch.append((line, text))
+                chars += len(text)
+    if batch:
+        yield from _screen_reference_batch(batch, size, bitmap)
 
 
 def reference_evidence(texts, reference, size, reference_text_key, *, lowercase=True, normalize_whitespace=True):
     """Find exact per-reference matches with memory bounded by the candidate n-grams."""
-    queries = [_grams(text, size, lowercase, normalize_whitespace) for text in texts]
+    queries = [_grams(_normalize_text(text, lowercase, normalize_whitespace), size) for text in texts]
     postings = defaultdict(list)
     for index, query in enumerate(queries):
         for gram in query:
@@ -54,25 +134,16 @@ def reference_evidence(texts, reference, size, reference_text_key, *, lowercase=
     lines = [None] * len(queries)
     seen = set()
     digest = hashlib.sha256()
-    with reference.open("rb") as stream:
-        for line_number, raw in enumerate(stream, start=1):
-            digest.update(raw)
-            if not raw.strip():
-                continue
-            record = json.loads(raw)
-            if not isinstance(record, dict) or reference_text_key not in record:
-                raise ValueError(f"missing reference field {reference_text_key!r} at line {line_number}")
-            matched = [
-                gram
-                for gram in _grams(record[reference_text_key], size, lowercase, normalize_whitespace)
-                if gram in postings
-            ]
-            seen.update(matched)
-            counts = Counter(index for gram in matched for index in postings[gram])
-            for index, overlap in counts.items():
-                if overlap > matches[index]:
-                    matches[index] = overlap
-                    lines[index] = line_number
+    for line_number, grams in _reference_grams(
+        reference, digest, size, reference_text_key, postings, lowercase, normalize_whitespace
+    ):
+        matched = [gram for gram in grams if gram in postings]
+        seen.update(matched)
+        counts = Counter(index for gram in matched for index in postings[gram])
+        for index, overlap in counts.items():
+            if overlap > matches[index]:
+                matches[index] = overlap
+                lines[index] = line_number
 
     pooled = [len(query & seen) for query in queries]
     evidence = [

@@ -107,7 +107,7 @@ python tools/postprocess/contamination_review.py \
     --threshold 0.3 --budget 319 --require-score-provenance --output review.parquet
 ```
 
-Paths on the same drive are relative to the manifest directory. Keep the same directory layout to move the run. Manifest review reads each file to verify its checksum before ranking, and preserves any existing queue if a file is missing, changed, or has a different row count. The manifest pins the exported files, while score provenance checks which reference and settings produced their scores.
+Paths on the same drive are relative to the manifest directory. Keep the same directory layout to move the run. If each scoring job has its own manifest, pass their paths to `--shard-manifest` in job order to share one budget. Manifest review reads each file to verify its checksum before ranking, and preserves any existing queue if a file is missing, changed, or has a different row count. The manifest pins the exported files, while score provenance checks which reference and settings produced their scores.
 
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
 

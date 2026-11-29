@@ -554,6 +554,38 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
 
+    def test_review_combines_completed_job_manifests_in_order(self):
+        first = self.write_shard("first.parquet", [(1, 0.9, 8)])
+        second = self.write_shard("second.parquet", [(2, 0.9, 8)])
+        first_manifest = self.root / "first.json"
+        second_manifest = self.root / "second.json"
+        self.review.write_shard_manifest([first], first_manifest)
+        self.review.write_shard_manifest([second], second_manifest)
+        command = [
+            sys.executable,
+            "-m",
+            "tools.postprocess.contamination_review",
+            "--shard-manifest",
+            str(second_manifest),
+            str(first_manifest),
+            "--budget",
+            "1",
+            "--threshold",
+            "0.3",
+            "--output",
+            str(self.output),
+        ]
+        completed = subprocess.run(command, cwd=Path(__file__).resolve().parents[2], capture_output=True, text=True)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
+        previous = self.output.read_bytes()
+
+        with self.assertRaisesRegex(ValueError, "provide each scored shard path exactly once"):
+            self.review.build_review_queue(
+                None, self.output, shard_manifest=[first_manifest, first_manifest], budget=1, threshold=0.3
+            )
+        self.assertEqual(self.output.read_bytes(), previous)
+
     def test_manifest_rejects_missing_replaced_or_miscounted_shards(self):
         shard_a = self.write_shard("a.parquet", [(1, 0.9, 8)])
         shard_b = self.write_shard("b.parquet", [(2, 0.9, 8)])

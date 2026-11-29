@@ -543,10 +543,15 @@ def build_review_queue(
     else:
         if shards is not None:
             raise ValueError("provide either scored shard paths or a shard manifest")
-        shard_manifest = Path(shard_manifest).resolve()
-        if shard_manifest == output:
+        manifest_paths = [shard_manifest] if isinstance(shard_manifest, (str, os.PathLike)) else shard_manifest
+        manifest_paths = [Path(path).resolve() for path in manifest_paths]
+        if output in manifest_paths:
             raise ValueError("review output must be distinct from the shard manifest")
-        shards, receipts = _read_shard_manifest(shard_manifest)
+        shards, receipts = [], []
+        for path in manifest_paths:
+            job_shards, job_receipts = _read_shard_manifest(path)
+            shards.extend(job_shards)
+            receipts.extend(job_receipts)
     _validate_shard_paths(shards, output)
     if budget <= 0 or batch_size <= 0 or math.isnan(threshold) or threshold < 0:
         raise ValueError("use a positive budget and batch size and a non-negative threshold")
@@ -609,7 +614,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     inputs = parser.add_mutually_exclusive_group(required=True)
     inputs.add_argument("--shards", nargs="+", type=Path, help="Scored Parquet files in input order")
-    inputs.add_argument("--shard-manifest", type=Path, help="Verify and use the scored files listed in this manifest")
+    inputs.add_argument(
+        "--shard-manifest",
+        nargs="+",
+        type=Path,
+        help="Verify and use the manifests from completed scoring jobs in order",
+    )
     parser.add_argument(
         "--write-shard-manifest", type=Path, help="Write a scored shard manifest from --shards and exit"
     )

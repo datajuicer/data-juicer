@@ -272,6 +272,24 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertEqual(hashes.size, 0)
         np.testing.assert_array_equal(masks, np.empty(0, dtype=np.uint8), strict=True)
 
+    def test_partitioned_lookup_matches_full_search_at_prefix_boundaries(self):
+        edge = 1 << 58
+        last = (1 << 64) - 1
+        index = np.array([1, edge - 1, edge, 4 * edge + 1, last - 3], dtype=np.uint64)
+        queries = np.array(
+            [0, 1, edge - 2, edge - 1, edge, edge + 1, 3 * edge, 4 * edge + 1, last - 3, last], dtype=np.uint64
+        )
+        lookup = BenchmarkContaminationFilter._lookup_hashes
+        expected = lookup(index, queries)
+        module = BenchmarkContaminationFilter.__module__
+        with (
+            patch(f"{module}.MIN_PARTITIONED_INDEX_HASHES", 1),
+            patch(f"{module}.MIN_PARTITIONED_QUERY_HASHES", 1),
+        ):
+            positions, hits = lookup(index, queries, sorted_hashes=True)
+        np.testing.assert_array_equal(positions, expected[0], strict=True)
+        np.testing.assert_array_equal(hits, expected[1], strict=True)
+
     def test_suite_membership_crosses_uint64_block_boundary(self):
         empty_path = os.path.join(self.tmp_dir, "empty.txt")
         with open(empty_path, "w", encoding="utf-8"):

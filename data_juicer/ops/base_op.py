@@ -843,7 +843,7 @@ class Filter(OP):
             queries and responses
 
         :param stats_export_columns: top-level columns to export alongside the
-            complete stats field at stats_export_path in the standalone executor.
+            complete stats field at stats_export_path.
             None exports all columns. An empty list exports only stats.
 
         :param min_closed_interval: whether the min_val of the specified filter range is a closed interval. It's True
@@ -857,8 +857,8 @@ class Filter(OP):
         self.stats_export_path = kwargs.get("stats_export_path", None)
         self.stats_export_columns = kwargs.get("stats_export_columns", None)
         if self.stats_export_columns is not None:
-            if self.stats_export_path is None or is_ray_mode():
-                raise ValueError("stats_export_columns requires stats_export_path and the standalone executor")
+            if self.stats_export_path is None:
+                raise ValueError("stats_export_columns requires stats_export_path")
             if not isinstance(self.stats_export_columns, list) or any(
                 not isinstance(name, str) or not name for name in self.stats_export_columns
             ):

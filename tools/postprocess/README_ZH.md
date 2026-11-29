@@ -4,6 +4,8 @@
 
 独立分片作业可以通过 [contamination_review.py](contamination_review.py) 共用一份污染复核预算。使用相同的参考数据与打分设置，并在每个作业中按 Parquet 格式通过 `benchmark_contamination_filter.stats_export_path` 导出筛选前的打分数据。按输入顺序传入各作业的输出文件。
 
+如果输入包含较大的媒体或向量字段，可在筛选算子中配置 `stats_export_columns: [id, text]`。评分分片将保留指定列及完整统计字段，筛选后保留的样本仍携带原始业务字段。Ray 导出的 JSON 评分分片也支持选列。下方复核命令的输入为 Parquet 分片。
+
 ```shell
 python tools/postprocess/contamination_review.py \
     --shards scored-000.parquet scored-001.parquet scored-002.parquet \

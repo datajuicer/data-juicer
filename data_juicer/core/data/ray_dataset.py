@@ -368,7 +368,11 @@ class RayDataset(DJDataset):
                     if use_instance_for_ray_tasks:
                         self.data = self.data.materialize()
                 if op.stats_export_path is not None:
-                    self.data.write_json(op.stats_export_path, force_ascii=False)
+                    stats_dataset = self.data
+                    if op.stats_export_columns is not None:
+                        columns = list(dict.fromkeys([*op.stats_export_columns, Fields.stats]))
+                        stats_dataset = stats_dataset.select_columns(columns)
+                    stats_dataset.write_json(op.stats_export_path, force_ascii=False)
                 if not stats_only:
                     # Wrap process method with tracer for sample-level collection
                     original_process = None

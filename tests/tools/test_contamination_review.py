@@ -554,9 +554,26 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
 
-    def test_reference_evidence_tracks_single_document_matches(self):
-        from tools.postprocess.contamination_reference_evidence import enrich_reference_evidence
+    def run_evidence(self, reference, *options):
+        return subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "tools.postprocess.contamination_reference_evidence",
+                "--reference",
+                str(reference),
+                "--output",
+                str(self.output),
+                "--ngram-size",
+                "2",
+                *map(str, options),
+            ],
+            cwd=Path(__file__).resolve().parents[2],
+            capture_output=True,
+            text=True,
+        )
 
+    def test_reference_evidence_tracks_single_document_matches(self):
         reference = self.root / "reference.jsonl"
         reference.write_text(
             "".join(json.dumps({"text": text}) + "\n" for text in ("abc", "cdef", "  ＷＸＹＺ  ", "wxyz")),
@@ -565,7 +582,8 @@ class ContaminationReviewTest(unittest.TestCase):
         candidates = self.write_shard("scored.parquet", [(1, 1.0, 5), (2, 1.0, 3)])
         table = pq.read_table(candidates).set_column(1, "text", pa.array(["abcdef", "wxyz"]))
         pq.write_table(table, candidates)
-        self.assertEqual(enrich_reference_evidence(candidates, reference, self.output, ngram_size=2), 2)
+        completed = self.run_evidence(reference, "--candidates", candidates)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
         rows = pq.read_table(self.output).to_pylist()
         self.assertEqual([row["id"] for row in rows], [1, 2])
         self.assertEqual(
@@ -574,27 +592,29 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(
             rows[1]["reference_evidence"], {"reference_line": 3, "matching_ngram_count": 3, "overlap_ratio": 1.0}
         )
-        self.assertEqual(enrich_reference_evidence(candidates, reference, self.output, ngram_size=2, budget=1), 1)
+        completed = self.run_evidence(reference, "--candidates", candidates, "--budget", 1)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
         previous = self.output.read_bytes()
-        with self.assertRaisesRegex(ValueError, "pooled boundary can outrank"):
-            enrich_reference_evidence(candidates, reference, self.output, ngram_size=2, budget=1, certify_tail=True)
+        completed = self.run_evidence(reference, "--candidates", candidates, "--budget", 1, "--certify-tail")
+        self.assertEqual(completed.returncode, 2, completed.stderr)
+        self.assertIn("pooled boundary can outrank", completed.stderr)
         self.assertEqual(self.output.read_bytes(), previous)
 
         boundary = self.write_shard("boundary.parquet", [(3, 1.0, 1)])
         boundary_row = pq.read_table(boundary).set_column(1, "text", pa.array(["ab"]))
         pq.write_table(pa.concat_tables([table, boundary_row]), candidates)
-        enrich_reference_evidence(candidates, reference, self.output, ngram_size=2, budget=1, certify_tail=True)
+        completed = self.run_evidence(reference, "--candidates", candidates, "--budget", 1, "--certify-tail")
+        self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertEqual(pq.read_table(self.output)["id"].to_pylist(), [2])
         previous = self.output.read_bytes()
         reference.write_text(json.dumps({"text": "unrelated"}) + "\n", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "pooled overlap differs"):
-            enrich_reference_evidence(candidates, reference, self.output, ngram_size=2)
+        completed = self.run_evidence(reference, "--candidates", candidates)
+        self.assertEqual(completed.returncode, 2, completed.stderr)
+        self.assertIn("pooled overlap differs", completed.stderr)
         self.assertEqual(self.output.read_bytes(), previous)
 
     def test_manifest_evidence_rerank_certifies_before_replacing_output(self):
-        from tools.postprocess.contamination_reference_evidence import rerank_review_manifests
-
         reference = self.root / "reference.jsonl"
         reference.write_text(
             "".join(json.dumps({"text": text}) + "\n" for text in ("abc", "cdef", "wxyz")),
@@ -607,15 +627,30 @@ class ContaminationReviewTest(unittest.TestCase):
         manifests = [self.root / name for name in ("first.json", "second.json")]
         for path, manifest in zip((first, second), manifests, strict=True):
             self.review.write_shard_manifest([path], manifest)
-        opts = dict(budget=1, threshold=0.3, ngram_size=2, unique_id_key="id", payload_columns=["id", "text"])
+        options = [
+            "--shard-manifest",
+            *manifests,
+            "--budget",
+            1,
+            "--threshold",
+            0.3,
+            "--unique-id-key",
+            "id",
+            "--payload-column",
+            "id",
+            "--payload-column",
+            "text",
+        ]
         pq.write_table(pa.table({"id": [0]}), self.output)
         previous = self.output.read_bytes()
 
-        with self.assertRaisesRegex(ValueError, "pooled boundary can outrank"):
-            rerank_review_manifests(manifests, reference, self.output, candidate_window=1, **opts)
+        completed = self.run_evidence(reference, *options, "--candidate-window", 1)
+        self.assertEqual(completed.returncode, 2, completed.stderr)
+        self.assertIn("pooled boundary can outrank", completed.stderr)
         self.assertEqual(self.output.read_bytes(), previous)
 
-        self.assertEqual(rerank_review_manifests(manifests, reference, self.output, candidate_window=3, **opts), 1)
+        completed = self.run_evidence(reference, *options, "--candidate-window", 3)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
         result = pq.read_table(self.output)
         self.assertEqual(result["id"].to_pylist(), [2])
         metadata = json.loads(result.schema.metadata[b"reference_evidence"])
@@ -623,7 +658,8 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertTrue(metadata["certified_against_tail"])
 
         # The caller can also supply an upper limit beyond the eligible row count.
-        self.assertEqual(rerank_review_manifests(manifests, reference, self.output, candidate_window=6, **opts), 1)
+        completed = self.run_evidence(reference, *options, "--candidate-window", 6)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
         result = pq.read_table(self.output)
         self.assertEqual(result["id"].to_pylist(), [2])
         self.assertFalse(json.loads(result.schema.metadata[b"reference_evidence"])["certified_against_tail"])

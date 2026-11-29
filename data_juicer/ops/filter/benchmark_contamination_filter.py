@@ -336,24 +336,18 @@ class BenchmarkContaminationFilter(Filter):
             text = re.sub(r"\s+", " ", text).strip()
         return text
 
-    def _tokenize(self, text):
-        """Split a text into the units that n-grams are built from."""
-        if self.tokenization == "word":
-            return text.split()
-        return list(text)
-
     def _ngram_hashes(self, text):
         """Return the hashes of all n-grams of a normalized text."""
-        tokens = self._tokenize(text)
         size = self.ngram_size
-        if len(tokens) < size:
-            return np.empty(0, dtype=np.uint64)
-
-        # joining with a space keeps word n-grams unambiguous, while char
-        # n-grams must stay contiguous
-        separator = " " if self.tokenization == "word" else ""
-        ngrams = [separator.join(tokens[i : i + size]) for i in range(len(tokens) - size + 1)]
-        return np.fromiter((self._hash(ngram) for ngram in ngrams), dtype=np.uint64, count=len(ngrams))
+        if self.tokenization == "char":
+            count = max(0, len(text) - size + 1)
+            hashes = (self._hash(text[i : i + size]) for i in range(count))
+        else:
+            tokens = text.split()
+            count = max(0, len(tokens) - size + 1)
+            # Keep word boundaries in the hash input.
+            hashes = (self._hash(" ".join(tokens[i : i + size])) for i in range(count))
+        return np.fromiter(hashes, dtype=np.uint64, count=count)
 
     @staticmethod
     def _hash(text):

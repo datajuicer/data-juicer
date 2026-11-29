@@ -133,6 +133,21 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         ]
         self.assertEqual(self._run_filter(ds_list, op), [{"text": UNRELATED_EN}])
 
+    def test_ngram_hashes_match_existing_index_format(self):
+        text = "  Ａ中\t🔬 Cafe\u0301\r\n\u3000x  "
+        for tokenization, separator in [("char", ""), ("word", " ")]:
+            for size in (1, 2, 13):
+                with self.subTest(tokenization=tokenization, size=size):
+                    op = BenchmarkContaminationFilter(tokenization=tokenization, ngram_size=size)
+                    normalized = op._normalize(text)
+                    tokens = list(normalized) if tokenization == "char" else normalized.split()
+                    expected = np.array(
+                        [op._hash(separator.join(tokens[i : i + size])) for i in range(len(tokens) - size + 1)],
+                        dtype=np.uint64,
+                    )
+                    np.testing.assert_array_equal(op._ngram_hashes(normalized), expected, strict=True)
+                    np.testing.assert_array_equal(op._ngram_hashes(""), expected[:0], strict=True)
+
     def test_benchmark_text_key(self):
         bench_path = os.path.join(self.tmp_dir, "bench_qa.jsonl")
         with open(bench_path, "w", encoding="utf-8") as fout:

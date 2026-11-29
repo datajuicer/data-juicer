@@ -15,6 +15,7 @@ from data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator import (
     EdgeBuffer,
     RayBTSMinhashDeduplicator,
     RayBTSMinhashDeduplicatorWithUid,
+    _group_contiguous_uid_ranges,
     _group_edges_by_destination,
     _hash_pair_dtype,
     _parent_to_arrays,
@@ -29,6 +30,31 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 
 
 class RayBTSMinhashStorageTest(unittest.TestCase):
+
+    def test_contiguous_filter_ranges_match_tuple_queries(self):
+        cases = [
+            (pa.int64(), -1001),
+            (pa.int64(), (1 << 63) - 2004),
+            (pa.uint64(), (1 << 64) - 2004),
+        ]
+        for uid_type, first in cases:
+            with self.subTest(uid_type=uid_type, first=first):
+                uids = list(range(first, first + 2004))
+                column = pa.chunked_array([uids[:3], [], uids[3:1005], uids[1005:]], type=uid_type)
+                groups = _group_contiguous_uid_ranges(column, parallel_num=3)
+                for owner in range(3):
+                    pairs = [(uid, index) for index, uid in enumerate(uids) if uid // 1000 % 3 == owner]
+                    ranges = groups.get(owner, [])
+                    self.assertEqual(sum(length for _, _, length in ranges), len(pairs))
+                    union_find = BTSUnionFind(256, 3, owner, [], 20, 10)
+                    union_find.parent = set(uids[::7])
+                    self.assertEqual(union_find.dup_idx_ranges(ranges), union_find.dup_idx(pairs))
+
+    def test_contiguous_filter_ranges_validate_interior_and_chunks(self):
+        for chunks in ([[2, 4, 3, 5]], [[2, 4], [4, 5]], [[2, None, 4, 5]], [[2.0, 3.0]]):
+            with self.subTest(chunks=chunks):
+                self.assertIsNone(_group_contiguous_uid_ranges(pa.chunked_array(chunks), parallel_num=2))
+        self.assertEqual(_group_contiguous_uid_ranges(pa.chunked_array([[]], type=pa.uint64()), parallel_num=2), {})
 
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)

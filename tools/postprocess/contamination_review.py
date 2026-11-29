@@ -76,6 +76,7 @@ def _suite_rank_paths(stats_type, breakdown_key, reservations):
 
 def _scan_scores(
     shards,
+    shard_schemas,
     schema,
     ratio_key,
     count_key,
@@ -115,9 +116,9 @@ def _scan_scores(
         columns = [Fields.stats]
 
     expected_provenance = None
-    for shard, path in enumerate(shards):
+    for shard, (path, shard_schema) in enumerate(zip(shards, shard_schemas, strict=True)):
         with pq.ParquetFile(path) as source:
-            if not source.schema_arrow.equals(schema, check_metadata=False):
+            if not source.schema_arrow.equals(shard_schema, check_metadata=False):
                 raise ValueError(f"scored shard schema differs from the first shard: {path}")
             for group in range(source.num_row_groups):
                 offset = 0
@@ -205,7 +206,63 @@ def _select_candidates(ranked, budget, suite_reservations):
     return sorted(selected.values(), key=Candidate.priority, reverse=True)
 
 
-def _load_candidates(shards, schema, candidates, batch_size):
+def _union_payload_schema(shards, schemas):
+    first = schemas[0]
+    first_stats = first.get_field_index(Fields.stats)
+    if first_stats < 0:
+        raise ValueError(f"expected a {Fields.stats!r} struct in scored Parquet shards")
+    score_type = first[first_stats].type
+    fields = {}
+    presence = defaultdict(int)
+    for path, schema in zip(shards, schemas, strict=True):
+        if len(set(schema.names)) != len(schema):
+            raise ValueError(f"scored shard has duplicate column names: {path}")
+        stats = schema.get_field_index(Fields.stats)
+        if stats < 0 or not schema[stats].type.equals(score_type):
+            raise ValueError(f"scored shard has different score columns: {path}")
+        for field in schema:
+            presence[field.name] += 1
+            previous = fields.get(field.name)
+            if previous is None:
+                fields[field.name] = field
+            elif previous.type.equals(field.type) or pa.types.is_null(field.type):
+                fields[field.name] = previous.with_nullable(
+                    previous.nullable or field.nullable or pa.types.is_null(field.type)
+                )
+            elif pa.types.is_null(previous.type):
+                fields[field.name] = field.with_nullable(True)
+            else:
+                raise ValueError(
+                    f"incompatible payload column {field.name!r} in {path}: {previous.type} vs {field.type}"
+                )
+    result = pa.schema(
+        field.with_nullable(field.nullable or presence[name] < len(schemas)) for name, field in fields.items()
+    )
+    metadata = dict(first.metadata or {})
+    for schema in schemas[1:]:
+        other = schema.metadata or {}
+        metadata = {key: value for key, value in metadata.items() if other.get(key) == value}
+    if any(not result.equals(schema, check_metadata=False) for schema in schemas):
+        # Column-specific annotations describe a source layout after alignment.
+        metadata.pop(b"huggingface", None)
+        metadata.pop(b"pandas", None)
+    return result.with_metadata(metadata or None)
+
+
+def _align_selected_rows(batch, schema):
+    if batch.schema.equals(schema, check_metadata=False):
+        return batch
+    arrays = []
+    for field in schema:
+        index = batch.schema.get_field_index(field.name)
+        if index < 0 or pa.types.is_null(batch.schema[index].type):
+            arrays.append(pa.nulls(batch.num_rows, type=field.type))
+        else:
+            arrays.append(batch.column(index))
+    return pa.RecordBatch.from_arrays(arrays, schema=schema)
+
+
+def _load_candidates(shards, schema, candidates, batch_size, union_payload_columns):
     by_file = defaultdict(lambda: defaultdict(list))
     for rank, item in enumerate(candidates):
         by_file[item.shard][item.row_group].append((item.row, rank))
@@ -224,7 +281,8 @@ def _load_candidates(shards, schema, candidates, batch_size):
                     stop = bisect_left(offsets, end, lo=position)
                     if stop > position:
                         indices = [offset - start for offset in offsets[position:stop]]
-                        batches.append(batch.take(pa.array(indices, type=pa.int64())))
+                        selected = batch.take(pa.array(indices, type=pa.int64()))
+                        batches.append(_align_selected_rows(selected, schema) if union_payload_columns else selected)
                         ranks.extend(row_ranks[position:stop])
                         position = stop
                         if position == len(offsets):
@@ -254,6 +312,7 @@ def build_review_queue(
     require_score_provenance=False,
     suite_reservations=None,
     suite_breakdown_key="contamination_breakdown",
+    union_payload_columns=False,
 ):
     """Write a ranked queue, optionally including each named suite's highest-scoring rejections."""
     suite_reservations = {} if suite_reservations is None else suite_reservations
@@ -275,10 +334,16 @@ def build_review_queue(
         raise ValueError("use a positive budget and batch size and a non-negative threshold")
 
     versions = [_file_version(shard) for shard in shards]
-    with pq.ParquetFile(shards[0]) as first:
-        schema = first.schema_arrow
+    if union_payload_columns:
+        shard_schemas = [pq.read_schema(shard) for shard in shards]
+        schema = _union_payload_schema(shards, shard_schemas)
+    else:
+        with pq.ParquetFile(shards[0]) as first:
+            schema = first.schema_arrow
+        shard_schemas = [schema] * len(shards)
     rejected = _scan_scores(
         shards,
+        shard_schemas,
         schema,
         ratio_key,
         count_key,
@@ -290,7 +355,7 @@ def build_review_queue(
         suite_breakdown_key,
     )
     candidates = _select_candidates(rejected, budget, suite_reservations)
-    queue = _load_candidates(shards, schema, candidates, batch_size)
+    queue = _load_candidates(shards, schema, candidates, batch_size, union_payload_columns)
     for shard, version in zip(shards, versions, strict=True):
         if _file_version(shard) != version:
             raise ValueError(f"scored shard changed during selection: {shard}")
@@ -327,6 +392,11 @@ def main():
         help="Include up to COUNT rejected rows ranked by this suite's overlap, then fill globally",
     )
     parser.add_argument("--suite-breakdown-key", default="contamination_breakdown")
+    parser.add_argument(
+        "--union-payload-columns",
+        action="store_true",
+        help="Keep optional payload columns from all shards and fill absent values with nulls",
+    )
     args = parser.parse_args()
     try:
         reservations = {name: int(seats) for name, seats in args.reserve_suite}

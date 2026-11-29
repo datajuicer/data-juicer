@@ -205,6 +205,68 @@ class ContaminationReviewTest(unittest.TestCase):
                 self.review.build_review_queue(paths, self.output, **options, suite_reservations=reservations)
         self.assertEqual(self.output.read_bytes(), prior)
 
+    def test_payload_union_preserves_selected_rows_and_drops_stale_layout_metadata(self):
+        first = self.write_shard("first.parquet", [(1, 0.8, 8)], provenance="a" * 64)
+        second = self.write_shard("second.parquet", [(2, 0.9, 9)], provenance="a" * 64)
+        metadata = {b"shared": b"keep", b"huggingface": b"unexpanded layout"}
+        left = (
+            pq.read_table(first)
+            .append_column("source", pa.array(["reference"]))
+            .append_column("audit", pa.nulls(1))
+            .replace_schema_metadata(metadata)
+        )
+        # A column with the same dotted name as a projected score path must be unambiguous.
+        dotted = f"{Fields.stats}.{StatsKeys.contamination_ratio}"
+        right = (
+            pq.read_table(second)
+            .select([Fields.stats, "id", "text"])
+            .append_column("audit", pa.array([["tested"]]))
+            .append_column(dotted, pa.array([123]))
+            .replace_schema_metadata(metadata)
+        )
+        pq.write_table(left, first)
+        pq.write_table(right, second)
+
+        opts = dict(budget=2, threshold=0.3, require_score_provenance=True)
+        with self.assertRaisesRegex(ValueError, "schema differs"):
+            self.review.build_review_queue([first, second], self.output, **opts)
+        self.assertFalse(self.output.exists())
+
+        self.review.build_review_queue([first, second], self.output, union_payload_columns=True, **opts)
+        queue = pq.read_table(self.output)
+        self.assertEqual(queue.schema.names, list(left.schema.names) + [dotted])
+        self.assertEqual(queue.schema.metadata, {b"shared": b"keep"})
+        self.assertEqual(queue["id"].to_pylist(), [2, 1])
+        self.assertEqual(queue["source"].to_pylist(), [None, "reference"])
+        self.assertTrue(queue.schema.field("audit").type.equals(right.schema.field("audit").type))
+        self.assertEqual(queue["audit"].to_pylist(), [["tested"], None])
+        self.assertEqual(queue[dotted].to_pylist(), [123, None])
+        self.assertEqual(
+            queue[Fields.stats].to_pylist(), right[Fields.stats].to_pylist() + left[Fields.stats].to_pylist()
+        )
+
+    def test_payload_union_rejects_conflicting_types_and_score_versions_atomically(self):
+        first = self.write_shard("first.parquet", [(1, 0.8, 8)], provenance="a" * 64)
+        second = self.write_shard("second.parquet", [(2, 0.1, 1)], provenance="b" * 64)
+        pq.write_table(pq.read_table(first).append_column("label", pa.array(["review"])), first)
+        self.output.write_bytes(b"existing queue")
+        options = dict(budget=319, threshold=0.3, require_score_provenance=True, union_payload_columns=True)
+
+        incompatible = self.root / "typed-conflict.parquet"
+        pq.write_table(pq.read_table(second).append_column("label", pa.array([123])), incompatible)
+        with self.assertRaisesRegex(ValueError, "incompatible payload column"):
+            self.review.build_review_queue([first, incompatible], self.output, **options)
+        self.assertEqual(self.output.read_bytes(), b"existing queue")
+        with self.assertRaisesRegex(ValueError, "score provenance differs"):
+            self.review.build_review_queue([first, second], self.output, **options)
+        self.assertEqual(self.output.read_bytes(), b"existing queue")
+
+        no_scores = self.root / "no-scores.parquet"
+        pq.write_table(pq.read_table(second, columns=["id", "text"]), no_scores)
+        with self.assertRaisesRegex(ValueError, "different score columns"):
+            self.review.build_review_queue([first, no_scores], self.output, **options)
+        self.assertEqual(self.output.read_bytes(), b"existing queue")
+
     def test_rejects_replaced_input_before_publishing(self):
         shard = self.write_shard("a.parquet", [(1, 0.7, 10)])
         load = self.review._load_candidates

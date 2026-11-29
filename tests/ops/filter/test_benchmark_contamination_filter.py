@@ -313,6 +313,44 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             )
         )
 
+    def test_single_reference_batches_match_row_scoring_and_reuse(self):
+        rows = [
+            {"id": 0, "text": BENCH_EN, Fields.stats: {"contamination_ratio": 1.0, "contamination_ngram_count": 30}},
+            {"id": 1, "text": LONG_TAIL, Fields.stats: None},
+            {"id": 2, "text": "", Fields.stats: {"contamination_ratio": 0.0, "contamination_ngram_count": 0}},
+        ]
+        options = dict(benchmark_path=self.bench_path, skip_op_error=True, auto_op_parallelism=False)
+        scalar = BenchmarkContaminationFilter(**options, batch_mode=False)
+        batched = BenchmarkContaminationFilter(**options)
+        expected = scalar.run(Dataset.from_list(rows), reduce=False).to_list()
+        actual = batched.run(Dataset.from_list(rows), reduce=False).to_list()
+        self.assertEqual([row["id"] for row in actual], [0, 2])
+        self.assertEqual(actual, expected)
+
+        fresh = Dataset.from_list(
+            [
+                {"id": index, "text": text}
+                for index, text in enumerate([BENCH_EN, BENCH_ZH, "", BENCH_EN + BENCH_ZH + LONG_TAIL])
+            ]
+        )
+        expected = scalar.run(fresh, reduce=False).to_list()
+        with (
+            patch("data_juicer.ops.filter.benchmark_contamination_filter.MAX_BATCH_HASHES", 160),
+            patch.object(batched, "_score_hash_batch", wraps=batched._score_hash_batch) as score_batch,
+        ):
+            self.assertEqual(batched.run(fresh, reduce=False).to_list(), expected)
+            self.assertGreater(score_batch.call_count, 0)
+
+    def test_single_reference_uses_literal_dotted_text_column(self):
+        rows = [{"id": 0, "record.body": BENCH_EN}, {"id": 1, "record.body": UNRELATED_EN}]
+        op = BenchmarkContaminationFilter(
+            benchmark_path=self.bench_path, text_key="record.body", skip_op_error=True, auto_op_parallelism=False
+        )
+        rows = op.run(Dataset.from_list(rows), reduce=False).to_list()
+        stats = [row[Fields.stats] for row in rows]
+        stats = [json.loads(value) if isinstance(value, str) else value for value in stats]
+        self.assertEqual([value["contamination_ratio"] for value in stats], [1.0, 0.0])
+
     def test_multi_suite_run_batches_in_order_with_cached_and_oversized_rows(self):
         options = {
             "benchmark_suites": {"a": self.bench_path, "b": self.bench_path},

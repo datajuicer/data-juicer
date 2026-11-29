@@ -7,6 +7,7 @@ import re
 import unicodedata
 
 import numpy as np
+import pyarrow as pa
 
 from data_juicer.utils.constant import Fields, StatsKeys
 
@@ -462,6 +463,27 @@ class BenchmarkContaminationFilter(Filter):
     # ---------------------------------------------------------------- #
     # operator interface
     # ---------------------------------------------------------------- #
+    def _add_stats_column(self, dataset):
+        if self._suite_blocks is None:
+            return super()._add_stats_column(dataset)
+
+        # Datasets may infer an empty stats dictionary as JSON. Start with the
+        # same nested fields that the batched suite scorer writes directly.
+        score = pa.struct([pa.field("ngram_count", pa.int64()), pa.field("ratio", pa.float64())])
+        suites = pa.struct([pa.field(name, score) for names, _, _ in self._suite_blocks for name in names])
+        breakdown = pa.struct(
+            [pa.field("signature", pa.string()), pa.field("text_signature", pa.string()), pa.field("suites", suites)]
+        )
+        fields = [
+            pa.field(self.contamination_ngram_count_key, pa.int64()),
+            pa.field(self.contamination_ratio_key, pa.float64()),
+            pa.field(self.contamination_breakdown_key, breakdown),
+        ]
+        column = pa.StructArray.from_arrays(
+            [pa.nulls(len(dataset), type=field.type) for field in fields], fields=fields
+        )
+        return dataset.add_column(Fields.stats, column)
+
     def _creates_stats_column(self):
         return self._suite_blocks is not None and self.is_batched_op()
 

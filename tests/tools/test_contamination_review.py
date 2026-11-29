@@ -64,6 +64,43 @@ class ContaminationReviewTest(DataJuicerTestCaseBase):
         self.assertEqual(size, 0)
         self.assertEqual(pq.read_table(self.output).schema, pq.read_schema(shard))
 
+    def test_projects_score_leaves_and_preserves_other_selected_stats(self):
+        shard = self.root / "wide.parquet"
+        row = {
+            "id": 7,
+            Fields.stats: {
+                StatsKeys.contamination_ratio: 0.7,
+                StatsKeys.contamination_ngram_count: 17,
+                "quality_metrics": [0.125, 0.25, 0.5],
+            },
+        }
+        pq.write_table(pa.Table.from_pylist([row]), shard)
+        original = pq.ParquetFile.iter_batches
+
+        def inspect_projection(source, *args, **kwargs):
+            for batch in original(source, *args, **kwargs):
+                if kwargs.get("columns"):
+                    fields = batch.column(Fields.stats).type
+                    self.assertEqual(
+                        [field.name for field in fields],
+                        [StatsKeys.contamination_ratio, StatsKeys.contamination_ngram_count],
+                    )
+                yield batch
+
+        with patch.object(pq.ParquetFile, "iter_batches", new=inspect_projection):
+            self.review.build_review_queue([shard], self.output, budget=2, threshold=0.3)
+        self.assertEqual(pq.read_table(self.output).to_pylist(), [row])
+
+    def test_literal_dotted_score_key_is_distinct_from_nested_score(self):
+        shard = self.root / "dotted.parquet"
+        rows = [
+            {"id": 0, Fields.stats: {"audit.ratio": 0.1, "audit": {"ratio": 0.9}}},
+            {"id": 1, Fields.stats: {"audit.ratio": 0.9, "audit": {"ratio": 0.1}}},
+        ]
+        pq.write_table(pa.Table.from_pylist(rows), shard)
+        self.review.build_review_queue([shard], self.output, budget=2, threshold=0.3, ratio_key="audit.ratio")
+        self.assertEqual(pq.read_table(self.output).to_pylist(), rows[1:])
+
     def test_batch_shortlist_preserves_ties_at_the_budget_cutoff(self):
         high_count = 2**53 + 1
         shard_a = self.write_shard(

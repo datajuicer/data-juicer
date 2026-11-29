@@ -55,14 +55,21 @@ def _scan_scores(shards, schema, ratio_key, count_key, threshold, batch_size, bu
     if count_index >= 0 and not pa.types.is_integer(stats_type[count_index].type):
         raise ValueError(f"expected an integer matching n-gram count field {count_key!r}")
 
+    rank_keys = [ratio_key, count_key] if count_index >= 0 else [ratio_key]
+    columns = [f"{Fields.stats}.{key}" for key in rank_keys]
+    # Parquet joins path components with dots. A literal dotted field can
+    # collide with a nested path, so use the whole struct for ambiguous names.
+    if any("." in key for key in rank_keys) or any(path in schema.names for path in columns):
+        columns = [Fields.stats]
+
     for shard, path in enumerate(shards):
         with pq.ParquetFile(path) as source:
             if not source.schema_arrow.equals(schema, check_metadata=False):
                 raise ValueError(f"scored shard schema differs from the first shard: {path}")
             for group in range(source.num_row_groups):
                 offset = 0
-                for batch in source.iter_batches(batch_size, row_groups=[group], columns=[Fields.stats]):
-                    stats = batch.column(0)
+                for batch in source.iter_batches(batch_size, row_groups=[group], columns=columns):
+                    stats = batch.column(Fields.stats)
                     ratios = pc.struct_field(stats, [ratio_key])
                     if ratios.null_count:
                         raise ValueError(f"missing contamination ratio in {path}, row group {group}")

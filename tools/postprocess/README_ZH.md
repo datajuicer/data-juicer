@@ -10,7 +10,7 @@ python tools/postprocess/contamination_review.py \
     --threshold 0.3 --budget 319 --output review.parquet
 ```
 
-脚本从相同字段及类型的文件中按重叠率、匹配 n-gram 数和输入顺序选取最多 319 条拒绝记录。它先扫描统计列，再读取候选所在行组。自定义统计字段可以通过 `--ratio-key` 和 `--count-key` 指定。
+脚本从相同字段及类型的文件中按重叠率、匹配 n-gram 数和输入顺序选取最多 319 条拒绝记录。Parquet 字段路径无歧义时，脚本先读取两个排序字段，再从候选所在行组读取完整记录。自定义统计字段可以通过 `--ratio-key` 和 `--count-key` 指定。
 
 ## 用法
 

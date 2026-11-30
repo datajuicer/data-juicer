@@ -2,6 +2,7 @@ import os
 import random
 import shutil
 import unittest
+from contextlib import ExitStack
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -371,6 +372,13 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
 
     @TEST_TAG("ray")
     def test_hash_task_retry_reuses_uids_from_the_checkpoint(self):
+        self._assert_hash_task_retry_reuses_uids(use_cuda=False)
+
+    @TEST_TAG("ray")
+    def test_gpu_hash_task_retry_reuses_uids_from_the_checkpoint(self):
+        self._assert_hash_task_retry_reuses_uids(use_cuda=True)
+
+    def _assert_hash_task_retry_reuses_uids(self, use_cuda):
         import ray
 
         if not ray.is_initialized():
@@ -391,23 +399,54 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
         attempts = Attempts.remote()
 
         class FailAfterSendingBands(RayBTSMinhashDeduplicator):
+            def use_cuda(self):
+                return use_cuda
+
             def _get_map_batches_kwargs(self):
                 return super()._get_map_batches_kwargs() | {"max_retries": 1, "retry_exceptions": True}
 
             def calc_minhash(self, text_list, uid_list):
                 super().calc_minhash(text_list, uid_list)
+                self.fail_on_first_attempt(uid_list)
+
+            def band_minhash(self, minhash_list, uid_list):
+                super().band_minhash(minhash_list, uid_list)
+                self.fail_on_first_attempt(uid_list)
+
+            def fail_on_first_attempt(self, uid_list):
                 task_id = ray.get_runtime_context().get_task_id()
                 if ray.get(attempts.record.remote(task_id, uid_list)):
                     raise RuntimeError("first task attempt stopped after sending bands")
 
-        expected = [{"text": "abcdefghij"}, {"text": "klmnopqrst"}]
+        class StubGPUMinHashActor:
+            def __call__(self, table, text_key="text"):
+                signatures = [[ord(value[0]) + i for i in range(16)] for value in table[text_key].to_pylist()]
+                return table.append_column("_minhash", pa.array(signatures, type=pa.list_(pa.uint32())))
+
+        map_batches = ray.data.Dataset.map_batches
+
+        def map_batches_on_cpu(dataset, fn, *args, **kwargs):
+            if fn is StubGPUMinHashActor:
+                # Run the real Ray actor pool with deterministic signatures on CPU-only CI.
+                self.assertEqual(kwargs.pop("num_gpus"), 1)
+            return map_batches(dataset, fn, *args, **kwargs)
+
+        expected = [{"body": "abcdefghij", "payload": 1}, {"body": "klmnopqrst", "payload": 2}]
         rows = [row.copy() for row in expected for _ in range(2)]
         source = ray.data.from_items(rows, override_num_blocks=1)
         try:
-            # Ray's test workers share the checkout across containers.
-            with TemporaryDirectory(dir=os.path.dirname(os.path.abspath(__file__))) as work_dir:
+            with ExitStack() as stack:
+                # Ray's test workers share the checkout across containers.
+                work_dir = stack.enter_context(TemporaryDirectory(dir=os.path.dirname(os.path.abspath(__file__))))
+                if use_cuda:
+                    module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
+                    stack.enter_context(patch(f"{module}.ray_gpu_count", return_value=1))
+                    stack.enter_context(patch(f"{module}.ray_available_gpu_memories", return_value=[]))
+                    stack.enter_context(patch(f"{module}.GPUMinHashActor", StubGPUMinHashActor))
+                    stack.enter_context(patch.object(ray.data.Dataset, "map_batches", map_batches_on_cpu))
                 op = FailAfterSendingBands(
                     work_dir=work_dir,
+                    text_key="body",
                     tokenization="character",
                     window_size=3,
                     num_permutations=16,
@@ -415,13 +454,15 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                     num_rows_per_band=4,
                     union_find_parallel_num=1,
                 )
-                self.assertCountEqual(op.run(source).take_all(), expected)
+                output = op.run(source).take_all()
             history = ray.get(attempts.history.remote())
             failed_task, committed_uids = history[0]
             repeated_uids = [uids for task_id, uids in history if task_id == failed_task]
             self.assertEqual(repeated_uids[:2], [committed_uids, committed_uids])
+            self.assertCountEqual(output, expected)
         finally:
             ray.kill(attempts)
+
 
 class RayBTSMinhashDeduplicatorTest(DataJuicerTestCaseBase):
 

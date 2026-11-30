@@ -33,6 +33,15 @@ _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
 _MINHASH_COLLISION_BATCH_ROWS = 10000
 _MINHASH_MIN_ARROW_CHUNK_ROWS = 32
 _MINHASH_BINARY_OFFSET_LIMIT = np.iinfo(np.int32).max
+_MINHASH_ARROW_BAND_WINDOW_ROWS = 384 * 1024
+
+
+def _encode_arrow_band(minhashes, band, *, wide_offsets=False):
+    values = pc.list_element(minhashes, band)
+    if wide_offsets or values.nbytes > _MINHASH_BINARY_OFFSET_LIMIT:
+        values = values.cast(pa.large_binary())
+    # Keep nulls in the indices so Arrow can unify dictionaries across windows.
+    return pc.dictionary_encode(values, null_encoding="mask").combine_chunks()
 
 
 def sha1_hash32(data):
@@ -359,22 +368,38 @@ class DocumentMinhashDeduplicator(Deduplicator):
         union_find = UnionFind()
         positions = np.arange(len(minhashes), dtype=np.int32)
         last_joined = np.full(len(minhashes), -1, dtype=np.int32)
-        for band in tqdm(range(self.num_bands), dynamic_ncols=True, desc="Checking MinHash bands..."):
+        window = _MINHASH_ARROW_BAND_WINDOW_ROWS
+        # Reconcile local dictionaries only when the leading band compresses
+        # well. High-cardinality inputs can use the single encoding pass.
+        windowed = (
+            len(minhashes) >= 2 * window
+            and len(_encode_arrow_band(minhashes.slice(0, window), 0).dictionary) <= window // 2
+        )
+        wide_offsets = windowed and minhashes.nbytes > _MINHASH_BINARY_OFFSET_LIMIT
+        description = "Checking MinHash bands in windows..." if windowed else "Checking MinHash bands..."
+        for band in tqdm(range(self.num_bands), dynamic_ncols=True, desc=description):
             # Hold one band's dictionary at a time. Band order can change
             # the union sequence, but each component still keeps its minimum.
-            values = pc.list_element(minhashes, band)
-            # The encoded dictionary can exceed the binary offset range
-            # even when every input chunk fits.
-            if values.nbytes > _MINHASH_BINARY_OFFSET_LIMIT:
-                values = values.cast(pa.large_binary())
-            # Combine compact codes instead of copying all band payloads.
-            encoded = pc.dictionary_encode(values, null_encoding="encode").combine_chunks()
-            del values
+            if windowed:
+                # Only the encoded indices and dictionaries survive projection
+                # of each window. Unify them before finding the first matches.
+                encoded = pa.chunked_array(
+                    [
+                        _encode_arrow_band(minhashes.slice(start, window), band, wide_offsets=wide_offsets)
+                        for start in range(0, len(minhashes), window)
+                    ]
+                ).combine_chunks()
+            else:
+                encoded = _encode_arrow_band(minhashes, band)
             distinct = len(encoded.dictionary)
-            codes = encoded.indices.to_numpy()
+            indices = encoded.indices
             del encoded
+            if indices.null_count:
+                indices = pc.fill_null(indices, distinct)
+                distinct += 1
             if distinct == len(minhashes):
                 continue
+            codes = indices.to_numpy()
             first = np.full(distinct, len(minhashes), dtype=np.int32)
             np.minimum.at(first, codes, positions)
             # Bound the temporary index arrays and Python objects even when

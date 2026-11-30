@@ -120,6 +120,24 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
         self.assertEqual(set(forest.parent), set(expected_members))
         self.assertEqual({forest.find(uid) for uid in expected_members}, {expected_members[-1]})
 
+    def test_arrow_band_windows_unify_nulls_and_transitive_uid_groups(self):
+        rows = [
+            [b"a", None], [b"a", b"z"], [b"a", b"w"],
+            [b"b", b"m"], [b"b", b"z"], [b"c", None], [b"singleton", b"singleton"],
+        ]
+        signatures = pa.chunked_array([rows[:2], rows[2:5], rows[5:]], type=pa.list_(pa.binary()))
+        uids = pa.array(range((1 << 63) + len(rows), 1 << 63, -1), type=pa.uint64()).to_numpy()
+        op = DocumentMinhashDeduplicatorWithUid(num_permutations=2, num_bands=2, num_rows_per_band=1)
+        with (
+            patch(f"{op.__module__}._MINHASH_ARROW_BAND_WINDOW_ROWS", 3),
+            patch(f"{op.__module__}._MINHASH_BINARY_OFFSET_LIMIT", 8),
+        ):
+            forest = op._cluster_minhashes(signatures, uids)
+
+        members = uids[:-1].tolist()
+        self.assertEqual(set(forest.parent), set(members))
+        self.assertEqual({forest.find(uid) for uid in members}, {members[-1]})
+
     def test_arrow_band_scan_falls_back_for_ragged_signatures(self):
         signatures = [[b"a"], [], [b"a", b"b"], [b"x", b"y"]] + [[]] * 9996
         dataset = Dataset.from_dict({HashKeys.minhash: signatures, "id": list(range(len(signatures)))})

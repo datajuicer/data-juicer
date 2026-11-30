@@ -5,7 +5,15 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
-from datasets import disable_caching, enable_caching, is_caching_enabled
+import pyarrow as pa
+from datasets import (
+    ClassLabel,
+    Features,
+    Value,
+    disable_caching,
+    enable_caching,
+    is_caching_enabled,
+)
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.core.tracer.tracer import Tracer
@@ -274,6 +282,40 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
             changed = modified.run(dataset, reduce=False)
             self.assertNotEqual(changed.cache_files, original.cache_files)
             self.assertNotEqual(list(changed[HashKeys.minhash]), list(original[HashKeys.minhash]))
+
+    def test_disk_backed_hash_mapping_stores_only_signatures(self):
+        if not is_caching_enabled():
+            enable_caching()
+            self.addCleanup(disable_caching)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "dataset"
+            features = Features(
+                {"text": Value("string"), "label": ClassLabel(names=["plain", "math"]), "payload": Value("string")}
+            )
+            NestedDataset.from_dict(
+                {
+                    "text": ["one two three", "one two three", "four five six"],
+                    "label": [0, 1, 0],
+                    "payload": ["α" * 4096, "β" * 4096, "中" * 4096],
+                },
+                features=features,
+                split="train",
+            ).save_to_disk(source)
+            dataset = NestedDataset.load_from_disk(source)
+            op = self._make_op(auto_op_parallelism=False)
+            mapped = op.run(dataset, reduce=False)
+            self.assertEqual(mapped.split, dataset.split)
+            self.assertEqual(mapped.features["label"], features["label"])
+            self.assertEqual(mapped.remove_columns(HashKeys.minhash).to_list(), dataset.to_list())
+            self.assertEqual(list(mapped[HashKeys.minhash]), [reference_minhash(op, row["text"]) for row in dataset])
+
+            original_paths = {cache["filename"] for cache in dataset.cache_files}
+            mapped_paths = {cache["filename"] for cache in mapped.cache_files}
+            self.assertTrue(original_paths <= mapped_paths)
+            extra_paths = mapped_paths - original_paths
+            self.assertEqual(len(extra_paths), 1)
+            with pa.memory_map(extra_paths.pop(), "r") as stream:
+                self.assertEqual(pa.ipc.open_stream(stream).schema.names, [HashKeys.minhash])
 
     def test_invalid_tokenization_raises(self):
         op = self._make_op("space")

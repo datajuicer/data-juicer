@@ -8,11 +8,13 @@ from typing import Optional
 
 import numpy as np
 import regex
+from datasets import concatenate_datasets
 from loguru import logger
 from pydantic import Field, PositiveInt
 from tqdm import tqdm
 from typing_extensions import Annotated
 
+from data_juicer.utils import cache_utils
 from data_juicer.utils.common_utils import iter_column
 from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.fingerprint_utils import generate_fingerprint
@@ -348,6 +350,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
         return [bytes(hash_values[start:end].byteswap().data) for start, end in self.hash_ranges]
 
     def _map_hashes(self, dataset):
+        from data_juicer.core.data.dj_dataset import NestedDataset
+
         # Custom formats, text lookup and overrides rely on the row callback.
         dataset_format = dataset.format
         if (
@@ -368,11 +372,30 @@ class DocumentMinhashDeduplicator(Deduplicator):
             "batch_size": min(self.batch_size, _MINHASH_BATCH_ROWS),
             "num_proc": self.runtime_np(),
         }
+        hash_input = dataset
+        signature_bytes = self.num_bands * self.num_rows_per_band * np.dtype(np.uint64).itemsize
+        if (
+            type(dataset) is NestedDataset
+            and len(dataset) > 0
+            and len(dataset.column_names) > 1
+            and dataset_format["type"] is None
+            and dataset._indices is None
+            and dataset.cache_files
+            and not dataset.need_to_cleanup_caches
+            and not cache_utils.CACHE_COMPRESS
+            and not dataset.list_indexes()
+            and dataset.data.nbytes > len(dataset) * signature_bytes
+        ):
+            # Map only the column needed by the hash worker and store only
+            # signatures in its Arrow files. The other columns stay mapped
+            # to the original dataset.
+            hash_input = dataset.select_columns([self.text_key])
+            map_options["remove_columns"] = [self.text_key]
         # Fingerprint the signature transform directly. Serializing the worker's
         # kwargs also hashes execution-only state such as the job work directory.
-        fingerprint = generate_fingerprint(dataset, self._text_minhash, **map_options)
+        fingerprint = generate_fingerprint(hash_input, self._text_minhash, **map_options)
         try:
-            return dataset.map(
+            mapped = hash_input.map(
                 _hash_minhash_batch,
                 fn_kwargs={"operator": self},
                 new_fingerprint=fingerprint,
@@ -381,6 +404,11 @@ class DocumentMinhashDeduplicator(Deduplicator):
             )
         except _RetryMinhashByRow:
             return super()._map_hashes(dataset)
+        if hash_input is dataset:
+            return mapped
+        info = dataset.info.copy()
+        info.features.update(mapped.features)
+        return NestedDataset(concatenate_datasets([dataset, mapped], info=info, split=dataset.split, axis=1))
 
     def _reset_hash_tables(self):
         # each table maps a band hash to the first sample that has it; a

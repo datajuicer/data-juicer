@@ -477,22 +477,26 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
 
         trace_indices = {}
         if show_num > 0:
-            uid2idx = {uid: idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid))}
-            for i in range(len(dataset)):
-                uid = uids[i]
-                cluster_uid = union_find.find(uid)
-                cluster_idx = uid2idx[cluster_uid]
-                if cluster_uid != uid and cluster_idx not in trace_indices:
-                    trace_indices[cluster_idx] = [cluster_idx, i]
-                if len(trace_indices) >= show_num:
-                    break
+            # Representatives may occur later in input order than the first
+            # duplicate sampled for their group. Resolve their rows after the scan.
+            first_duplicate = {}
+            representative_rows = {}
+            keep_indices = []
+            for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)):
+                root = union_find.find(uid)
+                if uid == root:
+                    representative_rows[uid] = idx
+                    keep_indices.append(idx)
+                elif len(first_duplicate) < show_num:
+                    first_duplicate.setdefault(root, idx)
+            for root, duplicate_idx in first_duplicate.items():
+                root_idx = representative_rows[root]
+                trace_indices[root_idx] = [root_idx, duplicate_idx]
+        else:
+            keep_indices = [
+                idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)) if union_find.find(uid) == uid
+            ]
         dup_pairs = _read_trace_rows(dataset, trace_indices)
-
-        # Keep the minimum UID in each component, in input row order. Read
-        # only the UID column: filtering full rows also decodes text/media.
-        keep_indices = [
-            idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)) if union_find.find(uid) == uid
-        ]
         dataset = dataset.select(keep_indices)
         logger.info(f"Keep {len(dataset)} samples after MinHash dedup.")
 

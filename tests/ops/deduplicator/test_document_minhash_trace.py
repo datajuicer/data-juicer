@@ -49,6 +49,10 @@ class DocumentMinhashTraceTest(unittest.TestCase):
         self.assertEqual(list(output["id"]), [2, 4, 5])
         self.assertEqual(list(trace), [2, 4])
         self.assertEqual([[row["id"] for row in rows] for rows in trace.values()], [[2, 0], [4, 1]])
+        limited_output, limited_trace = op.process(dataset, show_num=1)
+        self.assertEqual(list(limited_output["id"]), [2, 4, 5])
+        self.assertEqual(list(limited_trace), [2])
+        self.assertEqual([row["id"] for row in limited_trace[2]], [2, 0])
 
     def test_batches_preserve_order_through_large_trace_group(self):
         dataset = Dataset.from_dict(

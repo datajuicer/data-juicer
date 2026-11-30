@@ -111,6 +111,21 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
             self.assertEqual(normalized_first, normalized_second)
             self.assertEqual(normalized.to_list(), replay.to_list())
 
+    def test_trace_limit_keeps_largest_groups_and_breaks_ties_by_first_row(self):
+        hashes = ["first", "singleton", "tied", "largest", "tied", "first", "largest", "largest"]
+        dataset = Dataset.from_dict({HashKeys.hash: hashes, "id": list(range(len(hashes)))})
+        op = DocumentDeduplicator()
+
+        retained, pairs = op.process(dataset, show_num=2)
+        self.assertEqual(retained["id"][:], [0, 1, 2, 3])
+        self.assertEqual(
+            {value: [row["id"] for row in rows] for value, rows in pairs.items()},
+            {"largest": [3, 6], "first": [0, 5]},
+        )
+
+        untraced, pairs = op.process(dataset, show_num=0)
+        self.assertEqual(untraced.to_list(), retained.to_list())
+        self.assertEqual(pairs, {})
 
     def _run_doc_dedup(self, dataset: Dataset, target_list, op, show_num=0):
         dataset = dataset.map(op.compute_hash)

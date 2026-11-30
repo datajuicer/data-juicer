@@ -6,7 +6,8 @@ import hashlib
 import string
 from collections import defaultdict
 from contextlib import nullcontext
-from typing import Dict, Set
+from heapq import nlargest
+from operator import itemgetter
 
 import pyarrow as pa
 import regex as re
@@ -170,26 +171,32 @@ class DocumentDeduplicator(Deduplicator):
         # row by row
         sample_hashes = dataset[HashKeys.hash][:]
 
-        dup_hashes = None
-        if show_num > 0:
-            # sample duplicate pairs
-            hash2ids: Dict[int, Set[int]] = defaultdict(set)
-            for sid, hash_val in enumerate(sample_hashes):
-                hash2ids[hash_val].add(sid)
-            dup_samples = sorted(list(hash2ids.items()), key=lambda x: len(x[1]), reverse=True)
-            dup_hashes = set([item[0] for item in dup_samples if len(item[1]) > 1][:show_num])
-
-        # keep the first sample of each hash; the kept indices are computed
-        # from the hash column alone, so the other columns are never decoded
-        hashes = set()
-        dup_pairs = {hash_v: [] for hash_v in dup_hashes} if dup_hashes else {}
         keep = []
-        for idx, hash in enumerate(sample_hashes):
-            if show_num > 0 and hash in dup_hashes and len(dup_pairs[hash]) < 2:
-                # tracer is open and not enough duplicate sample pairs
-                dup_pairs[hash].append(dataset[idx])
-            if hash not in hashes:
-                hashes.add(hash)
-                keep.append(idx)
-        dataset = dataset.select(keep)
-        return dataset, dup_pairs
+        dup_pairs = {}
+        if show_num > 0:
+            counts = defaultdict(int)
+            for idx, hash_value in enumerate(sample_hashes):
+                count = counts[hash_value]
+                if count == 0:
+                    keep.append(idx)
+                counts[hash_value] = count + 1
+
+            # Counts retain first-seen order, which breaks ties at the trace limit.
+            duplicates = (entry for entry in counts.items() if entry[1] > 1)
+            selected = {value for value, _ in nlargest(show_num, duplicates, key=itemgetter(1))}
+            dup_pairs = {value: [] for value in selected}
+            for idx, hash_value in enumerate(sample_hashes):
+                if not selected:
+                    break
+                if hash_value in selected:
+                    pair = dup_pairs[hash_value]
+                    pair.append(dataset[idx])
+                    if len(pair) == 2:
+                        selected.remove(hash_value)
+        else:
+            hashes = set()
+            for idx, hash_value in enumerate(sample_hashes):
+                if hash_value not in hashes:
+                    hashes.add(hash_value)
+                    keep.append(idx)
+        return dataset.select(keep), dup_pairs

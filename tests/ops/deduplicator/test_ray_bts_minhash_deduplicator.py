@@ -30,6 +30,8 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 
 
 class RayBTSMinhashStorageTest(unittest.TestCase):
+    # Each Ray container has its own /tmp. All nodes share the test checkout.
+    checkpoint_parent = os.path.dirname(os.path.abspath(__file__))
 
     @TEST_TAG("ray")
     def test_chained_auto_uid_runs_read_only_their_own_checkpoint(self):
@@ -41,7 +43,7 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
         kept = {"text": "abcdefghij", "group": "keep"}
         removed = {"text": "klmnopqrst", "group": "remove"}
         source = ray.data.from_items([kept, kept, removed, removed], override_num_blocks=1)
-        with TemporaryDirectory() as work_dir:
+        with TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
             ops = [
                 RayBTSMinhashDeduplicator(
                     work_dir=work_dir,
@@ -66,7 +68,7 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
             ray.init("auto", ignore_reinit_error=True)
 
         for op_class in (RayBTSMinhashDeduplicator, RayBTSMinhashDeduplicatorWithUid):
-            with self.subTest(operator=op_class.__name__), TemporaryDirectory() as work_dir:
+            with self.subTest(operator=op_class.__name__), TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
                 def source(texts):
                     rows = [{"text": text} for text in texts]
                     if op_class is RayBTSMinhashDeduplicatorWithUid:
@@ -101,7 +103,7 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
         expected = [{"text": "abcdefghij"}, {"text": "klmnopqrst"}]
         runtime_env = {"env_vars": {"MINHASH_FALLBACK_TEST": "1"}}
         for op_class in (RayBTSMinhashDeduplicator, RayBTSMinhashDeduplicatorWithUid):
-            with self.subTest(operator=op_class.__name__), TemporaryDirectory() as work_dir:
+            with self.subTest(operator=op_class.__name__), TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
                 attempts = []
 
                 class FailAfterMerge(op_class):

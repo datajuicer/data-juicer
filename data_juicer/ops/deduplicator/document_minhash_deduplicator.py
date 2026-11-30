@@ -75,12 +75,18 @@ class _MinhashSignatureCache:
         self.retained_bytes += size
 
 
-def _has_cross_batch_repeats(column, batch_size):
+def _has_cross_batch_repeats(column, batch_size, num_proc):
     sample_count = _MINHASH_CACHE_SAMPLE_ROWS
     if len(column) < 4 * sample_count or column.nbytes > len(column) * 4096:
         return False
     if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
         return False
+    # Dataset.map uses contiguous shards. Repeats across shards cannot share
+    # a worker's cache, and each shard starts a new sequence of batches.
+    shard_size, larger_shards = divmod(len(column), min(num_proc, len(column)))
+    if shard_size + bool(larger_shards) <= batch_size:
+        return False
+    larger_end = larger_shards * (shard_size + 1)
     positions = sorted(random.Random(0).sample(range(len(column)), sample_count))
     texts = column.take(pa.array(positions)).to_pylist()
     batches = {}
@@ -88,8 +94,13 @@ def _has_cross_batch_repeats(column, batch_size):
     for position, text in zip(positions, texts):
         if text is None:
             continue
-        batch = position // batch_size
-        if batches.setdefault(text, batch) != batch:
+        if position < larger_end:
+            shard, offset = divmod(position, shard_size + 1)
+        else:
+            shard, offset = divmod(position - larger_end, shard_size)
+            shard += larger_shards
+        batch = offset // batch_size
+        if batches.setdefault((shard, text), batch) != batch:
             repeated += 1
             if repeated >= sample_count // 100:
                 return True
@@ -456,14 +467,15 @@ class DocumentMinhashDeduplicator(Deduplicator):
             hash_input = dataset.select_columns([self.text_key])
             map_options["remove_columns"] = [self.text_key]
         worker_cache = None
+        num_proc = map_options["num_proc"] or 1
         if (
             type(dataset) is NestedDataset
             and dataset_format["type"] is None
             and dataset._indices is None
-            and self.text_key in dataset.column_names
-            and _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"])
+            and num_proc > 0
+            and _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"], num_proc)
         ):
-            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // (map_options["num_proc"] or 1), band_bytes)
+            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, band_bytes)
         # Fingerprint the signature transform directly. Serializing the worker's
         # kwargs also hashes execution-only state such as the job work directory.
         fingerprint = generate_fingerprint(hash_input, self._text_minhash, **map_options)

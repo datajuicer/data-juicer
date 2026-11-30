@@ -256,11 +256,15 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         self.assertEqual(hashed, texts)
         self.assertEqual(list(result[HashKeys.minhash]), expected * 512)
 
-    def test_cross_batch_sampling_skips_distinct_and_within_batch_repeats(self):
+    def test_cross_batch_sampling_distinguishes_batch_and_shard_boundaries(self):
         texts = [str(index) for index in range(16384)]
-        self.assertFalse(_has_cross_batch_repeats(pa.array(texts), 128))
+        self.assertFalse(_has_cross_batch_repeats(pa.array(texts), 128, 2))
         adjacent = [text for text in texts[:128] for _ in range(128)]
-        self.assertFalse(_has_cross_batch_repeats(pa.array(adjacent), 128))
+        self.assertFalse(_has_cross_batch_repeats(pa.array(adjacent), 128, 2))
+        separated = pa.array(texts * 2)
+        self.assertTrue(_has_cross_batch_repeats(separated, 128, 1))
+        self.assertFalse(_has_cross_batch_repeats(separated, 128, 2))
+        self.assertTrue(_has_cross_batch_repeats(pa.array(texts[:8192] * 8 + ["last"]), 128, 3))
 
     def test_signature_cache_evicts_least_recently_used_entry(self):
         signature = [b"abc", b"def"]

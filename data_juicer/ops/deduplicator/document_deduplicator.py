@@ -15,6 +15,7 @@ from datasets.utils.filelock import FileLock
 
 from data_juicer.utils import cache_utils
 from data_juicer.utils.constant import HashKeys
+from data_juicer.utils.fingerprint_utils import Hasher
 
 from ..base_op import OPERATORS, Deduplicator
 
@@ -128,8 +129,19 @@ class DocumentDeduplicator(Deduplicator):
         }
         cache_lock = nullcontext()
         if projected.cache_files and cache_utils.is_caching_enabled():
-            _, map_options = projected.update_args((_hash_text_batch,), map_options)
-            cache_path = projected._get_cache_file_path(map_options["new_fingerprint"])
+            pattern = self.remove_non_character_regex
+            # Hash the normalization settings rather than a serialized compiled regex.
+            fingerprint = Hasher.hash(
+                (
+                    "document-deduplicator-projected-md5-v1",
+                    projected._fingerprint,
+                    self.lowercase,
+                    (pattern.pattern, int(pattern.flags)) if pattern else None,
+                    self.skip_op_error,
+                )
+            )
+            map_options["new_fingerprint"] = fingerprint
+            cache_path = projected._get_cache_file_path(fingerprint)
             # Check for existing shards and publish new ones under the same lock.
             cache_lock = FileLock(f"{cache_path}.lock")
         try:

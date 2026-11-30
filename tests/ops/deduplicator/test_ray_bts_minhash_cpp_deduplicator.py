@@ -99,18 +99,19 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
         @ray.remote(num_cpus=0)
         class Attempts:
             def __init__(self):
-                self.uids_by_task = {}
-                self.failed_task = None
+                self.uids_by_batch = {}
+                self.failed_batch = None
 
-            def record(self, task, uids):
-                self.uids_by_task.setdefault(task, []).append(list(uids))
-                if self.failed_task is not None:
+            def record(self, task, texts, uids):
+                batch = (task, tuple(texts))
+                self.uids_by_batch.setdefault(batch, []).append(list(uids))
+                if self.failed_batch is not None:
                     return False
-                self.failed_task = task
+                self.failed_batch = batch
                 return True
 
             def history(self):
-                return self.uids_by_task[self.failed_task]
+                return self.uids_by_batch[self.failed_batch]
 
         attempts = Attempts.remote()
 
@@ -120,14 +121,15 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                 if isinstance(uids, int):
                     uids = range(uids, uids + len(text_list))
                 task = ray.get_runtime_context().get_task_id()
-                if ray.get(attempts.record.remote(task, uids)):
+                if ray.get(attempts.record.remote(task, text_list.to_pylist(), uids)):
                     raise RetryAfterBands("retry after sending C++ MinHash bands")
 
         expected = [
             {"body": "abcdefghij" * 3, "payload": "first"},
             {"body": "klmnopqrst" * 3, "payload": "second"},
         ]
-        source = ray.data.from_items(expected * 2, override_num_blocks=1)
+        duplicates = [{**row, "body": row["body"] + "!"} for row in expected]
+        source = ray.data.from_items(expected + duplicates, override_num_blocks=1)
         context = ray.data.DataContext.get_current()
         previous = context.actor_task_retry_on_errors
         try:
@@ -139,6 +141,7 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                 op = minhash_module.RayBTSMinhashCppDeduplicator(
                     work_dir=work_dir,
                     text_key="body",
+                    ignore_pattern="!",
                     tokenization="character",
                     window_size=3,
                     num_permutations=16,

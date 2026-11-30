@@ -427,6 +427,40 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
             with pa.memory_map(extra_paths.pop(), "r") as stream:
                 self.assertEqual(pa.ipc.open_stream(stream).schema.names, [HashKeys.minhash])
 
+    def test_indexed_projection_keeps_payload_buffers_and_reuses_cache(self):
+        if not is_caching_enabled():
+            enable_caching()
+            self.addCleanup(disable_caching)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "dataset"
+            NestedDataset.from_dict(
+                {"text": ["apple pie", "two pears", "red plum", "green fig"], "payload": ["α" * 4096] * 4},
+                split="train",
+            ).save_to_disk(source)
+            dataset = NestedDataset.load_from_disk(source).select([3, 0, 3])
+            op = self._make_op(auto_op_parallelism=False, batch_size=2)
+            existing = set(source.glob("cache-*.arrow"))
+            mapped = op.run(dataset, reduce=False)
+            self.assertEqual(mapped._indices.column(0).to_pylist(), [3, 0, 3])
+            self.assertEqual(mapped.split, dataset.split)
+            self.assertEqual(mapped.remove_columns(HashKeys.minhash).to_list(), dataset.to_list())
+            self.assertEqual(
+                list(mapped[HashKeys.minhash]), [reference_minhash(op, text) for text in dataset["text"]]
+            )
+            self.assertEqual(
+                mapped.data.column("payload").chunk(0).buffers()[2].address,
+                dataset.data.column("payload").chunk(0).buffers()[2].address,
+            )
+
+            cache = set(source.glob("cache-*.arrow")) - existing
+            self.assertEqual(len(cache), 1)
+            path = next(iter(cache))
+            modified = path.stat().st_mtime_ns
+            with pa.memory_map(str(path), "r") as stream:
+                self.assertEqual(pa.ipc.open_stream(stream).schema.names, [HashKeys.minhash])
+            self.assertEqual(op.run(dataset, reduce=False).to_list(), mapped.to_list())
+            self.assertEqual(path.stat().st_mtime_ns, modified)
+
     def test_invalid_tokenization_raises(self):
         op = self._make_op("space")
         op.tokenization = "unknown"

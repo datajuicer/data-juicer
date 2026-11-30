@@ -14,6 +14,7 @@ import numpy as np
 import pyarrow as pa
 import regex
 from datasets import concatenate_datasets
+from datasets.table import concat_tables
 from datasets.utils.filelock import FileLock
 from loguru import logger
 from pydantic import Field, PositiveInt
@@ -23,7 +24,7 @@ from typing_extensions import Annotated
 from data_juicer.utils import cache_utils
 from data_juicer.utils.common_utils import iter_column
 from data_juicer.utils.constant import HashKeys
-from data_juicer.utils.fingerprint_utils import generate_fingerprint
+from data_juicer.utils.fingerprint_utils import Hasher, generate_fingerprint
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.model_utils import prepare_sentencepiece_model
 
@@ -495,12 +496,12 @@ class DocumentMinhashDeduplicator(Deduplicator):
             and len(dataset) > 0
             and len(dataset.column_names) > 1
             and dataset_format["type"] is None
-            and dataset._indices is None
+            and (dataset._indices is None or (use_arrow and dataset.data.num_rows <= 4 * len(dataset)))
             and dataset.cache_files
             and not dataset.need_to_cleanup_caches
             and not cache_utils.CACHE_COMPRESS
             and not dataset.list_indexes()
-            and dataset.data.nbytes > len(dataset) * signature_bytes
+            and dataset.data.nbytes > dataset.data.num_rows * signature_bytes
         ):
             # Map only the column needed by the hash worker and store only
             # signatures in its Arrow files. The other columns stay mapped
@@ -560,6 +561,19 @@ class DocumentMinhashDeduplicator(Deduplicator):
             return mapped
         info = dataset.info.copy()
         info.features.update(mapped.features)
+        if dataset._indices is not None:
+            # Attach signatures in physical row order while keeping the
+            # original logical selection. Repeated indices share a signature.
+            logical_to_physical = dataset._indices.column(0).to_numpy()
+            physical_to_logical = np.full(dataset.data.num_rows, -1, dtype=np.int64)
+            physical_to_logical[logical_to_physical] = np.arange(len(dataset), dtype=np.int64)
+            positions = pa.array(physical_to_logical, mask=physical_to_logical < 0)
+            signatures = mapped.data.column(HashKeys.minhash).take(positions)
+            table = concat_tables([dataset.data, pa.table({HashKeys.minhash: signatures})], axis=1)
+            fingerprint = Hasher.hash((dataset._fingerprint, mapped._fingerprint, "indexed-minhash"))
+            return NestedDataset(
+                table, info=info, split=dataset.split, indices_table=dataset._indices, fingerprint=fingerprint
+            )
         return NestedDataset(concatenate_datasets([dataset, mapped], info=info, split=dataset.split, axis=1))
 
     def _reset_hash_tables(self):

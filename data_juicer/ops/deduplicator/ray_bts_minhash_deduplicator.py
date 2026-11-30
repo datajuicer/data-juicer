@@ -1,5 +1,6 @@
 import os
 import time
+from sys import getsizeof
 from typing import List, Optional, Union
 
 import numpy as np
@@ -35,6 +36,7 @@ HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
 
 # Keep in sync with document_minhash_deduplicator._MINHASH_PERMUTATION_BLOCK_BYTES.
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_MINHASH_SIGNATURE_CACHE_BYTES = 4 * 1024 * 1024
 
 
 def _minhash_values_from_tokens(tokens, perm_a, perm_b, num_permutation, block_bytes=_MINHASH_PERMUTATION_BLOCK_BYTES):
@@ -902,6 +904,9 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         Logic for computing minhash values for each text in the input table
         """
         pairs = {}
+        signatures = {}
+        cache_bytes_left = _MINHASH_SIGNATURE_CACHE_BYTES
+        missing = object()
         for text, uid in zip(text_list, uid_list):
             text = text.as_py()
             if self.lowercase:
@@ -909,9 +914,21 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             if self.ignore_pattern:
                 text = self.ignore_pattern.sub("", text)
 
-            tokens = self.tokenization_func(text)
-            if len(tokens) > 0:
-                hash_values = _minhash_values_from_tokens(tokens, self.perm_a, self.perm_b, self.num_permutation)
+            hash_values = signatures.get(text, missing)
+            if hash_values is missing:
+                tokens = self.tokenization_func(text)
+                hash_values = (
+                    _minhash_values_from_tokens(tokens, self.perm_a, self.perm_b, self.num_permutation)
+                    if len(tokens) > 0
+                    else None
+                )
+                # Count the retained text and signature, including NumPy's owned buffer.
+                size = getsizeof(text) + getsizeof(hash_values)
+                if size <= cache_bytes_left:
+                    signatures[text] = hash_values
+                    cache_bytes_left -= size
+
+            if hash_values is not None:
                 for i, (start, end) in enumerate(self.hash_ranges):
                     hash_value = i.to_bytes(4, "big") + hash_values[start:end].tobytes()
                     hash_table_id = hash_values[start] % self.union_find_parallel_num

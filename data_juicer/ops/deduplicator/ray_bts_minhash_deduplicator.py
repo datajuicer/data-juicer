@@ -1,6 +1,8 @@
 import os
 import time
+from copy import copy
 from typing import List, Optional, Union
+from uuid import uuid4
 
 import numpy as np
 import pyarrow as pa
@@ -971,6 +973,13 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         return samples.select(columns_to_keep).filter(mask)
 
     def run(self, dataset, **kwargs):
+        # A result can be consumed after another call to run(). Its filter must
+        # keep the actors that merged its own input, including their state.
+        execution = copy(self)
+        execution._actors_initialized = False
+        return execution._run(dataset)
+
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()
@@ -997,7 +1006,9 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
             return new_table
 
-        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
+        # Parquet writes append by default. Keep each run's generated UIDs and
+        # input rows in its own directory until the executor finishes exporting.
+        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
         if self.use_cuda():
             logger.info("Using GPU for MinHash computation")
             # Get available GPU count and set concurrency
@@ -1080,7 +1091,7 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
         this deduplicator to the combined dataset, duplicates will be resolved in favor of the entries from A.
     """
 
-    def run(self, dataset, **kwargs):
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()

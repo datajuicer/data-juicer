@@ -2,6 +2,7 @@ import os
 import random
 import shutil
 import unittest
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
@@ -29,6 +30,107 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 
 
 class RayBTSMinhashStorageTest(unittest.TestCase):
+    # Each Ray container has its own /tmp. All nodes share the test checkout.
+    checkpoint_parent = os.path.dirname(os.path.abspath(__file__))
+
+    @TEST_TAG("ray")
+    def test_chained_auto_uid_runs_read_only_their_own_checkpoint(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        kept = {"text": "abcdefghij", "group": "keep"}
+        removed = {"text": "klmnopqrst", "group": "remove"}
+        source = ray.data.from_items([kept, kept, removed, removed], override_num_blocks=1)
+        with TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
+            ops = [
+                RayBTSMinhashDeduplicator(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                )
+                for _ in range(2)
+            ]
+            filtered = ops[0].run(source).filter(lambda row: row["group"] == "keep")
+            result = ops[1].run(filtered)
+            self.assertEqual(result.take_all(), [kept])
+
+    @TEST_TAG("ray")
+    def test_reused_operator_keeps_each_lazy_result_bound_to_its_actors(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        for op_class in (RayBTSMinhashDeduplicator, RayBTSMinhashDeduplicatorWithUid):
+            with self.subTest(operator=op_class.__name__), TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
+                def source(texts):
+                    rows = [{"text": text} for text in texts]
+                    if op_class is RayBTSMinhashDeduplicatorWithUid:
+                        for uid, row in enumerate(rows):
+                            row[HashKeys.uid] = uid
+                    return ray.data.from_items(rows, override_num_blocks=1)
+
+                op = op_class(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                )
+                first = op.run(source(["abcdefghij", "abcdefghij"]))
+                later_texts = ["klmnopqrst", "uvwxyz0123"]
+                second = op.run(source(later_texts))
+                self.assertCountEqual(second.take_all(), [{"text": text} for text in later_texts])
+                self.assertEqual(first.take_all(), [{"text": "abcdefghij"}])
+
+    @TEST_TAG("ray")
+    def test_runtime_fallback_retries_minhash_with_fresh_state(self):
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        expected = [{"text": "abcdefghij"}, {"text": "klmnopqrst"}]
+        runtime_env = {"env_vars": {"MINHASH_FALLBACK_TEST": "1"}}
+        for op_class in (RayBTSMinhashDeduplicator, RayBTSMinhashDeduplicatorWithUid):
+            with self.subTest(operator=op_class.__name__), TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
+                attempts = []
+
+                class FailAfterMerge(op_class):
+                    def merge(self):
+                        super().merge()
+                        attempts.append(self.runtime_env)
+                        if self.runtime_env is not None:
+                            raise RuntimeError("first attempt stopped after merging")
+
+                rows = [row.copy() for row in expected for _ in range(2)]
+                if op_class is RayBTSMinhashDeduplicatorWithUid:
+                    for uid, row in enumerate(rows):
+                        row[HashKeys.uid] = uid
+                dataset = RayDataset(ray.data.from_items(rows, override_num_blocks=1), auto_op_parallelism=False)
+                op = FailAfterMerge(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                    runtime_env=runtime_env,
+                )
+                self.assertCountEqual(dataset.process(op).data.take_all(), expected)
+                self.assertEqual(attempts, [runtime_env, None])
+                self.assertEqual(op.runtime_env, runtime_env)
 
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)

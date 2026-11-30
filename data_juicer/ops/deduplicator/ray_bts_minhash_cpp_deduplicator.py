@@ -42,15 +42,21 @@ def define_hash_aggregator():
     class HashAggregator:
         def __init__(self, parallel_num):
             self.hash_table = [{} for _ in range(parallel_num)]
+            self.duplicate_links = [[] for _ in range(parallel_num)]
 
-        def set_hash_pairs(self, pairs):
+        def set_hash_pairs(self, pairs, duplicate_links=()):
             for hash_table_id, hash_value, uid in pairs:
                 self.hash_table[hash_table_id].setdefault(hash_value, []).append(uid)
+            for uid, anchor in duplicate_links:
+                partition = anchor // BATCH_SIZE % len(self.duplicate_links)
+                self.duplicate_links[partition].append((uid, anchor))
 
         def get_hash_table(self, hash_table_id):
-            result = self.hash_table[hash_table_id]
+            table = self.hash_table[hash_table_id]
+            links = self.duplicate_links[hash_table_id]
             self.hash_table[hash_table_id] = {}
-            return result
+            self.duplicate_links[hash_table_id] = []
+            return table, links
 
     return HashAggregator
 
@@ -102,21 +108,24 @@ def define_bts_union_find():
             self.num_nodes = len(worker_node_ids)
             self.num_hash_aggregators = num_hash_aggregators
 
+        def _merge_hash_shard(self, shard):
+            table, links = shard
+            for key, uids in table.items():
+                self.hash_table.setdefault(key, []).extend(uids)
+            for uid, anchor in links:
+                self.union(uid, anchor)
+
         def get_hash_table(self, hash_aggregators):
             result_refs = []
             for hash_aggregator in hash_aggregators:
                 if len(result_refs) > self.max_pending_edge_buffer_task:
                     ready_refs, result_refs = ray.wait(result_refs, num_returns=self.num_edge_buffer_task_returns)
-                    hash_table_list = ray.get(ready_refs)
-                    for hash_table in hash_table_list:
-                        for key, value in hash_table.items():
-                            self.hash_table.setdefault(key, []).extend(value)
+                    for shard in ray.get(ready_refs):
+                        self._merge_hash_shard(shard)
                     del ready_refs
                 result_refs.append(hash_aggregator.get_hash_table.remote(self.parallel_id))
-            hash_table_list = ray.get(result_refs)
-            for hash_table in hash_table_list:
-                for key, value in hash_table.items():
-                    self.hash_table.setdefault(key, []).extend(value)
+            for shard in ray.get(result_refs):
+                self._merge_hash_shard(shard)
             key_cnt = len(self.hash_table)
             value_cnt = 0
             for value in self.hash_table.values():
@@ -356,10 +365,21 @@ class MinhashCalculator:
         from .minhash import calc_minhash_batch_c
         from .tokenize import n_grams
 
-        tokens = [n_grams(self.tokenization_func(text.as_py()), self.window_size) for text in text_list]
+        # Identical input texts have the same bands. Keep a single anchor
+        # per text in this batch and send direct UID links for the other rows.
+        anchors = {}
+        duplicate_links = []
+        for uid, text in enumerate(text_list.to_pylist(), uid_begin):
+            anchor = anchors.setdefault(text, uid)
+            if uid != anchor:
+                duplicate_links.append((uid, anchor))
+
+        original_uids = list(anchors.values()) if duplicate_links else None
+        tokens = [n_grams(self.tokenization_func(text), self.window_size) for text in anchors]
+        del anchors
         pairs = calc_minhash_batch_c(
             tokens,
-            uid_begin,
+            0 if duplicate_links else uid_begin,
             self.perm_a,
             self.perm_b,
             self.empty_hash_value,
@@ -367,8 +387,11 @@ class MinhashCalculator:
             self.union_find_parallel_num,
             thread_num,
         )
+        if original_uids is not None:
+            # Native hashing numbers the compact batch contiguously.
+            pairs = [(partition, key, original_uids[index]) for partition, key, index in pairs]
         idx = np.random.randint(len(self.hash_aggregators))
-        ray.get(self.hash_aggregators[idx].set_hash_pairs.remote(pairs))
+        ray.get(self.hash_aggregators[idx].set_hash_pairs.remote(pairs, duplicate_links))
 
     def __call__(self, table: pa.Table) -> pa.Table:
         num_rows = len(table)

@@ -537,24 +537,23 @@
         <span class="k">return</span> <span class="n">_RAY_NODES_INFO</span>
 
     <span class="nd">@ray</span><span class="o">.</span><span class="n">remote</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">collect_node_info</span><span class="p">():</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">collect_node_info</span><span class="p">(</span><span class="n">probe_gpus</span><span class="p">):</span>
         <span class="n">mem_info</span> <span class="o">=</span> <span class="n">psutil</span><span class="o">.</span><span class="n">virtual_memory</span><span class="p">()</span>
         <span class="n">free_mem</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">mem_info</span><span class="o">.</span><span class="n">available</span> <span class="o">/</span> <span class="p">(</span><span class="mi">1024</span><span class="o">**</span><span class="mi">2</span><span class="p">))</span>  <span class="c1"># MB</span>
         <span class="n">cpu_count</span> <span class="o">=</span> <span class="n">psutil</span><span class="o">.</span><span class="n">cpu_count</span><span class="p">()</span>
 
-        <span class="k">try</span><span class="p">:</span>
-            <span class="n">gpus_memory</span><span class="p">,</span> <span class="n">free_gpus_memory</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
-            <span class="n">nvidia_smi_output</span> <span class="o">=</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">check_output</span><span class="p">(</span>
-                <span class="p">[</span><span class="s2">"nvidia-smi"</span><span class="p">,</span> <span class="s2">"--query-gpu=memory.free,memory.total"</span><span class="p">,</span> <span class="s2">"--format=csv,noheader,nounits"</span><span class="p">]</span>
-            <span class="p">)</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>
-
-            <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">nvidia_smi_output</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">):</span>
-                <span class="n">free_mem_str</span><span class="p">,</span> <span class="n">total_mem_str</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">", "</span><span class="p">)</span>
-                <span class="n">free_gpus_memory</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">free_mem_str</span><span class="p">))</span>
-                <span class="n">gpus_memory</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">total_mem_str</span><span class="p">))</span>
-        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
-            <span class="c1"># no gpu</span>
-            <span class="n">gpus_memory</span><span class="p">,</span> <span class="n">free_gpus_memory</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="n">gpus_memory</span><span class="p">,</span> <span class="n">free_gpus_memory</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
+        <span class="k">if</span> <span class="n">probe_gpus</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">output</span> <span class="o">=</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">check_output</span><span class="p">(</span>
+                    <span class="p">[</span><span class="s2">"nvidia-smi"</span><span class="p">,</span> <span class="s2">"--query-gpu=memory.free,memory.total"</span><span class="p">,</span> <span class="s2">"--format=csv,noheader,nounits"</span><span class="p">],</span> <span class="n">text</span><span class="o">=</span><span class="kc">True</span>
+                <span class="p">)</span>
+                <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">output</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">splitlines</span><span class="p">():</span>
+                    <span class="n">free_mem_str</span><span class="p">,</span> <span class="n">total_mem_str</span> <span class="o">=</span> <span class="n">line</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">", "</span><span class="p">)</span>
+                    <span class="n">free_gpus_memory</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">free_mem_str</span><span class="p">))</span>
+                    <span class="n">gpus_memory</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">total_mem_str</span><span class="p">))</span>
+            <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">SubprocessError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
+                <span class="n">gpus_memory</span><span class="p">,</span> <span class="n">free_gpus_memory</span> <span class="o">=</span> <span class="p">[],</span> <span class="p">[]</span>
 
         <span class="k">return</span> <span class="p">{</span>
             <span class="s2">"free_memory"</span><span class="p">:</span> <span class="n">free_mem</span><span class="p">,</span>  <span class="c1"># MB</span>
@@ -569,25 +568,26 @@
     <span class="n">nodes</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">nodes</span><span class="p">()</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Ray nodes:</span><span class="se">\n</span><span class="si">{</span><span class="n">nodes</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-    <span class="n">alive_nodes</span> <span class="o">=</span> <span class="p">[</span><span class="n">node</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">nodes</span> <span class="k">if</span> <span class="n">node</span><span class="p">[</span><span class="s2">"Alive"</span><span class="p">]]</span>
-    <span class="c1"># skip head node</span>
-    <span class="n">worker_nodes</span> <span class="o">=</span> <span class="p">[</span><span class="n">node</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">alive_nodes</span> <span class="k">if</span> <span class="s2">"head"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">node</span><span class="p">[</span><span class="s2">"NodeManagerHostname"</span><span class="p">]]</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">ray.util.scheduling_strategies</span><span class="w"> </span><span class="kn">import</span> <span class="n">NodeAffinitySchedulingStrategy</span>
 
+    <span class="n">node_gpu_counts</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="n">futures</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">worker_nodes</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">nodes</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">node</span><span class="p">[</span><span class="s2">"Alive"</span><span class="p">]:</span>
+            <span class="k">continue</span>
+        <span class="n">resources</span> <span class="o">=</span> <span class="n">node</span><span class="p">[</span><span class="s2">"Resources"</span><span class="p">]</span>
+        <span class="n">gpu_count</span> <span class="o">=</span> <span class="n">resources</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"GPU"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">gpu_count</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">resources</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"CPU"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">continue</span>
         <span class="n">node_id</span> <span class="o">=</span> <span class="n">node</span><span class="p">[</span><span class="s2">"NodeID"</span><span class="p">]</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">ray.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">scheduling_strategies</span>
+        <span class="n">strategy</span> <span class="o">=</span> <span class="n">NodeAffinitySchedulingStrategy</span><span class="p">(</span><span class="n">node_id</span><span class="o">=</span><span class="n">node_id</span><span class="p">,</span> <span class="n">soft</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="n">node_gpu_counts</span><span class="p">[</span><span class="n">node_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">gpu_count</span>
+        <span class="n">futures</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">collect_node_info</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">num_cpus</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">strategy</span><span class="p">)</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">gpu_count</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">))</span>
 
-        <span class="n">strategy</span> <span class="o">=</span> <span class="n">scheduling_strategies</span><span class="o">.</span><span class="n">NodeAffinitySchedulingStrategy</span><span class="p">(</span><span class="n">node_id</span><span class="o">=</span><span class="n">node_id</span><span class="p">,</span> <span class="n">soft</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="n">future</span> <span class="o">=</span> <span class="n">collect_node_info</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">strategy</span><span class="p">)</span><span class="o">.</span><span class="n">remote</span><span class="p">()</span>
-        <span class="n">futures</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">future</span><span class="p">)</span>
-
-    <span class="n">results</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">futures</span><span class="p">)</span>
-
-    <span class="n">_RAY_NODES_INFO</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">info</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">alive_nodes</span><span class="p">,</span> <span class="n">results</span><span class="p">)):</span>
-        <span class="n">node_id</span> <span class="o">=</span> <span class="n">node</span><span class="p">[</span><span class="s2">"NodeID"</span><span class="p">]</span>
-        <span class="n">_RAY_NODES_INFO</span><span class="p">[</span><span class="n">node_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">info</span>
+    <span class="n">_RAY_NODES_INFO</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="n">node_id</span><span class="p">:</span> <span class="p">{</span><span class="o">**</span><span class="n">info</span><span class="p">,</span> <span class="s2">"ray_gpu_count"</span><span class="p">:</span> <span class="n">count</span><span class="p">}</span>
+        <span class="k">for</span> <span class="p">(</span><span class="n">node_id</span><span class="p">,</span> <span class="n">count</span><span class="p">),</span> <span class="n">info</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">node_gpu_counts</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">futures</span><span class="p">))</span>
+    <span class="p">}</span>
 
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Ray cluster info:</span><span class="se">\n</span><span class="si">{</span><span class="n">_RAY_NODES_INFO</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
@@ -629,13 +629,19 @@
 
 <div class="viewcode-block" id="ray_available_gpu_memories">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.ray_utils.html#data_juicer.utils.ray_utils.ray_available_gpu_memories">[文档]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">ray_available_gpu_memories</span><span class="p">():</span>
-<span class="w">    </span><span class="sd">"""Available gpu memory of each gpu card for each alive node in MB."""</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">ray_available_gpu_memories</span><span class="p">(</span><span class="o">*</span><span class="p">,</span> <span class="n">require_complete</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Return free GPU memory in MB, optionally requiring readings for every Ray GPU on each node."""</span>
     <span class="n">ray_nodes_info</span> <span class="o">=</span> <span class="n">get_ray_nodes_info</span><span class="p">()</span>
 
     <span class="n">available_gpu_mems</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="k">for</span> <span class="n">nodeid</span><span class="p">,</span> <span class="n">info</span> <span class="ow">in</span> <span class="n">ray_nodes_info</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">available_gpu_mems</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">info</span><span class="p">[</span><span class="s2">"free_gpus_memory"</span><span class="p">])</span>
+    <span class="k">for</span> <span class="n">node_id</span><span class="p">,</span> <span class="n">info</span> <span class="ow">in</span> <span class="n">ray_nodes_info</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">readings</span> <span class="o">=</span> <span class="n">info</span><span class="p">[</span><span class="s2">"free_gpus_memory"</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">require_complete</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">readings</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">info</span><span class="p">[</span><span class="s2">"ray_gpu_count"</span><span class="p">]:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Incomplete GPU memory telemetry on Ray node </span><span class="si">{</span><span class="n">node_id</span><span class="si">}</span><span class="s2">. "</span>
+                <span class="s2">"Check GPU memory probing or set num_gpus explicitly."</span>
+            <span class="p">)</span>
+        <span class="n">available_gpu_mems</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">readings</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">available_gpu_mems</span></div>
 

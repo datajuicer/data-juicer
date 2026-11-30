@@ -742,7 +742,7 @@
     <span class="n">total_cpu</span> <span class="o">=</span> <span class="n">ray_cpu_count</span><span class="p">()</span>
     <span class="n">total_gpu</span> <span class="o">=</span> <span class="n">ray_gpu_count</span><span class="p">()</span>
     <span class="n">available_mem</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">ray_available_memories</span><span class="p">())</span> <span class="o">*</span> <span class="n">_OPS_MEMORY_LIMIT_FRACTION</span> <span class="o">/</span> <span class="mi">1024</span>  <span class="c1"># Convert MB to GB</span>
-    <span class="n">available_gpu_mem</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">ray_available_gpu_memories</span><span class="p">())</span> <span class="o">*</span> <span class="n">_OPS_MEMORY_LIMIT_FRACTION</span> <span class="o">/</span> <span class="mi">1024</span>  <span class="c1"># Convert MB to GB</span>
+    <span class="n">min_gpu_mem</span> <span class="o">=</span> <span class="kc">None</span>
 
     <span class="c1"># Validate cluster resources to prevent divide-by-zero</span>
     <span class="k">if</span> <span class="n">total_cpu</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
@@ -764,7 +764,7 @@
         <span class="n">cpu_req</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">num_cpus</span>
         <span class="n">mem_req</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">memory</span>
         <span class="n">gpu_req</span> <span class="o">=</span> <span class="mi">0</span>
-        <span class="n">gpu_mem_req</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="n">gpu_max_proc</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">maxsize</span>
 
         <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">num_gpus</span><span class="p">:</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">op</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">():</span>
@@ -790,15 +790,8 @@
                     <span class="s2">"(ray_gpu_count() returned 0). "</span>
                     <span class="s2">"Please ensure GPU nodes are configured in the Ray cluster."</span>
                 <span class="p">)</span>
-            <span class="k">if</span> <span class="n">available_gpu_mem</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"Op[</span><span class="si">{</span><span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="si">}</span><span class="s2">] requires GPU but no GPU memory is available. "</span>
-                    <span class="s2">"Please verify GPU nodes are properly configured."</span>
-                <span class="p">)</span>
-
             <span class="n">gpu_req</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">num_gpus</span>
-            <span class="n">gpu_mem_req</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">memory</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">gpu_req</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">gpu_mem_req</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">gpu_req</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">mem_req</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">"Neither the required cuda memory nor gpu of Op[</span><span class="si">{</span><span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="si">}</span><span class="s2">] is specified. "</span>
                     <span class="sa">f</span><span class="s2">"We recommend specifying the `memory` field or `num_gpus` field in the "</span>
@@ -809,16 +802,30 @@
 
             <span class="c1"># if no cpu is specified, ray will apply for 1 cpu by default</span>
             <span class="n">cpu_required_frac</span> <span class="o">=</span> <span class="n">cpu_req</span> <span class="o">/</span> <span class="n">total_cpu</span> <span class="k">if</span> <span class="n">cpu_req</span> <span class="k">else</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">total_cpu</span>
-            <span class="n">gpu_required_frac</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span>
-                <span class="n">gpu_req</span> <span class="o">/</span> <span class="n">total_gpu</span> <span class="k">if</span> <span class="n">gpu_req</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
-                <span class="n">gpu_mem_req</span> <span class="o">/</span> <span class="n">available_gpu_mem</span> <span class="k">if</span> <span class="n">gpu_mem_req</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
-            <span class="p">)</span>
-
             <span class="k">if</span> <span class="ow">not</span> <span class="n">gpu_req</span><span class="p">:</span>
-                <span class="n">gpu_req</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">gpu_required_frac</span> <span class="o">*</span> <span class="n">total_gpu</span> <span class="o">*</span> <span class="mi">100</span><span class="p">)</span> <span class="o">/</span> <span class="mi">100</span>
-                <span class="k">if</span> <span class="n">gpu_req</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-                    <span class="c1"># ray requires integer number when GPU resource quantities &gt;1</span>
-                    <span class="n">gpu_req</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">gpu_req</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">min_gpu_mem</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">readings</span> <span class="o">=</span> <span class="n">ray_available_gpu_memories</span><span class="p">(</span><span class="n">require_complete</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                    <span class="n">min_reading</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">readings</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">readings</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">total_gpu</span> <span class="ow">or</span> <span class="n">min_reading</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+                            <span class="sa">f</span><span class="s2">"Cannot infer num_gpus for Op[</span><span class="si">{</span><span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="si">}</span><span class="s2">] without complete, positive GPU memory telemetry. "</span>
+                            <span class="s2">"Please verify GPU nodes are properly configured or set num_gpus explicitly."</span>
+                        <span class="p">)</span>
+                    <span class="n">min_gpu_mem</span> <span class="o">=</span> <span class="n">min_reading</span> <span class="o">*</span> <span class="n">_OPS_MEMORY_LIMIT_FRACTION</span> <span class="o">/</span> <span class="mi">1024</span>  <span class="c1"># MB to GB</span>
+                <span class="k">if</span> <span class="n">mem_req</span> <span class="o">&gt;</span> <span class="n">min_gpu_mem</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"Cannot infer num_gpus for Op[</span><span class="si">{</span><span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="si">}</span><span class="s2">]: it requires </span><span class="si">{</span><span class="n">mem_req</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2"> GB of GPU memory, "</span>
+                        <span class="sa">f</span><span class="s2">"but the smallest Ray GPU has </span><span class="si">{</span><span class="n">min_gpu_mem</span><span class="si">:</span><span class="s2">g</span><span class="si">}</span><span class="s2"> GB free. "</span>
+                        <span class="s2">"Use a cluster where each eligible GPU can fit the operator, "</span>
+                        <span class="s2">"or set num_gpus explicitly for a known compatible placement."</span>
+                    <span class="p">)</span>
+                <span class="c1"># Ray can place the operator on any GPU, so budget for the smallest card.</span>
+                <span class="n">gpu_req</span> <span class="o">=</span> <span class="n">math</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">mem_req</span> <span class="o">/</span> <span class="n">min_gpu_mem</span> <span class="o">*</span> <span class="mi">100</span><span class="p">)</span> <span class="o">/</span> <span class="mi">100</span>
+            <span class="n">gpu_required_frac</span> <span class="o">=</span> <span class="n">gpu_req</span> <span class="o">/</span> <span class="n">total_gpu</span>
+            <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">gpu_req</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
+                <span class="c1"># Ray packs fractional requests on individual GPUs. Free</span>
+                <span class="c1"># fractions on separate cards cannot satisfy one reservation.</span>
+                <span class="n">gpu_max_proc</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">total_gpu</span><span class="p">)</span> <span class="o">*</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="mi">1</span> <span class="o">/</span> <span class="n">gpu_req</span> <span class="o">+</span> <span class="mf">1e-10</span><span class="p">)</span>
 
         <span class="c1"># CPU operator calculations</span>
         <span class="k">else</span><span class="p">:</span>
@@ -844,7 +851,7 @@
             <span class="s2">"cpu_required"</span><span class="p">:</span> <span class="n">cpu_req</span><span class="p">,</span>
             <span class="s2">"gpu_required"</span><span class="p">:</span> <span class="n">gpu_req</span><span class="p">,</span>
             <span class="s2">"mem_required"</span><span class="p">:</span> <span class="n">mem_req</span><span class="p">,</span>
-            <span class="s2">"gpu_mem_required"</span><span class="p">:</span> <span class="n">gpu_mem_req</span><span class="p">,</span>
+            <span class="s2">"gpu_max_proc"</span><span class="p">:</span> <span class="n">gpu_max_proc</span><span class="p">,</span>
             <span class="s2">"cpu_required_frac"</span><span class="p">:</span> <span class="n">cpu_required_frac</span><span class="p">,</span>
             <span class="s2">"gpu_required_frac"</span><span class="p">:</span> <span class="n">gpu_required_frac</span><span class="p">,</span>
             <span class="s2">"num_proc"</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">num_proc</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">num_proc</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="k">else</span> <span class="n">op</span><span class="o">.</span><span class="n">num_proc</span><span class="p">,</span>
@@ -966,7 +973,7 @@
 
                 <span class="c1"># max_frac_cpu, max_frac_gpu = 1, 1</span>
                 <span class="n">max_frac_cpu</span><span class="p">,</span> <span class="n">max_frac_gpu</span> <span class="o">=</span> <span class="n">remaining_max_frac_cpu</span><span class="p">,</span> <span class="n">remaining_max_frac_gpu</span>
-                <span class="n">min_proc</span> <span class="o">=</span> <span class="n">best_combination</span><span class="p">[</span><span class="n">op_name</span><span class="p">]</span>
+                <span class="n">min_proc</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">best_combination</span><span class="p">[</span><span class="n">op_name</span><span class="p">],</span> <span class="n">cfg</span><span class="p">[</span><span class="s2">"gpu_max_proc"</span><span class="p">])</span>
 
                 <span class="k">if</span> <span class="n">cfg</span><span class="p">[</span><span class="s2">"cpu_required_frac"</span><span class="p">]</span> <span class="ow">and</span> <span class="n">cfg</span><span class="p">[</span><span class="s2">"gpu_required_frac"</span><span class="p">]:</span>
                     <span class="n">max_proc</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
@@ -978,6 +985,7 @@
                 <span class="k">else</span><span class="p">:</span>
                     <span class="n">max_proc</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">max_frac_cpu</span> <span class="o">/</span> <span class="n">cfg</span><span class="p">[</span><span class="s2">"cpu_required_frac"</span><span class="p">]))</span>
 
+                <span class="n">max_proc</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">max_proc</span><span class="p">,</span> <span class="n">cfg</span><span class="p">[</span><span class="s2">"gpu_max_proc"</span><span class="p">])</span>
                 <span class="n">cfg</span><span class="p">[</span><span class="s2">"num_proc"</span><span class="p">]</span> <span class="o">=</span> <span class="n">min_proc</span> <span class="k">if</span> <span class="n">min_proc</span> <span class="o">&gt;=</span> <span class="n">max_proc</span> <span class="k">else</span> <span class="p">(</span><span class="n">min_proc</span><span class="p">,</span> <span class="n">max_proc</span><span class="p">)</span>
 
     <span class="k">for</span> <span class="n">op_idx</span><span class="p">,</span> <span class="n">op</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">operators</span><span class="p">):</span>

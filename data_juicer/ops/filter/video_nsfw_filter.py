@@ -16,7 +16,6 @@ from data_juicer.utils.model_utils import get_model, prepare_model
 from data_juicer.utils.video_utils import create_video_reader
 
 from ..base_op import OPERATORS, Filter
-from ..op_fusion import INTER_SAMPLED_FRAMES, LOADED_VIDEOS
 
 torch = LazyLoader("torch")
 cv2 = LazyLoader("cv2", "opencv-contrib-python")
@@ -24,9 +23,9 @@ cv2 = LazyLoader("cv2", "opencv-contrib-python")
 OP_NAME = "video_nsfw_filter"
 
 
+# Not registered for OP fusion: the fused video cache holds PyAV containers,
+# while this filter reads videos through a VideoReader wrapper.
 @OPERATORS.register_module(OP_NAME)
-@LOADED_VIDEOS.register_module(OP_NAME)
-@INTER_SAMPLED_FRAMES.register_module(OP_NAME)
 class VideoNSFWFilter(Filter):
     """Filter to keep samples whose videos have nsfw scores in a specified range.
 

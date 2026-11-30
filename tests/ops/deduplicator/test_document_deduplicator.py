@@ -1,4 +1,6 @@
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from datasets import ClassLabel, Features, Value
@@ -8,6 +10,7 @@ from data_juicer.ops.deduplicator import document_deduplicator
 
 from data_juicer.ops.deduplicator.document_deduplicator import \
     DocumentDeduplicator
+from data_juicer.utils.cache_utils import DatasetCacheControl
 from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -75,6 +78,38 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
 
         self.assertEqual(actual["id"][:], [1, 3])
         self.assertEqual(actual["text"][:], ["one", "two"])
+
+    def test_projected_cache_reuses_each_normalization_mode(self):
+        with DatasetCacheControl(on=True), tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "input"
+            rows = {"text": [" Cat 12!", "cat 34?"], "label": [1, 2]}
+            Dataset.from_dict(rows).save_to_disk(source)
+            dataset = Dataset.load_from_disk(source)
+
+            def map_texts(normalize):
+                op = DocumentDeduplicator(lowercase=normalize, ignore_non_character=normalize)
+                with patch.object(op, "runtime_np", return_value=None):
+                    return op.run(dataset, reduce=False)
+
+            def cache_files(dataset):
+                return {
+                    path.name: path.stat().st_mtime_ns
+                    for entry in dataset.cache_files
+                    if (path := Path(entry["filename"])).name.startswith("cache-")
+                }
+
+            literal = map_texts(False)
+            normalized = map_texts(True)
+            initial = cache_files(normalized)
+            replay = map_texts(True)
+            self.assertTrue(initial)
+            self.assertEqual(initial, cache_files(replay))
+            self.assertTrue(cache_files(literal).keys().isdisjoint(initial))
+            literal_first, literal_second = literal[HashKeys.hash][:]
+            normalized_first, normalized_second = normalized[HashKeys.hash][:]
+            self.assertNotEqual(literal_first, literal_second)
+            self.assertEqual(normalized_first, normalized_second)
+            self.assertEqual(normalized.to_list(), replay.to_list())
 
 
     def _run_doc_dedup(self, dataset: Dataset, target_list, op, show_num=0):

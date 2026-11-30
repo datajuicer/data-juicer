@@ -461,11 +461,11 @@
   <section id="generate-qa-from-text-mapper">
 <h1>generate_qa_from_text_mapper<a class="headerlink" href="#generate-qa-from-text-mapper" title="链接到此标题。">¶</a></h1>
 <p>Generates question and answer pairs from text using a specified model.</p>
-<p>This operator uses a Hugging Face model to generate QA pairs from the input text. It supports both Hugging Face and vLLM models for inference. The recommended models, such as 'alibaba-pai/pai-llama3-8b-doc2qa', are trained on Chinese data and are suitable for Chinese text. The operator can limit the number of generated QA pairs per text and allows custom output patterns for parsing the model's response. By default, it uses a regular expression to extract questions and answers from the model's output. If no QA pairs are extracted, a warning is logged.</p>
+<p>This operator supports local Hugging Face and vLLM models and API models. Each generated QA pair becomes a row with the original input fields and the generated <code class="docutils literal notranslate"><span class="pre">query</span></code> and <code class="docutils literal notranslate"><span class="pre">response</span></code>. The default parser understands the <code class="docutils literal notranslate"><span class="pre">Human:</span></code> and <code class="docutils literal notranslate"><span class="pre">Assistant:</span></code> format used by PAI Doc2QA models.</p>
 <p>使用指定模型从文本生成问题和答案对。</p>
-<p>此算子使用Hugging Face模型从输入文本生成QA对。它支持使用Hugging Face和vLLM模型进行推理。推荐的模型，如'alibaba-pai/pai-llama3-8b-doc2qa'，是在中文数据上训练的，适合处理中文文本。算子可以限制每段文本生成的QA对数量，并允许自定义输出模式来解析模型的响应。默认情况下，它使用正则表达式从模型的输出中提取问题和答案。如果没有提取到QA对，将记录一条警告。</p>
+<p>该算子支持本地 Hugging Face、vLLM 模型和 API 模型。每对生成的问答对应一条记录，包含原始输入字段和生成的 <code class="docutils literal notranslate"><span class="pre">query</span></code>、<code class="docutils literal notranslate"><span class="pre">response</span></code>。默认解析器识别 PAI Doc2QA 模型使用的 <code class="docutils literal notranslate"><span class="pre">Human:</span></code> 和 <code class="docutils literal notranslate"><span class="pre">Assistant:</span></code> 格式。</p>
 <p>Type 算子类型: <strong>mapper</strong></p>
-<p>Tags 标签: gpu, vllm, hf, text</p>
+<p>Tags 标签: gpu, api, vllm, hf, text</p>
 <section id="parameter-configuration">
 <h2>🔧 Parameter Configuration 参数配置<a class="headerlink" href="#parameter-configuration" title="链接到此标题。">¶</a></h2>
 <table class="docutils align-default">
@@ -497,6 +497,26 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
 <td><p>Whether to use vllm for inference acceleration.</p></td>
 </tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">api_model</span></code></p></td>
+<td><p>typing.Optional[str]</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>API model name. Selects API inference when set.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">api_endpoint</span></code></p></td>
+<td><p>typing.Optional[str]</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>API URL or path. Defaults to <code class="docutils literal notranslate"><span class="pre">/chat/completions</span></code>.</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">response_path</span></code></p></td>
+<td><p>typing.Optional[str]</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>Dot-separated path to text in the API response.</p></td>
+</tr>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">system_prompt</span></code></p></td>
+<td><p>typing.Optional[str]</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>Instructions for the model. API mode supplies a QA format prompt by default. Pass an empty string to omit it.</p></td>
+</tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">model_params</span></code></p></td>
 <td><p>typing.Optional[typing.Dict]</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
@@ -514,6 +534,32 @@
 </tr>
 </tbody>
 </table>
+</section>
+<section id="examples">
+<h2>Examples 配置示例<a class="headerlink" href="#examples" title="链接到此标题。">¶</a></h2>
+<p>For a local instruction model, set a system prompt that matches the parser's expected format. You can also set <code class="docutils literal notranslate"><span class="pre">enable_vllm:</span> <span class="pre">true</span></code> to run the local model with vLLM.</p>
+<p>使用本地指令模型时，设置与解析格式一致的系统提示词。也可以通过 <code class="docutils literal notranslate"><span class="pre">enable_vllm:</span> <span class="pre">true</span></code> 使用 vLLM 推理。</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">process</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">generate_qa_from_text_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">hf_model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">Qwen/Qwen2.5-7B-Instruct</span>
+<span class="w">      </span><span class="nt">system_prompt</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">&gt;-</span>
+<span class="w">        </span><span class="no">Generate question-answer pairs grounded in the source text.</span>
+<span class="w">        </span><span class="no">Write each question after Human: and its answer after Assistant:.</span>
+<span class="w">      </span><span class="nt">max_num</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
+</pre></div>
+</div>
+<p>For an OpenAI-compatible chat API, set <code class="docutils literal notranslate"><span class="pre">api_model</span></code> to a model served by your endpoint. Configure the base URL with <code class="docutils literal notranslate"><span class="pre">OPENAI_BASE_URL</span></code> or <code class="docutils literal notranslate"><span class="pre">model_params.base_url</span></code>, and supply credentials through the provider environment. API mode adds QA format instructions by default.</p>
+<p>使用兼容 OpenAI 的聊天接口时，将 <code class="docutils literal notranslate"><span class="pre">api_model</span></code> 设为接口提供的模型名。可通过 <code class="docutils literal notranslate"><span class="pre">OPENAI_BASE_URL</span></code> 或 <code class="docutils literal notranslate"><span class="pre">model_params.base_url</span></code> 配置基础地址，并通过服务商环境变量提供凭据。API 模式默认会附加问答格式说明。</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">process</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">generate_qa_from_text_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">api_model</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">my-chat-model</span>
+<span class="w">      </span><span class="nt">model_params</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">base_url</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">http://localhost:8000/v1</span>
+<span class="w">      </span><span class="nt">sampling_params</span><span class="p">:</span>
+<span class="w">        </span><span class="nt">max_tokens</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">512</span>
+<span class="w">      </span><span class="nt">max_num</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">2</span>
+</pre></div>
+</div>
 </section>
 <section id="related-links">
 <h2>🔗 related links 相关链接<a class="headerlink" href="#related-links" title="链接到此标题。">¶</a></h2>
@@ -533,6 +579,7 @@
             <ul>
 <li><a class="reference internal" href="#">generate_qa_from_text_mapper</a><ul>
 <li><a class="reference internal" href="#parameter-configuration">🔧 Parameter Configuration 参数配置</a></li>
+<li><a class="reference internal" href="#examples">Examples 配置示例</a></li>
 <li><a class="reference internal" href="#related-links">🔗 related links 相关链接</a></li>
 </ul>
 </li>

@@ -58,31 +58,26 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
                 self.assertEqual(list(retained['text']), retained_texts)
                 self.assertEqual([rows[0]['text'] for rows in groups.values()], representative_texts)
 
-    def test_nonadjacent_matching_signature_reuses_edges_after_first_band_collision(self):
-        signatures = [[b'a', b'x'], [b'a', b'b'], [b'c', b'b'], [b'a', b'b'], [b'a', b'y'], [b'd', b'y'], [b'e', b'e']]
-        uids = [(1 << 62) - i * 17 for i in range(len(signatures))]
-        op = DocumentMinhashDeduplicator(num_permutations=2, num_bands=2, num_rows_per_band=1)
-        unions = []
+    def test_redundant_band_joins_keep_new_band_entries_and_other_targets(self):
+        signatures = [
+            [b'a', b'b', b'c', b'd'],
+            [b'e', b'f', b'g', b'h'],
+            [b'a', b'i', b'c', b'h'],
+            [b'j', b'i', b'k', b'l'],
+        ]
+        uids = [40, 30, 20, 10]
+        op = DocumentMinhashDeduplicator(num_permutations=4, num_bands=4, num_rows_per_band=1)
+        edges = []
         original_union = UnionFind.union
 
         def record(forest, left, right):
-            unions.append((left, right))
+            edges.append((left, right))
             return original_union(forest, left, right)
 
-        for budget in (0, 4096):
-            with self.subTest(budget=budget):
-                unions.clear()
-                with (
-                    patch(f'{op.__module__}._MINHASH_COLLISION_SIGNATURE_BYTES', budget),
-                    patch.object(UnionFind, 'union', record),
-                ):
-                    forest = op._cluster_minhashes(signatures, uids)
-                self.assertEqual([forest.find(uid) for uid in uids[:-1]], [uids[-2]] * 6)
-                self.assertEqual(forest.find(uids[-1]), uids[-1])
-                expected = [(uids[3], uids[0])]
-                if budget == 0:
-                    expected.append((uids[3], uids[1]))
-                self.assertEqual([edge for edge in unions if edge[0] == uids[3]], expected)
+        with patch.object(UnionFind, 'union', record):
+            forest = op._cluster_minhashes(signatures, uids)
+        self.assertEqual(edges, [(20, 40), (20, 30), (10, 20)])
+        self.assertEqual([forest.find(uid) for uid in uids], [10] * 4)
 
 
     def test_english_deduplication(self):

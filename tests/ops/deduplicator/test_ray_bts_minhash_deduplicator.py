@@ -404,7 +404,8 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
         rows = [row.copy() for row in expected for _ in range(2)]
         source = ray.data.from_items(rows, override_num_blocks=1)
         try:
-            with TemporaryDirectory() as work_dir:
+            # Ray's test workers share the checkout across containers.
+            with TemporaryDirectory(dir=os.path.dirname(os.path.abspath(__file__))) as work_dir:
                 op = FailAfterSendingBands(
                     work_dir=work_dir,
                     tokenization="character",

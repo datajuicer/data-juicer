@@ -107,6 +107,19 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
                 self.assertEqual(list(actual["id"]), list(expected["id"]))
                 self.assertEqual(traces, scalar_traces)
 
+    def test_arrow_band_scan_links_dense_uid_groups_across_batches(self):
+        rows = [[b"a", i.to_bytes(4, "little")] for i in range(10002)]
+        rows.append([b"b", rows[0][1]])
+        rows.append([b"singleton", b"singleton"])
+        signatures = pa.chunked_array([rows[:10000], rows[10000:]], type=pa.list_(pa.binary()))
+        uids = pa.array(range((1 << 63) + len(rows), 1 << 63, -1), type=pa.uint64()).to_numpy()
+        op = DocumentMinhashDeduplicatorWithUid(num_permutations=2, num_bands=2, num_rows_per_band=1)
+        forest = op._cluster_minhashes(signatures, uids)
+
+        expected_members = uids[:-1].tolist()
+        self.assertEqual(set(forest.parent), set(expected_members))
+        self.assertEqual({forest.find(uid) for uid in expected_members}, {expected_members[-1]})
+
     def test_arrow_band_scan_falls_back_for_ragged_signatures(self):
         signatures = [[b"a"], [], [b"a", b"b"], [b"x", b"y"]] + [[]] * 9996
         dataset = Dataset.from_dict({HashKeys.minhash: signatures, "id": list(range(len(signatures)))})

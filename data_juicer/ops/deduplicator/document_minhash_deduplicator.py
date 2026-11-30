@@ -377,15 +377,21 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 continue
             first = np.full(distinct, len(minhashes), dtype=np.int32)
             np.minimum.at(first, codes, positions)
-            targets = first[codes]
-            duplicates = np.flatnonzero((targets != positions) & (targets != last_joined))
-            matches = targets[duplicates]
-            last_joined[duplicates] = matches
-            if uids is not None:
-                duplicates, matches = uids[duplicates], uids[matches]
-            for row_id, first_id in zip(duplicates.tolist(), matches.tolist(), strict=True):
-                if row_id != first_id:
-                    union_find.union(row_id, first_id)
+            # Bound the temporary index arrays and Python objects even when
+            # most rows in a band share a collision target.
+            for start in range(0, len(codes), _MINHASH_COLLISION_BATCH_ROWS):
+                batch = slice(start, start + _MINHASH_COLLISION_BATCH_ROWS)
+                rows = positions[batch]
+                targets = first[codes[batch]]
+                duplicates = (targets != rows) & (targets != last_joined[batch])
+                rows = rows[duplicates]
+                matches = targets[duplicates]
+                last_joined[rows] = matches
+                if uids is not None:
+                    rows, matches = uids[rows], uids[matches]
+                for row_id, first_id in zip(rows.tolist(), matches.tolist(), strict=True):
+                    if row_id != first_id:
+                        union_find.union(row_id, first_id)
         return union_find
 
     def _cluster_minhashes(self, minhashes, uids=None):

@@ -19,6 +19,7 @@ from .document_minhash_deduplicator import MAX_HASH, check_band_params, optimal_
 ray = LazyLoader("ray")
 
 BATCH_SIZE = 2048
+TEXT_DECODE_BATCH_SIZE = 64
 MAX_DATA_NUM = 2**63
 
 
@@ -371,18 +372,21 @@ class MinhashCalculator:
         original_uids = []
         duplicate_links = []
         tokens = []
-        for offset, scalar in enumerate(text_list):
-            text = scalar.as_py()
-            uid = uid_begin + offset
-            candidates = offsets_by_hash.setdefault(hash(text), [])
-            for anchor_offset in candidates:
-                if text == text_list[anchor_offset].as_py():
-                    duplicate_links.append((uid, uid_begin + anchor_offset))
-                    break
-            else:
-                candidates.append(offset)
-                original_uids.append(uid)
-                tokens.append(n_grams(self.tokenization_func(text), self.window_size))
+        for begin in range(0, len(text_list), TEXT_DECODE_BATCH_SIZE):
+            decoded = text_list.slice(begin, TEXT_DECODE_BATCH_SIZE).to_pylist()
+            for offset, text in enumerate(decoded, begin):
+                uid = uid_begin + offset
+                candidates = offsets_by_hash.setdefault(hash(text), [])
+                for anchor in candidates:
+                    anchor_text = decoded[anchor - begin] if anchor >= begin else text_list[anchor].as_py()
+                    if text == anchor_text:
+                        duplicate_links.append((uid, uid_begin + anchor))
+                        break
+                else:
+                    candidates.append(offset)
+                    original_uids.append(uid)
+                    tokens.append(n_grams(self.tokenization_func(text), self.window_size))
+            del decoded
 
         pairs = calc_minhash_batch_c(
             tokens,

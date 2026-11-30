@@ -21,6 +21,7 @@ class RayBTSMinhashCppExactTextBatchTest(unittest.TestCase):
         with (
             patch.object(module, "ray", runtime),
             patch.object(module, "hash", return_value=0, create=True),
+            patch.object(module, "TEXT_DECODE_BATCH_SIZE", 2),
         ):
             calculator = module.MinhashCalculator(1, 16, 4, 4, 2, "text", "character", 3)
             calculator.calc_minhash(pa.chunked_array([texts[:2], texts[2:]]), uid_begin)

@@ -1650,7 +1650,8 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">calc_minhash</span><span class="p">(</span><span class="n">table</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">],</span> <span class="n">uid_list</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">table</span>
 
-        <span class="n">dataset</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span><span class="n">minhash_with_uid</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_map_batches_kwargs</span><span class="p">())</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
+        <span class="c1"># Filter the same rows whose hashes populated the union-find actors.</span>
+        <span class="n">hashed_rows</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span><span class="n">minhash_with_uid</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_map_batches_kwargs</span><span class="p">())</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
         <span class="n">end_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"MinHash time = </span><span class="si">{</span><span class="n">end_time</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">start_time</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
@@ -1658,7 +1659,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">merge</span><span class="p">()</span>
         <span class="n">end_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"merge time = </span><span class="si">{</span><span class="n">end_time</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">start_time</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">filter_with_union_find</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_map_batches_kwargs</span><span class="p">())</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">hashed_rows</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">filter_with_union_find</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_map_batches_kwargs</span><span class="p">())</span>
         <span class="k">return</span> <span class="n">result</span></div>
 </div>
 

@@ -2,6 +2,7 @@ import os
 import random
 import shutil
 import unittest
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import numpy as np
@@ -368,6 +369,58 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
 
                 self.assertEqual({union_find.find(uid_base + uid) for uid in range(3000)}, {uid_base})
 
+    @TEST_TAG("ray")
+    def test_hash_task_retry_reuses_uids_from_the_checkpoint(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        @ray.remote(num_cpus=0)
+        class Attempts:
+            def __init__(self):
+                self.records = []
+
+            def record(self, task_id, uids):
+                self.records.append((task_id, list(uids)))
+                return len(self.records) == 1
+
+            def history(self):
+                return self.records
+
+        attempts = Attempts.remote()
+
+        class FailAfterSendingBands(RayBTSMinhashDeduplicator):
+            def _get_map_batches_kwargs(self):
+                return super()._get_map_batches_kwargs() | {"max_retries": 1, "retry_exceptions": True}
+
+            def calc_minhash(self, text_list, uid_list):
+                super().calc_minhash(text_list, uid_list)
+                task_id = ray.get_runtime_context().get_task_id()
+                if ray.get(attempts.record.remote(task_id, uid_list)):
+                    raise RuntimeError("first task attempt stopped after sending bands")
+
+        expected = [{"text": "abcdefghij"}, {"text": "klmnopqrst"}]
+        rows = [row.copy() for row in expected for _ in range(2)]
+        source = ray.data.from_items(rows, override_num_blocks=1)
+        try:
+            with TemporaryDirectory() as work_dir:
+                op = FailAfterSendingBands(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                )
+                self.assertCountEqual(op.run(source).take_all(), expected)
+            history = ray.get(attempts.history.remote())
+            failed_task, committed_uids = history[0]
+            repeated_uids = [uids for task_id, uids in history if task_id == failed_task]
+            self.assertEqual(repeated_uids[:2], [committed_uids, committed_uids])
+        finally:
+            ray.kill(attempts)
 
 class RayBTSMinhashDeduplicatorTest(DataJuicerTestCaseBase):
 

@@ -980,25 +980,23 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         remote_classes = get_remote_classes()
         id_generator = remote_classes["IdGenerator"].remote()
 
-        def band_with_uid(table: pa.Table) -> pa.Table:
-            num_rows = len(table)
-            min_id, max_id = ray.get(id_generator.get_next_id.remote(num_rows))
-            uid_list = range(min_id, max_id)
-            self.band_minhash(table["_minhash"], uid_list)
-            new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
-            new_table = new_table.drop_columns(["_minhash"])
-            return new_table
+        def assign_uid(table: pa.Table) -> pa.Table:
+            min_id, max_id = ray.get(id_generator.get_next_id.remote(len(table)))
+            return table.append_column(HashKeys.uid, pa.array(range(min_id, max_id), type=pa.int64()))
 
-        def minhash_with_uid(table: pa.Table) -> pa.Table:
-            num_rows = len(table)
-            min_id, max_id = ray.get(id_generator.get_next_id.remote(num_rows))
-            uid_list = range(min_id, max_id)
-            self.calc_minhash(table[self.text_key], uid_list)
-            new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
-            return new_table
+        def add_gpu_bands(table: pa.Table) -> pa.Table:
+            self.band_minhash(table["_minhash"], table[HashKeys.uid].to_pylist())
+            return table.select([HashKeys.uid])
 
+        def add_cpu_bands(table: pa.Table) -> pa.Table:
+            self.calc_minhash(table[self.text_key], table[HashKeys.uid].to_pylist())
+            return table.select([HashKeys.uid])
+
+        # Commit the UIDs before sending any bands. A failed hashing task can
+        # then replay the same IDs even if its first attempt sent some bands.
         tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
-        if self.use_cuda():
+        use_cuda = self.use_cuda()
+        if use_cuda:
             logger.info("Using GPU for MinHash computation")
             # Get available GPU count and set concurrency
             gpu_count = ray_gpu_count()
@@ -1031,28 +1029,32 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 batch_size = self.minhash_batch_size
                 logger.info(f"Using default batch size of {batch_size}")
 
-            dataset = dataset.map_batches(
+        map_args = self._get_map_batches_kwargs()
+        dataset.map_batches(assign_uid, **map_args).write_parquet(tmp_dir)
+        new_dataset = ray.data.read_parquet(tmp_dir)
+        hash_input = new_dataset.select_columns([self.text_key, HashKeys.uid])
+        if use_cuda:
+            hash_input = hash_input.map_batches(
                 GPUMinHashActor,
                 batch_format="pyarrow",
                 zero_copy_batch=True,
                 num_gpus=1,
                 compute=ray.data.ActorPoolStrategy(size=concurrency),
                 batch_size=batch_size,
+                fn_kwargs={"text_key": self.text_key},
             )
-            dataset.map_batches(band_with_uid, **self._get_map_batches_kwargs()).write_parquet(tmp_dir)
-            del dataset
+            hash_input.map_batches(add_gpu_bands, **map_args).materialize()
         else:
             logger.info("Using CPU for MinHash computation")
-            dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).write_parquet(tmp_dir)
+            hash_input.map_batches(add_cpu_bands, **map_args).materialize()
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
-        new_dataset = ray.data.read_parquet(tmp_dir)
         start_time = time.time()
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
         start_time = time.time()
-        result = new_dataset.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
+        result = new_dataset.map_batches(self.filter_with_union_find, **map_args)
         end_time = time.time()
         logger.info(f"filter time = {end_time - start_time}")
         return result

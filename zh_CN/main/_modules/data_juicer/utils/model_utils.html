@@ -3093,7 +3093,9 @@
             <span class="k">pass</span>
     <span class="k">if</span> <span class="n">clear_model_zoo</span><span class="p">:</span>
         <span class="n">MODEL_ZOO</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
-    <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">empty_cache</span><span class="p">()</span></div>
+    <span class="c1"># A CUDA cache can only exist after PyTorch has been loaded in this process.</span>
+    <span class="k">if</span> <span class="n">sys</span><span class="o">.</span><span class="n">modules</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"torch"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">empty_cache</span><span class="p">()</span></div>
 
 </pre></div>
 

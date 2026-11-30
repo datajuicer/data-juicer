@@ -5,11 +5,13 @@
 import hashlib
 import string
 from collections import defaultdict
+from contextlib import nullcontext
 from typing import Dict, Set
 
 import pyarrow as pa
 import regex as re
 from datasets import concatenate_datasets
+from datasets.utils.filelock import FileLock
 
 from data_juicer.utils import cache_utils
 from data_juicer.utils.constant import HashKeys
@@ -111,21 +113,28 @@ class DocumentDeduplicator(Deduplicator):
             return super()._map_hashes(dataset)
 
         projected = dataset.select_columns([self.text_key])
+        map_options = {
+            "input_columns": [self.text_key],
+            "remove_columns": [self.text_key],
+            "batched": True,
+            "batch_size": self.batch_size,
+            "num_proc": self.runtime_np(),
+            "fn_kwargs": {
+                "lowercase": self.lowercase,
+                "remove_pattern": self.remove_non_character_regex,
+                "skip_op_error": self.skip_op_error,
+            },
+            "desc": self._name + "_compute_hash",
+        }
+        cache_lock = nullcontext()
+        if projected.cache_files and cache_utils.is_caching_enabled():
+            _, map_options = projected.update_args((_hash_text_batch,), map_options)
+            cache_path = projected._get_cache_file_path(map_options["new_fingerprint"])
+            # Check for existing shards and publish new ones under the same lock.
+            cache_lock = FileLock(f"{cache_path}.lock")
         try:
-            hashes = projected.map(
-                _hash_text_batch,
-                input_columns=[self.text_key],
-                remove_columns=[self.text_key],
-                batched=True,
-                batch_size=self.batch_size,
-                num_proc=self.runtime_np(),
-                fn_kwargs={
-                    "lowercase": self.lowercase,
-                    "remove_pattern": self.remove_non_character_regex,
-                    "skip_op_error": self.skip_op_error,
-                },
-                desc=self._name + "_compute_hash",
-            )
+            with cache_lock:
+                hashes = projected.map(_hash_text_batch, **map_options)
         except _RetryDocumentHashByRow:
             return super()._map_hashes(dataset)
         info = dataset.info.copy()

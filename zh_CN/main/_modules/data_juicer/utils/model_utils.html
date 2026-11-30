@@ -1670,13 +1670,18 @@
         <span class="c1"># Load the model</span>
         <span class="n">nltk_model</span> <span class="o">=</span> <span class="n">nltk</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">resource_path</span><span class="p">,</span> <span class="o">**</span><span class="n">model_params</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-        <span class="c1"># Fallback to downloading and retrying</span>
+        <span class="c1"># Fallback to downloading and retrying. Since NLTK 3.8.2 the punkt tokenizer loads its</span>
+        <span class="c1"># parameters from the "punkt_tab" package, not the legacy "punkt" pickle, and downloading</span>
+        <span class="c1"># "punkt" does not always bring "punkt_tab" along, so fetch both.</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Error loading model: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">. Attempting to download..."</span><span class="p">)</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">nltk</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="s2">"punkt"</span><span class="p">,</span> <span class="n">quiet</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">package</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"punkt_tab"</span><span class="p">,</span> <span class="s2">"punkt"</span><span class="p">):</span>
+                <span class="n">nltk</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="n">package</span><span class="p">,</span> <span class="n">quiet</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
             <span class="n">nltk_model</span> <span class="o">=</span> <span class="n">nltk</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">resource_path</span><span class="p">,</span> <span class="o">**</span><span class="n">model_params</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">download_error</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to load model after download "</span> <span class="sa">f</span><span class="s2">"attempt: </span><span class="si">{</span><span class="n">download_error</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Failed to load the nltk punkt model after downloading 'punkt_tab' and 'punkt': </span><span class="si">{</span><span class="n">download_error</span><span class="si">}</span><span class="s2">"</span>
+            <span class="p">)</span>
             <span class="k">raise</span>
 
     <span class="k">return</span> <span class="n">nltk_model</span></div>

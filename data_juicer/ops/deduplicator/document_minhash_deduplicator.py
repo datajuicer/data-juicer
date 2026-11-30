@@ -113,29 +113,25 @@ def optimal_param(
     return opt
 
 
-def _read_trace_rows(dataset, row_indices_by_group):
-    if not row_indices_by_group:
-        return {}
-
+def _iter_trace_rows(dataset, row_indices_by_group):
     from datasets import Dataset
 
     from data_juicer.core.data.dj_dataset import NestedDataset, nested_obj_factory
 
     # Custom formats or dataset subclasses can define different behavior
     # for a single row and a batch. Keep their existing row reads.
-    if type(dataset) not in (Dataset, NestedDataset) or dataset.format["type"] is not None:
-        return {group: [dataset[index] for index in indices] for group, indices in row_indices_by_group.items()}
-
     requested = ((group, index) for group, indices in row_indices_by_group.items() for index in indices)
-    traced = {group: [] for group in row_indices_by_group}
+    if type(dataset) not in (Dataset, NestedDataset) or dataset.format["type"] is not None:
+        for group, index in requested:
+            yield group, dataset[index]
+        return
+
     while batch := list(islice(requested, 256)):
         groups, indices = zip(*batch)
         rows = dataset.__getitems__(list(indices))
         if type(dataset) is NestedDataset:
             rows = nested_obj_factory(rows)
-        for group, row in zip(groups, rows, strict=True):
-            traced[group].append(row)
-    return traced
+        yield from zip(groups, rows, strict=True)
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -361,6 +357,37 @@ class DocumentMinhashDeduplicator(Deduplicator):
             open.
         :return: deduplicated dataset and the sampled duplicate pairs.
         """
+        retained, trace_source, trace_indices = self._process_trace_indices(dataset, show_num)
+        duplicate_groups = {group: [] for group in trace_indices}
+        if duplicate_groups:
+            for group, row in _iter_trace_rows(trace_source, trace_indices):
+                duplicate_groups[group].append(row)
+        return retained, duplicate_groups
+
+    def _reduce(self, dataset, tracer):
+        if tracer is None:
+            return super()._reduce(dataset, tracer)
+
+        from datasets import Dataset
+
+        from data_juicer.core.data.dj_dataset import NestedDataset
+        from data_juicer.core.tracer.tracer import Tracer
+
+        if (
+            type(self) not in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid)
+            or type(tracer) is not Tracer
+            or type(dataset) not in (Dataset, NestedDataset)
+            or dataset.format["type"] is not None
+        ):
+            return super()._reduce(dataset, tracer)
+
+        show_num = tracer.show_num if tracer.should_trace_op(self._name) else 0
+        retained, trace_source, trace_indices = self._process_trace_indices(dataset, show_num, first_pair_only=True)
+        rows = (row for _, row in _iter_trace_rows(trace_source, trace_indices))
+        tracer.trace_duplicate_pairs(self._name, zip(rows, rows, strict=True), len(trace_indices))
+        return retained
+
+    def _process_trace_indices(self, dataset, show_num, first_pair_only=False):
         self._reset_hash_tables()
 
         # no need to deduplicate because too few samples
@@ -369,7 +396,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
             # minhash column must not be exported.
             if HashKeys.minhash in dataset.column_names:
                 dataset = dataset.remove_columns([HashKeys.minhash])
-            return dataset, {}
+            return dataset, dataset, {}
 
         minhashes = dataset[HashKeys.minhash]
         # remove bytes minhash column otherwise unexpected error would occur
@@ -401,17 +428,17 @@ class DocumentMinhashDeduplicator(Deduplicator):
             for i in range(len(dataset)):
                 cluster_idx = union_find.find(i)
                 if cluster_idx != i:
-                    trace_indices.setdefault(cluster_idx, [cluster_idx]).append(i)
+                    indices = trace_indices.setdefault(cluster_idx, [cluster_idx])
+                    if not first_pair_only or len(indices) == 1:
+                        indices.append(i)
                 if len(trace_indices) >= show_num:
                     break
-        dup_pairs = _read_trace_rows(dataset, trace_indices)
-
         # Keep roots only. `select` avoids a Python UDF call for every row.
         keep_indices = [index for index in range(len(dataset)) if union_find.find(index) == index]
-        dataset = dataset.select(keep_indices)
-        logger.info(f"Keep {len(dataset)} samples after MinHash dedup.")
+        retained = dataset.select(keep_indices)
+        logger.info(f"Keep {len(retained)} samples after MinHash dedup.")
 
-        return dataset, dup_pairs
+        return retained, dataset, trace_indices
 
 
 @OPERATORS.register_module(f"{OP_NAME}_with_uid")
@@ -429,15 +456,7 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
     this deduplicator to the combined dataset, duplicates will be resolved in favor of the entries from A.
     """
 
-    def process(self, dataset, show_num=0):
-        """
-        For doc-level, dataset --> dataset.
-
-        :param dataset: input dataset
-        :param show_num: number of traced samples used when tracer is
-            open.
-        :return: deduplicated dataset and the sampled duplicate pairs.
-        """
+    def _process_trace_indices(self, dataset, show_num, first_pair_only=False):
         self._reset_hash_tables()
 
         # no need to deduplicate because too few samples
@@ -446,7 +465,7 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             # minhash column must not be exported.
             if HashKeys.minhash in dataset.column_names:
                 dataset = dataset.remove_columns([HashKeys.minhash])
-            return dataset, {}
+            return dataset, dataset, {}
 
         minhashes = dataset[HashKeys.minhash]
         # remove bytes minhash column otherwise unexpected error would occur
@@ -496,8 +515,7 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             keep_indices = [
                 idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)) if union_find.find(uid) == uid
             ]
-        dup_pairs = _read_trace_rows(dataset, trace_indices)
-        dataset = dataset.select(keep_indices)
-        logger.info(f"Keep {len(dataset)} samples after MinHash dedup.")
+        retained = dataset.select(keep_indices)
+        logger.info(f"Keep {len(retained)} samples after MinHash dedup.")
 
-        return dataset, dup_pairs
+        return retained, dataset, trace_indices

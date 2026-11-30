@@ -274,6 +274,25 @@ class TracerTest(DataJuicerTestCaseBase):
         trace_file_path = os.path.join(self.work_dir, 'trace', 'duplicate-document_deduplicator.jsonl')
         self.assertFalse(os.path.exists(trace_file_path))
 
+    def test_streamed_duplicate_trace_preserves_existing_file_on_failure(self):
+        tracer = Tracer(self.work_dir, show_num=256)
+        name = 'document_minhash_deduplicator'
+        tracer.trace_deduplicator(name, {0: [{'text': 'a'}, {'text': 'b'}]})
+        trace_file = os.path.join(tracer.work_dir, f'duplicate-{name}.jsonl')
+        with open(trace_file, 'rb') as stream:
+            original = stream.read()
+
+        def broken_pairs():
+            for i in range(128):
+                yield {'text': str(i)}, {'text': str(i)}
+            raise RuntimeError('trace read failed')
+
+        with self.assertRaisesRegex(RuntimeError, 'trace read failed'):
+            tracer.trace_duplicate_pairs(name, broken_pairs(), pair_count=256)
+        with open(trace_file, 'rb') as stream:
+            self.assertEqual(stream.read(), original)
+        self.assertEqual(os.listdir(tracer.work_dir), [os.path.basename(trace_file)])
+
     def test_op_list_to_trace(self):
         prev_ds = Dataset.from_list([
             {'text': 'text 1'},

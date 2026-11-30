@@ -1,11 +1,16 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from datasets import Dataset
 
 from data_juicer.core.data.dj_dataset import NestedDataset
+from data_juicer.core.tracer.tracer import Tracer
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
+    _iter_trace_rows,
 )
 from data_juicer.utils.constant import HashKeys
 
@@ -61,6 +66,36 @@ class DocumentMinhashTraceTest(unittest.TestCase):
         op = DocumentMinhashDeduplicator(num_permutations=4, num_bands=1, num_rows_per_band=4)
         _, trace = op.process(dataset, show_num=2)
         self.assertEqual([row["id"] for row in trace[0]], list(range(270)))
+
+    def test_run_streams_the_same_trace_jsonl_and_reads_two_rows_per_group(self):
+        group_count = 260
+        samples = [
+            {
+                "id": idx,
+                "text": f"文本 {idx}",
+                "meta": {"values": [idx, idx + 0.25]},
+                HashKeys.minhash: [str(idx % group_count).encode()],
+                HashKeys.uid: (1 << 62) - idx,
+            }
+            for idx in range(group_count * 3)
+        ]
+        dataset = NestedDataset.from_list(samples[::-1]).select(list(range(len(samples) - 1, -1, -1)))
+        for cls in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid):
+            with self.subTest(operator=cls.__name__), TemporaryDirectory() as tmp:
+                op = cls(num_permutations=4, num_bands=1, num_rows_per_band=4, auto_op_parallelism=False)
+                expected, groups = op.process(dataset, show_num=1000)
+                old = Tracer(Path(tmp) / "old", show_num=1000)
+                old.trace_deduplicator(op._name, groups)
+                new = Tracer(Path(tmp) / "new", show_num=1000)
+                target = f"duplicate-{op._name}.jsonl"
+                with patch(f"{cls.__module__}._iter_trace_rows", wraps=_iter_trace_rows) as reader:
+                    actual = op.run(dataset, tracer=new)
+                self.assertEqual(actual.to_list(), expected.to_list())
+                self.assertEqual((Path(new.work_dir) / target).read_bytes(), (Path(old.work_dir) / target).read_bytes())
+                reader.assert_called_once()
+                indices = reader.call_args.args[1]
+                self.assertEqual(len(indices), group_count)
+                self.assertTrue(all(len(group) == 2 for group in indices.values()))
 
     def test_custom_format_still_reads_scalar_trace_rows(self):
         def transform(batch):

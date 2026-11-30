@@ -512,7 +512,9 @@ class DocumentMinhashDeduplicator(Deduplicator):
         num_proc = map_options["num_proc"] or 1
         if use_arrow and num_proc > 0:
             indices = None if dataset._indices is None else dataset._indices.column(0)
-            if _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"], num_proc, indices):
+            if _has_cross_batch_repeats(
+                dataset.data.column(self.text_key), map_options["batch_size"], num_proc, indices
+            ):
                 worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, signature_bytes)
         mapper = _hash_minhash_batch
         map_input = hash_input

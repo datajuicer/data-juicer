@@ -280,6 +280,7 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         self.assertIsNone(cache.get("c"))
         self.assertEqual(cache.get("a"), signature)
         self.assertEqual(cache.get("b"), signature)
+        self.assertLessEqual(cache.retained_bytes, cache.budget)
 
     def test_arrow_batches_keep_original_features_and_binary_band_lists(self):
         texts = ["α 中文", "α 中文", "", "a larger sample", "α 中文"]
@@ -303,7 +304,6 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         self.assertEqual(mapped.remove_columns(HashKeys.minhash).to_list(), source.to_list())
         self.assertEqual(mapped.data.column(HashKeys.minhash).type, pa.list_(pa.binary()))
         self.assertEqual(list(mapped[HashKeys.minhash]), [reference_minhash(op, text) for text in texts])
-        self.assertLessEqual(cache.retained_bytes, cache.budget)
 
     def test_dotted_text_keys_keep_literal_and_nested_lookup(self):
         dataset = NestedDataset.from_dict({"meta.text": ["literal value"], "meta": [{"text": "nested value"}]})

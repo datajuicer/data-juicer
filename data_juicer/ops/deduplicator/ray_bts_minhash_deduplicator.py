@@ -1092,7 +1092,8 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
             self.calc_minhash(table[self.text_key], uid_list)
             return table
 
-        dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).materialize()
+        # Filter the same rows whose hashes populated the union-find actors.
+        hashed_rows = dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).materialize()
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 
@@ -1100,5 +1101,5 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
-        result = dataset.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
+        result = hashed_rows.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
         return result

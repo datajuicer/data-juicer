@@ -187,6 +187,61 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                     for actor in op.union_find_list + op.remote_edge_buffers:
                         ray.kill(actor)
 
+    @TEST_TAG("ray")
+    def test_stable_uid_filters_the_same_rows_it_hashes(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        @ray.remote
+        class Visits:
+            def __init__(self):
+                self.count = 0
+
+            def next(self):
+                self.count += 1
+                return self.count
+
+            def total(self):
+                return self.count
+
+        visits = Visits.remote()
+
+        def stamp(table):
+            visit = ray.get(visits.next.remote())
+            return table.append_column("source_visit", pa.array([visit] * len(table)))
+
+        source = ray.data.from_items(
+            [
+                {HashKeys.uid: 1, "text": "first duplicate"},
+                {HashKeys.uid: 2, "text": "first duplicate"},
+                {HashKeys.uid: 3, "text": "distinct document"},
+            ],
+            override_num_blocks=1,
+        ).map_batches(stamp, batch_format="pyarrow")
+        op = RayBTSMinhashDeduplicatorWithUid(
+            tokenization="character",
+            window_size=5,
+            num_permutations=16,
+            num_bands=4,
+            num_rows_per_band=4,
+            union_find_parallel_num=1,
+        )
+        try:
+            retained = op.run(source).take_all()
+            self.assertEqual(
+                retained,
+                [
+                    {"text": "first duplicate", "source_visit": 1},
+                    {"text": "distinct document", "source_visit": 1},
+                ],
+            )
+            self.assertEqual(ray.get(visits.total.remote()), 1)
+        finally:
+            for actor in [visits, *(op.union_find_list or []), *(op.remote_edge_buffers or [])]:
+                ray.kill(actor)
+
     def test_exact_hash_pairs_are_compact_and_collision_free(self):
         key_a = b"a" + b"\x00" * 35
         key_b = b"a" + b"\x00" * 34 + b"\x01"

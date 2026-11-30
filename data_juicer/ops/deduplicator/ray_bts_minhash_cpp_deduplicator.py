@@ -312,16 +312,20 @@ class MinhashCalculator:
         else:
             self.tokenizer = None
 
-        if self.tokenization == "character":
-            self.tokenization_func = lambda x: [s.encode("utf-8") for s in list(x)]
-        elif self.tokenization == "punctuation":
-            self.tokenization_func = lambda x: [s.encode("utf-8") for s in self.punctuation_pattern.split(x)]
-        elif self.tokenization == "space":
-            from .tokenize import split_on_whitespace
+        from .tokenize import character_n_grams, n_grams, split_on_whitespace
 
-            self.tokenization_func = split_on_whitespace
+        if self.tokenization == "character":
+            self.shingle_func = lambda text: character_n_grams(text, self.window_size)
+        elif self.tokenization == "punctuation":
+            self.shingle_func = lambda text: n_grams(
+                [token.encode("utf-8") for token in self.punctuation_pattern.split(text)], self.window_size, b" "
+            )
+        elif self.tokenization == "space":
+            self.shingle_func = lambda text: n_grams(split_on_whitespace(text), self.window_size, b" ")
         elif self.tokenization == "sentencepiece":
-            self.tokenization_func = lambda x: self.tokenizer.encode(x, out_type=str)
+            self.shingle_func = lambda text: n_grams(
+                [token.encode("utf-8") for token in self.tokenizer.encode(text, out_type=str)], self.window_size
+            )
         else:
             raise NotImplementedError(f"Unimplemented tokenization method [{self.tokenization}]")
         self.num_permutation = num_permutation
@@ -352,11 +356,17 @@ class MinhashCalculator:
         self.empty_hash_value = b"\x00\x00\x00\x00" + empty_hash_value.tobytes()
         self.empty_hash_table_id = int(MAX_HASH % self.union_find_parallel_num)
 
+    def _text_shingles(self, text: str) -> list[bytes]:
+        if self.lowercase:
+            text = text.lower()
+        if self.ignore_pattern is not None:
+            text = self.ignore_pattern.sub("", text)
+        return self.shingle_func(text)
+
     def calc_minhash(self, text_list: pa.Array, uid_begin: int, thread_num: int = 4) -> pa.Table:
         from .minhash import calc_minhash_batch_c
-        from .tokenize import n_grams
 
-        tokens = [n_grams(self.tokenization_func(text.as_py()), self.window_size) for text in text_list]
+        tokens = [self._text_shingles(text.as_py()) for text in text_list]
         pairs = calc_minhash_batch_c(
             tokens,
             uid_begin,

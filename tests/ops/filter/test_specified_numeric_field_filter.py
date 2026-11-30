@@ -269,6 +269,26 @@ class SpecifiedNumericFieldFilterTest(DataJuicerTestCaseBase):
         res_list = op.run(dataset).remove_columns(Fields.stats).to_list()
         self.assertEqual(res_list, ds_list)
 
+    def test_large_int_boundary(self):
+        t = 1_700_000_000_000_000_000
+        op = SpecifiedNumericFieldFilter(field_key='timestamp_ns',
+                                         min_value=0,
+                                         max_value=t)
+        res = []
+        for delta in (-1, 0, 1, 256):
+            row = {'timestamp_ns': t + delta, Fields.stats: {}}
+            res.append(op.process_single(op.compute_stats_single(row)))
+        self.assertEqual(res, [True, True, False, False])
+
+        op = SpecifiedNumericFieldFilter(field_key='timestamp_ns',
+                                         min_value=t,
+                                         max_value=t + 1000)
+        res = []
+        for delta in (-256, -1, 0, 1):
+            row = {'timestamp_ns': t + delta, Fields.stats: {}}
+            res.append(op.process_single(op.compute_stats_single(row)))
+        self.assertEqual(res, [False, False, True, True])
+
 
 if __name__ == '__main__':
     unittest.main()

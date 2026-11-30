@@ -450,7 +450,9 @@
       <div class="content-wrapper">
         <article class="article" role="main">
   <h1>Source code for data_juicer.ops.selector.frequency_specified_field_selector</h1><div class="highlight"><pre>
-<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
+<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">heapq</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">numbers</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">islice</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">Field</span><span class="p">,</span> <span class="n">PositiveInt</span>
@@ -567,7 +569,16 @@
         <span class="c1"># Pick the top select_num values by frequency.</span>
         <span class="c1"># reverse=True  → most frequent first</span>
         <span class="c1"># reverse=False → least frequent first</span>
-        <span class="n">sorted_values</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">value_counts</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">reverse</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">reverse</span><span class="p">)</span>
+        <span class="n">count</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">select_num</span><span class="p">),</span> <span class="nb">len</span><span class="p">(</span><span class="n">value_counts</span><span class="p">))</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">value_counts</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">):</span>
+            <span class="c1"># Every frequency is one, so stable ranking is encounter order.</span>
+            <span class="n">sorted_values</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">value_counts</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">count</span><span class="p">))</span>
+        <span class="k">elif</span> <span class="n">count</span> <span class="o">*</span> <span class="mi">10</span> <span class="o">&gt;=</span> <span class="nb">len</span><span class="p">(</span><span class="n">value_counts</span><span class="p">):</span>
+            <span class="c1"># Full sorting avoids heap overhead when selecting a large fraction.</span>
+            <span class="n">sorted_values</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">value_counts</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">reverse</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">reverse</span><span class="p">)[:</span><span class="n">count</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">select_groups</span> <span class="o">=</span> <span class="n">heapq</span><span class="o">.</span><span class="n">nlargest</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">reverse</span> <span class="k">else</span> <span class="n">heapq</span><span class="o">.</span><span class="n">nsmallest</span>
+            <span class="n">sorted_values</span> <span class="o">=</span> <span class="n">select_groups</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">value_counts</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="p">[</span><span class="mi">1</span><span class="p">])</span>
         <span class="n">selected_values</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">v</span> <span class="k">for</span> <span class="n">v</span><span class="p">,</span> <span class="n">count</span> <span class="ow">in</span> <span class="n">sorted_values</span><span class="p">[:</span> <span class="nb">int</span><span class="p">(</span><span class="n">select_num</span><span class="p">)])</span>
 
         <span class="c1"># Second pass: collect indices grouped by value (O(selected) memory).</span>

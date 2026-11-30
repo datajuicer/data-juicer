@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
@@ -18,6 +19,30 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
         dataset = dataset.select_columns(column_names=['text'])
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
+
+    def test_transitive_collisions_count_only_final_roots(self):
+        dataset = Dataset.from_dict(
+            {
+                'text': list('abcdefgh'),
+                HashKeys.uid: [30, 25, 20, 15, 10, 7, 6, 5],
+                HashKeys.minhash: [
+                    [b'A', b'X'], [b'A', b'Y'], [b'B', b'Z'], [b'B', b'W'],
+                    [b'A', b'Z'], [b'C', b'M'], [b'C', b'N'], [b'D', b'O'],
+                ],
+            }
+        )
+        for operator_type, retained_texts, representative_texts in (
+            (DocumentMinhashDeduplicator, ['a', 'f', 'h'], ['a', 'f']),
+            (DocumentMinhashDeduplicatorWithUid, ['e', 'g', 'h'], ['e', 'g']),
+        ):
+            with self.subTest(operator=operator_type.__name__):
+                op = operator_type(num_permutations=2, num_bands=2, num_rows_per_band=1)
+                with patch(f'{operator_type.__module__}.logger.info') as info:
+                    retained, groups = op.process(dataset, show_num=10)
+                info.assert_any_call('There are 2 clusters that includes multiple near-duplicate samples.')
+                self.assertEqual(list(retained['text']), retained_texts)
+                self.assertEqual([rows[0]['text'] for rows in groups.values()], representative_texts)
+
 
     def test_english_deduplication(self):
         ds_list = [

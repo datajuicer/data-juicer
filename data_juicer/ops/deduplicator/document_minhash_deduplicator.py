@@ -231,7 +231,6 @@ class DocumentMinhashDeduplicator(Deduplicator):
         self.hash_ranges = [
             (i * self.num_rows_per_band, (i + 1) * self.num_rows_per_band) for i in range(self.num_bands)
         ]
-        self._reset_hash_tables()
 
         # generate permutations
         gen = np.random.RandomState(seed=42)
@@ -321,10 +320,28 @@ class DocumentMinhashDeduplicator(Deduplicator):
         sample[HashKeys.minhash] = [bytes(hash_values[start:end].byteswap().data) for start, end in self.hash_ranges]
         return sample
 
-    def _reset_hash_tables(self):
-        # each table maps a band hash to the first sample that has it; a
-        # set per hash would be allocated for every sample in every band
-        self.hash_tables = [{} for _ in range(self.num_bands)]
+    def _cluster_minhashes(self, minhashes, uids=None):
+        # The band tables are only needed while finding collision edges.
+        # Release them before selecting survivors or loading trace rows.
+        tables = [{} for _ in range(self.num_bands)]
+        union_find = UnionFind()
+        batch_size = 10000
+        for start in tqdm(
+            range(0, len(minhashes), batch_size), dynamic_ncols=True, desc="Iterating MinHashes of samples..."
+        ):
+            batch = minhashes[start : start + batch_size]
+            row_ids = range(start, start + len(batch)) if uids is None else uids[start : start + batch_size]
+            for row_id, hashes in zip(row_ids, batch):
+                for band_hash, table in zip(hashes, tables):
+                    first = table.setdefault(band_hash, row_id)
+                    if first != row_id:
+                        union_find.union(row_id, first)
+
+        # At this point only rows involved in a collision are in the forest.
+        # An intermediate parent can still appear in the map after a merge.
+        duplicate_clusters = sum(row_id == parent for row_id, parent in union_find.parent.items())
+        logger.info(f"There are {duplicate_clusters} clusters that includes multiple near-duplicate samples.")
+        return union_find
 
     def process(self, dataset, show_num=0):
         """
@@ -335,8 +352,6 @@ class DocumentMinhashDeduplicator(Deduplicator):
             open.
         :return: deduplicated dataset and the sampled duplicate pairs.
         """
-        self._reset_hash_tables()
-
         # no need to deduplicate because too few samples
         if len(dataset) <= 1:
             # Keep the early return consistent with the main path: the bytes
@@ -354,21 +369,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
         # shares one of its band hashes. Roots are the smallest index of
         # each cluster, as UnionFind.union always keeps the minimum.
         logger.info(f"Start clustering for {len(dataset)} samples...")
-        union_find = UnionFind()
-        batch_size = 10000
-        for i in tqdm(
-            range(0, len(minhashes), batch_size), dynamic_ncols=True, desc="Iterating MinHashes of samples..."
-        ):
-            batch = minhashes[i : i + batch_size]
-            for idx, hs in enumerate(batch, start=i):
-                for h, hashtable in zip(hs, self.hash_tables):
-                    first = hashtable.setdefault(h, idx)
-                    if first != idx:
-                        union_find.union(idx, first)
-        logger.info(
-            f"There are {len(set(union_find.parent.values()))} "
-            f"clusters that includes multiple near-duplicate samples."
-        )
+        union_find = self._cluster_minhashes(minhashes)
 
         # record the duplicate sample pairs
         dup_pairs = {}
@@ -418,8 +419,6 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             open.
         :return: deduplicated dataset and the sampled duplicate pairs.
         """
-        self._reset_hash_tables()
-
         # no need to deduplicate because too few samples
         if len(dataset) <= 1:
             # Keep the early return consistent with the main path: the bytes
@@ -438,22 +437,7 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
         # shares one of its band hashes. Roots are the smallest uid of each
         # cluster, as UnionFind.union always keeps the minimum.
         logger.info(f"Start clustering for {len(dataset)} samples...")
-        union_find = UnionFind()
-        batch_size = 10000
-        for i in tqdm(
-            range(0, len(minhashes), batch_size), dynamic_ncols=True, desc="Iterating MinHashes of samples..."
-        ):
-            batch = minhashes[i : i + batch_size]
-            batch_uid = uids[i : i + batch_size]
-            for uid, hs in zip(batch_uid, batch):
-                for h, hashtable in zip(hs, self.hash_tables):
-                    first = hashtable.setdefault(h, uid)
-                    if first != uid:
-                        union_find.union(uid, first)
-        logger.info(
-            f"There are {len(set(union_find.parent.values()))} "
-            f"clusters that includes multiple near-duplicate samples."
-        )
+        union_find = self._cluster_minhashes(minhashes, uids)
 
         # record the duplicate sample pairs
         dup_pairs = {}

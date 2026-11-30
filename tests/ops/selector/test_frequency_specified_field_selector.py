@@ -9,6 +9,15 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
 
+    def test_topk_above_sys_maxsize_keeps_all_unique_groups(self):
+        import sys
+
+        dataset = Dataset.from_list([{"group": "b"}, {"group": "a"}])
+        for reverse in (True, False):
+            with self.subTest(reverse=reverse):
+                op = FrequencySpecifiedFieldSelector(field_key="group", topk=sys.maxsize + 1, reverse=reverse)
+                self.assertEqual(op.process(dataset).to_list(), dataset.to_list())
+
     def test_stable_topk_matches_frequency_group_reference(self):
         import math
         from collections import Counter

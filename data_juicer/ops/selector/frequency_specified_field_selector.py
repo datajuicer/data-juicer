@@ -110,7 +110,7 @@ class FrequencySpecifiedFieldSelector(Selector):
         # Pick the top select_num values by frequency.
         # reverse=True  → most frequent first
         # reverse=False → least frequent first
-        count = int(select_num)
+        count = min(int(select_num), len(value_counts))
         if len(value_counts) == len(dataset):
             # Every frequency is one, so stable ranking is encounter order.
             sorted_values = list(islice(value_counts.items(), count))

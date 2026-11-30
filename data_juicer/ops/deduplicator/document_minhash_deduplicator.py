@@ -423,18 +423,19 @@ class DocumentMinhashDeduplicator(Deduplicator):
             f"clusters that includes multiple near-duplicate samples."
         )
 
+        # The forest contains only rows that participated in a collision.
+        # A missing entry is a singleton and can be kept without inserting it.
+        parents = union_find.parent
         trace_indices = {}
-        if show_num > 0:
-            for i in range(len(dataset)):
+        keep_indices = []
+        for i in range(len(dataset)):
+            if parents.get(i, i) == i:
+                keep_indices.append(i)
+            elif len(trace_indices) < show_num:
                 cluster_idx = union_find.find(i)
-                if cluster_idx != i:
-                    indices = trace_indices.setdefault(cluster_idx, [cluster_idx])
-                    if not first_pair_only or len(indices) == 1:
-                        indices.append(i)
-                if len(trace_indices) >= show_num:
-                    break
-        # Keep roots only. `select` avoids a Python UDF call for every row.
-        keep_indices = [index for index in range(len(dataset)) if union_find.find(index) == index]
+                indices = trace_indices.setdefault(cluster_idx, [cluster_idx])
+                if not first_pair_only or len(indices) == 1:
+                    indices.append(i)
         retained = dataset.select(keep_indices)
         logger.info(f"Keep {len(retained)} samples after MinHash dedup.")
 
@@ -494,6 +495,7 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             f"clusters that includes multiple near-duplicate samples."
         )
 
+        parents = union_find.parent
         trace_indices = {}
         if show_num > 0:
             # Representatives may occur later in input order than the first
@@ -502,18 +504,20 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             representative_rows = {}
             keep_indices = []
             for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)):
-                root = union_find.find(uid)
-                if uid == root:
-                    representative_rows[uid] = idx
+                parent = parents.get(uid)
+                if parent is None or uid == parent:
                     keep_indices.append(idx)
+                    # A singleton cannot be the representative of a traced pair.
+                    if parent is not None:
+                        representative_rows[uid] = idx
                 elif len(first_duplicate) < show_num:
-                    first_duplicate.setdefault(root, idx)
+                    first_duplicate.setdefault(union_find.find(uid), idx)
             for root, duplicate_idx in first_duplicate.items():
                 root_idx = representative_rows[root]
                 trace_indices[root_idx] = [root_idx, duplicate_idx]
         else:
             keep_indices = [
-                idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)) if union_find.find(uid) == uid
+                idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)) if parents.get(uid, uid) == uid
             ]
         retained = dataset.select(keep_indices)
         logger.info(f"Keep {len(retained)} samples after MinHash dedup.")

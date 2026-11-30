@@ -7,6 +7,7 @@ from datasets import Dataset
 
 from data_juicer.core.data.dj_dataset import NestedDataset
 from data_juicer.core.tracer.tracer import Tracer
+from data_juicer.ops.common.helper_func import UnionFind
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
@@ -58,6 +59,24 @@ class DocumentMinhashTraceTest(unittest.TestCase):
         self.assertEqual(list(limited_output["id"]), [2, 4, 5])
         self.assertEqual(list(limited_trace), [2])
         self.assertEqual([row["id"] for row in limited_trace[2]], [2, 0])
+
+    def test_survivor_selection_leaves_singletons_outside_union_find(self):
+        dataset = indexed_dataset()
+        for cls, collision_rows, kept_ids, first_pair in (
+            (DocumentMinhashDeduplicator, {0, 1, 2, 3, 4}, [0, 1, 5], [0, 2]),
+            (DocumentMinhashDeduplicatorWithUid, {100, 30, 6, 82, 9}, [2, 4, 5], [2, 0]),
+        ):
+            op = cls(num_permutations=4, num_bands=1, num_rows_per_band=4)
+            for limit in (0, 1):
+                with self.subTest(operator=cls.__name__, trace_limit=limit):
+                    forest = UnionFind()
+                    with patch(f"{cls.__module__}.UnionFind", return_value=forest):
+                        retained, trace = op.process(dataset, show_num=limit)
+                    self.assertEqual(list(retained["id"]), kept_ids)
+                    self.assertEqual(set(forest.parent), collision_rows)
+                    self.assertEqual(
+                        [[row["id"] for row in rows] for rows in trace.values()], [first_pair] if limit else []
+                    )
 
     def test_batches_preserve_order_through_large_trace_group(self):
         dataset = Dataset.from_dict(

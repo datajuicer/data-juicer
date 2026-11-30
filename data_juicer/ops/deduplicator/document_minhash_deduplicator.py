@@ -4,6 +4,7 @@
 
 import hashlib
 import struct
+import sys
 from typing import Optional
 
 import numpy as np
@@ -28,6 +29,7 @@ OP_NAME = "document_minhash_deduplicator"
 MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_MINHASH_COLLISION_SIGNATURE_BYTES = 64 * 1024 * 1024
 
 
 def sha1_hash32(data):
@@ -326,6 +328,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
         tables = [{} for _ in range(self.num_bands)]
         union_find = UnionFind()
         batch_size = 10000
+        collision_signatures = {}
+        remaining_bytes = _MINHASH_COLLISION_SIGNATURE_BYTES
         previous_hashes = None
         previous_row_id = None
         for start in tqdm(
@@ -341,7 +345,25 @@ class DocumentMinhashDeduplicator(Deduplicator):
                     if row_id != previous_row_id:
                         union_find.union(row_id, previous_row_id)
                 else:
-                    for band_hash, table in zip(hashes, tables):
+                    bands = zip(hashes, tables)
+                    if signature and tables:
+                        band_hash, table = next(bands)
+                        first = table.setdefault(band_hash, row_id)
+                        if first != row_id:
+                            union_find.union(row_id, first)
+                            known = collision_signatures.get(first)
+                            if known == signature:
+                                # A prior matching row joined this first-band
+                                # component to every other band in the signature.
+                                bands = ()
+                            elif known is None and remaining_bytes > 128:
+                                # Admit a signature only after a first-band
+                                # collision. Include space for the mapping entry.
+                                size = sys.getsizeof(signature) + sum(map(sys.getsizeof, signature)) + 128
+                                if size <= remaining_bytes:
+                                    collision_signatures[first] = signature
+                                    remaining_bytes -= size
+                    for band_hash, table in bands:
                         first = table.setdefault(band_hash, row_id)
                         if first != row_id:
                             union_find.union(row_id, first)

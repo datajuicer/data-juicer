@@ -326,16 +326,27 @@ class DocumentMinhashDeduplicator(Deduplicator):
         tables = [{} for _ in range(self.num_bands)]
         union_find = UnionFind()
         batch_size = 10000
+        previous_hashes = None
+        previous_row_id = None
         for start in tqdm(
             range(0, len(minhashes), batch_size), dynamic_ncols=True, desc="Iterating MinHashes of samples..."
         ):
             batch = minhashes[start : start + batch_size]
             row_ids = range(start, start + len(batch)) if uids is None else uids[start : start + batch_size]
             for row_id, hashes in zip(row_ids, batch):
-                for band_hash, table in zip(hashes, tables):
-                    first = table.setdefault(band_hash, row_id)
-                    if first != row_id:
-                        union_find.union(row_id, first)
+                signature = hashes if type(hashes) is list else None
+                if signature and signature == previous_hashes:
+                    # The preceding row already joined the components for
+                    # every band in this signature.
+                    if row_id != previous_row_id:
+                        union_find.union(row_id, previous_row_id)
+                else:
+                    for band_hash, table in zip(hashes, tables):
+                        first = table.setdefault(band_hash, row_id)
+                        if first != row_id:
+                            union_find.union(row_id, first)
+                previous_hashes = signature
+                previous_row_id = row_id
 
         # At this point only rows involved in a collision are in the forest.
         # An intermediate parent can still appear in the map after a merge.

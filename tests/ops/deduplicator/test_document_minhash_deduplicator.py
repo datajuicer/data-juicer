@@ -20,6 +20,20 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_identical_signatures_across_batches_keep_all_band_connections(self):
+        # The repeated signature crosses the read boundary. A later row
+        # links its second band to a different component's first band.
+        signatures = [[]] * 9999 + [[b'a', b'b'], [b'a', b'b'], [b'c', b'd'], [b'c', b'b'], [b'e', b'f']]
+        first_group = [9999, 10000, 10001, 10002]
+        uids = [(1 << 62) - i * 17 for i in range(len(signatures))]
+        op = DocumentMinhashDeduplicator(num_permutations=2, num_bands=2, num_rows_per_band=1)
+        positional = op._cluster_minhashes(signatures)
+        self.assertEqual(set(positional.parent), set(first_group))
+        self.assertEqual([positional.find(row) for row in first_group], [9999] * 4)
+        incremental = op._cluster_minhashes(signatures, uids)
+        self.assertEqual(set(incremental.parent), {uids[row] for row in first_group})
+        self.assertEqual([incremental.find(uids[row]) for row in first_group], [uids[10002]] * 4)
+
     def test_transitive_collisions_count_only_final_roots(self):
         dataset = Dataset.from_dict(
             {

@@ -3,10 +3,14 @@
 # --------------------------------------------------------
 
 import hashlib
+import random
 import struct
+import sys
+from collections import OrderedDict
 from typing import Optional
 
 import numpy as np
+import pyarrow as pa
 import regex
 from datasets import concatenate_datasets
 from loguru import logger
@@ -32,19 +36,78 @@ MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
 _MINHASH_BATCH_ROWS = 128
+_MINHASH_CACHE_BYTES = 128 * 1024 * 1024
+_MINHASH_CACHE_SAMPLE_ROWS = 4096
 
 
 class _RetryMinhashByRow(Exception):
     """Use the existing single-row error handling for a failed batch."""
 
 
-def _hash_minhash_batch(samples, operator):
+class _MinhashSignatureCache:
+    """Bound the retained exact texts and packed signatures in a map worker."""
+
+    def __init__(self, budget, band_bytes):
+        self.budget = budget
+        self.band_bytes = band_bytes
+        self.retained_bytes = 0
+        self.entries = OrderedDict()
+
+    def get(self, text):
+        entry = self.entries.get(text)
+        if entry is None:
+            return None
+        self.entries.move_to_end(text)
+        packed, _ = entry
+        width = self.band_bytes
+        return [packed[start : start + width] for start in range(0, len(packed), width)]
+
+    def add(self, text, signature):
+        packed = b"".join(signature)
+        # Include room for the entry tuple and the ordered mapping's links.
+        size = sys.getsizeof(text) + sys.getsizeof(packed) + 192
+        if size > self.budget:
+            return
+        while self.retained_bytes + size > self.budget:
+            _, (_, evicted_size) = self.entries.popitem(last=False)
+            self.retained_bytes -= evicted_size
+        self.entries[text] = (packed, size)
+        self.retained_bytes += size
+
+
+def _has_cross_batch_repeats(column, batch_size):
+    sample_count = _MINHASH_CACHE_SAMPLE_ROWS
+    if len(column) < 4 * sample_count or column.nbytes > len(column) * 4096:
+        return False
+    if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
+        return False
+    positions = sorted(random.Random(0).sample(range(len(column)), sample_count))
+    texts = column.take(pa.array(positions)).to_pylist()
+    batches = {}
+    repeated = 0
+    for position, text in zip(positions, texts):
+        if text is None:
+            continue
+        batch = position // batch_size
+        if batches.setdefault(text, batch) != batch:
+            repeated += 1
+            if repeated >= sample_count // 100:
+                return True
+    return False
+
+
+def _hash_minhash_batch(samples, operator, worker_cache=None):
     hashes = []
     signatures = {}
     try:
         for text in samples[operator.text_key]:
             if text not in signatures:
-                signatures[text] = operator._text_minhash(text)
+                signature = worker_cache.get(text) if worker_cache is not None else None
+                if signature is None:
+                    signature = operator._text_minhash(text)
+                    if worker_cache is not None:
+                        worker_cache.add(text, signature)
+                signatures[text] = signature
             hashes.append(signatures[text])
     except Exception as error:
         if not operator.skip_op_error:
@@ -373,7 +436,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
             "num_proc": self.runtime_np(),
         }
         hash_input = dataset
-        signature_bytes = self.num_bands * self.num_rows_per_band * np.dtype(np.uint64).itemsize
+        band_bytes = self.num_rows_per_band * np.dtype(np.uint64).itemsize
+        signature_bytes = self.num_bands * band_bytes
         if (
             type(dataset) is NestedDataset
             and len(dataset) > 0
@@ -391,13 +455,22 @@ class DocumentMinhashDeduplicator(Deduplicator):
             # to the original dataset.
             hash_input = dataset.select_columns([self.text_key])
             map_options["remove_columns"] = [self.text_key]
+        worker_cache = None
+        if (
+            type(dataset) is NestedDataset
+            and dataset_format["type"] is None
+            and dataset._indices is None
+            and self.text_key in dataset.column_names
+            and _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"])
+        ):
+            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // (map_options["num_proc"] or 1), band_bytes)
         # Fingerprint the signature transform directly. Serializing the worker's
         # kwargs also hashes execution-only state such as the job work directory.
         fingerprint = generate_fingerprint(hash_input, self._text_minhash, **map_options)
         try:
             mapped = hash_input.map(
                 _hash_minhash_batch,
-                fn_kwargs={"operator": self},
+                fn_kwargs={"operator": self, "worker_cache": worker_cache},
                 new_fingerprint=fingerprint,
                 desc=self._name + "_compute_hash",
                 **map_options,

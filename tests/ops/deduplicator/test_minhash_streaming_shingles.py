@@ -1,4 +1,5 @@
 import random
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -25,6 +26,8 @@ from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     MERSENNE_PRIME,
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
+    _has_cross_batch_repeats,
+    _MinhashSignatureCache,
     sha1_hash32,
 )
 from data_juicer.ops.load import load_ops
@@ -232,6 +235,45 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
             expected = op.run(dataset, reduce=False)
         actual = op.run(dataset, reduce=False)
         self.assertEqual(actual.to_list(), expected.to_list())
+
+    def test_cross_batch_cache_reuses_signatures_in_hash_mapping(self):
+        texts = [f"第 {index} 个不同文本" for index in range(32)]
+        dataset = NestedDataset.from_dict({"text": texts * 512})
+        op = self._make_op("character", auto_op_parallelism=False, batch_size=128)
+        expected = [reference_minhash(op, text) for text in texts]
+        hashed = []
+        original_minhash = DocumentMinhashDeduplicator._text_minhash
+
+        def record_signature(operator, text):
+            hashed.append(text)
+            return original_minhash(operator, text)
+
+        with (
+            patch.object(op, "runtime_np", return_value=None),
+            patch.object(DocumentMinhashDeduplicator, "_text_minhash", record_signature),
+        ):
+            result = op.run(dataset, reduce=False)
+        self.assertEqual(hashed, texts)
+        self.assertEqual(list(result[HashKeys.minhash]), expected * 512)
+
+    def test_cross_batch_sampling_skips_distinct_and_within_batch_repeats(self):
+        texts = [str(index) for index in range(16384)]
+        self.assertFalse(_has_cross_batch_repeats(pa.array(texts), 128))
+        adjacent = [text for text in texts[:128] for _ in range(128)]
+        self.assertFalse(_has_cross_batch_repeats(pa.array(adjacent), 128))
+
+    def test_signature_cache_evicts_least_recently_used_entry(self):
+        signature = [b"abc", b"def"]
+        entry_size = sys.getsizeof("a") + sys.getsizeof(b"abcdef") + 192
+        cache = _MinhashSignatureCache(2 * entry_size, 3)
+        cache.add("a", signature)
+        cache.add("b", signature)
+        self.assertEqual(cache.get("a"), signature)
+        cache.add("c", signature)
+        self.assertIsNone(cache.get("b"))
+        self.assertEqual(cache.get("a"), signature)
+        self.assertEqual(cache.get("c"), signature)
+        self.assertLessEqual(cache.retained_bytes, cache.budget)
 
     def test_dotted_text_keys_keep_literal_and_nested_lookup(self):
         dataset = NestedDataset.from_dict({"meta.text": ["literal value"], "meta": [{"text": "nested value"}]})

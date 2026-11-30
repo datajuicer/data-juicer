@@ -719,6 +719,31 @@ class Mapper(OP):
             self.process = catch_map_single_exception(
                 self.process_single, skip_op_error=self.skip_op_error, op_name=self._name
             )
+        if type(self)._get_output_features is not Mapper._get_output_features:
+            self.process = self._preserve_arrow_schema(self.process)
+
+    def _preserve_arrow_schema(self, process):
+        @wraps(process)
+        def wrapped(sample, *args, **kwargs):
+            if not isinstance(sample, pa.Table):
+                return process(sample, *args, **kwargs)
+
+            from datasets import Features
+
+            # Ray feeds Arrow tables directly to the mapper. Keep their input
+            # types and declare output types even for all-null worker batches.
+            output_features = self._get_output_features(Features.from_arrow_schema(sample.schema))
+            fields = {field.name: field for field in sample.schema}
+            fields.update({field.name: field for field in Features(output_features).arrow_schema})
+            schema = pa.schema(fields.values())
+            if sample.num_rows == 0:
+                return schema.empty_table()
+            result = process(sample, *args, **kwargs)
+            if not len(next(iter(result.values()), [])):
+                return schema.empty_table()
+            return pa.Table.from_pydict(result, schema=schema)
+
+        return wrapped
 
     # set the process method is not allowed to be overridden
     @classmethod
@@ -778,9 +803,18 @@ class Mapper(OP):
         """
         raise NotImplementedError
 
+    def _get_output_features(self, input_features):
+        """Return features for columns the mapper adds or replaces."""
+        return {}
+
     def run(self, dataset, *, exporter=None, tracer=None):
         dataset = super(Mapper, self).run(dataset)
         source_features = dataset.features if getattr(self, "drop_text", False) else None
+        map_kwargs = {}
+        if type(self)._get_output_features is not Mapper._get_output_features:
+            features = dataset.features
+            features.update(self._get_output_features(features))
+            map_kwargs["features"] = features
 
         # Wrap process method with tracer for sample-level collection
         from data_juicer.core.tracer import should_trace_op
@@ -801,6 +835,7 @@ class Mapper(OP):
                 with_rank=self.use_cuda(),
                 batch_size=self.batch_size,
                 desc=self._name + "_process",
+                **map_kwargs,
             )
         finally:
             # Restore original process method

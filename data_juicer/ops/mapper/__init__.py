@@ -93,6 +93,7 @@ from .remove_words_with_incorrect_substrings_mapper import (
     RemoveWordsWithIncorrectSubstringsMapper,
 )
 from .replace_content_mapper import ReplaceContentMapper
+from .robot_episode_alignment_mapper import RobotEpisodeAlignmentMapper
 from .s3_download_file_mapper import S3DownloadFileMapper
 from .s3_upload_file_mapper import S3UploadFileMapper
 from .sdxl_prompt2prompt_mapper import SDXLPrompt2PromptMapper
@@ -251,6 +252,7 @@ __all__ = [
     "RemoveTableTextMapper",
     "RemoveWordsWithIncorrectSubstringsMapper",
     "ReplaceContentMapper",
+    "RobotEpisodeAlignmentMapper",
     "S3DownloadFileMapper",
     "LLMExtractMapper",
     "S3UploadFileMapper",

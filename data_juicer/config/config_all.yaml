@@ -571,6 +571,10 @@ process:
   - replace_content_mapper:                                 # replace all content in the text that matches a specific regular expression pattern with a designated replacement string.
       pattern: null                                           # regular expression pattern(s) to search for within text
       repl: ''                                                # replacement string(s), default is empty string
+  - robot_episode_alignment_mapper:                         # align timestamped robot observations to episode actions
+      episode_field: episode                                  # input field containing timestamped actions, states, and cameras
+      steps_field: steps                                      # output field containing aligned steps
+      max_delay_ms: 50                                        # maximum delay from observation to action in milliseconds
   - sdxl_prompt2prompt_mapper:                              # use the generative model SDXL and image editing technique Prompt-to-Prompt to generate pairs of similar images.
       hf_diffusion: 'stabilityai/stable-diffusion-xl-base-1.0' # model name of the SDXL model on huggingface
       num_inference_steps: 50                                 # the larger the value, the better the image generation quality

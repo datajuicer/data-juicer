@@ -99,14 +99,18 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
         @ray.remote(num_cpus=0)
         class Attempts:
             def __init__(self):
-                self.uids = []
+                self.uids_by_task = {}
+                self.failed_task = None
 
-            def record(self, uids):
-                self.uids.append(list(uids))
-                return len(self.uids) == 1
+            def record(self, task, uids):
+                self.uids_by_task.setdefault(task, []).append(list(uids))
+                if self.failed_task is not None:
+                    return False
+                self.failed_task = task
+                return True
 
             def history(self):
-                return self.uids
+                return self.uids_by_task[self.failed_task]
 
         attempts = Attempts.remote()
 
@@ -115,7 +119,8 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                 super().calc_minhash(text_list, uids, thread_num)
                 if isinstance(uids, int):
                     uids = range(uids, uids + len(text_list))
-                if ray.get(attempts.record.remote(uids)):
+                task = ray.get_runtime_context().get_task_id()
+                if ray.get(attempts.record.remote(task, uids)):
                     raise RetryAfterBands("retry after sending C++ MinHash bands")
 
         expected = [

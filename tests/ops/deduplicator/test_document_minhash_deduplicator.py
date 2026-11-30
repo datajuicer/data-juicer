@@ -1,6 +1,8 @@
 import unittest
 from unittest.mock import patch
 
+import pyarrow as pa
+
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.common.helper_func import UnionFind
 
@@ -79,6 +81,67 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
         self.assertEqual(edges, [(20, 40), (20, 30), (10, 20)])
         self.assertEqual([forest.find(uid) for uid in uids], [10] * 4)
 
+    def test_arrow_band_scan_preserves_transitive_groups_and_trace_order(self):
+        signatures = [[b"a", None], [b"b", b"z"], [b"a", b"z"], [b"c", None], [b"x", b"u"], [b"x", b"v"]]
+        signatures.extend([[i.to_bytes(4, "little"), i.to_bytes(4, "big")] for i in range(10000)])
+        count = len(signatures)
+        dataset = Dataset.from_dict(
+            {
+                "id": list(range(count)),
+                HashKeys.uid: pa.array([(1 << 63) + count - i for i in range(count)], type=pa.uint64()),
+                HashKeys.minhash: pa.chunked_array([signatures[:2], signatures[2:]], type=pa.list_(pa.binary())),
+            }
+        )
+        for operator_type, representatives in (
+            (DocumentMinhashDeduplicator, [0, 4]),
+            (DocumentMinhashDeduplicatorWithUid, [3, 5]),
+        ):
+            with self.subTest(operator=operator_type.__name__):
+                op = operator_type(num_permutations=2, num_bands=2, num_rows_per_band=1)
+                with patch.object(op, "_cluster_arrow_minhashes", wraps=op._cluster_arrow_minhashes) as scan:
+                    actual, traces = op.process(dataset, show_num=2)
+                scan.assert_called_once()
+                with patch(f"{operator_type.__module__}._MINHASH_COLLISION_BATCH_ROWS", count + 1):
+                    expected, scalar_traces = op.process(dataset, show_num=2)
+                self.assertEqual(list(actual["id"]), representatives + list(range(6, count)))
+                self.assertEqual(list(actual["id"]), list(expected["id"]))
+                self.assertEqual(traces, scalar_traces)
+
+    def test_arrow_band_scan_falls_back_for_ragged_signatures(self):
+        signatures = [[b"a"], [], [b"a", b"b"], [b"x", b"y"]] + [[]] * 9996
+        dataset = Dataset.from_dict({HashKeys.minhash: signatures, "id": list(range(len(signatures)))})
+        op = DocumentMinhashDeduplicator(num_permutations=2, num_bands=2, num_rows_per_band=1)
+        with patch.object(op, "_cluster_arrow_minhashes", wraps=op._cluster_arrow_minhashes) as scan:
+            retained, _ = op.process(dataset)
+        scan.assert_not_called()
+        self.assertEqual(list(retained["id"]), [0, 1, *range(3, len(signatures))])
+
+    def test_arrow_band_scan_falls_back_for_fragmented_signatures(self):
+        signatures = pa.chunked_array([[[b"a", b"b"]] * 8 for _ in range(1250)], type=pa.list_(pa.binary()))
+        dataset = Dataset.from_dict({HashKeys.minhash: signatures, "id": list(range(len(signatures)))})
+        self.assertEqual(dataset.data.column(HashKeys.minhash).num_chunks, 1250)
+        op = DocumentMinhashDeduplicator(num_permutations=2, num_bands=2, num_rows_per_band=1)
+        with patch.object(op, "_cluster_arrow_minhashes", wraps=op._cluster_arrow_minhashes) as scan:
+            retained, _ = op.process(dataset)
+        scan.assert_not_called()
+        self.assertEqual(list(retained["id"]), [0])
+
+    def test_arrow_band_scan_widens_offsets_for_large_dictionaries(self):
+        signatures = pa.chunked_array([[[b"aa"], [b"bb"]], [[b"aa"], [b"cc"]]], type=pa.list_(pa.binary()))
+        op = DocumentMinhashDeduplicator(num_permutations=1, num_bands=1, num_rows_per_band=1)
+        with patch(f"{op.__module__}._MINHASH_BINARY_OFFSET_LIMIT", 8):
+            forest = op._cluster_minhashes(signatures)
+        self.assertEqual(forest.parent, {0: 0, 2: 0})
+
+    def test_arrow_band_scan_respects_a_projected_dataset_format(self):
+        dataset = Dataset.from_dict(
+            {HashKeys.minhash: [[b"a", b"b"]] * 10000, "id": list(range(10000))}
+        ).with_format(None, columns=["id"])
+        op = DocumentMinhashDeduplicator(num_permutations=2, num_bands=2, num_rows_per_band=1)
+        with patch.object(op, "_cluster_arrow_minhashes", wraps=op._cluster_arrow_minhashes) as scan:
+            with self.assertRaises(TypeError):
+                op.process(dataset)
+        scan.assert_not_called()
 
     def test_english_deduplication(self):
         ds_list = [

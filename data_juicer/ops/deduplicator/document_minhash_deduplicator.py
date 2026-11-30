@@ -7,6 +7,8 @@ import struct
 from typing import Optional
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.compute as pc
 import regex
 from loguru import logger
 from pydantic import Field, PositiveInt
@@ -28,6 +30,9 @@ OP_NAME = "document_minhash_deduplicator"
 MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_MINHASH_COLLISION_BATCH_ROWS = 10000
+_MINHASH_MIN_ARROW_CHUNK_ROWS = 32
+_MINHASH_BINARY_OFFSET_LIMIT = np.iinfo(np.int32).max
 
 
 def sha1_hash32(data):
@@ -320,12 +325,87 @@ class DocumentMinhashDeduplicator(Deduplicator):
         sample[HashKeys.minhash] = [bytes(hash_values[start:end].byteswap().data) for start, end in self.hash_ranges]
         return sample
 
+    def _cluster_dataset(self, dataset, *, with_uid=False):
+        from datasets import Dataset
+
+        from data_juicer.core.data.dj_dataset import NestedDataset
+
+        if (
+            type(self) in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid)
+            and type(dataset) in (Dataset, NestedDataset)
+            and _MINHASH_COLLISION_BATCH_ROWS <= len(dataset) <= np.iinfo(np.int32).max
+            and dataset._indices is None
+            and dataset.format["type"] is None
+            and dataset.format["columns"] == dataset.column_names
+        ):
+            column = dataset.data.column(HashKeys.minhash)
+            uid_column = dataset.data.column(HashKeys.uid) if with_uid else None
+            if (
+                pa.types.is_list(column.type)
+                and pa.types.is_binary(column.type.value_type)
+                # Repeated kernel calls dominate on fragmented row-wise output.
+                and len(column) >= _MINHASH_MIN_ARROW_CHUNK_ROWS * column.num_chunks
+                and not column.null_count
+                and (uid_column is None or (pa.types.is_integer(uid_column.type) and not uid_column.null_count))
+            ):
+                lengths = pc.min_max(pc.list_value_length(column)).as_py()
+                if lengths["min"] == lengths["max"] == self.num_bands:
+                    uids = uid_column.to_numpy() if uid_column is not None else None
+                    return self._cluster_minhashes(column, uids)
+        uids = dataset[HashKeys.uid] if with_uid else None
+        return self._cluster_minhashes(dataset[HashKeys.minhash], uids)
+
+    def _cluster_arrow_minhashes(self, minhashes, uids):
+        union_find = UnionFind()
+        positions = np.arange(len(minhashes), dtype=np.int32)
+        last_joined = np.full(len(minhashes), -1, dtype=np.int32)
+        for band in tqdm(range(self.num_bands), dynamic_ncols=True, desc="Checking MinHash bands..."):
+            # Hold one band's dictionary at a time. Band order can change
+            # the union sequence, but each component still keeps its minimum.
+            values = pc.list_element(minhashes, band)
+            # The encoded dictionary can exceed the binary offset range
+            # even when every input chunk fits.
+            if values.nbytes > _MINHASH_BINARY_OFFSET_LIMIT:
+                values = values.cast(pa.large_binary())
+            # Combine compact codes instead of copying all band payloads.
+            encoded = pc.dictionary_encode(values, null_encoding="encode").combine_chunks()
+            del values
+            distinct = len(encoded.dictionary)
+            codes = encoded.indices.to_numpy()
+            del encoded
+            if distinct == len(minhashes):
+                continue
+            first = np.full(distinct, len(minhashes), dtype=np.int32)
+            np.minimum.at(first, codes, positions)
+            targets = first[codes]
+            duplicates = np.flatnonzero((targets != positions) & (targets != last_joined))
+            matches = targets[duplicates]
+            last_joined[duplicates] = matches
+            if uids is not None:
+                duplicates, matches = uids[duplicates], uids[matches]
+            for row_id, first_id in zip(duplicates.tolist(), matches.tolist(), strict=True):
+                if row_id != first_id:
+                    union_find.union(row_id, first_id)
+        return union_find
+
     def _cluster_minhashes(self, minhashes, uids=None):
+        if isinstance(minhashes, pa.ChunkedArray):
+            union_find = self._cluster_arrow_minhashes(minhashes, uids)
+        else:
+            union_find = self._cluster_python_minhashes(minhashes, uids)
+
+        # Only rows involved in a collision are in the forest. Intermediate
+        # parents can still appear in the map after a merge.
+        duplicate_clusters = sum(row_id == parent for row_id, parent in union_find.parent.items())
+        logger.info(f"There are {duplicate_clusters} clusters that includes multiple near-duplicate samples.")
+        return union_find
+
+    def _cluster_python_minhashes(self, minhashes, uids):
         # The band tables are only needed while finding collision edges.
         # Release them before selecting survivors or loading trace rows.
         tables = [{} for _ in range(self.num_bands)]
         union_find = UnionFind()
-        batch_size = 10000
+        batch_size = _MINHASH_COLLISION_BATCH_ROWS
         previous_hashes = None
         previous_row_id = None
         for start in tqdm(
@@ -353,10 +433,6 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 previous_hashes = signature
                 previous_row_id = row_id
 
-        # At this point only rows involved in a collision are in the forest.
-        # An intermediate parent can still appear in the map after a merge.
-        duplicate_clusters = sum(row_id == parent for row_id, parent in union_find.parent.items())
-        logger.info(f"There are {duplicate_clusters} clusters that includes multiple near-duplicate samples.")
         return union_find
 
     def process(self, dataset, show_num=0):
@@ -376,16 +452,13 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 dataset = dataset.remove_columns([HashKeys.minhash])
             return dataset, {}
 
-        minhashes = dataset[HashKeys.minhash]
-        # remove bytes minhash column otherwise unexpected error would occur
-        # when exporting the processed dataset
-        dataset = dataset.remove_columns([HashKeys.minhash])
-
         # make clusters -- union each sample with the first sample that
         # shares one of its band hashes. Roots are the smallest index of
         # each cluster, as UnionFind.union always keeps the minimum.
         logger.info(f"Start clustering for {len(dataset)} samples...")
-        union_find = self._cluster_minhashes(minhashes)
+        union_find = self._cluster_dataset(dataset)
+        # Do not export the binary signatures.
+        dataset = dataset.remove_columns([HashKeys.minhash])
 
         # record the duplicate sample pairs
         dup_pairs = {}
@@ -443,17 +516,14 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
                 dataset = dataset.remove_columns([HashKeys.minhash])
             return dataset, {}
 
-        minhashes = dataset[HashKeys.minhash]
-        # remove bytes minhash column otherwise unexpected error would occur
-        # when exporting the processed dataset
-        dataset = dataset.remove_columns([HashKeys.minhash])
-        uids = dataset[HashKeys.uid]
-
         # make clusters -- union each sample with the first sample that
         # shares one of its band hashes. Roots are the smallest uid of each
         # cluster, as UnionFind.union always keeps the minimum.
         logger.info(f"Start clustering for {len(dataset)} samples...")
-        union_find = self._cluster_minhashes(minhashes, uids)
+        union_find = self._cluster_dataset(dataset, with_uid=True)
+        # Do not export the binary signatures.
+        dataset = dataset.remove_columns([HashKeys.minhash])
+        uids = dataset[HashKeys.uid]
 
         # record the duplicate sample pairs
         dup_pairs = {}

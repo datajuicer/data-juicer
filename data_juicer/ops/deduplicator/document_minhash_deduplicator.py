@@ -124,6 +124,7 @@ def _hash_minhash_arrow_batch(samples, operator, band_bytes, signature_only, wor
     """Write the existing list-of-binary schema from contiguous band bytes."""
     rows = []
     signatures = {}
+    signature_bytes = operator.num_bands * band_bytes
     try:
         for text in samples[operator.text_key].to_pylist():
             packed = signatures.get(text)
@@ -131,6 +132,8 @@ def _hash_minhash_arrow_batch(samples, operator, band_bytes, signature_only, wor
                 packed = worker_cache.get(text) if worker_cache is not None else None
                 if packed is None:
                     packed = b"".join(operator._text_minhash(text))
+                    if len(packed) != signature_bytes:
+                        raise _RetryMinhashByRow("Unexpected band signature width")
                     if worker_cache is not None:
                         worker_cache.add(text, packed)
                 signatures[text] = packed
@@ -529,7 +532,11 @@ class DocumentMinhashDeduplicator(Deduplicator):
         except _RetryMinhashByRow:
             return super()._map_hashes(dataset)
         if use_arrow:
+            # The Arrow format is temporary. Keep the logical map fingerprint
+            # after restoring Python access, as Datasets does in transmit_format.
+            mapped_fingerprint = mapped._fingerprint
             mapped.set_format(output_all_columns=dataset_format["output_all_columns"])
+            mapped._fingerprint = mapped_fingerprint
         if hash_input is dataset:
             return mapped
         info = dataset.info.copy()

@@ -7,11 +7,26 @@ import string
 from collections import defaultdict
 from typing import Dict, Set
 
+import pyarrow as pa
 import regex as re
+from datasets import concatenate_datasets
 
+from data_juicer.utils import cache_utils
 from data_juicer.utils.constant import HashKeys
 
 from ..base_op import OPERATORS, Deduplicator
+
+
+def _hash_document(text, lowercase, remove_pattern):
+    if lowercase:
+        text = text.lower()
+    if remove_pattern:
+        text = remove_pattern.sub("", text)
+    return hashlib.md5(text.strip().encode("utf-8")).hexdigest()
+
+
+def _hash_text_batch(texts, lowercase, remove_pattern):
+    return {HashKeys.hash: [_hash_document(text, lowercase, remove_pattern) for text in texts]}
 
 
 @OPERATORS.register_module("document_deduplicator")
@@ -54,17 +69,52 @@ class DocumentDeduplicator(Deduplicator):
         if HashKeys.hash in sample:
             return sample
 
-        text = sample[self.text_key]
-        if self.lowercase:
-            text = text.lower()
-        if self.remove_non_character_regex:
-            text = self.remove_non_character_regex.sub("", text)
-
-        def _get_hash(txt):
-            return hashlib.md5(txt.strip().encode("utf-8")).hexdigest()
-
-        sample[HashKeys.hash] = _get_hash(text)
+        sample[HashKeys.hash] = _hash_document(sample[self.text_key], self.lowercase, self.remove_non_character_regex)
         return sample
+
+    def _map_hashes(self, dataset):
+        from data_juicer.core.data import NestedDataset
+
+        dataset_format = dataset.format
+        if (
+            type(self) is not DocumentDeduplicator
+            or type(dataset) is not NestedDataset
+            or self.is_batched_op()
+            or self.use_cuda()
+            or not self.batch_size
+            or self.batch_size < 0
+            or not len(dataset)
+            or self.text_key not in dataset.column_names
+            or "." in self.text_key
+            or HashKeys.hash in dataset.column_names
+            or dataset_format["type"] is not None
+            or dataset_format["format_kwargs"]
+            or dataset_format["columns"] != dataset.column_names
+            or dataset_format["output_all_columns"]
+            or dataset._indices is not None
+            or dataset.list_indexes()
+            or cache_utils.CACHE_COMPRESS
+        ):
+            return super()._map_hashes(dataset)
+
+        texts = dataset.data.column(self.text_key)
+        if texts.null_count or not (pa.types.is_string(texts.type) or pa.types.is_large_string(texts.type)):
+            return super()._map_hashes(dataset)
+
+        projected = dataset.select_columns([self.text_key])
+        hashes = projected.map(
+            _hash_text_batch,
+            input_columns=[self.text_key],
+            remove_columns=[self.text_key],
+            batched=True,
+            batch_size=self.batch_size,
+            num_proc=self.runtime_np(),
+            fn_kwargs={"lowercase": self.lowercase, "remove_pattern": self.remove_non_character_regex},
+            desc=self._name + "_compute_hash",
+        )
+        info = dataset.info.copy()
+        info.features.update(hashes.features)
+        return NestedDataset(concatenate_datasets([dataset, hashes], info=info, split=dataset.split, axis=1))
 
     def process(self, dataset, show_num=0):
         """

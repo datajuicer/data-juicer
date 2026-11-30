@@ -1,13 +1,50 @@
 import unittest
+from unittest.mock import patch
 
+from datasets import ClassLabel, Features, Value
 from data_juicer.core.data import NestedDataset as Dataset
+from data_juicer.ops.base_op import Deduplicator
 
 from data_juicer.ops.deduplicator.document_deduplicator import \
     DocumentDeduplicator
+from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
+    def test_projected_hashes_preserve_rows_and_features(self):
+        dataset = Dataset.from_dict(
+            {"text": [" Cats 123!", "公式。", "cats 456?", ""], "label": [1, 0, 0, 1]},
+            features=Features({"text": Value("large_string"), "label": ClassLabel(names=["math", "other"])}),
+            split="train",
+        )
+        op = DocumentDeduplicator(lowercase=True, ignore_non_character=True, batch_size=2)
+        with patch.object(op, "runtime_np", return_value=None):
+            with patch.object(DocumentDeduplicator, "_map_hashes", Deduplicator._map_hashes):
+                expected = op.run(dataset, reduce=False)
+            actual = op.run(dataset, reduce=False)
+
+        self.assertEqual(actual.features, expected.features)
+        self.assertEqual(actual.split, expected.split)
+        self.assertEqual(actual.format, expected.format)
+        self.assertEqual(actual.to_list(), expected.to_list())
+        self.assertEqual(actual[HashKeys.hash][0], actual[HashKeys.hash][2])
+
+    def test_projected_hashing_defers_to_existing_row_mapping(self):
+        op = DocumentDeduplicator()
+        dataset = Dataset.from_dict({"text": ["one", "two"], "id": [1, 2]})
+        variants = (
+            dataset.select([1, 0]),
+            dataset.with_format("numpy"),
+            dataset.add_column(HashKeys.hash, ["given", "given"]),
+            Dataset.from_dict({"text": ["one", None]}),
+        )
+        for fallback in variants:
+            with self.subTest(format=fallback.format, columns=fallback.column_names):
+                with patch.object(Deduplicator, "_map_hashes", return_value=fallback) as map_rows:
+                    self.assertIs(op._map_hashes(fallback), fallback)
+                    map_rows.assert_called_once_with(fallback)
+
 
     def _run_doc_dedup(self, dataset: Dataset, target_list, op, show_num=0):
         dataset = dataset.map(op.compute_hash)

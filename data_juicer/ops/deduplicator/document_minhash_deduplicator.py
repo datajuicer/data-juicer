@@ -70,25 +70,27 @@ class _MinhashSignatureCache:
         self.retained_bytes += size
 
 
-def _has_cross_batch_repeats(column, batch_size, num_proc):
+def _has_cross_batch_repeats(column, batch_size, num_proc, indices=None):
     sample_count = _MINHASH_CACHE_SAMPLE_ROWS
-    if len(column) < 4 * sample_count:
+    row_count = len(column) if indices is None else len(indices)
+    if row_count < 4 * sample_count:
         return False
     if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
         return False
     # Dataset.map uses contiguous shards. Repeats across shards cannot share
     # a worker's cache, and each shard starts a new sequence of batches.
-    shard_size, larger_shards = divmod(len(column), min(num_proc, len(column)))
+    shard_size, larger_shards = divmod(row_count, min(num_proc, row_count))
     if shard_size + bool(larger_shards) <= batch_size:
         return False
     larger_end = larger_shards * (shard_size + 1)
-    positions = sorted(random.Random(0).sample(range(len(column)), sample_count))
+    positions = sorted(random.Random(0).sample(range(row_count), sample_count))
     batches = {}
     repeated = 0
     sampled_bytes = 0
     # Reading individual scalars avoids concatenating the chunked text column.
     for position in positions:
-        value = column[position]
+        physical_row = position if indices is None else indices[position].as_py()
+        value = column[physical_row]
         if not value.is_valid:
             continue
         sampled_bytes += value.as_buffer().size
@@ -485,7 +487,6 @@ class DocumentMinhashDeduplicator(Deduplicator):
             and len(dataset) > 0
             and dataset_format["type"] is None
             and not dataset_format["format_kwargs"]
-            and dataset._indices is None
             and not dataset.list_indexes()
             and signature_bytes * map_options["batch_size"] <= np.iinfo(np.int32).max
         )
@@ -508,12 +509,10 @@ class DocumentMinhashDeduplicator(Deduplicator):
             map_options["remove_columns"] = [self.text_key]
         worker_cache = None
         num_proc = map_options["num_proc"] or 1
-        if (
-            use_arrow
-            and num_proc > 0
-            and _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"], num_proc)
-        ):
-            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, signature_bytes)
+        if use_arrow and num_proc > 0:
+            indices = None if dataset._indices is None else dataset._indices.column(0)
+            if _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"], num_proc, indices):
+                worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, signature_bytes)
         mapper = _hash_minhash_batch
         map_input = hash_input
         fn_kwargs = {"operator": self}

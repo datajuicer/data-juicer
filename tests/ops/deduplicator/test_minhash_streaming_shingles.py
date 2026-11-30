@@ -266,6 +266,9 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         separated = pa.array(texts * 2)
         self.assertTrue(_has_cross_batch_repeats(separated, 128, 1))
         self.assertFalse(_has_cross_batch_repeats(separated, 128, 2))
+        logical_order = pa.array(list(range(len(texts) - 1, -1, -1)) * 2)
+        self.assertTrue(_has_cross_batch_repeats(pa.array(texts), 128, 1, logical_order))
+        self.assertFalse(_has_cross_batch_repeats(pa.array(texts), 128, 2, logical_order))
         chunked = pa.chunked_array([texts[:8192]] * 8 + [[None]], type=pa.large_string())
         self.assertTrue(_has_cross_batch_repeats(chunked, 128, 3))
         module = DocumentMinhashDeduplicator.__module__
@@ -306,6 +309,30 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         self.assertEqual(mapped.remove_columns(HashKeys.minhash).to_list(), source.to_list())
         self.assertEqual(mapped.data.column(HashKeys.minhash).type, pa.list_(pa.binary()))
         self.assertEqual(list(mapped[HashKeys.minhash]), [reference_minhash(op, text) for text in texts])
+
+    def test_arrow_batches_follow_indexed_row_order(self):
+        source = NestedDataset.from_dict({"text": ["one", "two", "three", "four"], "id": [0, 1, 2, 3]})
+        indexed = source.select([2, 0, 2, 3])
+        for operator in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid):
+            with self.subTest(operator=operator.__name__):
+                op = operator(
+                    window_size=2,
+                    num_permutations=4,
+                    num_bands=4,
+                    num_rows_per_band=1,
+                    batch_size=2,
+                    auto_op_parallelism=False,
+                )
+                with (
+                    patch.object(op, "runtime_np", return_value=None),
+                    patch(DocumentMinhashDeduplicator.__module__ + "._hash_minhash_batch", side_effect=AssertionError),
+                ):
+                    mapped = op.run(indexed, reduce=False)
+                self.assertEqual(mapped.format["type"], indexed.format["type"])
+                self.assertEqual(mapped.remove_columns(HashKeys.minhash).to_list(), indexed.to_list())
+                self.assertEqual(
+                    list(mapped[HashKeys.minhash]), [reference_minhash(op, text) for text in indexed["text"]]
+                )
 
     def test_dotted_text_keys_keep_literal_and_nested_lookup(self):
         dataset = NestedDataset.from_dict({"meta.text": ["literal value"], "meta": [{"text": "nested value"}]})

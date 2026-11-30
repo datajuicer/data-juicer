@@ -365,18 +365,25 @@ class MinhashCalculator:
         from .minhash import calc_minhash_batch_c
         from .tokenize import n_grams
 
-        # Identical input texts have the same bands. Keep a single anchor
-        # per text in this batch and send direct UID links for the other rows.
-        anchors = {}
+        # Keep only candidate offsets and compare their original Arrow values.
+        # Fingerprint collisions cannot join unequal texts.
+        offsets_by_hash = {}
+        original_uids = []
         duplicate_links = []
-        for uid, text in enumerate(text_list.to_pylist(), uid_begin):
-            anchor = anchors.setdefault(text, uid)
-            if uid != anchor:
-                duplicate_links.append((uid, anchor))
+        tokens = []
+        for offset, scalar in enumerate(text_list):
+            text = scalar.as_py()
+            uid = uid_begin + offset
+            candidates = offsets_by_hash.setdefault(hash(text), [])
+            for anchor_offset in candidates:
+                if text == text_list[anchor_offset].as_py():
+                    duplicate_links.append((uid, uid_begin + anchor_offset))
+                    break
+            else:
+                candidates.append(offset)
+                original_uids.append(uid)
+                tokens.append(n_grams(self.tokenization_func(text), self.window_size))
 
-        original_uids = list(anchors.values()) if duplicate_links else None
-        tokens = [n_grams(self.tokenization_func(text), self.window_size) for text in anchors]
-        del anchors
         pairs = calc_minhash_batch_c(
             tokens,
             0 if duplicate_links else uid_begin,
@@ -387,7 +394,7 @@ class MinhashCalculator:
             self.union_find_parallel_num,
             thread_num,
         )
-        if original_uids is not None:
+        if duplicate_links:
             # Native hashing numbers the compact batch contiguously.
             pairs = [(partition, key, original_uids[index]) for partition, key, index in pairs]
         idx = np.random.randint(len(self.hash_aggregators))

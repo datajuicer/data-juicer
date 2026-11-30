@@ -5,7 +5,7 @@ from data_juicer.utils.unittest_utils import TEST_TAG as op_test_tag
 
 
 class RayBTSMinhashCppExactTextBatchTest(unittest.TestCase):
-    def test_native_hash_batch_submits_bands_for_first_uids_and_links_exact_copies(self):
+    def test_native_hash_batch_checks_exact_text_when_fingerprints_match(self):
         import pyarrow as pa
 
         from data_juicer.ops.deduplicator import (
@@ -18,9 +18,12 @@ class RayBTSMinhashCppExactTextBatchTest(unittest.TestCase):
         runtime = Mock()
         runtime.get_runtime_context.return_value.get_node_id.return_value = "test-worker"
         uid_begin = 4096
-        with patch.object(module, "ray", runtime):
+        with (
+            patch.object(module, "ray", runtime),
+            patch.object(module, "hash", return_value=0, create=True),
+        ):
             calculator = module.MinhashCalculator(1, 16, 4, 4, 2, "text", "character", 3)
-            calculator.calc_minhash(pa.array(texts), uid_begin)
+            calculator.calc_minhash(pa.chunked_array([texts[:2], texts[2:]]), uid_begin)
         actual_bands, links = runtime.get_actor.return_value.set_hash_pairs.remote.call_args.args
         tokens = [n_grams(calculator.tokenization_func(text), calculator.window_size) for text in texts]
         reference = calc_minhash_batch_c(

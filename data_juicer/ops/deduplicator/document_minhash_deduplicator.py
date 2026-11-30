@@ -6,7 +6,6 @@ import hashlib
 import random
 import struct
 import sys
-from collections import OrderedDict
 from typing import Optional
 
 import numpy as np
@@ -48,31 +47,28 @@ class _RetryMinhashByRow(Exception):
 class _MinhashSignatureCache:
     """Bound the retained exact texts and packed signatures in a map worker."""
 
-    def __init__(self, budget, band_bytes):
+    def __init__(self, budget, band_bytes, signature_bytes):
         self.budget = budget
         self.band_bytes = band_bytes
+        # Include room for the Python bytes header and the dictionary entry.
+        self.entry_overhead = sys.getsizeof(b"") + signature_bytes + 192
         self.retained_bytes = 0
-        self.entries = OrderedDict()
+        self.entries = {}
 
     def get(self, text):
-        entry = self.entries.get(text)
-        if entry is None:
+        packed = self.entries.get(text)
+        if packed is None:
             return None
-        self.entries.move_to_end(text)
-        packed, _ = entry
         width = self.band_bytes
         return [packed[start : start + width] for start in range(0, len(packed), width)]
 
     def add(self, text, signature):
-        packed = b"".join(signature)
-        # Include room for the entry tuple and the ordered mapping's links.
-        size = sys.getsizeof(text) + sys.getsizeof(packed) + 192
-        if size > self.budget:
+        size = sys.getsizeof(text) + self.entry_overhead
+        # Keep admitted entries until this shard finishes. Evicting on every
+        # miss would discard all reuse when repeated sweeps exceed the budget.
+        if self.retained_bytes + size > self.budget:
             return
-        while self.retained_bytes + size > self.budget:
-            _, (_, evicted_size) = self.entries.popitem(last=False)
-            self.retained_bytes -= evicted_size
-        self.entries[text] = (packed, size)
+        self.entries[text] = b"".join(signature)
         self.retained_bytes += size
 
 
@@ -482,7 +478,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
             and num_proc > 0
             and _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"], num_proc)
         ):
-            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, band_bytes)
+            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, band_bytes, signature_bytes)
         # Fingerprint the signature transform directly. Serializing the worker's
         # kwargs also hashes execution-only state such as the job work directory.
         fingerprint = generate_fingerprint(hash_input, self._text_minhash, **map_options)

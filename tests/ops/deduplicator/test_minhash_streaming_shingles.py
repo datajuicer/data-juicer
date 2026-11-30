@@ -270,17 +270,16 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         with patch(module + "._MINHASH_CACHE_SAMPLE_BYTES", 1):
             self.assertFalse(_has_cross_batch_repeats(chunked, 128, 3))
 
-    def test_signature_cache_evicts_least_recently_used_entry(self):
+    def test_signature_cache_keeps_admitted_entries_when_full(self):
         signature = [b"abc", b"def"]
         entry_size = sys.getsizeof("a") + sys.getsizeof(b"abcdef") + 192
-        cache = _MinhashSignatureCache(2 * entry_size, 3)
+        cache = _MinhashSignatureCache(2 * entry_size, 3, 6)
         cache.add("a", signature)
         cache.add("b", signature)
-        self.assertEqual(cache.get("a"), signature)
         cache.add("c", signature)
-        self.assertIsNone(cache.get("b"))
+        self.assertIsNone(cache.get("c"))
         self.assertEqual(cache.get("a"), signature)
-        self.assertEqual(cache.get("c"), signature)
+        self.assertEqual(cache.get("b"), signature)
         self.assertLessEqual(cache.retained_bytes, cache.budget)
 
     def test_dotted_text_keys_keep_literal_and_nested_lookup(self):

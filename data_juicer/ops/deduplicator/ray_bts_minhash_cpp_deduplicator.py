@@ -272,7 +272,6 @@ def define_bts_union_find():
 class MinhashCalculator:
     def __init__(
         self,
-        id_generators,
         hash_aggregators_by_node,
         num_permutation,
         num_bands,
@@ -287,10 +286,7 @@ class MinhashCalculator:
     ):
         node_id = ray.get_runtime_context().get_node_id()
         # A Ray worker may start after a run has captured its initial node list.
-        if node_id not in id_generators:
-            node_id = next(iter(id_generators))
-        self.id_generator = id_generators[node_id]
-        self.hash_aggregators = hash_aggregators_by_node[node_id]
+        self.hash_aggregators = hash_aggregators_by_node.get(node_id, next(iter(hash_aggregators_by_node.values())))
         # about minhash computation
         self.text_key = text_key
         self.tokenization = tokenization
@@ -356,14 +352,14 @@ class MinhashCalculator:
         self.empty_hash_value = b"\x00\x00\x00\x00" + empty_hash_value.tobytes()
         self.empty_hash_table_id = int(MAX_HASH % self.union_find_parallel_num)
 
-    def calc_minhash(self, text_list: pa.Array, uid_begin: int, thread_num: int = 4) -> pa.Table:
+    def calc_minhash(self, text_list: pa.Array, uids: list[int], thread_num: int = 4):
         from .minhash import calc_minhash_batch_c
         from .tokenize import n_grams
 
         tokens = [n_grams(self.tokenization_func(text.as_py()), self.window_size) for text in text_list]
         pairs = calc_minhash_batch_c(
             tokens,
-            uid_begin,
+            uids,
             self.perm_a,
             self.perm_b,
             self.empty_hash_value,
@@ -375,12 +371,8 @@ class MinhashCalculator:
         ray.get(self.hash_aggregators[idx].set_hash_pairs.remote(pairs))
 
     def __call__(self, table: pa.Table) -> pa.Table:
-        num_rows = len(table)
-        min_id, max_id = ray.get(self.id_generator.get_next_id.remote(num_rows))
-        uid_list = range(min_id, max_id)
-        self.calc_minhash(table[self.text_key], min_id)
-        new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
-        return new_table
+        self.calc_minhash(table[self.text_key], table[HashKeys.uid].to_pylist())
+        return table.select([HashKeys.uid])
 
 
 class MinhashFilter:
@@ -627,7 +619,20 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         self._initialize_run()
         tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
         start_time = time.time()
-        dataset.map_batches(
+        id_generators = self.id_generators
+
+        def assign_uid(table: pa.Table) -> pa.Table:
+            node_id = ray.get_runtime_context().get_node_id()
+            generator = id_generators.get(node_id, next(iter(id_generators.values())))
+            first, end = ray.get(generator.get_next_id.remote(len(table)))
+            return table.append_column(HashKeys.uid, pa.array(range(first, end), type=pa.int64()))
+
+        # Hash tasks can replay after sending bands. Commit their UIDs before
+        # submitting any bands so a retry adds the same edges.
+        dataset.map_batches(assign_uid, batch_format="pyarrow", zero_copy_batch=True).write_parquet(
+            tmp_dir, ray_remote_args={"num_cpus": 0.25}
+        )
+        ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid]).map_batches(
             MinhashCalculator,
             batch_format="pyarrow",
             zero_copy_batch=True,
@@ -636,7 +641,6 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
                 max_tasks_in_flight_per_actor=2,
             ),
             fn_constructor_kwargs={
-                "id_generators": self.id_generators,
                 "hash_aggregators_by_node": self.hash_aggregators_by_node,
                 "num_permutation": self.num_permutation,
                 "num_bands": self.num_bands,
@@ -649,7 +653,7 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
                 "ignore_pattern": self.ignore_pattern,
                 "tokenizer_model": self.tokenizer_model,
             },
-        ).write_parquet(tmp_dir, ray_remote_args={"num_cpus": 0.25})
+        ).materialize()
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 

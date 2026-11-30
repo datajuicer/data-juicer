@@ -4,6 +4,7 @@
 #include <vector>
 #include <cstdint>
 #include <algorithm>
+#include <variant>
 #include <omp.h>
 
 namespace py = pybind11;
@@ -73,7 +74,7 @@ std::vector<std::tuple<uint32_t, py::bytes, uint64_t>> calc_minhash_c(
 
 py::list calc_minhash_batch_c(
     const std::vector<std::vector<std::string>>& tokens_list,
-    const uint64_t uid_begin,
+    const std::variant<uint64_t, std::vector<uint64_t>>& uid_input,
     const std::vector<uint64_t>& perm_a,
     const std::vector<uint64_t>& perm_b,
     const std::string& empty_hash_value,
@@ -81,8 +82,13 @@ py::list calc_minhash_batch_c(
     uint32_t union_find_parallel_num,
     uint32_t num_threads)
 {
-    omp_set_num_threads(num_threads);
     size_t total_docs = tokens_list.size();
+    const auto* committed_uids = std::get_if<std::vector<uint64_t>>(&uid_input);
+    if (committed_uids && committed_uids->size() != total_docs) {
+        throw py::value_error("expected one UID per document");
+    }
+    uint64_t uid_begin = committed_uids ? 0 : std::get<uint64_t>(uid_input);
+    omp_set_num_threads(num_threads);
     std::vector<std::tuple<uint32_t, std::string, uint64_t>> intermediate_pairs;
     intermediate_pairs.reserve(total_docs * hash_ranges.size());
 
@@ -97,7 +103,7 @@ py::list calc_minhash_batch_c(
         #pragma omp for nowait
         for (std::int64_t doc_idx = 0; doc_idx < static_cast<std::int64_t>(total_docs); ++doc_idx) {
             const auto& tokens = tokens_list[static_cast<size_t>(doc_idx)];
-            uint64_t uid = uid_begin + static_cast<uint64_t>(doc_idx);
+            uint64_t uid = committed_uids ? (*committed_uids)[doc_idx] : uid_begin + doc_idx;
 
             if (tokens.empty()) {
                 local_pairs.emplace_back(MAX_HASH % union_find_parallel_num, empty_hash_value, uid);

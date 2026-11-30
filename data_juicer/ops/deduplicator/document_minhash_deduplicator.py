@@ -6,12 +6,14 @@ import hashlib
 import random
 import struct
 import sys
+from contextlib import nullcontext
 from typing import Optional
 
 import numpy as np
 import pyarrow as pa
 import regex
 from datasets import concatenate_datasets
+from datasets.utils.filelock import FileLock
 from loguru import logger
 from pydantic import Field, PositiveInt
 from tqdm import tqdm
@@ -521,14 +523,20 @@ class DocumentMinhashDeduplicator(Deduplicator):
             mapper = _hash_minhash_arrow_batch
             map_input = hash_input.with_format("arrow")
             fn_kwargs.update(band_bytes=band_bytes, signature_only=hash_input is not dataset, worker_cache=worker_cache)
+        cache_lock = nullcontext()
+        if map_input.cache_files and cache_utils.is_caching_enabled() and not cache_utils.CACHE_COMPRESS:
+            cache_path = map_input._get_cache_file_path(fingerprint)
+            # Protect the cache check and shard publication with the same lock.
+            cache_lock = FileLock(f"{cache_path}.lock")
         try:
-            mapped = map_input.map(
-                mapper,
-                fn_kwargs=fn_kwargs,
-                new_fingerprint=fingerprint,
-                desc=self._name + "_compute_hash",
-                **map_options,
-            )
+            with cache_lock:
+                mapped = map_input.map(
+                    mapper,
+                    fn_kwargs=fn_kwargs,
+                    new_fingerprint=fingerprint,
+                    desc=self._name + "_compute_hash",
+                    **map_options,
+                )
         except _RetryMinhashByRow:
             return super()._map_hashes(dataset)
         if use_arrow:

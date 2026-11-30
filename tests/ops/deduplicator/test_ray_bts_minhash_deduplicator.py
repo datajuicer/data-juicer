@@ -56,7 +56,7 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
 
         operator.union_find_list = [remote(owner) for owner in range(4)]
         module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
-        with patch(f"{module}._minhash_values_from_tokens", return_value=signature), patch(f"{module}.ray.get"):
+        with patch(f"{module}._minhash_values_from_tokens", return_value=signature), patch("ray.get"):
             operator.calc_minhash(pa.array(["abc", "", "abc", "a"]), uid_values)
 
         self.assertEqual(set(actual), set(expected))
@@ -70,7 +70,7 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
             self.assertEqual(columns.parent, tuples.parent)
 
         actual.clear()
-        with patch(f"{module}.ray.get"):
+        with patch("ray.get"):
             operator.calc_minhash(pa.array([""] * 2049), range(2049))
         self.assertEqual(set(actual), {operator.empty_hash_table_id})
         keys, uids = actual[operator.empty_hash_table_id]

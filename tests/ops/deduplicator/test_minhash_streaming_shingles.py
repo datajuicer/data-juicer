@@ -15,6 +15,7 @@ from datasets import (
     enable_caching,
     is_caching_enabled,
 )
+from jsonargparse.typing import PositiveInt
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.core.tracer.tracer import Tracer
@@ -32,6 +33,7 @@ from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
 )
 from data_juicer.ops.load import load_ops
 from data_juicer.utils.constant import HashKeys
+from data_juicer.utils.fingerprint_utils import generate_fingerprint
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -333,15 +335,24 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
                 num_bands=4,
                 num_rows_per_band=1,
                 auto_op_parallelism=False,
+                batch_size=2,
             )
 
             def configured_operator(work_dir):
                 return load_ops([{"document_minhash_deduplicator": {**settings, "work_dir": str(root / work_dir)}}])[0]
 
+            settings["num_proc"] = PositiveInt(1)
             first = configured_operator("first")
+            settings["num_proc"] = PositiveInt(2)
             second = configured_operator("second")
+            self.assertEqual(first.runtime_np(), 1)
+            self.assertEqual(second.runtime_np(), 2)
+            self.assertIsInstance(first.runtime_np(), PositiveInt)
+            legacy_key = generate_fingerprint(
+                dataset, first._text_minhash, batched=True, batch_size=2, num_proc=first.runtime_np()
+            )
             original = first.run(dataset, reduce=False)
-            self.assertTrue(original.cache_files)
+            self.assertEqual(original.cache_files, [{"filename": dataset._get_cache_file_path(legacy_key)}])
             first.process(original)
             with patch.object(DocumentMinhashDeduplicator, "_fold_minhash_block", side_effect=AssertionError):
                 for operator in (first, second):

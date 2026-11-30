@@ -7,6 +7,7 @@ import random
 import struct
 import sys
 from contextlib import nullcontext
+from copy import copy
 from typing import Optional
 
 import numpy as np
@@ -513,9 +514,6 @@ class DocumentMinhashDeduplicator(Deduplicator):
             and _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"], num_proc)
         ):
             worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, signature_bytes)
-        # Fingerprint the signature transform directly. Serializing the worker's
-        # kwargs also hashes execution-only state such as the job work directory.
-        fingerprint = generate_fingerprint(hash_input, self._text_minhash, **map_options)
         mapper = _hash_minhash_batch
         map_input = hash_input
         fn_kwargs = {"operator": self}
@@ -523,8 +521,22 @@ class DocumentMinhashDeduplicator(Deduplicator):
             mapper = _hash_minhash_arrow_batch
             map_input = hash_input.with_format("arrow")
             fn_kwargs.update(band_bytes=band_bytes, signature_only=hash_input is not dataset, worker_cache=worker_cache)
+        shared_cache = map_input.cache_files and cache_utils.is_caching_enabled() and not cache_utils.CACHE_COMPRESS
+        fingerprint_operator = self
+        fingerprint_options = map_options
+        if shared_cache:
+            # Datasets can reuse shards written with a different worker count
+            # when the logical map key is shared. Workers still use map_options.
+            # Preserve the configured integer type used by the original key.
+            worker_type = type(self.num_proc) if isinstance(self.num_proc, int) else int
+            cache_workers = worker_type(1)
+            fingerprint_operator = copy(self)
+            fingerprint_operator.num_proc = cache_workers
+            fingerprint_options = {**map_options, "num_proc": cache_workers}
+        # Worker kwargs contain execution-only state such as the work directory.
+        fingerprint = generate_fingerprint(hash_input, fingerprint_operator._text_minhash, **fingerprint_options)
         cache_lock = nullcontext()
-        if map_input.cache_files and cache_utils.is_caching_enabled() and not cache_utils.CACHE_COMPRESS:
+        if shared_cache:
             cache_path = map_input._get_cache_file_path(fingerprint)
             # Protect the cache check and shard publication with the same lock.
             cache_lock = FileLock(f"{cache_path}.lock")

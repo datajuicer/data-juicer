@@ -47,20 +47,15 @@ class _RetryMinhashByRow(Exception):
 class _MinhashSignatureCache:
     """Bound the retained exact texts and packed signatures in a map worker."""
 
-    def __init__(self, budget, band_bytes, signature_bytes):
+    def __init__(self, budget, signature_bytes):
         self.budget = budget
-        self.band_bytes = band_bytes
         # Include room for the Python bytes header and the dictionary entry.
         self.entry_overhead = sys.getsizeof(b"") + signature_bytes + 192
         self.retained_bytes = 0
         self.entries = {}
 
     def get(self, text):
-        packed = self.entries.get(text)
-        if packed is None:
-            return None
-        width = self.band_bytes
-        return [packed[start : start + width] for start in range(0, len(packed), width)]
+        return self.entries.get(text)
 
     def add(self, text, signature):
         size = sys.getsizeof(text) + self.entry_overhead
@@ -68,7 +63,7 @@ class _MinhashSignatureCache:
         # miss would discard all reuse when repeated sweeps exceed the budget.
         if self.retained_bytes + size > self.budget:
             return
-        self.entries[text] = b"".join(signature)
+        self.entries[text] = signature
         self.retained_bytes += size
 
 
@@ -110,24 +105,51 @@ def _has_cross_batch_repeats(column, batch_size, num_proc):
     return False
 
 
-def _hash_minhash_batch(samples, operator, worker_cache=None):
+def _hash_minhash_batch(samples, operator):
     hashes = []
     signatures = {}
     try:
         for text in samples[operator.text_key]:
             if text not in signatures:
-                signature = worker_cache.get(text) if worker_cache is not None else None
-                if signature is None:
-                    signature = operator._text_minhash(text)
-                    if worker_cache is not None:
-                        worker_cache.add(text, signature)
-                signatures[text] = signature
+                signatures[text] = operator._text_minhash(text)
             hashes.append(signatures[text])
     except Exception as error:
         if not operator.skip_op_error:
             raise
         raise _RetryMinhashByRow from error
     return {HashKeys.minhash: hashes}
+
+
+def _hash_minhash_arrow_batch(samples, operator, band_bytes, signature_only, worker_cache=None):
+    """Write the existing list-of-binary schema from contiguous band bytes."""
+    rows = []
+    signatures = {}
+    try:
+        for text in samples[operator.text_key].to_pylist():
+            packed = signatures.get(text)
+            if packed is None:
+                packed = worker_cache.get(text) if worker_cache is not None else None
+                if packed is None:
+                    packed = b"".join(operator._text_minhash(text))
+                    if worker_cache is not None:
+                        worker_cache.add(text, packed)
+                signatures[text] = packed
+            rows.append(packed)
+    except Exception as error:
+        if not operator.skip_op_error:
+            raise
+        raise _RetryMinhashByRow from error
+
+    band_count = len(rows) * operator.num_bands
+    band_offsets = np.arange(band_count + 1, dtype=np.int32) * band_bytes
+    bands = pa.Array.from_buffers(
+        pa.binary(), band_count, [None, pa.py_buffer(band_offsets), pa.py_buffer(b"".join(rows))]
+    )
+    row_offsets = np.arange(len(rows) + 1, dtype=np.int32) * operator.num_bands
+    column = pa.ListArray.from_arrays(pa.array(row_offsets), bands)
+    if signature_only:
+        return pa.table({HashKeys.minhash: column})
+    return samples.append_column(HashKeys.minhash, column)
 
 
 def sha1_hash32(data):
@@ -452,6 +474,15 @@ class DocumentMinhashDeduplicator(Deduplicator):
         hash_input = dataset
         band_bytes = self.num_rows_per_band * np.dtype(np.uint64).itemsize
         signature_bytes = self.num_bands * band_bytes
+        use_arrow = (
+            type(dataset) is NestedDataset
+            and len(dataset) > 0
+            and dataset_format["type"] is None
+            and not dataset_format["format_kwargs"]
+            and dataset._indices is None
+            and not dataset.list_indexes()
+            and signature_bytes * map_options["batch_size"] <= np.iinfo(np.int32).max
+        )
         if (
             type(dataset) is NestedDataset
             and len(dataset) > 0
@@ -472,26 +503,33 @@ class DocumentMinhashDeduplicator(Deduplicator):
         worker_cache = None
         num_proc = map_options["num_proc"] or 1
         if (
-            type(dataset) is NestedDataset
-            and dataset_format["type"] is None
-            and dataset._indices is None
+            use_arrow
             and num_proc > 0
             and _has_cross_batch_repeats(dataset.data.column(self.text_key), map_options["batch_size"], num_proc)
         ):
-            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, band_bytes, signature_bytes)
+            worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, signature_bytes)
         # Fingerprint the signature transform directly. Serializing the worker's
         # kwargs also hashes execution-only state such as the job work directory.
         fingerprint = generate_fingerprint(hash_input, self._text_minhash, **map_options)
+        mapper = _hash_minhash_batch
+        map_input = hash_input
+        fn_kwargs = {"operator": self}
+        if use_arrow:
+            mapper = _hash_minhash_arrow_batch
+            map_input = hash_input.with_format("arrow")
+            fn_kwargs.update(band_bytes=band_bytes, signature_only=hash_input is not dataset, worker_cache=worker_cache)
         try:
-            mapped = hash_input.map(
-                _hash_minhash_batch,
-                fn_kwargs={"operator": self, "worker_cache": worker_cache},
+            mapped = map_input.map(
+                mapper,
+                fn_kwargs=fn_kwargs,
                 new_fingerprint=fingerprint,
                 desc=self._name + "_compute_hash",
                 **map_options,
             )
         except _RetryMinhashByRow:
             return super()._map_hashes(dataset)
+        if use_arrow:
+            mapped.set_format(output_all_columns=dataset_format["output_all_columns"])
         if hash_input is dataset:
             return mapped
         info = dataset.info.copy()

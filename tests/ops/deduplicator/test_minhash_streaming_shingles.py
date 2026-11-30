@@ -271,15 +271,38 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
             self.assertFalse(_has_cross_batch_repeats(chunked, 128, 3))
 
     def test_signature_cache_keeps_admitted_entries_when_full(self):
-        signature = [b"abc", b"def"]
+        signature = b"abcdef"
         entry_size = sys.getsizeof("a") + sys.getsizeof(b"abcdef") + 192
-        cache = _MinhashSignatureCache(2 * entry_size, 3, 6)
+        cache = _MinhashSignatureCache(2 * entry_size, 6)
         cache.add("a", signature)
         cache.add("b", signature)
         cache.add("c", signature)
         self.assertIsNone(cache.get("c"))
         self.assertEqual(cache.get("a"), signature)
         self.assertEqual(cache.get("b"), signature)
+
+    def test_arrow_batches_keep_original_features_and_binary_band_lists(self):
+        texts = ["α 中文", "α 中文", "", "a larger sample", "α 中文"]
+        features = Features(
+            {
+                "text": Value("string"),
+                "label": ClassLabel(names=["plain", "math"]),
+                "meta": {"tags": [Value("string")]},
+            }
+        )
+        source = NestedDataset.from_dict(
+            {"text": texts, "label": [0, 1, 0, 1, 0], "meta": [{"tags": ["x"]}, None, {"tags": []}, None, None]},
+            features=features,
+            split="train",
+        )
+        op = self._make_op(auto_op_parallelism=False, batch_size=2)
+        mapped = op.run(source, reduce=False)
+        self.assertEqual(mapped.format["type"], source.format["type"])
+        self.assertEqual(mapped.split, source.split)
+        self.assertEqual(mapped.remove_columns(HashKeys.minhash).features, features)
+        self.assertEqual(mapped.remove_columns(HashKeys.minhash).to_list(), source.to_list())
+        self.assertEqual(mapped.data.column(HashKeys.minhash).type, pa.list_(pa.binary()))
+        self.assertEqual(list(mapped[HashKeys.minhash]), [reference_minhash(op, text) for text in texts])
         self.assertLessEqual(cache.retained_bytes, cache.budget)
 
     def test_dotted_text_keys_keep_literal_and_nested_lookup(self):

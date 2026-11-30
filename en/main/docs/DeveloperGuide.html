@@ -455,7 +455,11 @@
 <ul class="simple">
 <li><p><a class="reference internal" href="#how-to-guide-for-developers">How-to Guide for Developers</a></p>
 <ul>
-<li><p><a class="reference internal" href="#build-your-own-ops-quickly">1. Build Your Own OPs Quickly</a></p></li>
+<li><p><a class="reference internal" href="#build-your-own-ops-quickly">1. Build Your Own OPs Quickly</a></p>
+<ul>
+<li><p><a class="reference internal" href="#process-multiple-text-fields">1.1 Process Multiple Text Fields</a></p></li>
+</ul>
+</li>
 <li><p><a class="reference internal" href="#build-your-own-data-recipes-and-configs">2. Build Your Own Data Recipes and Configs</a></p>
 <ul>
 <li><p><a class="reference internal" href="#fruitful-config-sources-type-hints">2.1 Fruitful Config Sources &amp; Type Hints</a></p></li>
@@ -592,6 +596,51 @@
 <ol class="arabic simple" start="6">
 <li><p>Community contributors can submit corresponding operator PRs and work with the Data-Juicer team to gradually improve it in subsequent PRs. Please see more details <a class="reference internal" href="#contribution-to-the-open-source-community">below</a>. We greatly welcome co-construction and will <a class="reference external" href="https://github.com/datajuicer/data-juicer?tab=readme-ov-file#contribution-and-acknowledgements">highlight acknowledgements</a>!</p></li>
 </ol>
+<section id="process-multiple-text-fields">
+<h3>1.1 Process Multiple Text Fields<a class="headerlink" href="#process-multiple-text-fields" title="Link to this heading">¶</a></h3>
+<p>An operator’s <code class="docutils literal notranslate"><span class="pre">text_key</span></code> is a single field name such as <code class="docutils literal notranslate"><span class="pre">question</span></code>. The global <code class="docutils literal notranslate"><span class="pre">text_keys</span></code> setting supplies the default <code class="docutils literal notranslate"><span class="pre">text_key</span></code>. If <code class="docutils literal notranslate"><span class="pre">text_keys</span></code> is a list, Data-Juicer uses its first item as the default for each operator. For JSONL input without a <code class="docutils literal notranslate"><span class="pre">text</span></code> column, set <code class="docutils literal notranslate"><span class="pre">text_keys</span></code> to an existing top-level text column.</p>
+<p>Use <code class="docutils literal notranslate"><span class="pre">text_keys:</span> <span class="pre">[question,</span> <span class="pre">answer]</span></code> when both columns must be present and non-null. During standalone dataset loading, Data-Juicer checks that both columns exist and drops rows where either value is null. The default <code class="docutils literal notranslate"><span class="pre">text_key</span></code> is still <code class="docutils literal notranslate"><span class="pre">question</span></code>.</p>
+<p>To apply the same transformation independently to <code class="docutils literal notranslate"><span class="pre">question</span></code> and <code class="docutils literal notranslate"><span class="pre">answer</span></code>, list the operator twice and set <code class="docutils literal notranslate"><span class="pre">text_key</span></code> on each entry.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">text_keys</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="nt">process</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">whitespace_normalization_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">text_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">whitespace_normalization_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">text_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">answer</span>
+</pre></div>
+</div>
+<p>When an operator needs both fields in the same call, declare an extra field parameter. For example, save this mapper as <code class="docutils literal notranslate"><span class="pre">combine_qa_mapper.py</span></code>. It reads the question through <code class="docutils literal notranslate"><span class="pre">text_key</span></code>, reads the answer through <code class="docutils literal notranslate"><span class="pre">answer_key</span></code>, and writes the combined text to <code class="docutils literal notranslate"><span class="pre">qa_text</span></code>.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span><span class="p">,</span> <span class="n">Mapper</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.common_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">nested_access</span>
+
+
+<span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="s2">"combine_qa_mapper"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CombineQAMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">answer_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"answer"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">answer_key</span> <span class="o">=</span> <span class="n">answer_key</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
+        <span class="n">question</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]</span>
+        <span class="n">answer</span> <span class="o">=</span> <span class="n">nested_access</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">answer_key</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">question</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">answer</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"The question and answer must both be strings."</span><span class="p">)</span>
+        <span class="n">sample</span><span class="p">[</span><span class="s2">"qa_text"</span><span class="p">]</span> <span class="o">=</span> <span class="n">question</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">answer</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">sample</span>
+</pre></div>
+</div>
+<p>Register the file and set both field names in your recipe.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">text_keys</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="nt">custom_operator_paths</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/path/to/combine_qa_mapper.py</span>
+<span class="nt">process</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">combine_qa_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">text_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="w">      </span><span class="nt">answer_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">answer</span>
+</pre></div>
+</div>
+<p>For operators that expect plain text, each selected field must contain a <code class="docutils literal notranslate"><span class="pre">str</span></code> in each sample. To read an answer inside a nested object with this mapper, set <code class="docutils literal notranslate"><span class="pre">answer_key:</span> <span class="pre">qa.reply</span></code>. To process a list or dictionary as a whole, use an operator that explicitly supports that type.</p>
+</section>
 </section>
 <section id="build-your-own-data-recipes-and-configs">
 <h2>2. Build Your Own Data Recipes and Configs<a class="headerlink" href="#build-your-own-data-recipes-and-configs" title="Link to this heading">¶</a></h2>
@@ -1130,7 +1179,10 @@ it’s calculated by this new OP.</p></li>
             <p class="toc-title">On this page</p>
             <ul>
 <li><a class="reference internal" href="#">How-to Guide for Developers</a><ul>
-<li><a class="reference internal" href="#build-your-own-ops-quickly">1. Build Your Own OPs Quickly</a></li>
+<li><a class="reference internal" href="#build-your-own-ops-quickly">1. Build Your Own OPs Quickly</a><ul>
+<li><a class="reference internal" href="#process-multiple-text-fields">1.1 Process Multiple Text Fields</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#build-your-own-data-recipes-and-configs">2. Build Your Own Data Recipes and Configs</a><ul>
 <li><a class="reference internal" href="#fruitful-config-sources-type-hints">2.1 Fruitful Config Sources &amp; Type Hints</a></li>
 <li><a class="reference internal" href="#hierarchical-configs-and-helps">2.2 Hierarchical Configs and Helps</a></li>

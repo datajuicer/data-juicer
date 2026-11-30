@@ -463,34 +463,38 @@
 <ul class="simple">
 <li><p><a class="reference internal" href="#id1">开发者指南</a></p>
 <ul>
-<li><p><a class="reference internal" href="#id2">1. 快速构建你自己的算子</a></p></li>
-<li><p><a class="reference internal" href="#id3">2. 构建你自己的数据菜谱和配置项</a></p>
+<li><p><a class="reference internal" href="#id2">1. 快速构建你自己的算子</a></p>
 <ul>
-<li><p><a class="reference internal" href="#id4">2.1 丰富的配置源和类型提示</a></p></li>
-<li><p><a class="reference internal" href="#id5">2.2 层次化的配置和帮助</a></p></li>
+<li><p><a class="reference internal" href="#id3">1.1 处理多个文本字段</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#id6">3. 依赖管理</a></p>
+<li><p><a class="reference internal" href="#id4">2. 构建你自己的数据菜谱和配置项</a></p>
+<ul>
+<li><p><a class="reference internal" href="#id5">2.1 丰富的配置源和类型提示</a></p></li>
+<li><p><a class="reference internal" href="#id6">2.2 层次化的配置和帮助</a></p></li>
+</ul>
+</li>
+<li><p><a class="reference internal" href="#id7">3. 依赖管理</a></p>
 <ul>
 <li><p><a class="reference internal" href="#uv">3.1 安装 uv</a></p></li>
-<li><p><a class="reference internal" href="#id7">3.2 虚拟环境管理</a></p></li>
-<li><p><a class="reference internal" href="#id8">3.3 添加新依赖</a></p></li>
-<li><p><a class="reference internal" href="#id9">3.4 开发环境设置</a></p></li>
-<li><p><a class="reference internal" href="#id10">3.5 延迟加载</a></p></li>
+<li><p><a class="reference internal" href="#id8">3.2 虚拟环境管理</a></p></li>
+<li><p><a class="reference internal" href="#id9">3.3 添加新依赖</a></p></li>
+<li><p><a class="reference internal" href="#id10">3.4 开发环境设置</a></p></li>
+<li><p><a class="reference internal" href="#id11">3.5 延迟加载</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#id11">4. 为开源社区贡献</a></p>
+<li><p><a class="reference internal" href="#id12">4. 为开源社区贡献</a></p>
 <ul>
-<li><p><a class="reference internal" href="#id12">4.1 编码规范</a></p></li>
-<li><p><a class="reference internal" href="#id13">4.2 文档规范</a></p></li>
-<li><p><a class="reference internal" href="#id14">4.3 将你的新算子贡献到开源社区</a></p>
+<li><p><a class="reference internal" href="#id13">4.1 编码规范</a></p></li>
+<li><p><a class="reference internal" href="#id14">4.2 文档规范</a></p></li>
+<li><p><a class="reference internal" href="#id15">4.3 将你的新算子贡献到开源社区</a></p>
 <ul>
 <li><p><a class="reference internal" href="#alpha">4.3.1 提供算子基本功能（alpha版本）</a></p></li>
 <li><p><a class="reference internal" href="#beta">4.3.2 使算子更可用（beta版本）</a></p></li>
 <li><p><a class="reference internal" href="#stable">4.3.3 使算子更快更完备（stable版本）</a></p></li>
 </ul>
 </li>
-<li><p><a class="reference internal" href="#id15">4.4 贡献您的新配方</a></p></li>
+<li><p><a class="reference internal" href="#id16">4.4 贡献您的新配方</a></p></li>
 </ul>
 </li>
 </ul>
@@ -600,16 +604,61 @@
 <ol class="arabic simple" start="6">
 <li><p>社区贡献者可在alpha状态后就提相应算子PR。此后该贡献者可以与Data-Juicer团队一起在后续PR中，将其渐进完善到beta和stable版本。更多细节请参考下方第4节。我们非常欢迎共建，并会<a class="reference external" href="https://github.com/datajuicer/data-juicer?tab=readme-ov-file#contribution-and-acknowledgements">高亮致谢</a>！</p></li>
 </ol>
-</section>
 <section id="id3">
-<h2>2. 构建你自己的数据菜谱和配置项<a class="headerlink" href="#id3" title="链接到此标题。">¶</a></h2>
+<h3>1.1 处理多个文本字段<a class="headerlink" href="#id3" title="链接到此标题。">¶</a></h3>
+<p>算子的 <code class="docutils literal notranslate"><span class="pre">text_key</span></code> 是单个字段名，例如 <code class="docutils literal notranslate"><span class="pre">question</span></code>。全局配置 <code class="docutils literal notranslate"><span class="pre">text_keys</span></code> 为算子提供默认的 <code class="docutils literal notranslate"><span class="pre">text_key</span></code>。当 <code class="docutils literal notranslate"><span class="pre">text_keys</span></code> 是列表时，Data-Juicer 取列表的第一项作为各算子的默认值。如果 JSONL 输入没有 <code class="docutils literal notranslate"><span class="pre">text</span></code> 列，请将 <code class="docutils literal notranslate"><span class="pre">text_keys</span></code> 设为已有的顶层文本列名。</p>
+<p>如果要求 <code class="docutils literal notranslate"><span class="pre">question</span></code> 和 <code class="docutils literal notranslate"><span class="pre">answer</span></code> 两列都存在，且每条样本中的两个值都不能为 <code class="docutils literal notranslate"><span class="pre">null</span></code>，请设置 <code class="docutils literal notranslate"><span class="pre">text_keys:</span> <span class="pre">[question,</span> <span class="pre">answer]</span></code>。在 standalone 模式加载数据时，Data-Juicer 会检查这两列是否存在，并丢弃任一列的值为 <code class="docutils literal notranslate"><span class="pre">null</span></code> 的样本。默认的 <code class="docutils literal notranslate"><span class="pre">text_key</span></code> 仍是 <code class="docutils literal notranslate"><span class="pre">question</span></code>。</p>
+<p>要对 <code class="docutils literal notranslate"><span class="pre">question</span></code> 和 <code class="docutils literal notranslate"><span class="pre">answer</span></code> 分别执行同一种处理，可以在菜谱中配置两次同一个算子，并分别设置 <code class="docutils literal notranslate"><span class="pre">text_key</span></code>。</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">text_keys</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="nt">process</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">whitespace_normalization_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">text_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">whitespace_normalization_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">text_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">answer</span>
+</pre></div>
+</div>
+<p>如果算子需要在一次调用中读取两个字段，可以声明一个额外的字段参数。把下面的 mapper 保存为 <code class="docutils literal notranslate"><span class="pre">combine_qa_mapper.py</span></code>。它通过 <code class="docutils literal notranslate"><span class="pre">text_key</span></code> 读取问题，通过 <code class="docutils literal notranslate"><span class="pre">answer_key</span></code> 读取答案，并将合并后的文本写入 <code class="docutils literal notranslate"><span class="pre">qa_text</span></code>。</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span><span class="p">,</span> <span class="n">Mapper</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.common_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">nested_access</span>
+
+
+<span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="s2">"combine_qa_mapper"</span><span class="p">)</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">CombineQAMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">answer_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"answer"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">answer_key</span> <span class="o">=</span> <span class="n">answer_key</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
+        <span class="n">question</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]</span>
+        <span class="n">answer</span> <span class="o">=</span> <span class="n">nested_access</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">answer_key</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">question</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">answer</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">TypeError</span><span class="p">(</span><span class="s2">"The question and answer must both be strings."</span><span class="p">)</span>
+        <span class="n">sample</span><span class="p">[</span><span class="s2">"qa_text"</span><span class="p">]</span> <span class="o">=</span> <span class="n">question</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">answer</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">sample</span>
+</pre></div>
+</div>
+<p>在菜谱中注册该文件并配置两个字段名。</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">text_keys</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="nt">custom_operator_paths</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/path/to/combine_qa_mapper.py</span>
+<span class="nt">process</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">combine_qa_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">text_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">question</span>
+<span class="w">      </span><span class="nt">answer_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">answer</span>
+</pre></div>
+</div>
+<p>对于要求纯文本输入的算子，每条样本中选中的字段值都必须是 <code class="docutils literal notranslate"><span class="pre">str</span></code>。如果要用这个算子读取嵌套对象中的答案，可以设置 <code class="docutils literal notranslate"><span class="pre">answer_key:</span> <span class="pre">qa.reply</span></code>。如果要整体处理列表或字典，请使用明确支持该类型的算子。</p>
+</section>
+</section>
+<section id="id4">
+<h2>2. 构建你自己的数据菜谱和配置项<a class="headerlink" href="#id4" title="链接到此标题。">¶</a></h2>
 <ul class="simple">
 <li><p>我们提供基于 <a class="reference external" href="https://github.com/omni-us/jsonargparse/">jsonargparse</a> 的简单配置以降低样板代码的成本。</p></li>
 <li><p>我们提供大量的示例性菜谱以供参阅复用和扩展，<a class="reference external" href="https://datajuicer.github.io/data-juicer-hub/zh_CN/main/docs/RecipeGallery_ZH.html">数据菜谱Gallery</a>。</p></li>
 <li><p>📣📣📣 社区贡献者可提PR在<em>数据菜谱Gallery</em>中添加自定义的数据菜谱，促进传播、复用和相关技术演进。更多细节请参考下方第4节。我们非常欢迎共建，并会<a class="reference external" href="https://github.com/datajuicer/data-juicer?tab=readme-ov-file#contribution-and-acknowledgements">高亮致谢</a>！</p></li>
 </ul>
-<section id="id4">
-<h3>2.1 丰富的配置源和类型提示<a class="headerlink" href="#id4" title="链接到此标题。">¶</a></h3>
+<section id="id5">
+<h3>2.1 丰富的配置源和类型提示<a class="headerlink" href="#id5" title="链接到此标题。">¶</a></h3>
 <ul class="simple">
 <li><p>全局配置对象可以通过以下方式初始化</p></li>
 </ul>
@@ -631,8 +680,8 @@
 <p>此外，还支持许多参数类型和相应的验证。
 包含 Python内置类型、来自 <a class="reference external" href="https://docs.python.org/3/library/typing.html">Lib/typing</a> 的类型，以及来自 jsonargparse 的 <a class="reference external" href="https://jsonargparse.readthedocs.io/en/stable/#type-hints">扩展类型</a>，例如具有自定义限制的 <code class="docutils literal notranslate"><span class="pre">restricted</span> <span class="pre">types</span></code> 和 <code class="docutils literal notranslate"><span class="pre">Paths</span></code>。</p>
 </section>
-<section id="id5">
-<h3>2.2 层次化的配置和帮助<a class="headerlink" href="#id5" title="链接到此标题。">¶</a></h3>
+<section id="id6">
+<h3>2.2 层次化的配置和帮助<a class="headerlink" href="#id6" title="链接到此标题。">¶</a></h3>
 <ul class="simple">
 <li><p>您可以在参数名称中自由使用点符号来定义层次结构， 例如 <code class="docutils literal notranslate"><span class="pre">maximum_line_length_filter.min</span></code>.
 更重要的是，默认情况下，我们自动注册已实现的运算符的 docstring。 也就是说，所有的结构配置始终与代码同步。</p></li>
@@ -687,8 +736,8 @@ optional arguments:
 </div>
 </section>
 </section>
-<section id="id6">
-<h2>3. 依赖管理<a class="headerlink" href="#id6" title="链接到此标题。">¶</a></h2>
+<section id="id7">
+<h2>3. 依赖管理<a class="headerlink" href="#id7" title="链接到此标题。">¶</a></h2>
 <p>Data-Juicer 使用基于 <code class="docutils literal notranslate"><span class="pre">uv</span></code> 和 <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> 的现代依赖管理系统。依赖通过标准的 Python 打包格式 (PEP 621) 进行管理，并使用延迟加载系统按需安装。</p>
 <section id="uv">
 <h3>3.1 安装 uv<a class="headerlink" href="#uv" title="链接到此标题。">¶</a></h3>
@@ -702,8 +751,8 @@ pip<span class="w"> </span>install<span class="w"> </span>uv
 </div>
 <p>安装完成后，您可以使用 <code class="docutils literal notranslate"><span class="pre">uv</span> <span class="pre">--version</span></code> 验证安装是否成功。</p>
 </section>
-<section id="id7">
-<h3>3.2 虚拟环境管理<a class="headerlink" href="#id7" title="链接到此标题。">¶</a></h3>
+<section id="id8">
+<h3>3.2 虚拟环境管理<a class="headerlink" href="#id8" title="链接到此标题。">¶</a></h3>
 <p><code class="docutils literal notranslate"><span class="pre">uv</span></code> 提供了虚拟环境管理功能，可以替代 <code class="docutils literal notranslate"><span class="pre">venv</span></code> 和 <code class="docutils literal notranslate"><span class="pre">virtualenv</span></code>。以下是常用命令：</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span><span class="c1"># 创建新的虚拟环境</span>
 uv<span class="w"> </span>venv
@@ -722,8 +771,8 @@ uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </s
 </pre></div>
 </div>
 </section>
-<section id="id8">
-<h3>3.3 添加新依赖<a class="headerlink" href="#id8" title="链接到此标题。">¶</a></h3>
+<section id="id9">
+<h3>3.3 添加新依赖<a class="headerlink" href="#id9" title="链接到此标题。">¶</a></h3>
 <p>添加新依赖的方法：</p>
 <ol class="arabic simple">
 <li><p>将依赖添加到 <code class="docutils literal notranslate"><span class="pre">pyproject.toml</span></code> 的相应部分：</p>
@@ -748,8 +797,8 @@ uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </s
 </pre></div>
 </div>
 </section>
-<section id="id9">
-<h3>3.4 开发环境设置<a class="headerlink" href="#id9" title="链接到此标题。">¶</a></h3>
+<section id="id10">
+<h3>3.4 开发环境设置<a class="headerlink" href="#id10" title="链接到此标题。">¶</a></h3>
 <ol class="arabic simple">
 <li><p>安装所有依赖：</p></li>
 </ol>
@@ -765,8 +814,8 @@ uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </s
 </pre></div>
 </div>
 </section>
-<section id="id10">
-<h3>3.5 延迟加载<a class="headerlink" href="#id10" title="链接到此标题。">¶</a></h3>
+<section id="id11">
+<h3>3.5 延迟加载<a class="headerlink" href="#id11" title="链接到此标题。">¶</a></h3>
 <p>延迟加载系统在首次使用时自动安装依赖。这意味着：</p>
 <ul class="simple">
 <li><p>初始安装更快</p></li>
@@ -776,10 +825,10 @@ uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </s
 </ul>
 </section>
 </section>
-<section id="id11">
-<h2>4. 为开源社区贡献<a class="headerlink" href="#id11" title="链接到此标题。">¶</a></h2>
 <section id="id12">
-<h3>4.1 编码规范<a class="headerlink" href="#id12" title="链接到此标题。">¶</a></h3>
+<h2>4. 为开源社区贡献<a class="headerlink" href="#id12" title="链接到此标题。">¶</a></h2>
+<section id="id13">
+<h3>4.1 编码规范<a class="headerlink" href="#id13" title="链接到此标题。">¶</a></h3>
 <p>我们将编码规范定义在 <code class="docutils literal notranslate"><span class="pre">.pre-commit-config.yaml</span></code> 中。在向仓库贡献代码之前，请使用 <code class="docutils literal notranslate"><span class="pre">pre-commit</span></code> 工具对代码进行自动规范化。</p>
 <div class="highlight-shell notranslate"><div class="highlight"><pre><span></span><span class="c1"># ===========install pre-commit tool===========</span>
 uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span>pre-commit
@@ -799,8 +848,8 @@ git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </sp
 </div>
 <p><strong>注意</strong>：我们在github workflow配置了pre-commit的检查。如果您的PR中该检查没通过，请在本地①确保pre-commit 的相关依赖与项目配置一致（可通过<code class="docutils literal notranslate"><span class="pre">pre-commit</span> <span class="pre">clean</span></code>和<code class="docutils literal notranslate"><span class="pre">pre-commit</span> <span class="pre">install</span></code>完成）；②push前执行了<code class="docutils literal notranslate"><span class="pre">pre-commit</span> <span class="pre">run</span> <span class="pre">--all-files</span></code>.</p>
 </section>
-<section id="id13">
-<h3>4.2 文档规范<a class="headerlink" href="#id13" title="链接到此标题。">¶</a></h3>
+<section id="id14">
+<h3>4.2 文档规范<a class="headerlink" href="#id14" title="链接到此标题。">¶</a></h3>
 <p>我们使用 Sphinx 进行文档管理。为保证开发文档顺利集成到 Sphinx 文档系统中，请在编写时注意以下规范：</p>
 <ol class="arabic simple">
 <li><p>标题层级</p>
@@ -816,8 +865,8 @@ git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </sp
 </li>
 </ol>
 </section>
-<section id="id14">
-<h3>4.3 将你的新算子贡献到开源社区<a class="headerlink" href="#id14" title="链接到此标题。">¶</a></h3>
+<section id="id15">
+<h3>4.3 将你的新算子贡献到开源社区<a class="headerlink" href="#id15" title="链接到此标题。">¶</a></h3>
 <ul class="simple">
 <li><p>根据实现完整性，算子会被分类为3类：</p>
 <ul>
@@ -1098,8 +1147,8 @@ git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </sp
 </ul>
 </section>
 </section>
-<section id="id15">
-<h3>4.4 贡献您的新配方<a class="headerlink" href="#id15" title="链接到此标题。">¶</a></h3>
+<section id="id16">
+<h3>4.4 贡献您的新配方<a class="headerlink" href="#id16" title="链接到此标题。">¶</a></h3>
 <ul class="simple">
 <li><p>社区贡献者可以在<a class="reference external" href="https://github.com/datajuicer/data-juicer-hub">数据配方库</a>中提交 PR，添加自定义数据配方，以促进传播、复用和相关技术演进。</p></li>
 <li><p>欢迎添加您新配方的相应参考文献，或提出一些新需求、以及改进现有配方的想法。</p></li>
@@ -1116,30 +1165,33 @@ git<span class="w"> </span>commit<span class="w"> </span>-m<span class="w"> </sp
             <p class="toc-title">On this page</p>
             <ul>
 <li><a class="reference internal" href="#">开发者指南</a><ul>
-<li><a class="reference internal" href="#id2">1. 快速构建你自己的算子</a></li>
-<li><a class="reference internal" href="#id3">2. 构建你自己的数据菜谱和配置项</a><ul>
-<li><a class="reference internal" href="#id4">2.1 丰富的配置源和类型提示</a></li>
-<li><a class="reference internal" href="#id5">2.2 层次化的配置和帮助</a></li>
+<li><a class="reference internal" href="#id2">1. 快速构建你自己的算子</a><ul>
+<li><a class="reference internal" href="#id3">1.1 处理多个文本字段</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id6">3. 依赖管理</a><ul>
+<li><a class="reference internal" href="#id4">2. 构建你自己的数据菜谱和配置项</a><ul>
+<li><a class="reference internal" href="#id5">2.1 丰富的配置源和类型提示</a></li>
+<li><a class="reference internal" href="#id6">2.2 层次化的配置和帮助</a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#id7">3. 依赖管理</a><ul>
 <li><a class="reference internal" href="#uv">3.1 安装 uv</a></li>
-<li><a class="reference internal" href="#id7">3.2 虚拟环境管理</a></li>
-<li><a class="reference internal" href="#id8">3.3 添加新依赖</a></li>
-<li><a class="reference internal" href="#id9">3.4 开发环境设置</a></li>
-<li><a class="reference internal" href="#id10">3.5 延迟加载</a></li>
+<li><a class="reference internal" href="#id8">3.2 虚拟环境管理</a></li>
+<li><a class="reference internal" href="#id9">3.3 添加新依赖</a></li>
+<li><a class="reference internal" href="#id10">3.4 开发环境设置</a></li>
+<li><a class="reference internal" href="#id11">3.5 延迟加载</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id11">4. 为开源社区贡献</a><ul>
-<li><a class="reference internal" href="#id12">4.1 编码规范</a></li>
-<li><a class="reference internal" href="#id13">4.2 文档规范</a></li>
-<li><a class="reference internal" href="#id14">4.3 将你的新算子贡献到开源社区</a><ul>
+<li><a class="reference internal" href="#id12">4. 为开源社区贡献</a><ul>
+<li><a class="reference internal" href="#id13">4.1 编码规范</a></li>
+<li><a class="reference internal" href="#id14">4.2 文档规范</a></li>
+<li><a class="reference internal" href="#id15">4.3 将你的新算子贡献到开源社区</a><ul>
 <li><a class="reference internal" href="#alpha">4.3.1 提供算子基本功能（alpha版本）</a></li>
 <li><a class="reference internal" href="#beta">4.3.2 使算子更可用（beta版本）</a></li>
 <li><a class="reference internal" href="#stable">4.3.3 使算子更快更完备（stable版本）</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#id15">4.4 贡献您的新配方</a></li>
+<li><a class="reference internal" href="#id16">4.4 贡献您的新配方</a></li>
 </ul>
 </li>
 </ul>

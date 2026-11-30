@@ -78,6 +78,19 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                         tokenizer_model="fixture.model",
                     )
                     self.assertCountEqual(calculator._text_shingles(text), expected)
+            calculator = module.MinhashCalculator(
+                num_hash_aggregators_per_node=1,
+                num_permutation=16,
+                num_bands=4,
+                num_rows_per_band=4,
+                union_find_parallel_num=1,
+                text_key="text",
+                tokenization="character",
+                window_size=2,
+                lowercase=False,
+                ignore_pattern="",
+            )
+            self.assertCountEqual(calculator._text_shingles("A!B"), [b"A!", b"!B"])
         tokenizer.encode.assert_called_once_with("al beta gamma", out_type=str)
 
 

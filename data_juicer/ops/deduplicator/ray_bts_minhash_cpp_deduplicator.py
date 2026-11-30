@@ -292,9 +292,7 @@ class MinhashCalculator:
         self.tokenization = tokenization
         self.window_size = window_size
         self.lowercase = lowercase
-        self.ignore_pattern = ignore_pattern
-        if self.ignore_pattern:
-            self.ignore_pattern = regex.compile(self.ignore_pattern)
+        self.ignore_pattern = regex.compile(ignore_pattern) if ignore_pattern else None
 
         # check parameters
         if self.ignore_pattern and self.tokenization == "punctuation":

@@ -4,6 +4,7 @@
 
 import hashlib
 import struct
+from itertools import islice
 from typing import Optional
 
 import numpy as np
@@ -110,6 +111,31 @@ def optimal_param(
                 min_error = error
                 opt = (b, r)
     return opt
+
+
+def _read_trace_rows(dataset, row_indices_by_group):
+    if not row_indices_by_group:
+        return {}
+
+    from datasets import Dataset
+
+    from data_juicer.core.data.dj_dataset import NestedDataset, nested_obj_factory
+
+    # Custom formats or dataset subclasses can define different behavior
+    # for a single row and a batch. Keep their existing row reads.
+    if type(dataset) not in (Dataset, NestedDataset) or dataset.format["type"] is not None:
+        return {group: [dataset[index] for index in indices] for group, indices in row_indices_by_group.items()}
+
+    requested = ((group, index) for group, indices in row_indices_by_group.items() for index in indices)
+    traced = {group: [] for group in row_indices_by_group}
+    while batch := list(islice(requested, 256)):
+        groups, indices = zip(*batch)
+        rows = dataset.__getitems__(list(indices))
+        if type(dataset) is NestedDataset:
+            rows = nested_obj_factory(rows)
+        for group, row in zip(groups, rows, strict=True):
+            traced[group].append(row)
+    return traced
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -370,21 +396,15 @@ class DocumentMinhashDeduplicator(Deduplicator):
             f"clusters that includes multiple near-duplicate samples."
         )
 
-        # record the duplicate sample pairs
-        dup_pairs = {}
+        trace_indices = {}
         if show_num > 0:
             for i in range(len(dataset)):
                 cluster_idx = union_find.find(i)
                 if cluster_idx != i:
-                    if cluster_idx not in dup_pairs:
-                        dup_pairs[cluster_idx] = [
-                            dataset[cluster_idx],
-                            dataset[i],
-                        ]
-                    else:
-                        dup_pairs[cluster_idx].append(dataset[i])
-                if len(dup_pairs) >= show_num:
+                    trace_indices.setdefault(cluster_idx, [cluster_idx]).append(i)
+                if len(trace_indices) >= show_num:
                     break
+        dup_pairs = _read_trace_rows(dataset, trace_indices)
 
         # Keep roots only. `select` avoids a Python UDF call for every row.
         keep_indices = [index for index in range(len(dataset)) if union_find.find(index) == index]
@@ -455,21 +475,18 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             f"clusters that includes multiple near-duplicate samples."
         )
 
-        # record the duplicate sample pairs
-        dup_pairs = {}
+        trace_indices = {}
         if show_num > 0:
             uid2idx = {uid: idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid))}
             for i in range(len(dataset)):
                 uid = uids[i]
                 cluster_uid = union_find.find(uid)
                 cluster_idx = uid2idx[cluster_uid]
-                if cluster_uid != uid and cluster_idx not in dup_pairs:
-                    dup_pairs[cluster_idx] = [
-                        dataset[cluster_idx],
-                        dataset[i],
-                    ]
-                if len(dup_pairs) >= show_num:
+                if cluster_uid != uid and cluster_idx not in trace_indices:
+                    trace_indices[cluster_idx] = [cluster_idx, i]
+                if len(trace_indices) >= show_num:
                     break
+        dup_pairs = _read_trace_rows(dataset, trace_indices)
 
         # Keep the minimum UID in each component, in input row order. Read
         # only the UID column: filtering full rows also decodes text/media.

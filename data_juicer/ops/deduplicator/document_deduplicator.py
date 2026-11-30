@@ -25,8 +25,17 @@ def _hash_document(text, lowercase, remove_pattern):
     return hashlib.md5(text.strip().encode("utf-8")).hexdigest()
 
 
-def _hash_text_batch(texts, lowercase, remove_pattern):
-    return {HashKeys.hash: [_hash_document(text, lowercase, remove_pattern) for text in texts]}
+class _RetryDocumentHashByRow(Exception):
+    """Retry a failed batch through the operator's sample-level handler."""
+
+
+def _hash_text_batch(texts, lowercase, remove_pattern, skip_op_error):
+    try:
+        return {HashKeys.hash: [_hash_document(text, lowercase, remove_pattern) for text in texts]}
+    except Exception as error:
+        if not skip_op_error:
+            raise
+        raise _RetryDocumentHashByRow from error
 
 
 @OPERATORS.register_module("document_deduplicator")
@@ -80,7 +89,6 @@ class DocumentDeduplicator(Deduplicator):
             type(self) is not DocumentDeduplicator
             or type(dataset) is not NestedDataset
             or self.is_batched_op()
-            or self.skip_op_error
             or self.use_cuda()
             or not self.batch_size
             or self.batch_size < 0
@@ -103,16 +111,23 @@ class DocumentDeduplicator(Deduplicator):
             return super()._map_hashes(dataset)
 
         projected = dataset.select_columns([self.text_key])
-        hashes = projected.map(
-            _hash_text_batch,
-            input_columns=[self.text_key],
-            remove_columns=[self.text_key],
-            batched=True,
-            batch_size=self.batch_size,
-            num_proc=self.runtime_np(),
-            fn_kwargs={"lowercase": self.lowercase, "remove_pattern": self.remove_non_character_regex},
-            desc=self._name + "_compute_hash",
-        )
+        try:
+            hashes = projected.map(
+                _hash_text_batch,
+                input_columns=[self.text_key],
+                remove_columns=[self.text_key],
+                batched=True,
+                batch_size=self.batch_size,
+                num_proc=self.runtime_np(),
+                fn_kwargs={
+                    "lowercase": self.lowercase,
+                    "remove_pattern": self.remove_non_character_regex,
+                    "skip_op_error": self.skip_op_error,
+                },
+                desc=self._name + "_compute_hash",
+            )
+        except _RetryDocumentHashByRow:
+            return super()._map_hashes(dataset)
         info = dataset.info.copy()
         info.features.update(hashes.features)
         return NestedDataset(concatenate_datasets([dataset, hashes], info=info, split=dataset.split, axis=1))

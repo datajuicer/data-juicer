@@ -4,10 +4,11 @@ from unittest.mock import patch
 from datasets import ClassLabel, Features, Value
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.base_op import Deduplicator
+from data_juicer.ops.deduplicator import document_deduplicator
 
 from data_juicer.ops.deduplicator.document_deduplicator import \
     DocumentDeduplicator
-from data_juicer.utils.constant import HashKeys
+from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -18,7 +19,7 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
             features=Features({"text": Value("large_string"), "label": ClassLabel(names=["math", "other"])}),
             split="train",
         )
-        op = DocumentDeduplicator(lowercase=True, ignore_non_character=True, batch_size=2)
+        op = DocumentDeduplicator(lowercase=True, ignore_non_character=True, batch_size=2, skip_op_error=True)
         with patch.object(op, "runtime_np", return_value=None):
             with patch.object(DocumentDeduplicator, "_map_hashes", Deduplicator._map_hashes):
                 expected = op.run(dataset, reduce=False)
@@ -49,10 +50,31 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
                     self.assertIs(op._map_hashes(fallback), fallback)
                     map_rows.assert_called_once_with(fallback)
 
-        tolerant_op = DocumentDeduplicator(skip_op_error=True)
-        with patch.object(Deduplicator, "_map_hashes", return_value=dataset) as map_rows:
-            self.assertIs(tolerant_op._map_hashes(dataset), dataset)
-            map_rows.assert_called_once_with(dataset)
+    def test_failed_batch_retries_with_sample_level_error_handling(self):
+        dataset = Dataset.from_dict(
+            {
+                "text": ["one", "broken", "two"],
+                "id": [1, 2, 3],
+                Fields.source_file: ["input"] * 3,
+                Fields.stats: [{"score": 1}] * 3,
+            }
+        )
+        op = DocumentDeduplicator(skip_op_error=True)
+        original_hash = document_deduplicator._hash_document
+
+        def fail_one_hash(text, *args):
+            if text == "broken":
+                raise ValueError("test digest error")
+            return original_hash(text, *args)
+
+        with (
+            patch.object(op, "runtime_np", return_value=None),
+            patch.object(document_deduplicator, "_hash_document", fail_one_hash),
+        ):
+            actual = op.run(dataset, reduce=False)
+
+        self.assertEqual(actual["id"][:], [1, 3])
+        self.assertEqual(actual["text"][:], ["one", "two"])
 
 
     def _run_doc_dedup(self, dataset: Dataset, target_list, op, show_num=0):

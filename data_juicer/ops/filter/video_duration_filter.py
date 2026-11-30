@@ -1,20 +1,16 @@
 import sys
-from functools import partial
 
 import numpy as np
 
 from data_juicer.utils.constant import Fields, StatsKeys
-from data_juicer.utils.mm_utils import load_data_with_context
 from data_juicer.utils.video_utils import create_video_reader
 
 from ..base_op import OPERATORS, Filter
-from ..op_fusion import LOADED_VIDEOS
 
 OP_NAME = "video_duration_filter"
 
 
 @OPERATORS.register_module(OP_NAME)
-@LOADED_VIDEOS.register_module(OP_NAME)
 class VideoDurationFilter(Filter):
     """Keep data samples whose videos' durations are within a specified range.
 
@@ -72,13 +68,13 @@ class VideoDurationFilter(Filter):
         # load videos
         loaded_video_keys = sample[self.video_key]
 
-        video_reader = partial(create_video_reader, backend=self.video_backend)
-        sample, videos = load_data_with_context(sample, context, loaded_video_keys, video_reader)
-
+        # VideoReader wrappers are incompatible with the PyAV container cache.
         video_durations = {}
-        for video_key, video in videos.items():
-            video_durations[video_key] = video.metadata.duration
-            if not context:
+        for video_key in dict.fromkeys(loaded_video_keys):
+            video = create_video_reader(video_key, backend=self.video_backend)
+            try:
+                video_durations[video_key] = video.metadata.duration
+            finally:
                 video.close()
 
         # get video durations

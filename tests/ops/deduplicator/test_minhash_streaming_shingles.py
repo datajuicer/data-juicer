@@ -264,7 +264,11 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         separated = pa.array(texts * 2)
         self.assertTrue(_has_cross_batch_repeats(separated, 128, 1))
         self.assertFalse(_has_cross_batch_repeats(separated, 128, 2))
-        self.assertTrue(_has_cross_batch_repeats(pa.array(texts[:8192] * 8 + ["last"]), 128, 3))
+        chunked = pa.chunked_array([texts[:8192]] * 8 + [[None]], type=pa.large_string())
+        self.assertTrue(_has_cross_batch_repeats(chunked, 128, 3))
+        module = DocumentMinhashDeduplicator.__module__
+        with patch(module + "._MINHASH_CACHE_SAMPLE_BYTES", 1):
+            self.assertFalse(_has_cross_batch_repeats(chunked, 128, 3))
 
     def test_signature_cache_evicts_least_recently_used_entry(self):
         signature = [b"abc", b"def"]

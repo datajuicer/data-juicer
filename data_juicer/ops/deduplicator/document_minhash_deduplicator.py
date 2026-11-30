@@ -38,6 +38,7 @@ _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
 _MINHASH_BATCH_ROWS = 128
 _MINHASH_CACHE_BYTES = 128 * 1024 * 1024
 _MINHASH_CACHE_SAMPLE_ROWS = 4096
+_MINHASH_CACHE_SAMPLE_BYTES = 16 * 1024 * 1024
 
 
 class _RetryMinhashByRow(Exception):
@@ -77,7 +78,7 @@ class _MinhashSignatureCache:
 
 def _has_cross_batch_repeats(column, batch_size, num_proc):
     sample_count = _MINHASH_CACHE_SAMPLE_ROWS
-    if len(column) < 4 * sample_count or column.nbytes > len(column) * 4096:
+    if len(column) < 4 * sample_count:
         return False
     if not (pa.types.is_string(column.type) or pa.types.is_large_string(column.type)):
         return False
@@ -88,12 +89,18 @@ def _has_cross_batch_repeats(column, batch_size, num_proc):
         return False
     larger_end = larger_shards * (shard_size + 1)
     positions = sorted(random.Random(0).sample(range(len(column)), sample_count))
-    texts = column.take(pa.array(positions)).to_pylist()
     batches = {}
     repeated = 0
-    for position, text in zip(positions, texts):
-        if text is None:
+    sampled_bytes = 0
+    # Reading individual scalars avoids concatenating the chunked text column.
+    for position in positions:
+        value = column[position]
+        if not value.is_valid:
             continue
+        sampled_bytes += value.as_buffer().size
+        if sampled_bytes > _MINHASH_CACHE_SAMPLE_BYTES:
+            return False
+        text = value.as_py()
         if position < larger_end:
             shard, offset = divmod(position, shard_size + 1)
         else:

@@ -6,6 +6,8 @@
 
 如果输入包含较大的媒体或向量字段，可在筛选算子中配置 `stats_export_columns: [id, text]`。评分分片将保留指定列及完整统计字段，筛选后保留的样本仍携带原始业务字段。Ray 导出的 JSON 评分分片也支持选列。下方复核命令的输入为 Parquet 分片。
 
+历史 Parquet 分片若将 `__dj__stats__` 存为 Arrow JSON 扩展类型，也可以直接生成清单、排序和核对参考证据。同一复核队列的分片须使用相同的统计列存储类型。排序按文件中保存的数值进行，入选记录会保留完整统计，包括先前算子写入的字段。启用严格来源检查时，每条记录都须包含相同的打分摘要。
+
 ```shell
 python tools/postprocess/contamination_review.py \
     --shards scored-000.parquet scored-001.parquet scored-002.parquet \

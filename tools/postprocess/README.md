@@ -86,6 +86,8 @@ Use [contamination_review.py](contamination_review.py) to allocate one review bu
 
 For jobs with large media or embedding fields, set `stats_export_columns: [id, text]` on the filter to write those fields and the complete score struct. Include any IDs or other fields needed for review. The pipeline's retained dataset keeps its original payload. Ray applies the same projection when writing its JSON score shards. The review command below takes Parquet shards.
 
+The manifest, ranking, and reference-evidence commands also accept historical Parquet files that store `__dj__stats__` as an Arrow JSON extension. Use one score storage type across the shards of a queue. Ranking uses the numbers stored in the file and retains each selected row's complete statistics, including fields written by earlier operators. Strict provenance checks require the same recorded digest on every row.
+
 ```shell
 python tools/postprocess/contamination_review.py \
     --shards scored-000.parquet scored-001.parquet scored-002.parquet \

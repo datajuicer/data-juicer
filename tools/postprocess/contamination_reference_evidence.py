@@ -19,6 +19,8 @@ from data_juicer.utils.constant import Fields, StatsKeys
 from tools.postprocess.contamination_review import (
     _atomic_output,
     _file_version,
+    _is_json_score_type,
+    _project_json_scores,
     build_review_queue,
 )
 
@@ -225,6 +227,10 @@ def _reference_selection(
     if text_key not in table.column_names or Fields.stats not in table.column_names:
         raise ValueError("expected candidate text and score columns")
     stats = table[Fields.stats]
+    if _is_json_score_type(stats.type):
+        stats = _project_json_scores(stats, ratio_key, count_key, context="candidate scores")
+    else:
+        stats = stats.combine_chunks()
     if not pa.types.is_struct(stats.type) or stats.type.get_field_index(ratio_key) < 0:
         raise ValueError(f"expected a {ratio_key!r} field in {Fields.stats!r}")
     if not pa.types.is_floating(stats.type.field(ratio_key).type):
@@ -233,9 +239,9 @@ def _reference_selection(
         raise ValueError("tail certification requires a budget and an extra pooled-score boundary row")
     if certify_tail and not pa.types.is_float64(stats.type.field(ratio_key).type):
         raise ValueError("tail certification requires double-precision pooled overlap scores")
-    ratios = stats.combine_chunks().field(ratio_key).to_pylist()
+    ratios = stats.field(ratio_key).to_pylist()
     counts = (
-        stats.combine_chunks().field(count_key).to_pylist()
+        stats.field(count_key).to_pylist()
         if stats.type.get_field_index(count_key) >= 0
         else [None] * len(table)
     )

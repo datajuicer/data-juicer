@@ -1,4 +1,7 @@
-"""Select a global contamination review queue from scored Parquet shards."""
+"""Select a global contamination review queue from scored Parquet shards.
+
+Arrow JSON stats use the original stored numbers for thresholding and ranking.
+"""
 
 import argparse
 import hashlib
@@ -125,6 +128,89 @@ def _rank_overall_shortlist(name, indices, ratios, counts, budget, identities, c
         yield name, candidate.priority(), candidate
 
 
+def _is_json_score_type(data_type):
+    return isinstance(data_type, pa.JsonType)
+
+
+def _json_score_type(ratio_key, count_key, suite_breakdown_key, suite_names):
+    provenance_key = contamination_provenance_key(ratio_key)
+    fields = [pa.field(ratio_key, pa.float64()), pa.field(count_key, pa.int64())]
+    if provenance_key != count_key:
+        fields.append(pa.field(provenance_key, pa.string()))
+    if suite_names:
+        suite = pa.struct([pa.field("ratio", pa.float64()), pa.field("ngram_count", pa.int64())])
+        suites = pa.struct([pa.field(name, suite) for name in suite_names])
+        fields.append(pa.field(suite_breakdown_key, pa.struct([pa.field("suites", suites)])))
+    if len({field.name for field in fields}) != len(fields):
+        raise ValueError("JSON contamination score fields must have distinct names")
+    return pa.struct(fields)
+
+
+def _json_ratio(value, key):
+    if type(value) not in (float, int):
+        raise ValueError(f"expected a numeric contamination field {key!r}")
+    return float(value)
+
+
+def _json_count(value, key):
+    if type(value) is not int or not -(2**63) <= value < 2**63:
+        raise ValueError(f"expected an integer matching n-gram count field {key!r}")
+    return value
+
+
+def _json_suite_scores(scores, breakdown_key, names):
+    breakdown = scores.get(breakdown_key)
+    suites = breakdown.get("suites") if isinstance(breakdown, dict) else None
+    if not isinstance(suites, dict):
+        raise ValueError(f"expected named suites in {breakdown_key!r}")
+    selected = {}
+    for name in names:
+        suite = suites.get(name)
+        if not isinstance(suite, dict):
+            raise ValueError(f"missing contamination score for suite {name!r}")
+        selected[name] = {
+            "ratio": _json_ratio(suite.get("ratio"), f"{name}.ratio"),
+            "ngram_count": _json_count(suite.get("ngram_count"), f"{name}.ngram_count"),
+        }
+    return {"suites": selected}
+
+
+def _project_json_scores(
+    stats,
+    ratio_key,
+    count_key,
+    *,
+    suite_breakdown_key="contamination_breakdown",
+    suite_names=(),
+    context="scored Parquet",
+):
+    """Project ranking fields using the stored JSON numbers and keep payload separate."""
+    score_type = _json_score_type(ratio_key, count_key, suite_breakdown_key, suite_names)
+    provenance_key = contamination_provenance_key(ratio_key)
+    projected = []
+    for row, value in enumerate(stats.to_pylist(), 1):
+        try:
+            scores = json.loads(value) if value is not None else None
+            if not isinstance(scores, dict):
+                raise ValueError(f"expected an object in {Fields.stats!r}")
+            count = scores.get(count_key)
+            score = {
+                ratio_key: _json_ratio(scores.get(ratio_key), ratio_key),
+                count_key: None if count is None else _json_count(count, count_key),
+            }
+            if provenance_key != count_key and provenance_key in scores:
+                value = scores[provenance_key]
+                if not isinstance(value, str):
+                    raise ValueError(f"expected a string score provenance field {provenance_key!r}")
+                score[provenance_key] = value
+            if suite_names:
+                score[suite_breakdown_key] = _json_suite_scores(scores, suite_breakdown_key, suite_names)
+        except (ValueError, OverflowError) as exc:
+            raise ValueError(f"invalid JSON contamination scores in {context}, batch row {row}: {exc}") from exc
+        projected.append(score)
+    return pa.array(projected, type=score_type)
+
+
 def _scan_scores(
     shards,
     shard_schemas,
@@ -143,9 +229,14 @@ def _scan_scores(
     cutoffs,
 ):
     stats_index = schema.get_field_index(Fields.stats)
-    if stats_index < 0 or not pa.types.is_struct(schema[stats_index].type):
-        raise ValueError(f"expected a {Fields.stats!r} struct in scored Parquet shards")
+    if stats_index < 0:
+        raise ValueError(f"expected a {Fields.stats!r} struct or Arrow JSON column in scored Parquet shards")
     stats_type = schema[stats_index].type
+    json_stats = _is_json_score_type(stats_type)
+    if json_stats:
+        stats_type = _json_score_type(ratio_key, count_key, suite_breakdown_key, suite_reservations)
+    elif not pa.types.is_struct(stats_type):
+        raise ValueError(f"expected a {Fields.stats!r} struct or Arrow JSON column in scored Parquet shards")
     ratio_index = stats_type.get_field_index(ratio_key)
     if ratio_index < 0 or not pa.types.is_floating(stats_type[ratio_index].type):
         raise ValueError(f"expected a floating-point contamination field {ratio_key!r}")
@@ -167,7 +258,11 @@ def _scan_scores(
     columns = [".".join((Fields.stats, *path)) for path in rank_paths]
     # Parquet joins path components with dots. A literal dotted field can
     # collide with a nested path, so use the whole struct for ambiguous names.
-    if any("." in field for path in rank_paths for field in path) or any(path in schema.names for path in columns):
+    if (
+        json_stats
+        or any("." in field for path in rank_paths for field in path)
+        or any(path in schema.names for path in columns)
+    ):
         columns = [Fields.stats]
     if unique_id_key is not None:
         index = schema.get_field_index(unique_id_key)
@@ -192,6 +287,7 @@ def _scan_scores(
             columns = None if "." in group_key else list(dict.fromkeys([*columns, group_key]))
 
     expected_provenance = None
+    saw_unsigned = False
     for shard, (path, shard_schema) in enumerate(zip(shards, shard_schemas, strict=True)):
         with pq.ParquetFile(path) as source:
             if not source.schema_arrow.equals(shard_schema, check_metadata=False):
@@ -204,6 +300,15 @@ def _scan_scores(
                 offset = 0
                 for batch in source.iter_batches(batch_size, row_groups=[group], columns=columns):
                     stats = batch.column(Fields.stats)
+                    if json_stats:
+                        stats = _project_json_scores(
+                            stats,
+                            ratio_key,
+                            count_key,
+                            suite_breakdown_key=suite_breakdown_key,
+                            suite_names=suite_reservations,
+                            context=f"{path}, row group {group}, batch offset {offset}",
+                        )
                     identities = None
                     if unique_id_key is not None:
                         identities = pc.cast(batch.column(unique_id_key), id_type)
@@ -211,14 +316,19 @@ def _scan_scores(
                             raise ValueError(f"missing record ID in {path}, row group {group}")
                     if provenance_index >= 0 and batch.num_rows:
                         provenance = pc.struct_field(stats, [provenance_key])
-                        if provenance.null_count:
-                            raise ValueError(f"missing score provenance in {path}, row group {group}")
-                        if expected_provenance is None:
-                            expected_provenance = provenance[0].as_py()
-                            if not re.fullmatch(r"[0-9a-f]{64}", expected_provenance):
-                                raise ValueError(f"invalid score provenance in {path}, row group {group}")
-                        if not pc.all(pc.equal(provenance, expected_provenance)).as_py():
-                            raise ValueError(f"score provenance differs in {path}, row group {group}")
+                        if json_stats and provenance.null_count == batch.num_rows and not require_score_provenance:
+                            if expected_provenance is not None:
+                                raise ValueError(f"missing score provenance in {path}, row group {group}")
+                            saw_unsigned = True
+                        else:
+                            if provenance.null_count or saw_unsigned:
+                                raise ValueError(f"missing score provenance in {path}, row group {group}")
+                            if expected_provenance is None:
+                                expected_provenance = provenance[0].as_py()
+                                if not re.fullmatch(r"[0-9a-f]{64}", expected_provenance):
+                                    raise ValueError(f"invalid score provenance in {path}, row group {group}")
+                            if not pc.all(pc.equal(provenance, expected_provenance)).as_py():
+                                raise ValueError(f"score provenance differs in {path}, row group {group}")
                     ratios = pc.struct_field(stats, [ratio_key])
                     if ratios.null_count:
                         raise ValueError(f"missing contamination ratio in {path}, row group {group}")
@@ -290,6 +400,8 @@ def _scan_scores(
                                 overall_ratio, overall_count, shard, group, offset + row, identity
                             )
                     offset += batch.num_rows
+    if json_stats and require_score_provenance and expected_provenance is None:
+        raise ValueError(f"missing score provenance field {provenance_key!r}")
 
 
 class _UniqueShortlist:
@@ -373,7 +485,7 @@ def _union_payload_schema(shards, schemas):
     first = schemas[0]
     first_stats = first.get_field_index(Fields.stats)
     if first_stats < 0:
-        raise ValueError(f"expected a {Fields.stats!r} struct in scored Parquet shards")
+        raise ValueError(f"expected a {Fields.stats!r} column in scored Parquet shards")
     score_type = first[first_stats].type
     fields = {}
     presence = defaultdict(int)
@@ -382,7 +494,7 @@ def _union_payload_schema(shards, schemas):
             raise ValueError(f"scored shard has duplicate column names: {path}")
         stats = schema.get_field_index(Fields.stats)
         if stats < 0 or not schema[stats].type.equals(score_type):
-            raise ValueError(f"scored shard has different score columns: {path}")
+            raise ValueError(f"scored shard has different score columns: {path}. Use the same score storage type.")
         for field in schema:
             presence[field.name] += 1
             previous = fields.get(field.name)
@@ -486,8 +598,11 @@ def _shard_receipt(path):
     with path.open("rb") as file:
         with pq.ParquetFile(file) as source:
             stats = source.schema_arrow.get_field_index(Fields.stats)
-            if stats < 0 or not pa.types.is_struct(source.schema_arrow[stats].type):
-                raise ValueError(f"expected a {Fields.stats!r} struct in scored shard {path}")
+            if stats < 0 or not (
+                pa.types.is_struct(source.schema_arrow[stats].type)
+                or _is_json_score_type(source.schema_arrow[stats].type)
+            ):
+                raise ValueError(f"expected a {Fields.stats!r} struct or Arrow JSON column in scored shard {path}")
             rows = source.metadata.num_rows
         file.seek(0)
         checksum = hashlib.sha256()
@@ -574,7 +689,11 @@ def build_review_queue(
     shard_manifest=None,
     _materialize_queue=None,
 ):
-    """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns."""
+    """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns.
+
+    Arrow JSON stats are ranked using the persisted JSON numbers. A queue uses
+    one score storage type, including when other payload columns are aligned.
+    """
     suite_reservations = {} if suite_reservations is None else suite_reservations
     group_reservations = {} if group_reservations is None else group_reservations
     if group_reservations and not group_key:
@@ -726,7 +845,7 @@ def main():
     parser.add_argument(
         "--union-payload-columns",
         action="store_true",
-        help="Keep optional payload columns from all shards and fill absent values with nulls",
+        help="Keep optional payload columns and fill absent values with nulls. All shards need the same score type.",
     )
     parser.add_argument("--unique-id-key", help="Use at most one queue slot per stable record ID")
     parser.add_argument(
@@ -734,7 +853,7 @@ def main():
         dest="payload_columns",
         action="append",
         metavar="NAME",
-        help="Keep this top-level payload column and the score struct. Repeat to select more columns.",
+        help="Keep this top-level payload column and the score column. Repeat to select more columns.",
     )
     args = parser.parse_args()
     try:

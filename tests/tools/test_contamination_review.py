@@ -47,6 +47,138 @@ class ContaminationReviewTest(unittest.TestCase):
         pq.write_table(table, path, row_group_size=row_group_size, **writer_options)
         return path
 
+    def write_json_shard(self, name, rows):
+        path = self.root / name
+        values = [row[Fields.stats] for row in rows]
+        data = [value if isinstance(value, str) else json.dumps(value, ensure_ascii=False) for value in values]
+        payload = pa.Table.from_pylist(
+            [{key: value for key, value in row.items() if key != Fields.stats} for row in rows]
+        )
+        column = pa.ExtensionArray.from_storage(pa.json_(), pa.array(data, type=pa.string()))
+        pq.write_table(payload.append_column(Fields.stats, column), path, row_group_size=2)
+        return path
+
+    def test_json_manifest_review_reuses_ranking_and_preserves_selected_payload(self):
+        ratio_key, count_key, breakdown_key = "audit.ratio", "audit.count", "audit.breakdown"
+        provenance = contamination_provenance_key(ratio_key)
+
+        def row(row_id, ratio, count, suite_ratio, language, source):
+            return {
+                "id": row_id,
+                "language": language,
+                "source": source,
+                Fields.stats: {
+                    ratio_key: ratio,
+                    count_key: count,
+                    provenance: "a" * 64,
+                    "audit": {"ratio": 0.2},
+                    breakdown_key: {"suites": {"held.out": {"ratio": suite_ratio, "ngram_count": 20}}},
+                    "prior_operator": {"note": "保留", "domains": ["web", "math"]},
+                },
+            }
+
+        first = self.write_json_shard(
+            "json-first.parquet",
+            [
+                row("boundary", 0.3, 999, 0.3, "blue", "first"),
+                row("global", 0.94, 200, 0.2, "main", "first"),
+                row("duplicate", 0.95, 9, 0.05, "main", "first"),
+                row("blue", 0.6, 6, 0.4, "blue", "first"),
+            ],
+        )
+        second = self.write_json_shard(
+            "json-second.parquet",
+            [
+                row("duplicate", 0.96, 8, 0.1, "main", "second"),
+                row("global-tie", 0.94, 200, 0.2, "main", "second"),
+                row("suite", 0.73, 11, 0.72, "main", "second"),
+                row("blue", 0.63, 8, 0.12, "blue", "second"),
+            ],
+        )
+        manifest = self.root / "run.json"
+        self.review.write_shard_manifest([first, second], manifest)
+        options = {
+            "budget": 4,
+            "threshold": 0.3,
+            "ratio_key": ratio_key,
+            "count_key": count_key,
+            "batch_size": 1,
+            "suite_breakdown_key": breakdown_key,
+            "suite_reservations": {"held.out": 1},
+            "group_key": "language",
+            "group_reservations": {"blue": 1},
+            "unique_id_key": "id",
+            "require_score_provenance": True,
+            "payload_columns": ["id", "source"],
+        }
+        self.assertEqual(self.review.build_review_queue(None, self.output, shard_manifest=manifest, **options), 4)
+        result = pq.read_table(self.output)
+        src_first, src_second = (pq.read_table(path)[Fields.stats].to_pylist() for path in (first, second))
+        self.assertEqual(result.column_names, ["id", "source", Fields.stats])
+        self.assertEqual(result["id"].to_pylist(), ["duplicate", "global", "suite", "blue"])
+        self.assertEqual(result["source"].to_pylist(), ["second", "first", "second", "second"])
+        self.assertEqual(result[Fields.stats].type, pa.json_())
+        self.assertEqual(result[Fields.stats].to_pylist(), [src_second[0], src_first[1], src_second[2], src_second[3]])
+
+    def test_json_ranking_uses_persisted_numbers_at_the_threshold(self):
+        key = StatsKeys.contamination_ratio
+        higher = math.nextafter(0.3, 1.0)
+        shard = self.write_json_shard(
+            "threshold.parquet",
+            [{"id": index, Fields.stats: {key: ratio}} for index, ratio in enumerate([0.3, higher, math.nan])],
+        )
+        self.review.build_review_queue([shard], self.output, budget=319, threshold=0.3, batch_size=1)
+        result = pq.read_table(self.output)
+        self.assertEqual(result["id"].to_pylist(), [1, 2])
+        self.assertEqual(result[Fields.stats].to_pylist(), pq.read_table(shard)[Fields.stats].to_pylist()[1:])
+
+    def test_json_review_rejects_invalid_and_partially_signed_scores_atomically(self):
+        key = StatsKeys.contamination_ratio
+        provenance = contamination_provenance_key(key)
+        signed = {key: 0.9, provenance: "a" * 64}
+        unsigned = {key: 0.1}
+        cases = [
+            ([signed, {key: 0.1, provenance: "b" * 64}], False, "score provenance differs"),
+            ([signed, unsigned], False, "missing score provenance"),
+            ([unsigned, signed], False, "missing score provenance"),
+            ([unsigned], True, "missing score provenance"),
+            ([signed, {key: 0.1, provenance: None}], False, "expected a string score provenance"),
+            ([signed, {key: 0.1, provenance: "short"}], False, "score provenance differs"),
+            ([{key: 0.1, provenance: "short"}], False, "invalid score provenance"),
+            ([signed, {key: False}], False, "expected a numeric contamination field"),
+            ([signed, {key: 0.1, StatsKeys.contamination_ngram_count: "10"}], False, "expected an integer"),
+            ([signed, "{bad JSON"], False, "invalid JSON contamination scores"),
+        ]
+        for index, (scores, required, message) in enumerate(cases):
+            with self.subTest(scores=scores):
+                shards = [
+                    self.write_json_shard(f"invalid-{index}-{row}.parquet", [{"id": row, Fields.stats: value}])
+                    for row, value in enumerate(scores)
+                ]
+                self.output.write_bytes(b"previous queue")
+                with self.assertRaisesRegex(ValueError, message):
+                    self.review.build_review_queue(
+                        shards, self.output, budget=1, threshold=0.3, batch_size=1, require_score_provenance=required
+                    )
+                self.assertEqual(self.output.read_bytes(), b"previous queue")
+
+    def test_payload_union_keeps_one_score_storage_type(self):
+        scores = {StatsKeys.contamination_ratio: 0.9, StatsKeys.contamination_ngram_count: 9}
+        first = self.write_json_shard("json-a.parquet", [{"id": 1, "topic": "math", Fields.stats: scores}])
+        second = self.write_json_shard("json-b.parquet", [{"id": 2, "language": "en", Fields.stats: scores}])
+        typed = self.write_shard("typed.parquet", [(3, 1.0, 15)])
+        options = dict(budget=4, threshold=0.3, union_payload_columns=True)
+        self.review.build_review_queue([first, second], self.output, **options)
+        result = pq.read_table(self.output)
+        self.assertEqual(result[Fields.stats].type, pa.json_())
+        self.assertEqual(result["topic"].to_pylist(), ["math", None])
+        self.assertEqual(result["language"].to_pylist(), [None, "en"])
+        previous = self.output.read_bytes()
+        for shards in ([first, typed], [typed, first]):
+            with self.assertRaisesRegex(ValueError, "same score storage type"):
+                self.review.build_review_queue(shards, self.output, **options)
+            self.assertEqual(self.output.read_bytes(), previous)
+
     def test_rank_across_shards_and_keep_full_precision(self):
         shard_a = self.write_shard(
             "a.parquet",
@@ -709,6 +841,43 @@ assert digest == hashlib.sha256(raw).hexdigest()
         self.assertEqual(completed.returncode, 2, completed.stderr)
         self.assertIn("pooled overlap differs", completed.stderr)
         self.assertEqual(self.output.read_bytes(), previous)
+
+    def test_reference_evidence_preserves_historical_json_scores(self):
+        reference = self.root / "reference.jsonl"
+        reference.write_text('{"text":"abc"}\n{"text":"cdef"}\n{"text":"wxyz"}\n', encoding="utf-8")
+        texts = ["abcdef", "wxyz", "ab"]
+        scores = [
+            json.dumps(
+                {
+                    "r": 1.0,
+                    "n": count,
+                    contamination_provenance_key("r"): "a" * 64,
+                    "prior_op": metadata,
+                }
+            )
+            for count, metadata in zip((5, 3, 1), (42, {"label": "keep"}, ["tag"]), strict=True)
+        ]
+        shard = self.root / "historical.parquet"
+        pq.write_table(
+            pa.table({"text": texts, "id": [1, 2, 3], Fields.stats: pa.array(scores, type=pa.json_())}),
+            shard,
+            row_group_size=1,
+        )
+        manifest = self.root / "scores.json"
+        self.review.write_shard_manifest([shard], manifest)
+        common = ("--budget", 1, "--ratio-key", "r", "--count-key", "n")
+        for source in (
+            ("--candidates", shard, "--certify-tail"),
+            ("--shard-manifest", manifest, "--candidate-window", 2, "--threshold", 0.3, "--require-score-provenance"),
+        ):
+            with self.subTest(source=source[0]):
+                completed = self.run_evidence(reference, *source, *common)
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                result = pq.read_table(self.output)
+                self.assertEqual(result["id"].to_pylist(), [2])
+                self.assertEqual(result[Fields.stats].type, pa.json_())
+                self.assertEqual(result[Fields.stats].to_pylist(), [scores[1]])
+                self.assertEqual(result["reference_evidence"][0].as_py()["reference_line"], 3)
 
     def test_manifest_evidence_rerank_certifies_before_replacing_output(self):
         reference = self.root / "reference.jsonl"

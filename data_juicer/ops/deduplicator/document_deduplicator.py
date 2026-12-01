@@ -121,6 +121,13 @@ class DocumentDeduplicator(Deduplicator):
             return super()._map_hashes(dataset)
 
         projected = dataset.select_columns([self.text_key])
+        physical_rows = None
+        if indices is not None:
+            # Hash the selected physical rows once in a stable order so shuffling
+            # or repeating the same selection can reuse its hash shards.
+            physical_rows = np.unique(indices.to_numpy())
+            backing = NestedDataset(projected.data, info=projected.info.copy(), split=projected.split)
+            projected = backing if len(physical_rows) == len(backing) else backing.select(physical_rows)
         map_options = {
             "input_columns": [self.text_key],
             "remove_columns": [self.text_key],
@@ -158,11 +165,11 @@ class DocumentDeduplicator(Deduplicator):
             return super()._map_hashes(dataset)
         info = dataset.info.copy()
         info.features.update(hashes.features)
-        if indices is not None:
+        if physical_rows is not None:
             # Keep the original row view while attaching hashes to the backing
-            # table. Repeated logical rows have the same hash at that position.
+            # table. Repeated logical rows read the same physical hash.
             positions = np.full(dataset.data.num_rows, -1, dtype=np.int64)
-            positions[indices.to_numpy()] = np.arange(len(dataset), dtype=np.int64)
+            positions[physical_rows] = np.arange(len(physical_rows), dtype=np.int64)
             aligned = hashes.data.column(HashKeys.hash).take(pa.array(positions, mask=positions < 0))
             table = concat_tables([dataset.data, pa.table({HashKeys.hash: aligned})], axis=1)
             fingerprint = Hasher.hash((dataset._fingerprint, hashes._fingerprint, "indexed-document-md5"))

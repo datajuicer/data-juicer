@@ -65,8 +65,14 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
             source = Dataset.load_from_disk(path)
             indexed = source.select([3, 1, 0, 3])
             op = DocumentDeduplicator(lowercase=True, ignore_non_character=True, batch_size=2)
-            with patch.object(op, "runtime_np", return_value=None):
+            with (
+                patch.object(op, "runtime_np", return_value=None),
+                patch.object(
+                    document_deduplicator, "_hash_document", wraps=document_deduplicator._hash_document
+                ) as hash_text,
+            ):
                 mapped = op.run(indexed, reduce=False)
+                self.assertEqual(hash_text.call_count, 3)
                 self.assertEqual(mapped.split, indexed.split)
                 self.assertEqual(mapped.remove_columns(HashKeys.hash).to_list(), indexed.to_list())
                 self.assertEqual(
@@ -84,8 +90,15 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
                 modified = shards[0].stat().st_mtime_ns
                 self.assertEqual(op.run(indexed, reduce=False).to_list(), mapped.to_list())
                 self.assertEqual(shards[0].stat().st_mtime_ns, modified)
-                reordered = op.run(source.select([0, 1, 3, 3]), reduce=False)
-                self.assertEqual(reordered["id"][:], [0, 1, 3, 3])
+                reordered = op.run(source.select([0, 1, 3, 0, 3]), reduce=False)
+                self.assertEqual(reordered["id"][:], [0, 1, 3, 0, 3])
+                self.assertEqual(hash_text.call_count, 3)
+                self.assertEqual(list(path.glob("cache-*.arrow")), shards)
+                self.assertEqual(shards[0].stat().st_mtime_ns, modified)
+
+                subset = op.run(source.select([3, 1, 3]), reduce=False)
+                self.assertEqual(subset["id"][:], [3, 1, 3])
+                self.assertEqual(hash_text.call_count, 5)
                 self.assertEqual(len(list(path.glob("cache-*.arrow"))), 2)
 
     def test_failed_batch_retries_with_sample_level_error_handling(self):

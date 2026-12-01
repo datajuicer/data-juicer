@@ -572,6 +572,26 @@ class ConfigTest(DataJuicerTestCaseBase):
             first_op_name = list(first_op.keys())[0]
             self.assertEqual(first_op[first_op_name]['text_key'], 'text1')
 
+    def test_empty_text_keys_preserves_operator_defaults(self):
+        config_path = os.path.join(self.tmp_dir, 'no_text.yaml')
+        with open(config_path, 'w') as file:
+            yaml.safe_dump({
+                'text_keys': [],
+                'export_path': os.path.join(self.tmp_dir, 'result.jsonl'),
+                'process': [
+                    {'video_duration_filter': {}},
+                    {'whitespace_normalization_mapper': {'text_key': 'caption'}},
+                ],
+            }, file)
+        with redirect_stdout(StringIO()):
+            cfg = init_configs(args=[
+                '--config', config_path,
+            ])
+
+        self.assertEqual(cfg.text_keys, [])
+        self.assertEqual(cfg.process[0]['video_duration_filter']['text_key'], 'text')
+        self.assertEqual(cfg.process[1]['whitespace_normalization_mapper']['text_key'], 'caption')
+
     def test_update_op_attr(self):
         ori_ops = [
             {'text_mapper': {'text_key': 'text'}},

@@ -658,14 +658,9 @@ class OP(metaclass=OPMetaClass):
             isinstance(self, Filter)
             and self._name not in NON_STATS_FILTERS.modules
             and Fields.stats not in dataset.features
+            and not self._creates_stats_column()
         ):
-            dataset = dataset.map(
-                add_same_content_to_new_column,
-                fn_kwargs={"new_column_name": Fields.stats, "initial_value": {}},
-                num_proc=self.runtime_np(),
-                batch_size=self.batch_size,
-                desc="Adding new column for stats",
-            )
+            dataset = self._add_stats_column(dataset)
         if self.index_key is not None and self.index_key not in dataset.features:
 
             def add_index(sample, idx):
@@ -895,6 +890,17 @@ class Filter(OP):
     def __call__(self, *args, **kwargs):
         return self.compute_stats(*args, **kwargs)
 
+    def _add_stats_column(self, dataset):
+        from data_juicer.core.data import add_same_content_to_new_column
+
+        return dataset.map(
+            add_same_content_to_new_column,
+            fn_kwargs={"new_column_name": Fields.stats, "initial_value": {}},
+            num_proc=self.runtime_np(),
+            batch_size=self.batch_size,
+            desc="Adding new column for stats",
+        )
+
     def get_keep_boolean(self, val, min_val=None, max_val=None):
         res_bool = True
         if min_val is not None:
@@ -904,6 +910,10 @@ class Filter(OP):
         if self.reversed_range:
             res_bool = not res_bool
         return res_bool
+
+    def _creates_stats_column(self):
+        """Whether compute_stats can create the stats column in its own map."""
+        return False
 
     def compute_stats_batched(self, samples, *args, **kwargs):
         keys = samples.keys()
@@ -941,15 +951,18 @@ class Filter(OP):
         """
         raise NotImplementedError
 
-    def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
-        dataset = super(Filter, self).run(dataset)
-        new_dataset = dataset.map(
+    def _map_stats(self, dataset):
+        return dataset.map(
             self.compute_stats,
             num_proc=self.runtime_np(),
             with_rank=self.use_cuda(),
             batch_size=self.batch_size,
             desc=self._name + "_compute_stats",
         )
+
+    def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
+        dataset = super(Filter, self).run(dataset)
+        new_dataset = self._map_stats(dataset)
         if exporter and self.stats_export_path is not None:
             exporter.export_compute_stats(new_dataset, self.stats_export_path)
         if reduce:

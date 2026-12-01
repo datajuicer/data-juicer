@@ -265,7 +265,12 @@ def post_instantiation_check(
         # Default text_key may not be needed by multimedia ops.
         op_base_params = type(op)._BASE_PARAMS if hasattr(type(op), "_BASE_PARAMS") else OP._BASE_PARAMS
         default_text_key = op_base_params.get("text_key", (str, "text"))[1]
-        if schema_columns and op.text_key != default_text_key and op.text_key not in schema_columns:
+        if (
+            schema_columns
+            and op.text_key != default_text_key
+            and op.text_key not in schema_columns
+            and not (getattr(op, "_supports_nested_text_key", False) and dataset_schema.has_column(op.text_key))
+        ):
             errors.append(
                 PreflightError(
                     op_display_name,

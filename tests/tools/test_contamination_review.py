@@ -574,6 +574,95 @@ class ContaminationReviewTest(unittest.TestCase):
             queue[Fields.stats].to_pylist(), right[Fields.stats].to_pylist() + left[Fields.stats].to_pylist()
         )
 
+    def test_manifest_union_aligns_reordered_suite_scores_by_name(self):
+        ratio = StatsKeys.contamination_ratio
+        count = StatsKeys.contamination_ngram_count
+        provenance = contamination_provenance_key(ratio)
+        suite = pa.struct([pa.field("ratio", pa.float64()), pa.field("ngram_count", pa.int64())])
+        breakdown = pa.struct([pa.field("suites", pa.struct([pa.field("math", suite)]))])
+        detail = pa.struct(
+            [pa.field("note", pa.string(), metadata={b"source": b"audit"}), pa.field("value", pa.int64())]
+        )
+        fields = [
+            pa.field(ratio, pa.float64()),
+            pa.field(count, pa.int64()),
+            pa.field(provenance, pa.string()),
+            pa.field("contamination_breakdown", breakdown),
+            pa.field("detail", detail),
+        ]
+        reordered_breakdown = pa.struct(
+            [pa.field("suites", pa.struct([pa.field("math", pa.struct(list(reversed(list(suite)))))]))]
+        )
+        reordered = [
+            pa.field("detail", pa.struct(list(reversed(list(detail))))),
+            pa.field("contamination_breakdown", reordered_breakdown),
+            *reversed(fields[:3]),
+        ]
+
+        def row(row_id, overlap, math, extra):
+            return {
+                "id": row_id,
+                Fields.stats: {
+                    ratio: overlap,
+                    count: 10,
+                    provenance: "a" * 64,
+                    "contamination_breakdown": {"suites": {"math": {"ratio": math, "ngram_count": 8}}},
+                    "detail": extra,
+                },
+            }
+
+        def table(rows, columns):
+            schema = pa.schema([pa.field("id", pa.string()), pa.field(Fields.stats, pa.struct(columns))])
+            return pa.Table.from_pylist(rows, schema=schema)
+
+        first = self.root / "canonical.parquet"
+        second = self.root / "reordered.parquet"
+        highest = row("highest", 0.99, 0.1, None)
+        reserved = row("reserved", 0.75, 0.7, {"note": None, "value": None})
+        pq.write_table(table([highest, row("displaced", 0.9, 0.2, None)], fields), first)
+        pq.write_table(table([row("highest", 0.98, 0.1, None), reserved], reordered), second)
+        manifest = self.root / "manifest.json"
+        self.review.write_shard_manifest([first, second], manifest)
+        options = dict(
+            budget=2,
+            threshold=0.3,
+            suite_reservations={"math": 1},
+            unique_id_key="id",
+            require_score_provenance=True,
+            batch_size=1,
+            payload_columns=["id"],
+        )
+        with self.assertRaisesRegex(ValueError, "schema differs"):
+            self.review.build_review_queue(None, self.output, shard_manifest=manifest, **options)
+        self.review.build_review_queue(
+            None, self.output, shard_manifest=manifest, union_payload_columns=True, **options
+        )
+        result = pq.read_table(self.output)
+        expected = table([highest, reserved], fields)
+        self.assertTrue(result.equals(expected, check_metadata=True))
+        self.assertEqual(result[Fields.stats].to_pylist(), expected[Fields.stats].to_pylist())
+
+        previous = self.output.read_bytes()
+        incompatible_fields = [
+            reordered[:-1],
+            [*reordered[:-1], pa.field(ratio, pa.float32())],
+            [
+                reordered[0],
+                pa.field("contamination_breakdown", pa.struct([pa.field("suites", pa.struct([("science", suite)]))])),
+                *reordered[2:],
+            ],
+            [
+                pa.field("detail", pa.struct([pa.field("value", pa.int64()), pa.field("note", pa.string())])),
+                *reordered[1:],
+            ],
+        ]
+        for columns in incompatible_fields:
+            with self.subTest(columns=columns):
+                pq.write_table(table([reserved], columns), second)
+                with self.assertRaisesRegex(ValueError, "different score columns"):
+                    self.review.build_review_queue([first, second], self.output, union_payload_columns=True, **options)
+                self.assertEqual(self.output.read_bytes(), previous)
+
     def test_payload_union_rejects_conflicting_types_and_score_versions_atomically(self):
         first = self.write_shard("first.parquet", [(1, 0.8, 8)], provenance="a" * 64)
         second = self.write_shard("second.parquet", [(2, 0.1, 1)], provenance="b" * 64)

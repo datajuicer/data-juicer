@@ -481,26 +481,57 @@ def _select_candidates(ranked, budget, reservations, cutoffs):
     return sorted(selected.values(), key=Candidate.priority, reverse=True)
 
 
+def _compatible_score_type(expected, actual):
+    """Check the field definitions before aligning a reordered score struct."""
+    if expected.equals(actual, check_metadata=True):
+        return True
+    if not (pa.types.is_struct(expected) and pa.types.is_struct(actual)) or len(expected) != len(actual):
+        return False
+    if len({field.name for field in expected}) != len(expected):
+        return False
+    for field in expected:
+        index = actual.get_field_index(field.name)
+        if index < 0:
+            return False
+        source = actual[index]
+        if (
+            source.nullable != field.nullable
+            or source.metadata != field.metadata
+            or not _compatible_score_type(field.type, source.type)
+        ):
+            return False
+    return True
+
+
 def _union_payload_schema(shards, schemas):
     first = schemas[0]
     first_stats = first.get_field_index(Fields.stats)
     if first_stats < 0:
         raise ValueError(f"expected a {Fields.stats!r} column in scored Parquet shards")
-    score_type = first[first_stats].type
+    first_score = first[first_stats]
     fields = {}
     presence = defaultdict(int)
     for path, schema in zip(shards, schemas, strict=True):
         if len(set(schema.names)) != len(schema):
             raise ValueError(f"scored shard has duplicate column names: {path}")
         stats = schema.get_field_index(Fields.stats)
-        if stats < 0 or not schema[stats].type.equals(score_type):
+        if stats < 0:
             raise ValueError(f"scored shard has different score columns: {path}. Use the same score storage type.")
+        shard_score = schema[stats]
+        # Field metadata must also match when alignment reorders score fields.
+        if not first_score.type.equals(shard_score.type) and (
+            first_score.metadata != shard_score.metadata
+            or not _compatible_score_type(first_score.type, shard_score.type)
+        ):
+            raise ValueError(
+                f"scored shard has different score columns: {path}. Use the same score storage type and scoring fields."
+            )
         for field in schema:
             presence[field.name] += 1
             previous = fields.get(field.name)
             if previous is None:
                 fields[field.name] = field
-            elif previous.type.equals(field.type) or pa.types.is_null(field.type):
+            elif field.name == Fields.stats or previous.type.equals(field.type) or pa.types.is_null(field.type):
                 fields[field.name] = previous.with_nullable(
                     previous.nullable or field.nullable or pa.types.is_null(field.type)
                 )
@@ -524,6 +555,15 @@ def _union_payload_schema(shards, schemas):
     return result.with_metadata(metadata or None)
 
 
+def _align_score_struct(array, score_type):
+    if array.type.equals(score_type):
+        return array
+    fields = list(score_type)
+    children = [_align_score_struct(array.field(field.name), field.type) for field in fields]
+    # A null struct is distinct from a present struct with null child values.
+    return pa.StructArray.from_arrays(children, fields=fields, mask=array.is_null())
+
+
 def _align_selected_rows(batch, schema):
     if batch.schema.equals(schema, check_metadata=False):
         return batch
@@ -532,6 +572,8 @@ def _align_selected_rows(batch, schema):
         index = batch.schema.get_field_index(field.name)
         if index < 0 or pa.types.is_null(batch.schema[index].type):
             arrays.append(pa.nulls(batch.num_rows, type=field.type))
+        elif field.name == Fields.stats:
+            arrays.append(_align_score_struct(batch.column(index), field.type))
         else:
             arrays.append(batch.column(index))
     return pa.RecordBatch.from_arrays(arrays, schema=schema)
@@ -691,8 +733,8 @@ def build_review_queue(
 ):
     """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns.
 
-    Arrow JSON stats are ranked using the persisted JSON numbers. A queue uses
-    one score storage type, including when other payload columns are aligned.
+    Arrow JSON stats are ranked using the persisted JSON numbers. Schema union
+    aligns compatible score structs by field name and uses one score storage type.
     """
     suite_reservations = {} if suite_reservations is None else suite_reservations
     group_reservations = {} if group_reservations is None else group_reservations
@@ -845,7 +887,7 @@ def main():
     parser.add_argument(
         "--union-payload-columns",
         action="store_true",
-        help="Keep optional payload columns and fill absent values with nulls. All shards need the same score type.",
+        help="Align payload columns and compatible score structs by field name. Use one score storage type.",
     )
     parser.add_argument("--unique-id-key", help="Use at most one queue slot per stable record ID")
     parser.add_argument(

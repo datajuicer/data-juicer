@@ -682,14 +682,22 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
         dataset = ray.data.read_parquet(tmp_dir)
+        error_budget = dataset.context.max_errored_blocks
+        dataset.context.max_errored_blocks = 0
         filter_rows = MinhashFilter(
             self.union_find_list,
             self.max_pending_filter_tasks,
             self.num_filter_task_returns,
         )
-        return dataset.map_batches(
+        filtered = dataset.map_batches(
             filter_rows.__call__,
             batch_format="pyarrow",
             zero_copy_batch=True,
             compute=ray.data.TaskPoolStrategy(size=self.filter_concurrency),
         )
+        if error_budget != 0:
+            # Ray applies its error budget to the whole lazy plan. Finish the
+            # committed reads and filter before restoring it for later stages.
+            filtered = filtered.materialize()
+            filtered.context.max_errored_blocks = error_budget
+        return filtered

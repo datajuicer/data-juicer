@@ -8,6 +8,56 @@ from data_juicer.utils.unittest_utils import TEST_TAG as op_test_tag
 
 class RayBTSMinhashCppUIDReplayTest(unittest.TestCase):
     @op_test_tag("ray")
+    def test_lazy_filter_propagates_errors_without_changing_the_input_context(self):
+        import ray
+
+        from data_juicer.ops.deduplicator import ray_bts_minhash_cpp_deduplicator as minhash_module
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        rejected_text = "filter checkpoint block" * 4
+        other_text = "healthy checkpoint block" * 4
+
+        class FailOneFilterBlock(minhash_module.MinhashFilter):
+            def __call__(self, samples):
+                if samples["text"][0].as_py() == rejected_text:
+                    raise RuntimeError("Injected lazy MinHash filter failure")
+                return super().__call__(samples)
+
+        context = ray.data.DataContext.get_current()
+        previous = context.max_errored_blocks
+        try:
+            context.max_errored_blocks = -1
+            rows = [{"text": rejected_text}] * 4 + [{"text": other_text}] * 4
+            source = ray.data.from_items(rows, override_num_blocks=2)
+            with TemporaryDirectory(dir=Path(__file__).resolve().parent) as work_dir:
+                operator = minhash_module.RayBTSMinhashCppDeduplicator(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                )
+                pending = operator.run(source)
+                root = Path(work_dir) / ".tmp" / ray.get_runtime_context().get_job_id()
+                checkpoints = set(root.iterdir())
+                with (
+                    patch.object(minhash_module, "MinhashFilter", FailOneFilterBlock),
+                    self.assertRaisesRegex(Exception, "Injected lazy MinHash filter failure"),
+                ):
+                    operator.run(source)
+                self.assertEqual(context.max_errored_blocks, -1)
+                self.assertEqual(source.context.max_errored_blocks, -1)
+                self.assertEqual(pending.context.max_errored_blocks, -1)
+                self.assertEqual(set(root.iterdir()), checkpoints)
+                self.assertCountEqual(pending.take_all(), [{"text": rejected_text}, {"text": other_text}])
+        finally:
+            context.max_errored_blocks = previous
+
+    @op_test_tag("ray")
     def test_run_rejects_a_skipped_hash_block(self):
         import ray
 

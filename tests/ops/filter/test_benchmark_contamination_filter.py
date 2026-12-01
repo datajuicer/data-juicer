@@ -351,6 +351,51 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         stats = [json.loads(value) if isinstance(value, str) else value for value in stats]
         self.assertEqual([value["contamination_ratio"] for value in stats], [1.0, 0.0])
 
+    def test_nested_text_key_scores_and_filters_in_scalar_and_batched_modes(self):
+        rows = [
+            {"id": 0, "record": {"body": BENCH_EN}},
+            {"id": 1, "record": {"body": UNRELATED_EN}},
+            {"id": 2, "record": {}},
+            {"id": 3, "record": None},
+        ]
+        for reference in (
+            {"benchmark_path": self.bench_path},
+            {"benchmark_suites": {"math": self.bench_path, "qa": self.bench_path}},
+        ):
+            for batch_mode in (False, True):
+                with self.subTest(reference=reference, batch_mode=batch_mode):
+                    op = BenchmarkContaminationFilter(
+                        **reference,
+                        text_key="record.body",
+                        batch_mode=batch_mode,
+                        skip_op_error=True,
+                        auto_op_parallelism=False,
+                        threshold=0.5,
+                    )
+                    dataset = Dataset.from_list(rows)
+                    scores = op.run(dataset, reduce=False)[Fields.stats][:]
+                    scores = [json.loads(value) if isinstance(value, str) else value for value in scores]
+                    self.assertEqual([score["contamination_ratio"] for score in scores], [1.0, 0.0, 0.0, 0.0])
+                    self.assertEqual(op.run(dataset)["id"][:], [1, 2, 3])
+
+    def test_literal_dotted_text_column_takes_precedence_over_nested_field(self):
+        rows = [
+            {"id": 0, "record.body": UNRELATED_EN, "record": {"body": BENCH_EN}},
+            {"id": 1, "record.body": BENCH_EN, "record": {"body": UNRELATED_EN}},
+            {"id": 2, "record.body": None, "record": {"body": BENCH_EN}},
+        ]
+        for batch_mode in (False, True):
+            with self.subTest(batch_mode=batch_mode):
+                op = BenchmarkContaminationFilter(
+                    benchmark_suites={"math": self.bench_path, "qa": self.bench_path},
+                    text_key="record.body",
+                    batch_mode=batch_mode,
+                    skip_op_error=True,
+                    auto_op_parallelism=False,
+                    threshold=0.5,
+                )
+                self.assertEqual(op.run(Dataset.from_list(rows))["id"][:], [0, 2])
+
     def test_multi_suite_run_batches_in_order_with_cached_and_oversized_rows(self):
         options = {
             "benchmark_suites": {"a": self.bench_path, "b": self.bench_path},

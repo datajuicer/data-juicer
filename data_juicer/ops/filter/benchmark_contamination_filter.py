@@ -393,6 +393,18 @@ class BenchmarkContaminationFilter(Filter):
     # ---------------------------------------------------------------- #
     # text processing
     # ---------------------------------------------------------------- #
+    def _sample_text(self, sample):
+        key = self.text_key
+        if not isinstance(key, str) or "." not in key or key in sample:
+            return sample.get(key)
+
+        from data_juicer.core.data.dj_dataset import nested_query
+
+        root, remainder = key.split(".", 1)
+        # Fetch the physical column first so that lazy batches decode it.
+        value = sample.get(root)
+        return nested_query(value, remainder) if value is not None else None
+
     def _normalize(self, text):
         """Normalize a text so that the index and the samples match."""
         if not isinstance(text, str):
@@ -501,7 +513,7 @@ class BenchmarkContaminationFilter(Filter):
 
     def _compute_suite_stats(self, sample):
         stats = sample[Fields.stats]
-        text = self._normalize(sample.get(self.text_key))
+        text = self._normalize(self._sample_text(sample))
         signature = hashlib.sha256(text.encode("utf-8")).hexdigest()
         if not self._suite_stats_current(stats, signature):
             hashes = np.unique(self._ngram_hashes(text))
@@ -733,7 +745,7 @@ class BenchmarkContaminationFilter(Filter):
             # process pool for the local multi-worker executor.
             samples[Fields.stats] = [{} for _ in range(len(next(iter(samples.values()))))]
         stats_column = samples[Fields.stats]
-        texts = samples.get(self.text_key)
+        texts = self._sample_text(samples)
         if texts is None:
             texts = [None] * len(stats_column)
         pending = []
@@ -778,7 +790,7 @@ class BenchmarkContaminationFilter(Filter):
         if self.contamination_ratio_key in stats:
             return sample
 
-        text = self._normalize(sample.get(self.text_key))
+        text = self._normalize(self._sample_text(sample))
         hashes = np.unique(self._ngram_hashes(text))
         self._set_single_stats(stats, hashes.size, self._count_hits(hashes))
         return sample

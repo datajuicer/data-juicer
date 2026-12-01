@@ -372,6 +372,35 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         with self.assertRaises(TypeError):
             op.run(dataset)
 
+    def test_ranked_trace_preserves_numeric_score_types_and_thresholds(self):
+        for dtype, ratios, threshold in (
+            ("float32", [0.3, 1, 1, 0.25, 1], 0.3),
+            ("int64", [0, 1, 1, 0, 1], 0),
+            ("uint64", [2**53, 2**53 + 2, 2**53 + 2, 0, 2**53 + 1], 2**53 + 1),
+        ):
+            with self.subTest(dtype=dtype):
+                op = BenchmarkContaminationFilter(
+                    threshold=threshold, batch_size=2, auto_op_parallelism=False, trace_order="highest_overlap"
+                )
+                ratio, count = op.contamination_ratio_key, op.contamination_ngram_count_key
+                features = Features(
+                    {"text": Value("string"), Fields.stats: {ratio: Value(dtype), count: Value("uint64")}}
+                )
+                counts = [0, 2**53, 2**53 + 1, 0, 2**53 + 1]
+                rows = [
+                    {"text": str(i), Fields.stats: {ratio: r, count: c}} for i, (r, c) in enumerate(zip(ratios, counts))
+                ]
+                dataset = Dataset.from_list(rows, features=features).select([4, 3, 1, 0, 2])
+                expected = Filter._filter_dataset(op, dataset)
+                candidates = [row for row in dataset if not op.process_single(row)]
+                candidates.sort(key=lambda row: (-row[Fields.stats][ratio], -row[Fields.stats][count]))
+                tracer = Tracer(os.path.join(self.tmp_dir, dtype), op_list_to_trace=[op._name], show_num=3)
+                result = op.run(dataset, tracer=tracer)
+                self.assertEqual(result.features, features)
+                self.assertEqual(list(result), list(expected))
+                trace = Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8").splitlines()
+                self.assertEqual([json.loads(line) for line in trace], candidates[:3])
+
     def test_word_tokenization(self):
         op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, ngram_size=8, tokenization="word")
         ds_list = [

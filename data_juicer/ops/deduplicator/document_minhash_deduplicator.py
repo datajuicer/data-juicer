@@ -12,6 +12,7 @@ from typing import Optional
 
 import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import regex
 from datasets import concatenate_datasets
 from datasets.table import concat_tables
@@ -46,6 +47,41 @@ _MINHASH_CACHE_SAMPLE_BYTES = 16 * 1024 * 1024
 
 class _RetryMinhashByRow(Exception):
     """Use the existing single-row error handling for a failed batch."""
+
+
+def _minhash_representatives(dataset, physical_rows, text_key):
+    """Reuse the first backing row of an exact-hash group when its text matches."""
+    if (
+        HashKeys.hash not in dataset.column_names
+        or len(physical_rows) == dataset.data.num_rows
+        or dataset.data.num_rows > np.iinfo(np.int32).max
+        or not cache_utils.is_caching_enabled()
+    ):
+        return physical_rows, None
+    hashes = dataset.data.column(HashKeys.hash)
+    texts = dataset.data.column(text_key)
+    if (
+        not (pa.types.is_string(hashes.type) or pa.types.is_large_string(hashes.type))
+        or not (pa.types.is_string(texts.type) or pa.types.is_large_string(texts.type))
+        or hashes.null_count
+    ):
+        return physical_rows, None
+
+    rows = pa.array(physical_rows)
+    anchors = pc.index_in(hashes.take(rows), value_set=hashes).to_numpy()
+    moved = np.flatnonzero(anchors != physical_rows)
+    if not len(moved):
+        return physical_rows, None
+    # Exact hashing can normalize case, punctuation and whitespace. Compare
+    # the raw texts before using a different row's MinHash signature.
+    sources = physical_rows.copy()
+    for start in range(0, len(moved), _MINHASH_BATCH_ROWS):
+        positions = moved[start : start + _MINHASH_BATCH_ROWS]
+        original_texts = texts.take(pa.array(physical_rows[positions]))
+        anchor_texts = texts.take(pa.array(anchors[positions]))
+        same = pc.fill_null(pc.equal(original_texts, anchor_texts), False).to_numpy(zero_copy_only=False)
+        sources[positions[same]] = anchors[positions[same]]
+    return np.unique(sources, return_inverse=True)
 
 
 class _MinhashSignatureCache:
@@ -482,6 +518,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
         }
         hash_input = dataset
         physical_rows = None
+        signature_indices = None
         band_bytes = self.num_rows_per_band * np.dtype(np.uint64).itemsize
         signature_bytes = self.num_bands * band_bytes
         use_arrow = (
@@ -515,7 +552,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 indices = dataset._indices.column(0).to_numpy().astype(np.int64, copy=False)
                 physical_rows = np.unique(indices)
                 backing = NestedDataset(hash_input.data, info=hash_input.info.copy(), split=hash_input.split)
-                hash_input = backing if len(physical_rows) == len(backing) else backing.select(physical_rows)
+                hash_rows, signature_indices = _minhash_representatives(dataset, physical_rows, self.text_key)
+                hash_input = backing if len(hash_rows) == len(backing) else backing.select(hash_rows)
             map_options["remove_columns"] = [self.text_key]
         worker_cache = None
         num_proc = map_options["num_proc"] or 1
@@ -579,7 +617,9 @@ class DocumentMinhashDeduplicator(Deduplicator):
             # Attach signatures in physical row order while keeping the
             # original logical selection. Repeated indices share a signature.
             physical_to_logical = np.full(dataset.data.num_rows, -1, dtype=np.int64)
-            physical_to_logical[physical_rows] = np.arange(len(physical_rows), dtype=np.int64)
+            if signature_indices is None:
+                signature_indices = np.arange(len(physical_rows), dtype=np.int64)
+            physical_to_logical[physical_rows] = signature_indices
             positions = pa.array(physical_to_logical, mask=physical_to_logical < 0)
             signatures = mapped.data.column(HashKeys.minhash).take(positions)
             table = concat_tables([dataset.data, pa.table({HashKeys.minhash: signatures})], axis=1)

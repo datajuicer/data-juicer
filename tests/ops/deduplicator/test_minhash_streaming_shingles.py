@@ -21,6 +21,7 @@ from data_juicer.core.data import NestedDataset
 from data_juicer.core.tracer.tracer import Tracer
 from data_juicer.ops.base_op import Deduplicator
 from data_juicer.ops.common.helper_func import split_on_whitespace
+from data_juicer.ops.deduplicator.document_deduplicator import DocumentDeduplicator
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     _MINHASH_PERMUTATION_BLOCK_BYTES,
     MAX_HASH,
@@ -426,6 +427,42 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
             self.assertEqual(len(extra_paths), 1)
             with pa.memory_map(extra_paths.pop(), "r") as stream:
                 self.assertEqual(pa.ipc.open_stream(stream).schema.names, [HashKeys.minhash])
+
+    def test_projection_reuses_signatures_after_exact_duplicate_representative_changes(self):
+        if not is_caching_enabled():
+            enable_caching()
+            self.addCleanup(disable_caching)
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "dataset"
+            texts = ["apple orchard morning", "apple orchard morning", "APPLE ORCHARD MORNING", "pear museum guide"]
+            exact = DocumentDeduplicator(lowercase=True)
+            NestedDataset.from_dict(
+                {
+                    "text": texts,
+                    HashKeys.hash: [exact.compute_hash({"text": text})[HashKeys.hash] for text in texts],
+                    "payload": ["α" * 4096] * len(texts),
+                    "position": range(len(texts)),
+                },
+            ).save_to_disk(source)
+            backing = NestedDataset.load_from_disk(source)
+            op = self._make_op("character", lowercase=False, auto_op_parallelism=False, batch_size=2)
+
+            def check(indices):
+                view = backing.select(indices)
+                mapped = op.run(view, reduce=False)
+                self.assertEqual(mapped.remove_columns(HashKeys.minhash).to_list(), view.to_list())
+                self.assertEqual(
+                    list(mapped[HashKeys.minhash]),
+                    [reference_minhash(op, text) for text in view["text"]],
+                )
+                return {path: path.stat().st_mtime_ns for path in source.glob("cache-*.arrow")}
+
+            original = check([0, 3])
+            self.assertEqual(len(original), 1)
+            self.assertEqual(check([3, 1, 1]), original)
+            # The exact hash normalizes case, while this MinHash configuration
+            # distinguishes it and must compute a different signature.
+            self.assertEqual(len(check([3, 2])), 2)
 
     def test_indexed_projection_keeps_payload_buffers_and_reuses_cache(self):
         if not is_caching_enabled():

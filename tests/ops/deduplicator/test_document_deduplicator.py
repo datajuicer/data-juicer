@@ -45,6 +45,7 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
         variants = (
             Dataset.from_dict({"text": [str(i) for i in range(12)]}).select([11, 0]),
             dataset.with_format("numpy"),
+            dataset.with_format(None, columns=["text"]),
             dataset.add_column(HashKeys.hash, ["given", "given"]),
             Dataset.from_dict({"text": ["one", None]}),
             Dataset.from_dict({"text": [None, "one", "two"]}).select([2, 0]),
@@ -62,7 +63,7 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
                 {"text": [" Cats 123!", "公式。", None, "cats 456?"], "id": [0, 1, 2, 3]},
                 split="train",
             ).save_to_disk(path)
-            source = Dataset.load_from_disk(path)
+            source = Dataset.load_from_disk(path).with_format(None, columns=["id", "text"])
             indexed = source.select([3, 1, 0, 3])
             op = DocumentDeduplicator(lowercase=True, ignore_non_character=True, batch_size=2)
             with (
@@ -74,6 +75,7 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
                 mapped = op.run(indexed, reduce=False)
                 self.assertEqual(hash_text.call_count, 3)
                 self.assertEqual(mapped.split, indexed.split)
+                self.assertEqual(mapped.format["columns"], sorted(mapped.column_names))
                 self.assertEqual(mapped.remove_columns(HashKeys.hash).to_list(), indexed.to_list())
                 self.assertEqual(
                     mapped.data.column("id").chunk(0).buffers()[1].address,

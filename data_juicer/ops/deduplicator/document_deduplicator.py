@@ -105,7 +105,7 @@ class DocumentDeduplicator(Deduplicator):
             or HashKeys.hash in dataset.column_names
             or dataset_format["type"] is not None
             or dataset_format["format_kwargs"]
-            or dataset_format["columns"] != dataset.column_names
+            or set(dataset_format["columns"]) != set(dataset.column_names)
             or dataset_format["output_all_columns"]
             or (dataset._indices is not None and dataset.data.num_rows > 4 * len(dataset))
             or dataset.list_indexes()
@@ -173,10 +173,15 @@ class DocumentDeduplicator(Deduplicator):
             aligned = hashes.data.column(HashKeys.hash).take(pa.array(positions, mask=positions < 0))
             table = concat_tables([dataset.data, pa.table({HashKeys.hash: aligned})], axis=1)
             fingerprint = Hasher.hash((dataset._fingerprint, hashes._fingerprint, "indexed-document-md5"))
-            return NestedDataset(
+            result = NestedDataset(
                 table, info=info, split=dataset.split, indices_table=dataset._indices, fingerprint=fingerprint
             )
-        return NestedDataset(concatenate_datasets([dataset, hashes], info=info, split=dataset.split, axis=1))
+        else:
+            result = NestedDataset(concatenate_datasets([dataset, hashes], info=info, split=dataset.split, axis=1))
+        if dataset._format_columns is not None:
+            # Match Dataset.map's formatted column order after adding a column.
+            result._format_columns = sorted(result.column_names)
+        return result
 
     def process(self, dataset, show_num=0):
         """

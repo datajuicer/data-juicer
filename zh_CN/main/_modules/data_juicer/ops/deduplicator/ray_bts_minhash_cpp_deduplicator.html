@@ -460,7 +460,9 @@
   <h1>data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator 源代码</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">copy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Union</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">uuid4</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pa</span>
@@ -746,7 +748,8 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.MinhashCalculator.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">num_hash_aggregators_per_node</span><span class="p">,</span>
+        <span class="n">id_generators</span><span class="p">,</span>
+        <span class="n">hash_aggregators_by_node</span><span class="p">,</span>
         <span class="n">num_permutation</span><span class="p">,</span>
         <span class="n">num_bands</span><span class="p">,</span>
         <span class="n">num_rows_per_band</span><span class="p">,</span>
@@ -759,10 +762,11 @@
         <span class="n">tokenizer_model</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
         <span class="n">node_id</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">get_runtime_context</span><span class="p">()</span><span class="o">.</span><span class="n">get_node_id</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">id_generator</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">get_actor</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"id_generators_</span><span class="si">{</span><span class="n">node_id</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">ray</span><span class="o">.</span><span class="n">get_actor</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"hash_aggregator_</span><span class="si">{</span><span class="n">node_id</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_hash_aggregators_per_node</span><span class="p">)</span>
-        <span class="p">]</span>
+        <span class="c1"># A Ray worker may start after a run has captured its initial node list.</span>
+        <span class="k">if</span> <span class="n">node_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">id_generators</span><span class="p">:</span>
+            <span class="n">node_id</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">id_generators</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">id_generator</span> <span class="o">=</span> <span class="n">id_generators</span><span class="p">[</span><span class="n">node_id</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span> <span class="o">=</span> <span class="n">hash_aggregators_by_node</span><span class="p">[</span><span class="n">node_id</span><span class="p">]</span>
         <span class="c1"># about minhash computation</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">text_key</span> <span class="o">=</span> <span class="n">text_key</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">tokenization</span> <span class="o">=</span> <span class="n">tokenization</span>
@@ -867,13 +871,11 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.MinhashFilter.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">num_nodes</span><span class="p">,</span>
-        <span class="n">union_find_parallel_num</span><span class="p">,</span>
+        <span class="n">union_find_list</span><span class="p">,</span>
         <span class="n">max_pending_filter_tasks</span><span class="p">,</span>
         <span class="n">num_filter_task_returns</span><span class="p">,</span>
     <span class="p">):</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">num_nodes</span> <span class="o">=</span> <span class="n">num_nodes</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span> <span class="o">=</span> <span class="n">union_find_parallel_num</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">union_find_list</span> <span class="o">=</span> <span class="n">union_find_list</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">max_pending_filter_tasks</span> <span class="o">=</span> <span class="n">max_pending_filter_tasks</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_filter_task_returns</span> <span class="o">=</span> <span class="n">num_filter_task_returns</span></div>
 
@@ -894,8 +896,8 @@
             <span class="n">compressed_uid_mask</span> <span class="o">=</span> <span class="n">bitarray</span><span class="p">()</span>
             <span class="n">compressed_uid_mask</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">uid_mask</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
             <span class="n">uid_div</span> <span class="o">=</span> <span class="n">uids_div</span><span class="p">[</span><span class="n">start</span><span class="p">]</span>
-            <span class="n">hash_id</span> <span class="o">=</span> <span class="n">uid_div</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span>
-            <span class="n">union_find</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">get_actor</span><span class="p">(</span><span class="sa">f</span><span class="s2">"union_find_</span><span class="si">{</span><span class="n">hash_id</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="n">hash_id</span> <span class="o">=</span> <span class="n">uid_div</span> <span class="o">%</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">union_find_list</span><span class="p">)</span>
+            <span class="n">union_find</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_list</span><span class="p">[</span><span class="n">hash_id</span><span class="p">]</span>
             <span class="n">result_refs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">union_find</span><span class="o">.</span><span class="n">remain_mask</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">uid_div</span><span class="p">,</span> <span class="n">compressed_uid_mask</span><span class="p">))</span>
         <span class="n">mask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">([</span><span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">cmp_mask</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">)</span> <span class="k">for</span> <span class="n">cmp_mask</span> <span class="ow">in</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">result_refs</span><span class="p">)])</span>
         <span class="n">columns_to_keep</span> <span class="o">=</span> <span class="p">[</span><span class="n">name</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">samples</span><span class="o">.</span><span class="n">column_names</span> <span class="k">if</span> <span class="n">name</span> <span class="o">!=</span> <span class="n">HashKeys</span><span class="o">.</span><span class="n">uid</span><span class="p">]</span>
@@ -1008,100 +1010,79 @@
             <span class="p">)</span>
         <span class="n">check_band_params</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">num_bands</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_rows_per_band</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_permutation</span><span class="p">)</span>
 
-        <span class="n">cpu_num</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">ray</span><span class="o">.</span><span class="n">cluster_resources</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"CPU"</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">union_find_parallel_num</span> <span class="o">==</span> <span class="s2">"auto"</span><span class="p">:</span>
-            <span class="n">union_find_parallel_num</span> <span class="o">=</span> <span class="n">cpu_num</span> <span class="o">//</span> <span class="mi">2</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">union_find_parallel_num</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
-
-        <span class="n">worker_node_ids</span> <span class="o">=</span> <span class="p">[</span><span class="n">node</span><span class="p">[</span><span class="s2">"NodeID"</span><span class="p">]</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">ray</span><span class="o">.</span><span class="n">nodes</span><span class="p">()</span> <span class="k">if</span> <span class="n">node</span><span class="p">[</span><span class="s2">"Resources"</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"CPU"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">num_nodes</span> <span class="o">=</span> <span class="n">num_nodes</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">worker_node_ids</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Total number of nodes: </span><span class="si">{</span><span class="n">num_nodes</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">ray</span><span class="o">.</span><span class="n">nodes</span><span class="p">():</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="n">node</span><span class="p">)</span>
-
-        <span class="kn">from</span><span class="w"> </span><span class="nn">ray.util.scheduling_strategies</span><span class="w"> </span><span class="kn">import</span> <span class="n">NodeAffinitySchedulingStrategy</span>
-
-        <span class="n">num_ids_per_node</span> <span class="o">=</span> <span class="n">MAX_DATA_NUM</span> <span class="o">//</span> <span class="n">num_nodes</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">id_generators</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">define_id_generator</span><span class="p">()</span>
-            <span class="o">.</span><span class="n">options</span><span class="p">(</span>
-                <span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"id_generators_</span><span class="si">{</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">NodeAffinitySchedulingStrategy</span><span class="p">(</span>
-                    <span class="n">node_id</span><span class="o">=</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span><span class="p">],</span>
-                    <span class="n">soft</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-                <span class="p">),</span>
-            <span class="p">)</span>
-            <span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">num_ids_per_node</span> <span class="o">*</span> <span class="n">i</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_nodes</span><span class="p">)</span>
-        <span class="p">]</span>
-
-        <span class="c1"># hash_aggregators_map</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">num_hash_aggregators_per_node</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">cpu_num</span> <span class="o">/</span> <span class="n">num_nodes</span> <span class="o">*</span> <span class="mf">0.2</span><span class="p">))</span>
-        <span class="n">num_hash_aggregators</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_hash_aggregators_per_node</span> <span class="o">*</span> <span class="n">num_nodes</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">define_hash_aggregator</span><span class="p">()</span>
-            <span class="o">.</span><span class="n">options</span><span class="p">(</span>
-                <span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"hash_aggregator_</span><span class="si">{</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span><span class="w"> </span><span class="o">%</span><span class="w"> </span><span class="n">num_nodes</span><span class="p">]</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">i</span><span class="w"> </span><span class="o">//</span><span class="w"> </span><span class="n">num_nodes</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">NodeAffinitySchedulingStrategy</span><span class="p">(</span>
-                    <span class="n">node_id</span><span class="o">=</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span> <span class="o">%</span> <span class="n">num_nodes</span><span class="p">],</span>
-                    <span class="n">soft</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-                <span class="p">),</span>
-            <span class="p">)</span>
-            <span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">parallel_num</span><span class="o">=</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_hash_aggregators</span><span class="p">)</span>
-        <span class="p">]</span>
-
-        <span class="bp">self</span><span class="o">.</span><span class="n">min_hash_concurrency</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cpu_num</span> <span class="o">-</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">num_nodes</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">filter_concurrency</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cpu_num</span> <span class="o">*</span> <span class="mf">0.75</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span> <span class="o">=</span> <span class="n">union_find_parallel_num</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">union_threshold</span> <span class="o">=</span> <span class="n">union_threshold</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">max_pending_edge_buffer_task</span> <span class="o">=</span> <span class="n">max_pending_edge_buffer_task</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_edge_buffer_task_returns</span> <span class="o">=</span> <span class="n">num_edge_buffer_task_returns</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">max_pending_filter_tasks</span> <span class="o">=</span> <span class="n">max_pending_filter_tasks</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_filter_task_returns</span> <span class="o">=</span> <span class="n">num_filter_task_returns</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">merge_batch_size</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">merge_batch_size</span><span class="p">,</span> <span class="n">union_find_parallel_num</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">merge_batch_size</span> <span class="o">=</span> <span class="n">merge_batch_size</span></div>
 
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"union_find_parallel_num = </span><span class="si">{</span><span class="n">union_find_parallel_num</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span> <span class="o">=</span> <span class="n">union_find_parallel_num</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">union_threshold</span> <span class="o">=</span> <span class="n">union_threshold</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">remote_edge_buffers</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">define_edge_buffer</span><span class="p">()</span>
-            <span class="o">.</span><span class="n">options</span><span class="p">(</span>
-                <span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"edge_buffer_</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">NodeAffinitySchedulingStrategy</span><span class="p">(</span>
-                    <span class="n">node_id</span><span class="o">=</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span> <span class="o">%</span> <span class="n">num_nodes</span><span class="p">],</span>
-                    <span class="n">soft</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-                <span class="p">),</span>
-            <span class="p">)</span>
-            <span class="o">.</span><span class="n">remote</span><span class="p">()</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_initialize_run</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">ray.util.scheduling_strategies</span><span class="w"> </span><span class="kn">import</span> <span class="n">NodeAffinitySchedulingStrategy</span>
+
+        <span class="n">workers</span> <span class="o">=</span> <span class="p">[</span><span class="n">node</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">ray</span><span class="o">.</span><span class="n">nodes</span><span class="p">()</span> <span class="k">if</span> <span class="n">node</span><span class="p">[</span><span class="s2">"Alive"</span><span class="p">]</span> <span class="ow">and</span> <span class="n">node</span><span class="p">[</span><span class="s2">"Resources"</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"CPU"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">workers</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="s2">"Ray BTS MinHash requires at least one live CPU worker node"</span><span class="p">)</span>
+        <span class="n">worker_node_ids</span> <span class="o">=</span> <span class="p">[</span><span class="n">node</span><span class="p">[</span><span class="s2">"NodeID"</span><span class="p">]</span> <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">workers</span><span class="p">]</span>
+        <span class="n">num_nodes</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">worker_node_ids</span><span class="p">)</span>
+        <span class="n">cpu_num</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">ray</span><span class="o">.</span><span class="n">cluster_resources</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"CPU"</span><span class="p">,</span> <span class="mi">1</span><span class="p">))</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span> <span class="o">==</span> <span class="s2">"auto"</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">cpu_num</span> <span class="o">//</span> <span class="mi">2</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">merge_batch_size</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">merge_batch_size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">min_hash_concurrency</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">cpu_num</span> <span class="o">-</span> <span class="mi">4</span> <span class="o">*</span> <span class="n">num_nodes</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">filter_concurrency</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">cpu_num</span> <span class="o">*</span> <span class="mf">0.75</span><span class="p">))</span>
+        <span class="n">scheduling</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">node_id</span><span class="p">:</span> <span class="n">NodeAffinitySchedulingStrategy</span><span class="p">(</span><span class="n">node_id</span><span class="o">=</span><span class="n">node_id</span><span class="p">,</span> <span class="n">soft</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="k">for</span> <span class="n">node_id</span> <span class="ow">in</span> <span class="n">worker_node_ids</span>
+        <span class="p">}</span>
+
+        <span class="n">num_ids_per_node</span> <span class="o">=</span> <span class="n">MAX_DATA_NUM</span> <span class="o">//</span> <span class="n">num_nodes</span>
+        <span class="n">id_generator_cls</span> <span class="o">=</span> <span class="n">define_id_generator</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">id_generators</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">node_id</span><span class="p">:</span> <span class="n">id_generator_cls</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">scheduling</span><span class="p">[</span><span class="n">node_id</span><span class="p">])</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">num_ids_per_node</span> <span class="o">*</span> <span class="n">i</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">node_id</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">worker_node_ids</span><span class="p">)</span>
+        <span class="p">}</span>
+
+        <span class="n">aggregators_per_node</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ceil</span><span class="p">(</span><span class="n">cpu_num</span> <span class="o">/</span> <span class="n">num_nodes</span> <span class="o">*</span> <span class="mf">0.2</span><span class="p">))</span>
+        <span class="n">hash_aggregator_cls</span> <span class="o">=</span> <span class="n">define_hash_aggregator</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators_by_node</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">node_id</span><span class="p">:</span> <span class="p">[</span>
+                <span class="n">hash_aggregator_cls</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">scheduling</span><span class="p">[</span><span class="n">node_id</span><span class="p">])</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span>
+                <span class="p">)</span>
+                <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">aggregators_per_node</span><span class="p">)</span>
+            <span class="p">]</span>
+            <span class="k">for</span> <span class="n">node_id</span> <span class="ow">in</span> <span class="n">worker_node_ids</span>
+        <span class="p">}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">actor</span> <span class="k">for</span> <span class="n">aggregators</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators_by_node</span><span class="o">.</span><span class="n">values</span><span class="p">()</span> <span class="k">for</span> <span class="n">actor</span> <span class="ow">in</span> <span class="n">aggregators</span>
+        <span class="p">]</span>
+
+        <span class="n">edge_buffer_cls</span> <span class="o">=</span> <span class="n">define_edge_buffer</span><span class="p">()</span>
+        <span class="n">edge_buffers</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="n">edge_buffer_cls</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">scheduling</span><span class="p">[</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span> <span class="o">%</span> <span class="n">num_nodes</span><span class="p">]])</span><span class="o">.</span><span class="n">remote</span><span class="p">()</span>
             <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
         <span class="p">]</span>
-        <span class="n">remote_edge_buffers_ref</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">remote_edge_buffers</span><span class="p">)</span>
+        <span class="n">remote_edge_buffers_ref</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">put</span><span class="p">(</span><span class="n">edge_buffers</span><span class="p">)</span>
+        <span class="n">union_find_cls</span> <span class="o">=</span> <span class="n">define_bts_union_find</span><span class="p">()</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">union_find_list</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="n">define_bts_union_find</span><span class="p">()</span>
-            <span class="o">.</span><span class="n">options</span><span class="p">(</span>
-                <span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"union_find_</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">NodeAffinitySchedulingStrategy</span><span class="p">(</span>
-                    <span class="n">node_id</span><span class="o">=</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span> <span class="o">%</span> <span class="n">num_nodes</span><span class="p">],</span>
-                    <span class="n">soft</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span>
-                <span class="p">),</span>
-            <span class="p">)</span>
-            <span class="o">.</span><span class="n">remote</span><span class="p">(</span>
+            <span class="n">union_find_cls</span><span class="o">.</span><span class="n">options</span><span class="p">(</span><span class="n">scheduling_strategy</span><span class="o">=</span><span class="n">scheduling</span><span class="p">[</span><span class="n">worker_node_ids</span><span class="p">[</span><span class="n">i</span> <span class="o">%</span> <span class="n">num_nodes</span><span class="p">]])</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">union_threshold</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">,</span>
                 <span class="n">i</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">max_pending_edge_buffer_task</span><span class="p">,</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">num_edge_buffer_task_returns</span><span class="p">,</span>
                 <span class="n">worker_node_ids</span><span class="p">,</span>
-                <span class="n">num_hash_aggregators</span><span class="p">,</span>
+                <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span><span class="p">),</span>
                 <span class="n">remote_edge_buffers_ref</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
         <span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">tmp_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="p">,</span> <span class="s2">".tmp"</span><span class="p">,</span> <span class="n">ray</span><span class="o">.</span><span class="n">get_runtime_context</span><span class="p">()</span><span class="o">.</span><span class="n">get_job_id</span><span class="p">())</span>
-        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tmp_dir</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"init finished!"</span><span class="p">)</span>
-        <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">_internal</span><span class="o">.</span><span class="n">execution</span><span class="o">.</span><span class="n">operators</span><span class="o">.</span><span class="n">actor_pool_map_operator</span><span class="o">.</span><span class="n">DEFAULT_MAX_TASKS_IN_FLIGHT</span> <span class="o">=</span> <span class="mi">2</span></div>
-
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Using </span><span class="si">{</span><span class="n">num_nodes</span><span class="si">}</span><span class="s2"> Ray nodes and </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="si">}</span><span class="s2"> union-find partitions"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="RayBTSMinhashCppDeduplicator.merge_op_batch">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.RayBTSMinhashCppDeduplicator.merge_op_batch">[文档]</a>
@@ -1138,15 +1119,26 @@
 
 <div class="viewcode-block" id="RayBTSMinhashCppDeduplicator.run">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.RayBTSMinhashCppDeduplicator.run">[文档]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="c1"># The lazy filter must retain the actors and checkpoint for this input.</span>
+        <span class="k">return</span> <span class="n">copy</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">_run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_initialize_run</span><span class="p">()</span>
+        <span class="n">tmp_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="p">,</span> <span class="s2">".tmp"</span><span class="p">,</span> <span class="n">ray</span><span class="o">.</span><span class="n">get_runtime_context</span><span class="p">()</span><span class="o">.</span><span class="n">get_job_id</span><span class="p">(),</span> <span class="n">uuid4</span><span class="p">()</span><span class="o">.</span><span class="n">hex</span><span class="p">)</span>
         <span class="n">start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
         <span class="n">dataset</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
             <span class="n">MinhashCalculator</span><span class="p">,</span>
             <span class="n">batch_format</span><span class="o">=</span><span class="s2">"pyarrow"</span><span class="p">,</span>
             <span class="n">zero_copy_batch</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="n">concurrency</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">min_hash_concurrency</span><span class="p">,</span>
+            <span class="n">compute</span><span class="o">=</span><span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">ActorPoolStrategy</span><span class="p">(</span>
+                <span class="n">size</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">min_hash_concurrency</span><span class="p">,</span>
+                <span class="n">max_tasks_in_flight_per_actor</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span>
+            <span class="p">),</span>
             <span class="n">fn_constructor_kwargs</span><span class="o">=</span><span class="p">{</span>
-                <span class="s2">"num_hash_aggregators_per_node"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_hash_aggregators_per_node</span><span class="p">,</span>
+                <span class="s2">"id_generators"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">id_generators</span><span class="p">,</span>
+                <span class="s2">"hash_aggregators_by_node"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators_by_node</span><span class="p">,</span>
                 <span class="s2">"num_permutation"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_permutation</span><span class="p">,</span>
                 <span class="s2">"num_bands"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_bands</span><span class="p">,</span>
                 <span class="s2">"num_rows_per_band"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_rows_per_band</span><span class="p">,</span>
@@ -1158,7 +1150,7 @@
                 <span class="s2">"ignore_pattern"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">ignore_pattern</span><span class="p">,</span>
                 <span class="s2">"tokenizer_model"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">tokenizer_model</span><span class="p">,</span>
             <span class="p">},</span>
-        <span class="p">)</span><span class="o">.</span><span class="n">write_parquet</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tmp_dir</span><span class="p">,</span> <span class="n">ray_remote_args</span><span class="o">=</span><span class="p">{</span><span class="s2">"num_cpus"</span><span class="p">:</span> <span class="mf">0.25</span><span class="p">})</span>
+        <span class="p">)</span><span class="o">.</span><span class="n">write_parquet</span><span class="p">(</span><span class="n">tmp_dir</span><span class="p">,</span> <span class="n">ray_remote_args</span><span class="o">=</span><span class="p">{</span><span class="s2">"num_cpus"</span><span class="p">:</span> <span class="mf">0.25</span><span class="p">})</span>
         <span class="n">end_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"MinHash time = </span><span class="si">{</span><span class="n">end_time</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">start_time</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
@@ -1166,22 +1158,18 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">merge</span><span class="p">()</span>
         <span class="n">end_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"merge time = </span><span class="si">{</span><span class="n">end_time</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">start_time</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tmp_dir</span><span class="p">)</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
-            <span class="n">MinhashFilter</span><span class="p">,</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="n">tmp_dir</span><span class="p">)</span>
+        <span class="n">filter_rows</span> <span class="o">=</span> <span class="n">MinhashFilter</span><span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">union_find_list</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">max_pending_filter_tasks</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">num_filter_task_returns</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">dataset</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
+            <span class="n">filter_rows</span><span class="o">.</span><span class="fm">__call__</span><span class="p">,</span>
             <span class="n">batch_format</span><span class="o">=</span><span class="s2">"pyarrow"</span><span class="p">,</span>
             <span class="n">zero_copy_batch</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-            <span class="n">concurrency</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">filter_concurrency</span><span class="p">,</span>
-            <span class="n">fn_constructor_kwargs</span><span class="o">=</span><span class="p">{</span>
-                <span class="s2">"num_nodes"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_nodes</span><span class="p">,</span>
-                <span class="s2">"union_find_parallel_num"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">,</span>
-                <span class="s2">"max_pending_filter_tasks"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_pending_filter_tasks</span><span class="p">,</span>
-                <span class="s2">"num_filter_task_returns"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_filter_task_returns</span><span class="p">,</span>
-            <span class="p">},</span>
-        <span class="p">)</span>
-        <span class="c1"># logger.info(f'origin count = {dataset.count()}, keep count = {result.count()}')</span>
-        <span class="k">return</span> <span class="n">result</span></div>
-</div>
+            <span class="n">compute</span><span class="o">=</span><span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">TaskPoolStrategy</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">filter_concurrency</span><span class="p">),</span>
+        <span class="p">)</span></div>
 
 </pre></div>
 

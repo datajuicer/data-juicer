@@ -119,10 +119,15 @@ def _iter_trace_rows(dataset, row_indices_by_group):
 
     from data_juicer.core.data.dj_dataset import NestedDataset, nested_obj_factory
 
-    # Custom formats or dataset subclasses can define different behavior
-    # for a single row and a batch. Keep their existing row reads.
+    # Custom formats can distinguish single rows from batches. Datasets
+    # cannot reconstruct individual rows from a batch with no columns.
     requested = ((group, index) for group, indices in row_indices_by_group.items() for index in indices)
-    if type(dataset) not in (Dataset, NestedDataset) or dataset.format["type"] is not None:
+    dataset_format = dataset.format if type(dataset) in (Dataset, NestedDataset) else None
+    if (
+        dataset_format is None
+        or dataset_format["type"] is not None
+        or not (dataset_format["columns"] or dataset_format["output_all_columns"])
+    ):
         for group, index in requested:
             yield group, dataset[index]
         return

@@ -125,3 +125,12 @@ class DocumentMinhashTraceTest(unittest.TestCase):
         op = DocumentMinhashDeduplicator(num_permutations=4, num_bands=1, num_rows_per_band=4)
         _, trace = op.process(dataset, show_num=2)
         self.assertEqual([row["batch_length"] for rows in trace.values() for row in rows], [1] * 5)
+
+    def test_trace_format_with_no_visible_columns(self):
+        for dataset_type in (Dataset, NestedDataset):
+            with self.subTest(dataset_type=dataset_type):
+                dataset = indexed_dataset(dataset_type).with_format(None, columns=[HashKeys.minhash])
+                op = DocumentMinhashDeduplicator(num_permutations=4, num_bands=1, num_rows_per_band=4)
+                retained, trace = op.process(dataset, show_num=2)
+                self.assertEqual(len(retained), 3)
+                self.assertEqual(trace, {0: [{}, {}, {}], 1: [{}, {}]})

@@ -3,8 +3,8 @@
 # --------------------------------------------------------
 
 import hashlib
+import itertools
 import struct
-from itertools import islice
 from typing import Optional
 
 import numpy as np
@@ -126,7 +126,7 @@ def _iter_trace_rows(dataset, row_indices_by_group):
             yield group, dataset[index]
         return
 
-    while batch := list(islice(requested, 256)):
+    while batch := list(itertools.islice(requested, 256)):
         groups, indices = zip(*batch)
         rows = dataset.__getitems__(list(indices))
         if type(dataset) is NestedDataset:
@@ -348,46 +348,16 @@ class DocumentMinhashDeduplicator(Deduplicator):
         # set per hash would be allocated for every sample in every band
         self.hash_tables = [{} for _ in range(self.num_bands)]
 
-    def process(self, dataset, show_num=0):
+    def _process_trace_indices(self, dataset, show_num, first_pair_only=False):
         """
         For doc-level, dataset --> dataset.
 
         :param dataset: input dataset
         :param show_num: number of traced samples used when tracer is
             open.
-        :return: deduplicated dataset and the sampled duplicate pairs.
+        :param first_pair_only: keep only the first pair from each traced group.
+        :return: retained dataset, trace source, and ordered trace row indices.
         """
-        retained, trace_source, trace_indices = self._process_trace_indices(dataset, show_num)
-        duplicate_groups = {group: [] for group in trace_indices}
-        if duplicate_groups:
-            for group, row in _iter_trace_rows(trace_source, trace_indices):
-                duplicate_groups[group].append(row)
-        return retained, duplicate_groups
-
-    def _reduce(self, dataset, tracer):
-        if tracer is None:
-            return super()._reduce(dataset, tracer)
-
-        from datasets import Dataset
-
-        from data_juicer.core.data.dj_dataset import NestedDataset
-        from data_juicer.core.tracer.tracer import Tracer
-
-        if (
-            type(self) not in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid)
-            or type(tracer) is not Tracer
-            or type(dataset) not in (Dataset, NestedDataset)
-            or dataset.format["type"] is not None
-        ):
-            return super()._reduce(dataset, tracer)
-
-        show_num = tracer.show_num if tracer.should_trace_op(self._name) else 0
-        retained, trace_source, trace_indices = self._process_trace_indices(dataset, show_num, first_pair_only=True)
-        rows = (row for _, row in _iter_trace_rows(trace_source, trace_indices))
-        tracer.trace_duplicate_pairs(self._name, zip(rows, rows, strict=True), len(trace_indices))
-        return retained
-
-    def _process_trace_indices(self, dataset, show_num, first_pair_only=False):
         self._reset_hash_tables()
 
         # no need to deduplicate because too few samples
@@ -441,6 +411,38 @@ class DocumentMinhashDeduplicator(Deduplicator):
 
         return retained, dataset, trace_indices
 
+    def process(self, dataset, show_num=0):
+        """Return the deduplicated dataset and sampled duplicate groups."""
+        retained, trace_source, trace_indices = self._process_trace_indices(dataset, show_num)
+        duplicate_groups = {group: [] for group in trace_indices}
+        if duplicate_groups:
+            for group, row in _iter_trace_rows(trace_source, trace_indices):
+                duplicate_groups[group].append(row)
+        return retained, duplicate_groups
+
+    def _reduce(self, dataset, tracer):
+        if tracer is None:
+            return super()._reduce(dataset, tracer)
+
+        from datasets import Dataset
+
+        from data_juicer.core.data.dj_dataset import NestedDataset
+        from data_juicer.core.tracer.tracer import Tracer
+
+        if (
+            type(self) not in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid)
+            or type(tracer) is not Tracer
+            or type(dataset) not in (Dataset, NestedDataset)
+            or dataset.format["type"] is not None
+        ):
+            return super()._reduce(dataset, tracer)
+
+        show_num = tracer.show_num if tracer.should_trace_op(self._name) else 0
+        retained, trace_source, trace_indices = self._process_trace_indices(dataset, show_num, first_pair_only=True)
+        rows = (row for _, row in _iter_trace_rows(trace_source, trace_indices))
+        tracer.trace_duplicate_pairs(self._name, zip(rows, rows, strict=True), len(trace_indices))
+        return retained
+
 
 @OPERATORS.register_module(f"{OP_NAME}_with_uid")
 class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
@@ -458,6 +460,15 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
     """
 
     def _process_trace_indices(self, dataset, show_num, first_pair_only=False):
+        """
+        For doc-level, dataset --> dataset.
+
+        :param dataset: input dataset
+        :param show_num: number of traced samples used when tracer is
+            open.
+        :param first_pair_only: accepted for both modes. UID traces use one pair per group.
+        :return: retained dataset, trace source, and ordered trace row indices.
+        """
         self._reset_hash_tables()
 
         # no need to deduplicate because too few samples

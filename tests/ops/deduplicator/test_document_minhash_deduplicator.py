@@ -133,6 +133,7 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
                 HashKeys.minhash: pa.chunked_array([signatures[:6], signatures[6:]], type=pa.list_(pa.binary())),
             }
         ).select([2, 0, 4, 2, 1, 3, *range(6, count)])
+        dataset = dataset.with_format(None, columns=list(reversed(dataset.column_names)))
         for operator_type in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid):
             with self.subTest(operator=operator_type.__name__):
                 op = operator_type(num_permutations=2, num_bands=2, num_rows_per_band=1)

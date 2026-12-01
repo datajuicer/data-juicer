@@ -30,18 +30,6 @@ OP_NAME = "document_minhash_deduplicator"
 MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
-_MINHASH_COLLISION_BATCH_ROWS = 10000
-_MINHASH_MIN_ARROW_CHUNK_ROWS = 32
-_MINHASH_BINARY_OFFSET_LIMIT = np.iinfo(np.int32).max
-_MINHASH_ARROW_BAND_WINDOW_ROWS = 384 * 1024
-
-
-def _encode_arrow_band(minhashes, band, *, wide_offsets=False):
-    values = pc.list_element(minhashes, band)
-    if wide_offsets or values.nbytes > _MINHASH_BINARY_OFFSET_LIMIT:
-        values = values.cast(pa.large_binary())
-    # Keep nulls in the indices so Arrow can unify dictionaries across windows.
-    return pc.dictionary_encode(values, null_encoding="mask").combine_chunks()
 
 
 def sha1_hash32(data):
@@ -57,6 +45,20 @@ def sha1_hash32(data):
     int
     """
     return struct.unpack("<I", hashlib.sha1(data).digest()[:4])[0]
+
+
+_MINHASH_COLLISION_BATCH_ROWS = 10000
+_MINHASH_MIN_ARROW_CHUNK_ROWS = 32
+_MINHASH_BINARY_OFFSET_LIMIT = np.iinfo(np.int32).max
+_MINHASH_ARROW_BAND_WINDOW_ROWS = 384 * 1024
+
+
+def _encode_arrow_band(minhashes, band, *, wide_offsets=False):
+    values = pc.list_element(minhashes, band)
+    if wide_offsets or values.nbytes > _MINHASH_BINARY_OFFSET_LIMIT:
+        values = values.cast(pa.large_binary())
+    # Keep nulls in the indices so Arrow can unify dictionaries across windows.
+    return pc.dictionary_encode(values, null_encoding="mask").combine_chunks()
 
 
 def check_band_params(num_bands: int, num_rows_per_band: int, num_perm: int):
@@ -344,7 +346,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
             and type(dataset) in (Dataset, NestedDataset)
             and _MINHASH_COLLISION_BATCH_ROWS <= len(dataset) <= np.iinfo(np.int32).max
             and dataset.format["type"] is None
-            and dataset.format["columns"] == dataset.column_names
+            and set(dataset.format["columns"]) == set(dataset.column_names)
         ):
             column = dataset.data.column(HashKeys.minhash)
             uid_column = dataset.data.column(HashKeys.uid) if with_uid else None

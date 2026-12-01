@@ -10,6 +10,7 @@ from contextlib import redirect_stderr
 from pathlib import Path
 from unittest.mock import patch
 
+import pyarrow.parquet as pq
 from datasets import Dataset, concatenate_datasets
 
 from data_juicer.utils.data_mixture import (
@@ -320,6 +321,38 @@ class DataMixtureTest(DataJuicerTestCaseBase):
         selected = concatenate_datasets([left, right]).select([3, 0, 3, 1, 2]).select([4, 2, 2, 1])
         with patch.object(self.mixture, "MIXTURE_GATHER_ROWS", 2):
             self.assertEqual(list(self.mixture._iter_rows(selected)), selected.to_list())
+
+    def test_shuffle_exports_parquet_in_seeded_order(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            rows = [{"text": f"{index} " + "word " * 60000, "index": index} for index in range(6)]
+            source.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+            expected = shuffle_rows(rows, seed=17)
+            self.assertNotEqual(expected, rows)
+            for shard_size in (0, 1 << 20):
+                with self.subTest(shard_size=shard_size):
+                    output = root / f"mixed-{shard_size}.parquet"
+                    argv = [
+                        "data_mixture.py",
+                        "--data_path",
+                        str(source),
+                        "--export_path",
+                        str(output),
+                        "--export_shard_size",
+                        str(shard_size),
+                        "--num_proc",
+                        "1",
+                        "--shuffle",
+                        "--seed",
+                        "17",
+                    ]
+                    with patch.object(sys, "argv", argv):
+                        self.mixture.run_mixture()
+                    paths = sorted(root.glob(f"{output.stem}-*-of-*.parquet")) if shard_size else [output]
+                    self.assertEqual(len(paths), 2 if shard_size else 1)
+                    exported = [row for path in paths for row in pq.read_table(path).to_pylist()]
+                    self.assertEqual(exported, expected)
 
 
 if __name__ == "__main__":

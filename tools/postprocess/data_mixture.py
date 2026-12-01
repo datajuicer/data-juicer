@@ -179,10 +179,9 @@ def run_mixture():
     data_path = shlex.join(args.data_path)
     args.dataset = rewrite_cli_datapath(data_path, max_sample_num=args.max_samples)
     dataset_builder = DatasetBuilder(args)
-    dataset = dataset_builder.load_dataset(num_proc=args.num_proc)
+    dataset = _order_dataset(dataset_builder.load_dataset(num_proc=args.num_proc), args)
 
-    needs_rows = args.shuffle or args.shard_by_tokens or args.quality_field
-    if not needs_rows:
+    if not args.shard_by_tokens:
         exporter = Exporter(
             export_path=args.export_path,
             export_shard_size=args.export_shard_size,
@@ -192,22 +191,17 @@ def run_mixture():
         exporter.export(dataset)
         return
 
-    rows = _iter_rows(_order_dataset(dataset, args))
-    if args.shard_by_tokens:
-        written, count, tokens = write_streamed_jsonl_shards(
-            rows,
-            args.export_path,
-            budget=args.token_budget,
-            token_counter=build_token_counter(args.tokenizer),
-            text_field=args.text_field,
-            publish_manifest=args.publish_manifest,
-        )
-        print(f"wrote {len(written)} shard(s), {count} rows, {tokens} tokens (budget {args.token_budget}/shard)")
-        if args.publish_manifest:
-            print(f"published {shard_manifest_path(Path(args.export_path))}")
-    else:
-        written, count, _ = write_streamed_jsonl_shards(rows, args.export_path)
-        print(f"wrote {len(written)} file(s), {count} rows")
+    written, count, tokens = write_streamed_jsonl_shards(
+        _iter_rows(dataset),
+        args.export_path,
+        budget=args.token_budget,
+        token_counter=build_token_counter(args.tokenizer),
+        text_field=args.text_field,
+        publish_manifest=args.publish_manifest,
+    )
+    print(f"wrote {len(written)} shard(s), {count} rows, {tokens} tokens (budget {args.token_budget}/shard)")
+    if args.publish_manifest:
+        print(f"published {shard_manifest_path(Path(args.export_path))}")
 
 
 if __name__ == "__main__":

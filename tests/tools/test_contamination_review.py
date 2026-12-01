@@ -1018,6 +1018,42 @@ assert digest == hashlib.sha256(raw).hexdigest()
         self.assertEqual(result["id"].to_pylist(), [2])
         self.assertFalse(json.loads(result.schema.metadata[b"reference_evidence"])["certified_against_tail"])
 
+    def test_manifest_evidence_aligns_compatible_shards(self):
+        reference = self.root / "reference.jsonl"
+        reference.write_text('{"text":"abc"}\n{"text":"cdef"}\n{"text":"wxyz"}\n', encoding="utf-8")
+        first = self.write_shard("strict.parquet", [(1, 1.0, 5)], provenance="a" * 64)
+        second = self.write_shard("tolerant.parquet", [(2, 1.0, 3)], provenance="a" * 64)
+        left = pq.read_table(first).set_column(1, "text", pa.array(["abcdef"]))
+        right = pq.read_table(second).set_column(1, "text", pa.array(["wxyz"]))
+        stats = right[Fields.stats].combine_chunks()
+        fields = list(reversed(list(stats.type)))
+        reordered = pa.StructArray.from_arrays([stats.field(field.name) for field in fields], fields=fields)
+        pq.write_table(left, first)
+        pq.write_table(
+            right.set_column(2, Fields.stats, reordered).append_column("source", pa.array(["archive"])), second
+        )
+        manifest = self.root / "scores.json"
+        self.review.write_shard_manifest([first, second], manifest)
+        completed = self.run_evidence(
+            reference,
+            "--shard-manifest",
+            manifest,
+            "--threshold",
+            0.3,
+            "--budget",
+            1,
+            "--candidate-window",
+            2,
+            "--require-score-provenance",
+            "--union-payload-columns",
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        result = pq.read_table(self.output)
+        self.assertEqual(result["id"].to_pylist(), [2])
+        self.assertEqual(result["source"].to_pylist(), ["archive"])
+        self.assertTrue(result[Fields.stats].equals(right[Fields.stats]))
+        self.assertEqual(result["reference_evidence"][0].as_py()["reference_line"], 3)
+
     def test_manifest_certifies_before_loading_final_payload_fields(self):
         first = self.write_shard("first.parquet", [(1, 1.0, 5), (2, 1.0, 3)])
         second = self.write_shard("second.parquet", [(3, 1.0, 2), (4, 1.0, 1)])

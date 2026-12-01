@@ -138,6 +138,8 @@ python -m tools.postprocess.contamination_reference_evidence \
 
 This path selects the pooled window, verifies scores during one reference scan, then finds the first prefix whose next pooled row certifies the final queue. The output metadata records the certified prefix length. If the supplied window contains every eligible row, the tool can rerank the complete set directly. Increase `--candidate-window` if no prefix can be certified.
 
+When scoring jobs used different orders for the same score fields, pass `--union-payload-columns` with their manifests. The output uses the first shard's score field order.
+
 Parquet writers may use different physical encodings for the same digest field. [Datasets 5.1.0](https://github.com/huggingface/datasets/releases/tag/5.1.0) added compression and dictionary encoding for nested scalar columns, reducing the cost of storing a repeated digest. The queue can read plain and dictionary-encoded shards together when their logical schemas and digests match.
 
 For multi-suite scores, heterogeneous payloads, or overlapping retries, combine the review options as needed.

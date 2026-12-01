@@ -337,6 +337,7 @@ def rerank_review_manifests(
     threshold,
     unique_id_key=None,
     payload_columns=None,
+    union_payload_columns=False,
     require_score_provenance=False,
     ratio_key=StatsKeys.contamination_ratio,
     count_key=StatsKeys.contamination_ngram_count,
@@ -390,6 +391,7 @@ def rerank_review_manifests(
         count_key=count_key,
         unique_id_key=unique_id_key,
         payload_columns=payload_columns,
+        union_payload_columns=union_payload_columns,
         require_score_provenance=require_score_provenance,
         shard_manifest=shard_manifest,
         _materialize_queue=materialize,
@@ -420,6 +422,7 @@ def main():
     parser.add_argument("--threshold", type=float, help="Pooled rejection threshold for manifest reranking")
     parser.add_argument("--unique-id-key", help="Use at most one shortlist slot per stable record ID")
     parser.add_argument("--payload-column", dest="payload_columns", action="append", help="Include a source column")
+    parser.add_argument("--union-payload-columns", action="store_true", help="Align compatible scored shard schemas")
     parser.add_argument("--require-score-provenance", action="store_true")
     args = parser.parse_args()
     try:
@@ -437,6 +440,7 @@ def main():
                 "threshold",
                 "unique_id_key",
                 "payload_columns",
+                "union_payload_columns",
                 "require_score_provenance",
             ):
                 value = options.pop(key)

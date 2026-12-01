@@ -9,9 +9,12 @@ from contextlib import nullcontext
 from heapq import nlargest
 from operator import itemgetter
 
+import numpy as np
 import pyarrow as pa
+import pyarrow.compute as pc
 import regex as re
 from datasets import concatenate_datasets
+from datasets.table import concat_tables
 from datasets.utils.filelock import FileLock
 
 from data_juicer.utils import cache_utils
@@ -104,14 +107,17 @@ class DocumentDeduplicator(Deduplicator):
             or dataset_format["format_kwargs"]
             or dataset_format["columns"] != dataset.column_names
             or dataset_format["output_all_columns"]
-            or dataset._indices is not None
+            or (dataset._indices is not None and dataset.data.num_rows > 4 * len(dataset))
             or dataset.list_indexes()
             or cache_utils.CACHE_COMPRESS
         ):
             return super()._map_hashes(dataset)
 
         texts = dataset.data.column(self.text_key)
-        if texts.null_count or not (pa.types.is_string(texts.type) or pa.types.is_large_string(texts.type)):
+        if not (pa.types.is_string(texts.type) or pa.types.is_large_string(texts.type)):
+            return super()._map_hashes(dataset)
+        indices = dataset._indices.column(0) if dataset._indices is not None else None
+        if texts.null_count and (indices is None or pc.any(pc.take(pc.is_null(texts), indices)).as_py()):
             return super()._map_hashes(dataset)
 
         projected = dataset.select_columns([self.text_key])
@@ -152,6 +158,17 @@ class DocumentDeduplicator(Deduplicator):
             return super()._map_hashes(dataset)
         info = dataset.info.copy()
         info.features.update(hashes.features)
+        if indices is not None:
+            # Keep the original row view while attaching hashes to the backing
+            # table. Repeated logical rows have the same hash at that position.
+            positions = np.full(dataset.data.num_rows, -1, dtype=np.int64)
+            positions[indices.to_numpy()] = np.arange(len(dataset), dtype=np.int64)
+            aligned = hashes.data.column(HashKeys.hash).take(pa.array(positions, mask=positions < 0))
+            table = concat_tables([dataset.data, pa.table({HashKeys.hash: aligned})], axis=1)
+            fingerprint = Hasher.hash((dataset._fingerprint, hashes._fingerprint, "indexed-document-md5"))
+            return NestedDataset(
+                table, info=info, split=dataset.split, indices_table=dataset._indices, fingerprint=fingerprint
+            )
         return NestedDataset(concatenate_datasets([dataset, hashes], info=info, split=dataset.split, axis=1))
 
     def process(self, dataset, show_num=0):

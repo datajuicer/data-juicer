@@ -3,6 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import pyarrow as pa
 from datasets import ClassLabel, Features, Value
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.base_op import Deduplicator
@@ -42,16 +43,50 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
         op = DocumentDeduplicator()
         dataset = Dataset.from_dict({"text": ["one", "two"], "id": [1, 2]})
         variants = (
-            dataset.select([1, 0]),
+            Dataset.from_dict({"text": [str(i) for i in range(12)]}).select([11, 0]),
             dataset.with_format("numpy"),
             dataset.add_column(HashKeys.hash, ["given", "given"]),
             Dataset.from_dict({"text": ["one", None]}),
+            Dataset.from_dict({"text": [None, "one", "two"]}).select([2, 0]),
         )
         for fallback in variants:
             with self.subTest(format=fallback.format, columns=fallback.column_names):
                 with patch.object(Deduplicator, "_map_hashes", return_value=fallback) as map_rows:
                     self.assertIs(op._map_hashes(fallback), fallback)
                     map_rows.assert_called_once_with(fallback)
+
+    def test_indexed_projection_preserves_logical_rows_payload_and_cache(self):
+        with DatasetCacheControl(on=True), tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input"
+            Dataset.from_dict(
+                {"text": [" Cats 123!", "公式。", None, "cats 456?"], "id": [0, 1, 2, 3]},
+                split="train",
+            ).save_to_disk(path)
+            source = Dataset.load_from_disk(path)
+            indexed = source.select([3, 1, 0, 3])
+            op = DocumentDeduplicator(lowercase=True, ignore_non_character=True, batch_size=2)
+            with patch.object(op, "runtime_np", return_value=None):
+                mapped = op.run(indexed, reduce=False)
+                self.assertEqual(mapped.split, indexed.split)
+                self.assertEqual(mapped.remove_columns(HashKeys.hash).to_list(), indexed.to_list())
+                self.assertEqual(
+                    mapped.data.column("id").chunk(0).buffers()[1].address,
+                    source.data.column("id").chunk(0).buffers()[1].address,
+                )
+                retained, pairs = op.process(mapped, show_num=1)
+                self.assertEqual(retained["id"][:], [3, 1])
+                self.assertEqual([row["id"] for row in next(iter(pairs.values()))], [3, 0])
+
+                shards = list(path.glob("cache-*.arrow"))
+                self.assertEqual(len(shards), 1)
+                with pa.memory_map(str(shards[0]), "r") as stream:
+                    self.assertEqual(pa.ipc.open_stream(stream).schema.names, [HashKeys.hash])
+                modified = shards[0].stat().st_mtime_ns
+                self.assertEqual(op.run(indexed, reduce=False).to_list(), mapped.to_list())
+                self.assertEqual(shards[0].stat().st_mtime_ns, modified)
+                reordered = op.run(source.select([0, 1, 3, 3]), reduce=False)
+                self.assertEqual(reordered["id"][:], [0, 1, 3, 3])
+                self.assertEqual(len(list(path.glob("cache-*.arrow"))), 2)
 
     def test_failed_batch_retries_with_sample_level_error_handling(self):
         dataset = Dataset.from_dict(

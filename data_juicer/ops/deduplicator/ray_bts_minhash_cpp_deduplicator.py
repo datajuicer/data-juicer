@@ -643,7 +643,8 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         dataset.map_batches(assign_uid, batch_format="pyarrow", zero_copy_batch=True).write_parquet(
             tmp_dir, ray_remote_args={"num_cpus": 0.25}
         )
-        hashed_rows = ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid]).map_batches(
+        committed_rows = ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid])
+        hashed_rows = committed_rows.map_batches(
             MinhashCalculator,
             batch_format="pyarrow",
             zero_copy_batch=True,
@@ -666,7 +667,13 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
             },
         )
         # Consume all hash tasks without retaining their UID-only output blocks.
-        hashed_rows.count()
+        hashed_count = hashed_rows.count()
+        if hashed_rows.context.max_errored_blocks != 0:
+            # Ray can skip failed blocks while the final filter still reads all
+            # committed rows. Parquet metadata supplies the required row count.
+            committed_count = committed_rows.count()
+            if hashed_count != committed_count:
+                raise RuntimeError(f"Native MinHash hashed {hashed_count} of {committed_count} committed rows")
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 

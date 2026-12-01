@@ -4,6 +4,7 @@ import re
 import unittest
 import tempfile
 import shutil
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.video_extract_frames_mapper import \
@@ -48,6 +49,23 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
 
     def _sort_files(self, file_list):
         return sorted(file_list, key=lambda x: int(re.search(r'(\d+)', x).group()))
+
+    def test_repeated_video_reference_reuses_frames_in_each_position(self):
+        text = SpecialTokens.video + SpecialTokens.eoc + SpecialTokens.video
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                op = VideoExtractFramesMapper(output_format='bytes', legacy_split_by_text_token=legacy)
+                sample = {'videos': [self.vid1_path, self.vid1_path], 'text': text}
+                if legacy:
+                    sample['videos'].append(self.vid2_path)
+                with patch.object(op, '_process_video', wraps=op._process_video) as extract:
+                    frames = op.process_single(sample)[MetaKeys.video_frames]
+
+                self.assertTrue(frames[0])
+                self.assertEqual(frames[0], frames[1])
+                self.assertIsNot(frames[0], frames[1])
+                self.assertEqual(frames[2:], [[]] if legacy else [])
+                extract.assert_called_once()
 
     def test_same_named_videos_keep_their_own_frames(self):
         with tempfile.TemporaryDirectory() as root:

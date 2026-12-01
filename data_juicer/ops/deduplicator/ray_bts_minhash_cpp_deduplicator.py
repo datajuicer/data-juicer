@@ -632,7 +632,7 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         dataset.map_batches(assign_uid, batch_format="pyarrow", zero_copy_batch=True).write_parquet(
             tmp_dir, ray_remote_args={"num_cpus": 0.25}
         )
-        ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid]).map_batches(
+        hashed_rows = ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid]).map_batches(
             MinhashCalculator,
             batch_format="pyarrow",
             zero_copy_batch=True,
@@ -653,7 +653,9 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
                 "ignore_pattern": self.ignore_pattern,
                 "tokenizer_model": self.tokenizer_model,
             },
-        ).materialize()
+        )
+        # Consume all hash tasks without retaining their UID-only output blocks.
+        hashed_rows.count()
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 

@@ -10,6 +10,7 @@ from threading import Barrier, local
 from unittest.mock import patch
 
 import numpy as np
+import pyarrow as pa
 from filelock import Timeout
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -170,6 +171,54 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertEqual(entry["id"], 1)
         self.assertEqual(entry["label"], label)
         self.assertEqual(entry[Fields.stats][op.contamination_ratio_key], 1.0)
+
+    def test_run_ranks_fresh_scores_from_cold_and_cached_indexes(self):
+        dataset = Dataset.from_list(
+            [
+                {"id": 0, "text": BENCH_EN + " " + LONG_TAIL},
+                {"id": 1, "text": BENCH_ZH},
+                {"id": 2, "text": "hi"},
+                {"id": 3, "text": BENCH_EN},
+                {"id": 4, "text": BENCH_EN},
+                {"id": 5, "text": ""},
+                {"id": 6, "text": BENCH_EN},
+            ]
+        ).select([0, 1, 6, 5, 4, 2, 3])
+        self.assertNotIn(Fields.stats, dataset.column_names)
+        options = dict(
+            benchmark_path=self.bench_path,
+            index_cache_dir=str(Path(self.tmp_dir) / "index-cache"),
+            trace_order="highest_overlap",
+            threshold=0.2,
+            batch_size=2,
+            auto_op_parallelism=False,
+        )
+        cold = BenchmarkContaminationFilter(**options)
+        with patch.object(BenchmarkContaminationFilter, "_index_texts", side_effect=AssertionError("cache miss")):
+            warm = BenchmarkContaminationFilter(**options)
+
+        expected_entries = None
+        for name, op in (("cold", cold), ("warm", warm)):
+            with self.subTest(index=name):
+                tracer = Tracer(str(Path(self.tmp_dir) / name), op_list_to_trace=[op._name], show_num=2)
+                result = op.run(dataset, tracer=tracer)
+                self.assertEqual(list(result["id"]), [5, 2])
+                stats_type = result.data.schema.field(Fields.stats).type
+                self.assertTrue(pa.types.is_struct(stats_type))
+                self.assertEqual(stats_type.field(op.contamination_ngram_count_key).type, pa.int64())
+                self.assertEqual(stats_type.field(op.contamination_ratio_key).type, pa.float64())
+                self.assertEqual(
+                    list(result[Fields.stats]),
+                    [{op.contamination_ngram_count_key: 0, op.contamination_ratio_key: 0.0}] * 2,
+                )
+                trace_path = Path(tracer.get_trace_file_path(op._name))
+                entries = [json.loads(line) for line in trace_path.read_text(encoding="utf-8").splitlines()]
+                self.assertEqual([row["id"] for row in entries], [6, 4])
+                self.assertTrue(all(row[Fields.stats][op.contamination_ratio_key] == 1.0 for row in entries))
+                if expected_entries is None:
+                    expected_entries = entries
+                else:
+                    self.assertEqual(entries, expected_entries)
 
     def test_run_traces_in_selected_order_and_applies_budget_across_runs(self):
         op = BenchmarkContaminationFilter(threshold=0.2, batch_size=2, auto_op_parallelism=False)

@@ -435,6 +435,12 @@ class BenchmarkContaminationFilter(Filter):
     # ---------------------------------------------------------------- #
     # operator interface
     # ---------------------------------------------------------------- #
+    def _add_stats_column(self, dataset):
+        # Datasets can infer a JSON extension from Python dictionaries. An empty
+        # Arrow struct stores no per-row values and lets scoring infer its fields.
+        empty_stats = pa.scalar({}, type=pa.struct([]))
+        return dataset.add_column(Fields.stats, pa.repeat(empty_stats, len(dataset)))
+
     def compute_stats_single(self, sample, context=False):
         # check if it's computed already
         if self.contamination_ratio_key in sample[Fields.stats]:

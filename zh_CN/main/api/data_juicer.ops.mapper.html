@@ -7623,8 +7623,8 @@ it's set to False, there will be only cut sample in the
 final datasets and the original sample will be removed. It's True
 in default.</p></li>
 <li><p><strong>save_dir</strong> -- The directory where generated video files will be stored.
-If not specified, outputs will be saved in the same directory as their corresponding input files.
-This path can alternatively be defined by setting the <cite>DJ_PRODUCED_DATA_DIR</cite> environment variable.</p></li>
+If unset, use <cite>DJ_PRODUCED_DATA_DIR</cite> or a produced-data directory.
+That directory is based on the input path for file inputs and the work directory for byte inputs.</p></li>
 <li><p><strong>video_backend</strong> -- video backend, can be <cite>ffmpeg</cite>, <cite>av</cite>.</p></li>
 <li><p><strong>ffmpeg_extra_args</strong> -- Extra ffmpeg args for splitting video, only valid when <cite>video_backend</cite> is <cite>ffmpeg</cite>.</p></li>
 <li><p><strong>output_format</strong> -- The output format of the videos.

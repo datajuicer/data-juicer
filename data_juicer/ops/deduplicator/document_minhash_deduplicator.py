@@ -469,7 +469,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
             or self.batch_size < 0
             or self.use_cuda()
             or dataset_format["type"] not in (None, "python")
-            or dataset_format["columns"] != dataset.column_names
+            or set(dataset_format["columns"]) != set(dataset.column_names)
             or "." in self.text_key
             or self.text_key not in dataset.column_names
             or HashKeys.minhash in dataset.column_names
@@ -481,6 +481,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
             "num_proc": self.runtime_np(),
         }
         hash_input = dataset
+        physical_rows = None
         band_bytes = self.num_rows_per_band * np.dtype(np.uint64).itemsize
         signature_bytes = self.num_bands * band_bytes
         use_arrow = (
@@ -507,13 +508,19 @@ class DocumentMinhashDeduplicator(Deduplicator):
             # signatures in its Arrow files. The other columns stay mapped
             # to the original dataset.
             hash_input = dataset.select_columns([self.text_key])
+            if dataset._indices is not None:
+                # A seed changes the logical order, while a canonical selection
+                # of physical rows keeps the signature cache key stable.
+                physical_rows = np.unique(dataset._indices.column(0).to_numpy())
+                backing = NestedDataset(hash_input.data, info=hash_input.info.copy(), split=hash_input.split)
+                hash_input = backing if len(physical_rows) == len(backing) else backing.select(physical_rows)
             map_options["remove_columns"] = [self.text_key]
         worker_cache = None
         num_proc = map_options["num_proc"] or 1
         if use_arrow and num_proc > 0:
-            indices = None if dataset._indices is None else dataset._indices.column(0)
+            indices = None if hash_input._indices is None else hash_input._indices.column(0)
             if _has_cross_batch_repeats(
-                dataset.data.column(self.text_key), map_options["batch_size"], num_proc, indices
+                hash_input.data.column(self.text_key), map_options["batch_size"], num_proc, indices
             ):
                 worker_cache = _MinhashSignatureCache(_MINHASH_CACHE_BYTES // num_proc, signature_bytes)
         mapper = _hash_minhash_batch
@@ -557,26 +564,32 @@ class DocumentMinhashDeduplicator(Deduplicator):
             # The Arrow format is temporary. Keep the logical map fingerprint
             # after restoring Python access, as Datasets does in transmit_format.
             mapped_fingerprint = mapped._fingerprint
-            mapped.set_format(output_all_columns=dataset_format["output_all_columns"])
+            columns = (
+                sorted(mapped.column_names) if hash_input is dataset and dataset._format_columns is not None else None
+            )
+            mapped.set_format(columns=columns, output_all_columns=dataset_format["output_all_columns"])
             mapped._fingerprint = mapped_fingerprint
         if hash_input is dataset:
             return mapped
         info = dataset.info.copy()
         info.features.update(mapped.features)
-        if dataset._indices is not None:
+        if physical_rows is not None:
             # Attach signatures in physical row order while keeping the
             # original logical selection. Repeated indices share a signature.
-            logical_to_physical = dataset._indices.column(0).to_numpy()
             physical_to_logical = np.full(dataset.data.num_rows, -1, dtype=np.int64)
-            physical_to_logical[logical_to_physical] = np.arange(len(dataset), dtype=np.int64)
+            physical_to_logical[physical_rows] = np.arange(len(physical_rows), dtype=np.int64)
             positions = pa.array(physical_to_logical, mask=physical_to_logical < 0)
             signatures = mapped.data.column(HashKeys.minhash).take(positions)
             table = concat_tables([dataset.data, pa.table({HashKeys.minhash: signatures})], axis=1)
             fingerprint = Hasher.hash((dataset._fingerprint, mapped._fingerprint, "indexed-minhash"))
-            return NestedDataset(
+            result = NestedDataset(
                 table, info=info, split=dataset.split, indices_table=dataset._indices, fingerprint=fingerprint
             )
-        return NestedDataset(concatenate_datasets([dataset, mapped], info=info, split=dataset.split, axis=1))
+        else:
+            result = NestedDataset(concatenate_datasets([dataset, mapped], info=info, split=dataset.split, axis=1))
+        if dataset._format_columns is not None:
+            result._format_columns = sorted(result.column_names)
+        return result
 
     def _reset_hash_tables(self):
         # each table maps a band hash to the first sample that has it; a

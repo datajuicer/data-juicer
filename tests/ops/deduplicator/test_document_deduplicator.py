@@ -103,6 +103,12 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
                 self.assertEqual(hash_text.call_count, 5)
                 self.assertEqual(len(list(path.glob("cache-*.arrow"))), 2)
 
+                contiguous = op.run(source.select([1, 0, 1]), reduce=False)
+                self.assertEqual(contiguous["id"][:], [1, 0, 1])
+                self.assertEqual(contiguous[HashKeys.hash][:], [mapped[i][HashKeys.hash] for i in (1, 2, 1)])
+                self.assertEqual(hash_text.call_count, 7)
+                self.assertEqual(len(list(path.glob("cache-*.arrow"))), 3)
+
     def test_failed_batch_retries_with_sample_level_error_handling(self):
         dataset = Dataset.from_dict(
             {

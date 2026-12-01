@@ -125,7 +125,8 @@ class DocumentDeduplicator(Deduplicator):
         if indices is not None:
             # Hash the selected physical rows once in a stable order so shuffling
             # or repeating the same selection can reuse its hash shards.
-            physical_rows = np.unique(indices.to_numpy())
+            # Datasets' contiguous slicing uses signed Arrow table offsets.
+            physical_rows = np.unique(indices.to_numpy().astype(np.int64, copy=False))
             backing = NestedDataset(projected.data, info=projected.info.copy(), split=projected.split)
             projected = backing if len(physical_rows) == len(backing) else backing.select(physical_rows)
         map_options = {

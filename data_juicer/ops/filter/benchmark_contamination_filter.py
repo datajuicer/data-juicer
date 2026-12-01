@@ -487,15 +487,35 @@ class BenchmarkContaminationFilter(Filter):
             for bit, name in enumerate(names):
                 yield name, np.count_nonzero(masks & membership.dtype.type(1 << bit))
 
-    def _suite_stats_current(self, stats, text_signature):
+    def _reuse_suite_stats(self, stats, text_signature):
         breakdown = stats.get(self.contamination_breakdown_key)
-        return (
-            isinstance(breakdown, dict)
-            and breakdown.get("signature") == self._suite_signature
-            and breakdown.get("text_signature") == text_signature
-            and self.contamination_ratio_key in stats
-            and self.contamination_ngram_count_key in stats
-        )
+        if (
+            not isinstance(breakdown, dict)
+            or breakdown.get("signature") != self._suite_signature
+            or breakdown.get("text_signature") != text_signature
+        ):
+            return False
+        suites = breakdown.get("suites")
+        if not isinstance(suites, dict):
+            return False
+
+        # The signatures cover the per-suite evidence. The caller's aggregate
+        # columns may have been populated by a different filter in the recipe.
+        max_hits = 0
+        max_ratio = 0.0
+        for names, _, _ in self._suite_blocks:
+            for name in names:
+                score = suites.get(name)
+                if not isinstance(score, dict):
+                    return False
+                hits, ratio = score.get("ngram_count"), score.get("ratio")
+                if not isinstance(hits, (int, np.integer)) or not isinstance(ratio, (int, float, np.floating)):
+                    return False
+                max_hits = max(max_hits, hits)
+                max_ratio = max(max_ratio, ratio)
+        stats[self.contamination_ngram_count_key] = max_hits
+        stats[self.contamination_ratio_key] = max_ratio
+        return True
 
     def _set_suite_stats(self, stats, text_signature, size, counts):
         suite_scores = {}
@@ -516,7 +536,7 @@ class BenchmarkContaminationFilter(Filter):
         stats = sample[Fields.stats]
         text = self._normalize(self._sample_text(sample))
         signature = hashlib.sha256(text.encode("utf-8")).hexdigest()
-        if not self._suite_stats_current(stats, signature):
+        if not self._reuse_suite_stats(stats, signature):
             hashes = np.unique(self._ngram_hashes(text))
             self._set_suite_stats(stats, signature, hashes.size, self._count_suite_hits(hashes))
         return sample
@@ -759,7 +779,7 @@ class BenchmarkContaminationFilter(Filter):
                 signature = None
                 if not single:
                     signature = hashlib.sha256(text.encode("utf-8")).hexdigest()
-                    if self._suite_stats_current(stats, signature):
+                    if self._reuse_suite_stats(stats, signature):
                         continue
                 hashes = np.unique(self._ngram_hashes(text))
                 if not hashes.size or hashes.size > MAX_BATCH_HASHES:

@@ -257,6 +257,48 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         revised.compute_stats_single(row)
         self.assertEqual(row[Fields.stats]["contamination_ratio"], 0.0)
 
+    def test_rescoring_reuses_suite_scores_with_different_aggregate_keys(self):
+        # A previous single-reference filter populated the default aggregate
+        # columns. Only the named-suite breakdown belongs to this reference.
+        unrelated = os.path.join(self.tmp_dir, "unrelated.txt")
+        with open(unrelated, "w", encoding="utf-8") as stream:
+            stream.write(UNRELATED_EN)
+        options = {"auto_op_parallelism": False, "threshold": 0.5}
+        inputs = Dataset.from_list([{"text": BENCH_EN}, {"text": UNRELATED_EN}])
+        other = BenchmarkContaminationFilter(benchmark_path=unrelated, **options)
+        prior = other.run(inputs, reduce=False)
+        suite = {"heldout": self.bench_path}
+        aliased = BenchmarkContaminationFilter(
+            benchmark_suites=suite,
+            contamination_ratio_key="suite_ratio",
+            contamination_ngram_count_key="suite_hits",
+            **options,
+        )
+        scored = aliased.run(prior, reduce=False)
+        standard = BenchmarkContaminationFilter(benchmark_suites=suite, **options)
+        fresh = standard.run(inputs, reduce=False)
+        rescored = standard.run(scored, reduce=False)
+        for actual, expected in zip(rescored[Fields.stats], fresh[Fields.stats], strict=True):
+            self.assertEqual(actual["contamination_ratio"], expected["contamination_ratio"])
+            self.assertEqual(actual["contamination_ngram_count"], expected["contamination_ngram_count"])
+        self.assertEqual(list(standard.run(scored)["text"]), [UNRELATED_EN])
+
+    def test_cached_breakdown_requires_all_configured_suite_scores(self):
+        suites = {"a": self.bench_path, "b": self.bench_path}
+        op = BenchmarkContaminationFilter(benchmark_suites=suites)
+        row = op.compute_stats_single({"text": BENCH_EN, Fields.stats: {}})
+        stats = row[Fields.stats]
+        stats["contamination_ratio"] = 0.0
+        del stats["contamination_ngram_count"]
+        with patch.object(op, "_ngram_hashes", wraps=op._ngram_hashes) as hashes:
+            op.compute_stats_single(row)
+            hashes.assert_not_called()
+            self.assertEqual(stats["contamination_ratio"], 1.0)
+            stats["contamination_breakdown"]["suites"]["b"]["ratio"] = None
+            op.compute_stats_single(row)
+            hashes.assert_called_once()
+            self.assertEqual(stats["contamination_breakdown"]["suites"]["b"]["ratio"], 1.0)
+
     def test_suite_index_merges_shared_hashes_and_empty_suites(self):
         last = np.iinfo(np.uint64).max
         empty = np.empty(0, dtype=np.uint64)

@@ -469,6 +469,7 @@
 <li><p>&quot;uniform&quot;: Extracts a specified number of frames uniformly from the video.</p></li>
 <li><p>If <code class="docutils literal notranslate"><span class="pre">duration</span></code> is set, the video is segmented into multiple segments based on the duration, and frames are extracted from each segment.</p></li>
 <li><p>The output directory for the frames can be specified if output format is &quot;path&quot;, else left to None.</p></li>
+<li><p>In path mode, each source video has a subdirectory under <code class="docutils literal notranslate"><span class="pre">frame_dir</span></code> keyed by its full source path. Use the returned frame paths to locate the images.</p></li>
 <li><p>The field name in the sample's metadata where the frame information is stored can be customized.</p></li>
 </ul>
 <p>用于根据指定方法从视频文件中提取帧的映射器。</p>
@@ -480,6 +481,7 @@
 <li><p>&quot;uniform&quot;：从视频中均匀提取指定数量的帧。</p></li>
 <li><p>若设置了 <code class="docutils literal notranslate"><span class="pre">duration</span></code>，视频将被分割为多个基于时长的片段，并从每个片段中提取帧。</p></li>
 <li><p>若输出格式为 &quot;path&quot;，可指定帧的输出目录；否则设为 None。</p></li>
+<li><p>路径模式按视频的完整源路径在 <code class="docutils literal notranslate"><span class="pre">frame_dir</span></code> 下划分子目录。使用算子返回的帧路径读取图像。</p></li>
 <li><p>可自定义样本元数据中存储帧信息的字段名称。</p></li>
 </ul>
 <p>Type 算子类型: <strong>mapper</strong></p>

@@ -78,8 +78,10 @@ class SpecifiedNumericFieldFilter(Filter):
         field_value = sample[Fields.stats][self.field_key]
 
         if is_number(field_value):
-            # keep native ints so large values (e.g. ns timestamps) are compared exactly
-            if not isinstance(field_value, numbers.Integral):
+            # compare ints as Python ints so large values (e.g. ns timestamps) stay exact
+            if isinstance(field_value, numbers.Integral):
+                field_value = int(field_value)
+            else:
                 field_value = float(field_value)
             return self.get_keep_boolean(field_value, self.min_value, self.max_value)
         else:

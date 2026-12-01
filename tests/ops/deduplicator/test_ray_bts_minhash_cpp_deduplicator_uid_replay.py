@@ -7,6 +7,41 @@ from data_juicer.utils.unittest_utils import TEST_TAG as op_test_tag
 
 
 class RayBTSMinhashCppUIDReplayTest(unittest.TestCase):
+    @op_test_tag("ray")
+    def test_failed_run_removes_only_its_checkpoint(self):
+        import ray
+
+        from data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator import (
+            RayBTSMinhashCppDeduplicator,
+        )
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        expected = [{"text": "a" * 16}, {"text": "b" * 16}]
+        source = ray.data.from_items([expected[0], *expected], override_num_blocks=1)
+        with TemporaryDirectory(dir=Path(__file__).resolve().parent) as work_dir:
+            operator = RayBTSMinhashCppDeduplicator(
+                work_dir=work_dir,
+                tokenization="character",
+                window_size=3,
+                num_permutations=16,
+                num_bands=4,
+                num_rows_per_band=4,
+                union_find_parallel_num=1,
+            )
+            pending = operator.run(source)
+            root = Path(work_dir) / ".tmp" / ray.get_runtime_context().get_job_id()
+            owned_checkpoints = set(root.iterdir())
+            self.assertEqual(len(owned_checkpoints), 1)
+            with (
+                patch.object(RayBTSMinhashCppDeduplicator, "merge", side_effect=RuntimeError("merge failed")),
+                self.assertRaisesRegex(RuntimeError, "merge failed"),
+            ):
+                operator.run(source)
+            self.assertEqual(set(root.iterdir()), owned_checkpoints)
+            self.assertCountEqual(pending.take_all(), expected)
+
     def test_calc_minhash_batch_uses_explicit_noncontiguous_uids(self):
         from data_juicer.ops.deduplicator.minhash import calc_minhash_batch_c
 

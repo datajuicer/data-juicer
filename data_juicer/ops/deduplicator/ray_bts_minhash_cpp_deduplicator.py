@@ -1,4 +1,5 @@
 import os
+import shutil
 import time
 from copy import copy
 from typing import Optional, Union
@@ -613,11 +614,21 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
 
     def run(self, dataset, **kwargs):
         # The lazy filter must retain the actors and checkpoint for this input.
-        return copy(self)._run(dataset)
-
-    def _run(self, dataset):
-        self._initialize_run()
         tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
+        try:
+            return copy(self)._run(dataset, tmp_dir)
+        except BaseException:
+            # A failed run never returns a lazy result that uses this checkpoint.
+            try:
+                shutil.rmtree(tmp_dir)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                logger.warning("Could not remove failed MinHash checkpoint {} ({})", tmp_dir, error)
+            raise
+
+    def _run(self, dataset, tmp_dir):
+        self._initialize_run()
         start_time = time.time()
         id_generators = self.id_generators
 

@@ -511,7 +511,9 @@ class DocumentMinhashDeduplicator(Deduplicator):
             if dataset._indices is not None:
                 # A seed changes the logical order, while a canonical selection
                 # of physical rows keeps the signature cache key stable.
-                physical_rows = np.unique(dataset._indices.column(0).to_numpy())
+                # Datasets' contiguous slicing uses signed Arrow table offsets.
+                indices = dataset._indices.column(0).to_numpy().astype(np.int64, copy=False)
+                physical_rows = np.unique(indices)
                 backing = NestedDataset(hash_input.data, info=hash_input.info.copy(), split=hash_input.split)
                 hash_input = backing if len(physical_rows) == len(backing) else backing.select(physical_rows)
             map_options["remove_columns"] = [self.text_key]

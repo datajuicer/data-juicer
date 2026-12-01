@@ -486,6 +486,14 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
             )
             self.assertEqual(len(set(source.glob("cache-*.arrow")) - existing), 2)
 
+            contiguous = backing.select([3, 2, 3])
+            contiguous_result = op.run(contiguous, reduce=False)
+            self.assertEqual(
+                list(contiguous_result[HashKeys.minhash]),
+                [reference_minhash(op, text) for text in contiguous["text"]],
+            )
+            self.assertEqual(len(set(source.glob("cache-*.arrow")) - existing), 3)
+
     def test_invalid_tokenization_raises(self):
         op = self._make_op("space")
         op.tokenization = "unknown"

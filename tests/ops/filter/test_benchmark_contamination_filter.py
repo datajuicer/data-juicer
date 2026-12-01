@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pyarrow as pa
+from datasets import Features, Json, Value
 from filelock import Timeout
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -274,6 +275,91 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         standard = BenchmarkContaminationFilter(benchmark_path=self.bench_path)
         ranked = BenchmarkContaminationFilter(benchmark_path=self.bench_path, trace_order="highest_overlap")
         self.assertEqual(standard._fingerprint_bytes(), ranked._fingerprint_bytes())
+
+    def test_saved_json_stats_preserve_ranked_trace_and_selected_rows(self):
+        op = BenchmarkContaminationFilter(
+            threshold=0.2, batch_size=2, auto_op_parallelism=False, trace_order="highest_overlap"
+        )
+        rows = [
+            {
+                "id": index,
+                "text": str(index),
+                "source": f"来源{index}",
+                Fields.stats: {
+                    op.contamination_ratio_key: ratio,
+                    op.contamination_ngram_count_key: count,
+                    "other_op": {"values": [index, "数据"]},
+                },
+            }
+            for index, (ratio, count) in enumerate([(1.0, 5), (0.2, 0), (1.0, 5), (1, 7), (0.0, 0), (1, None)])
+        ]
+        features = Features(
+            {"id": Value("int64"), "text": Value("string"), "source": Value("string"), Fields.stats: Json()}
+        )
+        path = os.path.join(self.tmp_dir, "scored")
+        Dataset.from_list(rows, features=features).save_to_disk(path)
+        dataset = Dataset.load_from_disk(path).select([5, 4, 2, 1, 0, 3])
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=3)
+        with patch.object(Filter, "_filter_dataset", side_effect=AssertionError("expected JSON score reduction")):
+            result = op.run(dataset, tracer=tracer)
+        self.assertEqual([result[i] for i in range(len(result))], [rows[4], rows[1]])
+        self.assertEqual(result.with_format("arrow")[:], dataset.select([1, 3]).with_format("arrow")[:])
+        self.assertEqual(result.features, features)
+        self.assertEqual(result.format, dataset.format)
+        entries = Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8").splitlines()
+        self.assertEqual([json.loads(entry) for entry in entries], [rows[3], rows[2], rows[0]])
+
+    def test_json_stats_preserve_input_trace_order(self):
+        op = BenchmarkContaminationFilter(threshold=0.2, batch_size=2, auto_op_parallelism=False)
+        dataset = Dataset.from_dict(
+            {
+                "text": ["first", "second", "third"],
+                Fields.stats: [{op.contamination_ratio_key: v} for v in (0.3, 1, 0)],
+            },
+            features=Features({"text": Value("string"), Fields.stats: Json()}),
+        )
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=1)
+        with patch.object(Filter, "_filter_dataset", side_effect=AssertionError("expected JSON score reduction")):
+            result = op.run(dataset, tracer=tracer)
+        self.assertEqual(list(result["text"]), ["third"])
+        entry = json.loads(Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8"))
+        self.assertEqual(entry["text"], "first")
+
+    def test_json_stats_fall_back_for_malformed_scores(self):
+        op = BenchmarkContaminationFilter(auto_op_parallelism=False, batch_size=1)
+        dataset = Dataset.from_dict(
+            {"text": [BENCH_EN, UNRELATED_EN], Fields.stats: [{op.contamination_ratio_key: v} for v in (1.0, None)]},
+            features=Features({"text": Value("string"), Fields.stats: Json()}),
+        )
+        with self.assertRaises(TypeError):
+            op.run(dataset)
+
+        tolerant = BenchmarkContaminationFilter(auto_op_parallelism=False, batch_size=1, skip_op_error=True)
+        expected = Filter._filter_dataset(tolerant, dataset)
+        self.assertEqual(list(tolerant.run(dataset)["text"]), list(expected["text"]))
+
+        ranked = BenchmarkContaminationFilter(auto_op_parallelism=False, batch_size=1, trace_order="highest_overlap")
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=1)
+        with self.assertRaisesRegex(ValueError, "requires columnar contamination scores"):
+            ranked.run(dataset, tracer=tracer)
+        self.assertFalse(Path(tracer.get_trace_file_path(op._name)).exists())
+
+    def test_json_trace_matches_predicate_at_float_boundary(self):
+        ratio_key = "contamination_ratio"
+        dataset = Dataset.from_dict(
+            {"text": ["near", "higher"], Fields.stats: [{ratio_key: v} for v in (0.3, 0.8)]},
+            features=Features({"text": Value("string"), Fields.stats: Json()}),
+        )
+        op = BenchmarkContaminationFilter(
+            threshold=0.3, auto_op_parallelism=False, batch_size=1, trace_order="highest_overlap"
+        )
+        expected = Filter._filter_dataset(op, dataset)
+        tracer = Tracer(self.tmp_dir, op_list_to_trace=[op._name], show_num=2)
+        self.assertEqual(list(op.run(dataset)["text"]), list(expected["text"]))
+        self.assertEqual(list(op.run(dataset, tracer=tracer)["text"]), list(expected["text"]))
+        entries = Path(tracer.get_trace_file_path(op._name)).read_text(encoding="utf-8").splitlines()
+        expected_trace = [text for text in ("higher", "near") if text not in expected["text"]]
+        self.assertEqual([json.loads(entry)["text"] for entry in entries], expected_trace)
 
     def test_run_keeps_strict_error_for_null_ratio(self):
         op = BenchmarkContaminationFilter(auto_op_parallelism=False)

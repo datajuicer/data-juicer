@@ -16,6 +16,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pyarrow.compute as pc
+from datasets import Json
 from filelock import FileLock, Timeout
 
 from data_juicer.utils.constant import Fields, StatsKeys
@@ -29,6 +30,10 @@ OP_NAME = "benchmark_contamination_filter"
 INDEX_CACHE_VERSION = 2
 INDEX_CACHE_LOCK_TIMEOUT = 300
 INDEX_DTYPE = np.dtype("<u8")
+
+
+class _IncompatibleJsonStats(ValueError):
+    """A decoded score needs the standard filter predicate."""
 
 
 class _HashingReader(io.RawIOBase):
@@ -465,17 +470,25 @@ class BenchmarkContaminationFilter(Filter):
     def _ratio_mask(stats, ratio_key, threshold):
         return pc.less_equal(pc.struct_field(stats, [ratio_key]), threshold)
 
+    def _score_batches(self, dataset, format_type):
+        projected = dataset.with_format(format_type, columns=[Fields.stats])
+        batch_size = self.batch_size if self.batch_size and self.batch_size > 0 else DEFAULT_BATCH_SIZE
+        return projected.iter(batch_size=batch_size)
+
     def _rejected_batches(self, dataset, ratio_key, threshold):
         """Yield the score batches and positions of rejected logical rows."""
-        projected = dataset.with_format("arrow", columns=[Fields.stats])
         offset = 0
-        batch_size = self.batch_size if self.batch_size and self.batch_size > 0 else DEFAULT_BATCH_SIZE
-        for batch in projected.iter(batch_size=batch_size):
+        for batch in self._score_batches(dataset, "arrow"):
             stats = batch[Fields.stats]
             rejected = pc.indices_nonzero(pc.invert(self._ratio_mask(stats, ratio_key, threshold)))
             if len(rejected):
                 yield offset, stats, rejected
             offset += batch.num_rows
+
+    @staticmethod
+    def _rejection_rank(index, ratio, count):
+        # Earlier logical rows win ties, regardless of physical shards.
+        return (-math.inf if isinstance(ratio, float) and math.isnan(ratio) else ratio, count or 0, -index)
 
     def _rejection_ranks(self, batches, ratio_key):
         count_key = self.contamination_ngram_count_key
@@ -487,34 +500,80 @@ class BenchmarkContaminationFilter(Filter):
             else:
                 counts = [0] * len(rejected)
             for index, ratio, count in zip(rejected.to_pylist(), ratios, counts):
-                # Earlier logical rows win ties, regardless of physical shards.
-                yield (-math.inf if math.isnan(ratio) else ratio, count or 0, -(offset + index))
+                yield self._rejection_rank(offset + index, ratio, count)
+
+    @staticmethod
+    def _top_rejections(ranks, limit):
+        return [-index for _, _, index in heapq.nlargest(limit, ranks)]
+
+    def _collect_rejections(self, tracer, dataset, positions):
+        # Decode complete records only for trace entries.
+        for index in positions:
+            if not tracer.collect_filter_sample(self._name, dataset[index], False):
+                break
 
     def _trace_rejections(self, tracer, dataset, ratio_key, threshold):
         if tracer.is_collection_complete(self._name):
             return
         batches = self._rejected_batches(dataset, ratio_key, threshold)
         if self.trace_order == "highest_overlap":
-            ranks = heapq.nlargest(tracer.show_num, self._rejection_ranks(batches, ratio_key))
-            positions = (-index for _, _, index in ranks)
+            positions = self._top_rejections(self._rejection_ranks(batches, ratio_key), tracer.show_num)
         else:
-            positions = (offset + index for offset, _, rejected in batches for index in rejected.to_pylist())
+            candidates = (offset + index for offset, _, rejected in batches for index in rejected.to_pylist())
+            positions = islice(candidates, tracer.show_num)
+        self._collect_rejections(tracer, dataset, positions)
 
-        # Decode complete records only for trace entries.
-        for index in islice(positions, tracer.show_num):
-            if not tracer.collect_filter_sample(self._name, dataset[index], False):
-                break
+    def _json_rejection_ranks(self, dataset, ratio_key, kept):
+        count_key = self.contamination_ngram_count_key
+        offset = 0
+        for batch in self._score_batches(dataset, None):
+            scores = batch[Fields.stats]
+            for index, stats in enumerate(scores, start=offset):
+                ratio = stats.get(ratio_key) if isinstance(stats, dict) else None
+                if type(ratio) not in (int, float):
+                    raise _IncompatibleJsonStats
+                if ratio <= self.threshold:
+                    kept.append(index)
+                else:
+                    count = stats.get(count_key)
+                    yield self._rejection_rank(index, ratio, count if type(count) is int else 0)
+            offset += len(scores)
+
+    def _filter_json_stats(self, dataset, ratio_key, tracer):
+        # Existing JSON stats may contain arbitrary metadata. Read their scores
+        # in logical order and select original rows without rewriting those stats.
+        kept = []
+        ranks = self._json_rejection_ranks(dataset, ratio_key, kept)
+        limit = tracer.show_num if tracer is not None and not tracer.is_collection_complete(self._name) else 0
+        try:
+            if limit and self.trace_order == "highest_overlap":
+                positions = self._top_rejections(ranks, limit)
+            else:
+                positions = [-index for _, _, index in islice(ranks, limit)]
+                for _ in ranks:
+                    pass
+        except _IncompatibleJsonStats:
+            return None
+        # Finish validation before emitting traces. Invalid stats can therefore
+        # still use the normal predicate, with its usual error handling.
+        filtered = dataset.select(kept, keep_in_memory=True)
+        if positions:
+            self._collect_rejections(tracer, dataset, positions)
+        return filtered
+
+    def _can_reduce_scores(self, dataset, original_format):
+        return (
+            getattr(self.process, "__wrapped__", None) == self.process_single
+            and type(self).process_single is BenchmarkContaminationFilter.process_single
+            and original_format["type"] is None
+            and set(original_format["columns"]) == set(dataset.column_names)
+            and Fields.stats in dataset.column_names
+            and type(self.threshold) in (float, int)
+            and not (isinstance(self.threshold, int) and self.threshold > 2**53)
+        )
 
     def _can_reduce_columnar(self, dataset, original_format, ratio_key):
-        if (
-            getattr(self.process, "__wrapped__", None) != self.process_single
-            or type(self).process_single is not BenchmarkContaminationFilter.process_single
-            or original_format["type"] is not None
-            or set(original_format["columns"]) != set(dataset.column_names)
-            or Fields.stats not in dataset.column_names
-            or type(self.threshold) not in (float, int)
-            or (isinstance(self.threshold, int) and self.threshold > 2**53)
-        ):
+        if not self._can_reduce_scores(dataset, original_format):
             return False
 
         # The scorer writes a non-null double. Fall back for user-supplied stats
@@ -529,6 +588,12 @@ class BenchmarkContaminationFilter(Filter):
         ratio_key = self.contamination_ratio_key
         original_format = dataset.format
         if not self._can_reduce_columnar(dataset, original_format, ratio_key):
+            if isinstance(dataset.features.get(Fields.stats), Json) and self._can_reduce_scores(
+                dataset, original_format
+            ):
+                filtered = self._filter_json_stats(dataset, ratio_key, tracer)
+                if filtered is not None:
+                    return filtered
             if tracer is not None and len(dataset) and self.trace_order == "highest_overlap":
                 raise ValueError("trace_order='highest_overlap' requires columnar contamination scores")
             return super()._filter_dataset(dataset, tracer=tracer)

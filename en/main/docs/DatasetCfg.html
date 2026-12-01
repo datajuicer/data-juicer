@@ -490,6 +490,20 @@
 </div>
 <p>See <a class="reference external" href="https://github.com/datajuicer/data-juicer-hub/blob/main/dataset_config/remote_huggingface.yaml">remote_huggingface.yaml</a> for a complete example.</p>
 </section>
+<section id="s3-dataset">
+<h3>S3 dataset<a class="headerlink" href="#s3-dataset" title="Link to this heading">¶</a></h3>
+<p>Load a JSON, JSONL, CSV, text, or Parquet file from Amazon S3 or an S3-compatible object storage service (for example, Backblaze B2, Cloudflare R2, or MinIO). Set <code class="docutils literal notranslate"><span class="pre">type</span></code> to <code class="docutils literal notranslate"><span class="pre">remote</span></code> and <code class="docutils literal notranslate"><span class="pre">source</span></code> to <code class="docutils literal notranslate"><span class="pre">s3</span></code>. The default executor reads through s3fs and the Ray executor reads through PyArrow.</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">dataset</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">configs</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="s">'remote'</span>
+<span class="w">      </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="s">'s3'</span>
+<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="s">'s3://my-bucket/path/to/dataset.jsonl'</span>
+<span class="w">      </span><span class="nt">aws_region</span><span class="p">:</span><span class="w"> </span><span class="s">'example-region'</span><span class="w">                                </span><span class="c1"># optional: used by the Ray executor</span>
+<span class="w">      </span><span class="nt">endpoint_url</span><span class="p">:</span><span class="w"> </span><span class="s">'https://s3.example-region.example.com'</span><span class="w">       </span><span class="c1"># optional: set for S3-compatible storage</span>
+</pre></div>
+</div>
+<p>Provide credentials through the <code class="docutils literal notranslate"><span class="pre">AWS_ACCESS_KEY_ID</span></code> and <code class="docutils literal notranslate"><span class="pre">AWS_SECRET_ACCESS_KEY</span></code> environment variables (plus <code class="docutils literal notranslate"><span class="pre">AWS_SESSION_TOKEN</span></code> for temporary credentials), or through <code class="docutils literal notranslate"><span class="pre">aws_access_key_id</span></code> and <code class="docutils literal notranslate"><span class="pre">aws_secret_access_key</span></code> in the dataset config. Environment variables take precedence, including <code class="docutils literal notranslate"><span class="pre">AWS_REGION</span></code> / <code class="docutils literal notranslate"><span class="pre">AWS_DEFAULT_REGION</span></code> over <code class="docutils literal notranslate"><span class="pre">aws_region</span></code>. With the default executor, set the region through <code class="docutils literal notranslate"><span class="pre">AWS_DEFAULT_REGION</span></code>, since it does not use <code class="docutils literal notranslate"><span class="pre">aws_region</span></code>. To write results back to S3 or S3-compatible storage, see <a class="reference external" href="https://github.com/datajuicer/data-juicer/blob/main/docs/Export.md#s3-export">S3 Export</a>. To download or upload individual files referenced in samples, use the <code class="docutils literal notranslate"><span class="pre">s3_download_file_mapper</span></code> and <code class="docutils literal notranslate"><span class="pre">s3_upload_file_mapper</span></code> operators, which accept the same <code class="docutils literal notranslate"><span class="pre">endpoint_url</span></code> and <code class="docutils literal notranslate"><span class="pre">aws_region</span></code> options.</p>
+</section>
 <section id="arxiv-data">
 <h3>arXiv data<a class="headerlink" href="#arxiv-data" title="Link to this heading">¶</a></h3>
 <p>For arXiv papers, use the <a class="reference internal" href="../tools/preprocess/README.html"><span class="std std-doc">preprocessing tools</span></a> to download and convert arXiv tar archives into JSONL format that Data-Juicer can process directly.</p>
@@ -654,6 +668,7 @@ dj-process<span class="w"> </span>--dataset_path<span class="w"> </span><span cl
 <li><a class="reference internal" href="#supported-dataset-formats">Supported dataset formats</a><ul>
 <li><a class="reference internal" href="#local-dataset">Local dataset</a></li>
 <li><a class="reference internal" href="#remote-hugging-face-dataset">Remote Hugging Face dataset</a></li>
+<li><a class="reference internal" href="#s3-dataset">S3 dataset</a></li>
 <li><a class="reference internal" href="#arxiv-data">arXiv data</a></li>
 <li><a class="reference internal" href="#other-formats">Other formats</a></li>
 </ul>

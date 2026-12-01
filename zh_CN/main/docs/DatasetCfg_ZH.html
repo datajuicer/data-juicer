@@ -498,6 +498,20 @@
 </div>
 <p>完整示例参见 <a class="reference external" href="https://github.com/datajuicer/data-juicer-hub/blob/main/dataset_config/remote_huggingface.yaml">remote_huggingface.yaml</a>。</p>
 </section>
+<section id="s3">
+<h3>S3 数据集<a class="headerlink" href="#s3" title="链接到此标题。">¶</a></h3>
+<p>从 Amazon S3 或 S3 兼容的对象存储服务（例如 Backblaze B2、Cloudflare R2 或 MinIO）加载 JSON、JSONL、CSV、文本或 Parquet 文件。将 <code class="docutils literal notranslate"><span class="pre">type</span></code> 设为 <code class="docutils literal notranslate"><span class="pre">remote</span></code>，<code class="docutils literal notranslate"><span class="pre">source</span></code> 设为 <code class="docutils literal notranslate"><span class="pre">s3</span></code>。默认执行器通过 s3fs 读取，Ray 执行器通过 PyArrow 读取。</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">dataset</span><span class="p">:</span>
+<span class="w">  </span><span class="nt">configs</span><span class="p">:</span>
+<span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">type</span><span class="p">:</span><span class="w"> </span><span class="s">'remote'</span>
+<span class="w">      </span><span class="nt">source</span><span class="p">:</span><span class="w"> </span><span class="s">'s3'</span>
+<span class="w">      </span><span class="nt">path</span><span class="p">:</span><span class="w"> </span><span class="s">'s3://my-bucket/path/to/dataset.jsonl'</span>
+<span class="w">      </span><span class="nt">aws_region</span><span class="p">:</span><span class="w"> </span><span class="s">'example-region'</span><span class="w">                                </span><span class="c1"># 可选：由 Ray 执行器使用</span>
+<span class="w">      </span><span class="nt">endpoint_url</span><span class="p">:</span><span class="w"> </span><span class="s">'https://s3.example-region.example.com'</span><span class="w">       </span><span class="c1"># 可选：用于 S3 兼容存储</span>
+</pre></div>
+</div>
+<p>通过环境变量 <code class="docutils literal notranslate"><span class="pre">AWS_ACCESS_KEY_ID</span></code> 和 <code class="docutils literal notranslate"><span class="pre">AWS_SECRET_ACCESS_KEY</span></code>（临时凭证另加 <code class="docutils literal notranslate"><span class="pre">AWS_SESSION_TOKEN</span></code>）提供凭证，或在数据集配置中设置 <code class="docutils literal notranslate"><span class="pre">aws_access_key_id</span></code> 和 <code class="docutils literal notranslate"><span class="pre">aws_secret_access_key</span></code>。环境变量优先，包括 <code class="docutils literal notranslate"><span class="pre">AWS_REGION</span></code> / <code class="docutils literal notranslate"><span class="pre">AWS_DEFAULT_REGION</span></code> 优先于 <code class="docutils literal notranslate"><span class="pre">aws_region</span></code>。默认执行器不使用 <code class="docutils literal notranslate"><span class="pre">aws_region</span></code>，请通过 <code class="docutils literal notranslate"><span class="pre">AWS_DEFAULT_REGION</span></code> 设置区域。如需将结果写回 S3 或 S3 兼容存储，参见 <a class="reference external" href="https://github.com/datajuicer/data-juicer/blob/main/docs/Export_ZH.md#s3-%E5%AF%BC%E5%87%BA">S3 导出</a>。如需下载或上传样本中引用的单个文件，请使用 <code class="docutils literal notranslate"><span class="pre">s3_download_file_mapper</span></code> 和 <code class="docutils literal notranslate"><span class="pre">s3_upload_file_mapper</span></code> 算子，它们支持相同的 <code class="docutils literal notranslate"><span class="pre">endpoint_url</span></code> 和 <code class="docutils literal notranslate"><span class="pre">aws_region</span></code> 选项。</p>
+</section>
 <section id="arxiv">
 <h3>arXiv 数据<a class="headerlink" href="#arxiv" title="链接到此标题。">¶</a></h3>
 <p>arXiv 论文请使用<a class="reference internal" href="../tools/preprocess/README_ZH.html"><span class="std std-doc">预处理工具</span></a>下载并将 arXiv tar 包转为 Data-Juicer 可直接处理的 JSONL 格式。</p>
@@ -663,6 +677,7 @@ dj-process<span class="w"> </span>--dataset_path<span class="w"> </span><span cl
 <li><a class="reference internal" href="#id2">支持的数据集格式</a><ul>
 <li><a class="reference internal" href="#id3">本地数据集</a></li>
 <li><a class="reference internal" href="#hugging-face">远程 Hugging Face 数据集</a></li>
+<li><a class="reference internal" href="#s3">S3 数据集</a></li>
 <li><a class="reference internal" href="#arxiv">arXiv 数据</a></li>
 <li><a class="reference internal" href="#id4">其他格式</a></li>
 </ul>

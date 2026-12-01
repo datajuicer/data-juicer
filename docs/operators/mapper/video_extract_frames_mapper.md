@@ -11,6 +11,7 @@ Supported output formats are: ["path", "bytes"]. If format is "path", the output
 - "uniform": Extracts a specified number of frames uniformly from the video.
 - If `duration` is set, the video is segmented into multiple segments based on the duration, and frames are extracted from each segment.
 - The output directory for the frames can be specified if output format is "path", else left to None.
+- In path mode, each source video has a subdirectory under `frame_dir` keyed by its full source path. Use the returned frame paths to locate the images.
 - The field name in the sample's metadata where the frame information is stored can be customized.
 
 用于根据指定方法从视频文件中提取帧的映射器。
@@ -24,6 +25,7 @@ Supported output formats are: ["path", "bytes"]. If format is "path", the output
 - "uniform"：从视频中均匀提取指定数量的帧。
 - 若设置了 `duration`，视频将被分割为多个基于时长的片段，并从每个片段中提取帧。
 - 若输出格式为 "path"，可指定帧的输出目录；否则设为 None。
+- 路径模式按视频的完整源路径在 `frame_dir` 下划分子目录。使用算子返回的帧路径读取图像。
 - 可自定义样本元数据中存储帧信息的字段名称。
 
 Type 算子类型: **mapper**

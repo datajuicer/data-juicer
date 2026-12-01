@@ -8,7 +8,7 @@ from PIL import Image
 from pydantic import PositiveInt
 
 from data_juicer.utils.constant import Fields, MetaKeys
-from data_juicer.utils.file_utils import dict_to_hash
+from data_juicer.utils.file_utils import dict_to_hash, is_remote_path
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.mm_utils import (
     SpecialTokens,
@@ -242,7 +242,11 @@ class VideoExtractFramesMapper(Mapper):
     def _process_video(self, video, video_key):
         frames = self.extract_frames(video)
         if self.output_format in ["path"]:
-            frame_dir = osp.join(self.frame_dir, osp.splitext(osp.basename(video_key))[0])
+            source_path = str(video_key)
+            if not is_remote_path(source_path):
+                source_path = osp.realpath(source_path)
+            source_hash = dict_to_hash({"source_path": source_path})
+            frame_dir = osp.join(self.frame_dir, source_hash)
             os.makedirs(frame_dir, exist_ok=True)
             cur_frames_path = []
 

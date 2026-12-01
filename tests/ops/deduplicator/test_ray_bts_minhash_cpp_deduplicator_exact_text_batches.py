@@ -17,15 +17,26 @@ class RayBTSMinhashCppExactTextBatchTest(unittest.TestCase):
         texts = ["abcdef gh", "other words", "abcdef gh", "distinct text", "other words"]
         runtime = Mock()
         runtime.get_runtime_context.return_value.get_node_id.return_value = "test-worker"
+        aggregator = Mock()
         uid_begin = 4096
         with (
             patch.object(module, "ray", runtime),
             patch.object(module, "hash", return_value=0, create=True),
             patch.object(module, "TEXT_DECODE_BATCH_SIZE", 2),
         ):
-            calculator = module.MinhashCalculator(1, 16, 4, 4, 2, "text", "character", 3)
+            calculator = module.MinhashCalculator(
+                id_generators={"test-worker": Mock()},
+                hash_aggregators_by_node={"test-worker": [aggregator]},
+                num_permutation=16,
+                num_bands=4,
+                num_rows_per_band=4,
+                union_find_parallel_num=2,
+                text_key="text",
+                tokenization="character",
+                window_size=3,
+            )
             calculator.calc_minhash(pa.chunked_array([texts[:2], texts[2:]]), uid_begin)
-        actual_bands, links = runtime.get_actor.return_value.set_hash_pairs.remote.call_args.args
+        actual_bands, links = aggregator.set_hash_pairs.remote.call_args.args
         tokens = [n_grams(calculator.tokenization_func(text), calculator.window_size) for text in texts]
         reference = calc_minhash_batch_c(
             tokens,

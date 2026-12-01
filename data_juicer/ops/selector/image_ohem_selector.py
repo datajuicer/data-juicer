@@ -155,6 +155,10 @@ class ImageOHEMSelector(Selector):
             select_num = min(select_num, self.topk)
         if select_num <= 0:
             return dataset.select([])
+        # At high retention, mapping in input order avoids gathering most rows
+        # through a reordered selection just to attach their losses.
+        annotate_first = 2 * select_num > len(dataset)
+        losses = [] if annotate_first else None
         try:
             model, device = self._ensure_model(), self._device()
             for start in range(0, len(dataset), self.batch_size):
@@ -168,6 +172,8 @@ class ImageOHEMSelector(Selector):
                     raise ValueError("score_fn must return exactly one loss per sample")
                 if not np.isfinite(batch_losses).all():
                     raise ValueError("score_fn returned NaN or infinite loss")
+                if losses is not None:
+                    losses.extend(batch_losses)
                 for i, loss in enumerate(batch_losses):
                     global_idx = start + i
                     # Maintain a bounded min-heap of the top-k largest losses.
@@ -189,19 +195,10 @@ class ImageOHEMSelector(Selector):
         heap_entries = [(loss, -neg_idx) for (loss, neg_idx) in heap]
         heap_entries.sort(key=lambda x: (-x[0], x[1]))
         indices = [idx for (loss, idx) in heap_entries]
-        all_selected = len(indices) == len(dataset)
-        if all_selected:
-            # No rows can be skipped. Annotate sequentially before reordering,
-            # avoiding an indexed gather of every input row during map().
-            losses = [0.0] * len(dataset)
-            for loss, idx in heap_entries:
-                losses[idx] = loss
-        else:
+        if not annotate_first:
             dataset = dataset.select(indices)
             losses = [loss for loss, idx in heap_entries]
 
-        # Only the selected rows are returned. Reuse their heap losses rather
-        # than retaining all losses and annotating rows that will be discarded.
         def attach_loss(sample, index):
             stats = dict(sample.get(Fields.stats, {}))
             stats[self.loss_field] = float(losses[index])
@@ -209,4 +206,4 @@ class ImageOHEMSelector(Selector):
             return sample
 
         dataset = dataset.map(attach_loss, with_indices=True)
-        return dataset.select(indices) if all_selected else dataset
+        return dataset.select(indices) if annotate_first else dataset

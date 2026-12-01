@@ -374,6 +374,42 @@ class VideoFrameSequenceContractTest(unittest.TestCase):
                 operator.process_single(sample)
         load.assert_not_called()
 
+    def test_moge_cached_depth_keeps_its_storage_type_and_values(self):
+        key = CameraCalibrationKeys.depth
+        depth_array = [[0.25, 1.5]]
+        depth_file = self.root / "cached_depth.npy"
+        np.save(depth_file, depth_array)
+        for save_dir, cached in [(None, [depth_array]), (str(self.root), [str(depth_file)])]:
+            with self.subTest(save_dir=save_dir):
+                sample = self.sample(self.paths[:1])
+                sample[Fields.meta]["predictions"] = [{key: cached, "extra": "keep"}]
+                dataset = NestedDataset.from_list([sample])
+                exporter = self.op(moge, output_intrinsics=False, output_hfov=False, output_depth=True)
+                exporter.save_dir = save_dir
+                with patch.object(moge, "get_model") as load:
+                    result = exporter.run(dataset)
+                    load.assert_not_called()
+                    exporter.save_dir = str(self.root) if save_dir is None else None
+                    with self.assertRaisesRegex(ValueError, f"Incompatible cached video output.*{key}"):
+                        exporter.run(dataset)
+                    with self.assertRaisesRegex(ValueError, f"Incompatible cached video output.*{key}"):
+                        exporter.process_single(sample)
+                    load.assert_not_called()
+                self.assertEqual(result.features[Fields.meta], dataset.features[Fields.meta])
+                self.assertEqual(result[0][Fields.meta]["predictions"], [{key: cached, "extra": "keep"}])
+
+    def test_moge_replaces_null_cached_field_and_computes_missing_value(self):
+        sample = self.sample(self.paths[:1])
+        key = CameraCalibrationKeys.hfov
+        sample[Fields.meta]["predictions"] = [{key: None, "extra": "keep"}]
+        dataset = NestedDataset.from_list([sample])
+        operator = self.op(moge, output_intrinsics=False)
+        with patch.object(moge, "get_model", return_value=self.moge_model()):
+            result = operator.run(dataset)
+        tag = result[0][Fields.meta]["predictions"][0]
+        self.assertEqual(tag["extra"], "keep")
+        self.assertAlmostEqual(tag[key][0], 2 * np.arctan(0.5))
+
     def test_hawor_frames_only_use_matching_calibration_and_frame_paths(self):
         operator = self.op(hawor)
         paths = [self.paths[2], self.paths[0]]

@@ -59,3 +59,7 @@ VideoCameraCalibrationMogeMapper(model_path='Ruicheng/moge-2-vitl', frame_num=1,
 
 See [frame input and output contracts](../../VideoFrameSequences.md) for
 frame-only samples, grouped input, empty sequences and result correspondence.
+
+When reusing cached MoGe outputs, keep the same storage mode for points, depth,
+and masks. To switch between inline arrays and `.npy` paths, set a different
+`tag_field_name` for the new outputs or convert the cached values first.

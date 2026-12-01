@@ -29,6 +29,7 @@ class VideoCameraCalibrationMogeMapper(Mapper):
     than DeepCalib)."""
 
     _accelerator = "cuda"
+    _file_outputs = ("points", "depth", "mask")
 
     def __init__(
         self,
@@ -67,7 +68,8 @@ class VideoCameraCalibrationMogeMapper(Mapper):
         :param save_dir: Directory to save large numpy arrays (depth, mask,
             points) as .npy files instead of storing them inline. When set,
             tag_dict stores file paths (strings) instead of numpy arrays,
-            which avoids memory limit.
+            which avoids memory limit. When reusing cached outputs, keep the
+            same storage format or choose a new tag_field_name.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -117,12 +119,30 @@ class VideoCameraCalibrationMogeMapper(Mapper):
             "output_mask": CameraCalibrationKeys.mask,
         }
 
-        for tag_dict in existing_tags:
-            missing_any = any(getattr(self, flag, False) and key not in tag_dict for flag, key in requirements.items())
-            if missing_any:
-                return True
+        return any(
+            getattr(self, flag) and tag_dict.get(key) is None
+            for tag_dict in existing_tags
+            for flag, key in requirements.items()
+        )
 
-        return False
+    def _validate_cached_storage(self, tags_list):
+        for name in self._file_outputs:
+            if not getattr(self, "output_" + name):
+                continue
+            key = getattr(CameraCalibrationKeys, name)
+            for tags in tags_list:
+                if not isinstance(tags, dict):
+                    raise ValueError(f"Expected a dictionary in {self.tag_field_name}.")
+                values = tags.get(key)
+                if values is not None and any(
+                    isinstance(value, (str, os.PathLike)) != (self.save_dir is not None)
+                    for value in values
+                    if value is not None
+                ):
+                    raise ValueError(
+                        f"Incompatible cached video output at {self.tag_field_name}.{key}. "
+                        "Keep the original save_dir storage mode or use a different tag_field_name."
+                    )
 
     def _save_numpy(self, arr: np.ndarray, prefix: str) -> str:
         """Save a numpy array to a .npy file and return the path."""
@@ -151,12 +171,12 @@ class VideoCameraCalibrationMogeMapper(Mapper):
         Same-resolution frames (within a single clip) are stacked and
         inferred together for significantly better GPU utilization.
         """
-        need_K = self.output_intrinsics and CameraCalibrationKeys.intrinsics not in tag_dict
-        need_hfov = self.output_hfov and CameraCalibrationKeys.hfov not in tag_dict
-        need_vfov = self.output_vfov and CameraCalibrationKeys.vfov not in tag_dict
-        need_points = self.output_points and CameraCalibrationKeys.points not in tag_dict
-        need_depth = self.output_depth and CameraCalibrationKeys.depth not in tag_dict
-        need_mask = self.output_mask and CameraCalibrationKeys.mask not in tag_dict
+        need_K = self.output_intrinsics and tag_dict.get(CameraCalibrationKeys.intrinsics) is None
+        need_hfov = self.output_hfov and tag_dict.get(CameraCalibrationKeys.hfov) is None
+        need_vfov = self.output_vfov and tag_dict.get(CameraCalibrationKeys.vfov) is None
+        need_points = self.output_points and tag_dict.get(CameraCalibrationKeys.points) is None
+        need_depth = self.output_depth and tag_dict.get(CameraCalibrationKeys.depth) is None
+        need_mask = self.output_mask and tag_dict.get(CameraCalibrationKeys.mask) is None
         need_intrinsics_related = need_K or need_hfov or need_vfov
 
         # Step 1: Decode all frames and record their dimensions
@@ -285,7 +305,7 @@ class VideoCameraCalibrationMogeMapper(Mapper):
             ("mask", 3, "bool"),
         ]:
             if getattr(self, "output_" + name):
-                if self.save_dir is not None and name in ("points", "depth", "mask"):
+                if self.save_dir is not None and name in self._file_outputs:
                     fields[getattr(CameraCalibrationKeys, name)] = nested_video_feature("string")
                 else:
                     fields[getattr(CameraCalibrationKeys, name)] = nested_video_feature(dtype, dimensions)
@@ -299,7 +319,7 @@ class VideoCameraCalibrationMogeMapper(Mapper):
         if frames and isinstance(frames[0], (str, bytes, os.PathLike)):
             frames = [frames]
         num_videos = len(frames)
-        if self.tag_field_name not in meta:
+        if meta.get(self.tag_field_name) is None:
             meta[self.tag_field_name] = [{} for _ in range(num_videos)]
         tags_list = meta[self.tag_field_name]
         if len(tags_list) != num_videos:
@@ -307,6 +327,7 @@ class VideoCameraCalibrationMogeMapper(Mapper):
                 f"The field {self.tag_field_name} in sample[Fields.meta] "
                 "should be a list of dict with the same length as the number of videos."
             )
+        self._validate_cached_storage(tags_list)
         if not any(frames) or not self._need_anything(sample):
             return sample
 

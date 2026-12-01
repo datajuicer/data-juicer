@@ -39,20 +39,33 @@ def get_video_output_features(input_features, tag_field_name, output_feature):
         return None
     from copy import deepcopy
 
-    from datasets import Features, List
+    from datasets import Features, List, Value
 
     from data_juicer.utils.constant import Fields
+
+    def merge(existing, requested, path):
+        if existing is None or existing == Value("null"):
+            return requested
+        if existing == requested:
+            return existing
+        if isinstance(existing, dict) and isinstance(requested, dict):
+            return {
+                **existing,
+                **{key: merge(existing.get(key), value, f"{path}.{key}") for key, value in requested.items()},
+            }
+        if isinstance(existing, List) and isinstance(requested, List) and existing.length == requested.length:
+            return List(merge(existing.feature, requested.feature, f"{path}[]"), length=existing.length)
+        raise ValueError(
+            f"Incompatible cached video output at {path}: found {existing!r}, expected {requested!r}. "
+            "Keep the original output settings, convert the cached values, or use a different tag_field_name."
+        )
 
     features = deepcopy(input_features)
     meta = features.get(Fields.meta, {})
     if not isinstance(meta, dict):
         return None
-    existing = meta.get(tag_field_name)
-    if isinstance(existing, dict) and isinstance(output_feature, dict):
-        output_feature = {**existing, **output_feature}
-    elif isinstance(existing, List) and isinstance(existing.feature, dict) and isinstance(output_feature, List):
-        output_feature = List({**existing.feature, **output_feature.feature})
-    features[Fields.meta] = {**meta, tag_field_name: output_feature}
+    path = f"{Fields.meta}.{tag_field_name}"
+    features[Fields.meta] = {**meta, tag_field_name: merge(meta.get(tag_field_name), output_feature, path)}
     return Features(features)
 
 

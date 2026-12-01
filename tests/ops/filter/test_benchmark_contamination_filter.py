@@ -324,6 +324,56 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertEqual(case_sensitive._count_hits(case_sensitive._ngram_hashes("bravo oscar")), 5)
         self.assertEqual(len(list(cache.glob("*.bin"))), 3)
 
+    def test_cache_rejects_reference_changed_between_hashing_and_parsing(self):
+        for compressed in (False, True):
+            with self.subTest(compressed=compressed):
+                suffix = ".jsonl.gz" if compressed else ".jsonl"
+                path = Path(self.tmp_dir) / f"benchmark{suffix}"
+                cache = Path(self.tmp_dir) / f"cache{suffix}"
+                original = b'{"text": "Alpha Romeo"}\n'
+                changed = b'{"text": "Bravo Oscar"}\n'
+                if compressed:
+                    original = gzip.compress(original, compresslevel=0, mtime=0)
+                    changed = gzip.compress(changed, compresslevel=0, mtime=0)
+                self.assertEqual(len(original), len(changed))
+                path.write_bytes(original)
+                original_stat = path.stat()
+                options = dict(benchmark_path=str(path), ngram_size=3)
+                expected = BenchmarkContaminationFilter(**options)._index
+                read_index = BenchmarkContaminationFilter._read_cached_index
+                parse = BenchmarkContaminationFilter._index_texts
+
+                def replace_reference(payload):
+                    path.write_bytes(payload)
+                    os.utime(path, ns=(original_stat.st_atime_ns, original_stat.st_mtime_ns))
+
+                def read_cache(cache_path):
+                    replace_reference(changed)
+                    return read_index(cache_path)
+
+                def parse_and_restore(op, stream, reference_suffix, reference_path):
+                    index = parse(op, stream, reference_suffix, reference_path)
+                    replace_reference(original)
+                    return index
+
+                with (
+                    patch.object(BenchmarkContaminationFilter, "_read_cached_index", side_effect=read_cache),
+                    patch.object(
+                        BenchmarkContaminationFilter, "_index_texts", autospec=True, side_effect=parse_and_restore
+                    ),
+                    self.assertRaisesRegex(ValueError, "changed while being read"),
+                ):
+                    BenchmarkContaminationFilter(**options, index_cache_dir=str(cache))
+
+                self.assertEqual(list(cache.glob("*.bin")), [])
+                rebuilt = BenchmarkContaminationFilter(**options, index_cache_dir=str(cache))
+                with patch.object(
+                    BenchmarkContaminationFilter, "_index_texts", side_effect=AssertionError("cache miss")
+                ):
+                    reused = BenchmarkContaminationFilter(**options, index_cache_dir=str(cache))
+                np.testing.assert_array_equal(rebuilt._index, expected)
+                np.testing.assert_array_equal(reused._index, expected)
+
     def test_corrupt_cache_is_rebuilt_and_unusable_cache_falls_back(self):
         cache = Path(self.tmp_dir) / "cache"
         options = dict(benchmark_path=self.bench_path, index_cache_dir=str(cache))

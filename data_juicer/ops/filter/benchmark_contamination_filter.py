@@ -9,7 +9,7 @@ import os
 import re
 import tempfile
 import unicodedata
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 from itertools import islice
 from pathlib import Path
 
@@ -26,9 +26,27 @@ from ..base_op import DEFAULT_BATCH_SIZE, OPERATORS, Filter
 logger = logging.getLogger(__name__)
 
 OP_NAME = "benchmark_contamination_filter"
-INDEX_CACHE_VERSION = 1
+INDEX_CACHE_VERSION = 2
 INDEX_CACHE_LOCK_TIMEOUT = 300
 INDEX_DTYPE = np.dtype("<u8")
+
+
+class _HashingReader(io.RawIOBase):
+    """Hash the raw bytes supplied to the parser without owning the source."""
+
+    def __init__(self, source, digest):
+        super().__init__()
+        self._source = source
+        self._digest = digest
+
+    def readable(self):
+        return True
+
+    def readinto(self, buffer):
+        size = self._source.readinto(buffer)
+        if size:
+            self._digest.update(memoryview(buffer)[:size])
+        return size
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -188,7 +206,12 @@ class BenchmarkContaminationFilter(Filter):
             cache_path = None
             if self.index_cache_dir is not None:
                 original = os.fstat(source.fileno())
-                cache_path = self._index_cache_path(source, suffix, compressed)
+                digest = self._index_digest(suffix, compressed)
+                lookup_digest = digest.copy()
+                for block in iter(lambda: source.read(1024 * 1024), b""):
+                    lookup_digest.update(block)
+                expected_digest = lookup_digest.digest()
+                cache_path = self.index_cache_dir / f"benchmark-ngram-{expected_digest.hex()}.bin"
                 cached = self._read_cached_index(cache_path)
                 if cached is not None:
                     self._check_reference_version(source, original, benchmark_path)
@@ -199,26 +222,31 @@ class BenchmarkContaminationFilter(Filter):
                 except (OSError, Timeout) as exc:
                     logger.warning("could not lock benchmark index cache %s: %s", cache_path, exc)
 
-            with lease if lease is not None else nullcontext():
+            with lease if lease is not None else nullcontext(), ExitStack() as streams:
                 # A different process may have published the index while this one waited.
                 if lease is not None:
                     cached = self._read_cached_index(cache_path)
                     if cached is not None:
                         self._check_reference_version(source, original, benchmark_path)
                         return cached
+                reader = source
                 if cache_path is not None:
                     source.seek(0)
-
-                reader = gzip.GzipFile(fileobj=source) if compressed else source
+                    # Verify the bytes fed to the parser even if size and mtime are restored.
+                    reader = streams.enter_context(io.BufferedReader(_HashingReader(source, digest)))
+                if compressed:
+                    reader = gzip.GzipFile(fileobj=reader)
                 with io.TextIOWrapper(reader, encoding="utf-8") as text_stream:
                     index = self._index_texts(text_stream, suffix, benchmark_path)
-                    if cache_path is not None:
-                        self._check_reference_version(source, original, benchmark_path)
-                    if lease is not None:
-                        self._write_cached_index(cache_path, index)
+                if cache_path is not None:
+                    self._check_reference_version(source, original, benchmark_path)
+                    if digest.digest() != expected_digest:
+                        raise ValueError(f"benchmark file {benchmark_path!r} changed while being read")
+                if lease is not None:
+                    self._write_cached_index(cache_path, index)
                 return index
 
-    def _index_cache_path(self, source, suffix, compressed):
+    def _index_digest(self, suffix, compressed):
         settings = [
             INDEX_CACHE_VERSION,
             unicodedata.unidata_version,
@@ -230,10 +258,7 @@ class BenchmarkContaminationFilter(Filter):
             self.lowercase,
             self.normalize_whitespace,
         ]
-        digest = hashlib.sha256(json.dumps(settings).encode("utf-8"))
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-        return self.index_cache_dir / f"benchmark-ngram-{digest.hexdigest()}.bin"
+        return hashlib.sha256(json.dumps(settings).encode("utf-8"))
 
     @staticmethod
     def _check_reference_version(source, original, benchmark_path):

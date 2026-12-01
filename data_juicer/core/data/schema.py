@@ -134,6 +134,16 @@ class Schema:
             missing = set(self.columns) - set(self.column_types.keys())
             raise ValueError(f"Missing type definitions for columns: {missing}")
 
+    def has_column(self, name: str) -> bool:
+        """Check a literal column or a dotted path through nested structs."""
+        if not isinstance(name, str):
+            return False
+        if name in self.column_types:
+            return True
+        parent, separator, child = name.partition(".")
+        nested = self.column_types.get(parent)
+        return bool(separator) and isinstance(nested, Schema) and nested.has_column(child)
+
     def __str__(self) -> str:
         """Return formatted string representation of schema"""
         lines = ["Dataset Schema:"]

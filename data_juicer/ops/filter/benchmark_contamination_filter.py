@@ -98,6 +98,7 @@ class BenchmarkContaminationFilter(Filter):
 
     # _suite_signature already covers each suite's effective index and score settings.
     _NON_FINGERPRINT_ATTRS = Filter._NON_FINGERPRINT_ATTRS | {"_suite_blocks"}
+    _supports_nested_text_key = True
 
     def __init__(
         self,

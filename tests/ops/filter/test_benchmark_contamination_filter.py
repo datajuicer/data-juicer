@@ -9,6 +9,7 @@ from unittest.mock import patch
 import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
+from data_juicer.core.preflight import PipelineRuntimeError, post_instantiation_check
 from data_juicer.ops.filter.benchmark_contamination_filter import (
     BenchmarkContaminationFilter,
 )
@@ -373,10 +374,17 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
                         threshold=0.5,
                     )
                     dataset = Dataset.from_list(rows)
+                    post_instantiation_check([op], dataset.schema())
                     scores = op.run(dataset, reduce=False)[Fields.stats][:]
                     scores = [json.loads(value) if isinstance(value, str) else value for value in scores]
                     self.assertEqual([score["contamination_ratio"] for score in scores], [1.0, 0.0, 0.0, 0.0])
                     self.assertEqual(op.run(dataset)["id"][:], [1, 2, 3])
+
+    def test_nested_text_key_preflight_rejects_a_missing_child(self):
+        dataset = Dataset.from_list([{"record": {"body": BENCH_EN}}])
+        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, text_key="record.missing")
+        with self.assertRaisesRegex(PipelineRuntimeError, r"text_key 'record\.missing' not found"):
+            post_instantiation_check([op], dataset.schema())
 
     def test_literal_dotted_text_column_takes_precedence_over_nested_field(self):
         rows = [

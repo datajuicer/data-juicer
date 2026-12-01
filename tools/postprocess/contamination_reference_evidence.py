@@ -240,11 +240,7 @@ def _reference_selection(
     if certify_tail and not pa.types.is_float64(stats.type.field(ratio_key).type):
         raise ValueError("tail certification requires double-precision pooled overlap scores")
     ratios = stats.field(ratio_key).to_pylist()
-    counts = (
-        stats.field(count_key).to_pylist()
-        if stats.type.get_field_index(count_key) >= 0
-        else [None] * len(table)
-    )
+    counts = stats.field(count_key).to_pylist() if stats.type.get_field_index(count_key) >= 0 else [None] * len(table)
     evidence, pooled, sizes, digest = reference_evidence(
         table[text_key].to_pylist(),
         reference,

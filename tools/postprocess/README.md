@@ -88,6 +88,22 @@ For jobs with large media or embedding fields, set `stats_export_columns: [id, t
 
 The manifest, ranking, and reference-evidence commands also accept historical Parquet files that store `__dj__stats__` as an Arrow JSON extension. Use one score storage type across the shards of a queue. Ranking uses the numbers stored in the file and retains each selected row's complete statistics, including fields written by earlier operators. Strict provenance checks require the same recorded digest on every row.
 
+For a review of the rows rejected by a standalone Data-Juicer run, use
+`--json-score-decoder datasets` with the same Datasets and pandas versions as
+the scoring job. In some versions, Datasets reads the stored JSON number
+`0.3` as `0.30000000000000004`, which exceeds a threshold of `0.3`. The
+default `stdlib` decoder reads it as equal to that threshold. The selected
+decoder applies to the overall score and suite scores. Typed Arrow columns
+use their native values in either mode. If Datasets decodes a ratio as null,
+the command reports the affected row. Ranked integer ratios must be exactly
+representable as doubles in this mode.
+
+Record the decoder alongside the threshold and budget when replaying a queue.
+The same shard manifest works for either decoder. Review output preserves
+the stored JSON. The reference-evidence tool verifies pooled scores against
+the reference using stored numbers; use its manifest mode when certifying
+a bounded shortlist.
+
 ```shell
 python tools/postprocess/contamination_review.py \
     --shards scored-000.parquet scored-001.parquet scored-002.parquet \

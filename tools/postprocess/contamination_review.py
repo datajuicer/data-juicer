@@ -1,6 +1,7 @@
 """Select a global contamination review queue from scored Parquet shards.
 
-Arrow JSON stats use the original stored numbers for thresholding and ranking.
+Arrow JSON stats use the stored numbers by default. The Datasets decoder can
+replay the numeric comparisons used by a standalone Data-Juicer filter.
 """
 
 import argparse
@@ -153,10 +154,13 @@ def _json_score_type(ratio_key, count_key, suite_breakdown_key, suite_names):
     return pa.struct(fields)
 
 
-def _json_ratio(value, key):
+def _json_ratio(value, key, decoder):
     if type(value) not in (float, int):
         raise ValueError(f"expected a numeric contamination field {key!r}")
-    return float(value)
+    ratio = float(value)
+    if type(value) is int and decoder == "datasets" and ratio != value:
+        raise ValueError(f"integer contamination field {key!r} cannot be ranked exactly as a double")
+    return ratio
 
 
 def _json_count(value, key):
@@ -165,7 +169,7 @@ def _json_count(value, key):
     return value
 
 
-def _json_suite_scores(scores, breakdown_key, names):
+def _json_suite_scores(scores, breakdown_key, names, decoder):
     breakdown = scores.get(breakdown_key)
     suites = breakdown.get("suites") if isinstance(breakdown, dict) else None
     if not isinstance(suites, dict):
@@ -176,7 +180,7 @@ def _json_suite_scores(scores, breakdown_key, names):
         if not isinstance(suite, dict):
             raise ValueError(f"missing contamination score for suite {name!r}")
         selected[name] = {
-            "ratio": _json_ratio(suite.get("ratio"), f"{name}.ratio"),
+            "ratio": _json_ratio(suite.get("ratio"), f"{name}.ratio", decoder),
             "ngram_count": _json_count(suite.get("ngram_count"), f"{name}.ngram_count"),
         }
     return {"suites": selected}
@@ -190,19 +194,25 @@ def _project_json_scores(
     suite_breakdown_key="contamination_breakdown",
     suite_names=(),
     context="scored Parquet",
+    json_score_decoder="stdlib",
 ):
-    """Project ranking fields using the stored JSON numbers and keep payload separate."""
+    """Decode only the ranking view. The materialized rows keep the original JSON."""
     score_type = _json_score_type(ratio_key, count_key, suite_breakdown_key, suite_names)
     provenance_key = contamination_provenance_key(ratio_key)
+    decode = json.loads
+    if json_score_decoder == "datasets":
+        from datasets import Json
+
+        decode = Json().decode_example
     projected = []
     for row, value in enumerate(stats.to_pylist(), 1):
         try:
-            scores = json.loads(value) if value is not None else None
+            scores = decode(value) if value is not None else None
             if not isinstance(scores, dict):
                 raise ValueError(f"expected an object in {Fields.stats!r}")
             count = scores.get(count_key)
             score = {
-                ratio_key: _json_ratio(scores.get(ratio_key), ratio_key),
+                ratio_key: _json_ratio(scores.get(ratio_key), ratio_key, json_score_decoder),
                 count_key: None if count is None else _json_count(count, count_key),
             }
             if provenance_key != count_key and provenance_key in scores:
@@ -211,7 +221,9 @@ def _project_json_scores(
                     raise ValueError(f"expected a string score provenance field {provenance_key!r}")
                 score[provenance_key] = value
             if suite_names:
-                score[suite_breakdown_key] = _json_suite_scores(scores, suite_breakdown_key, suite_names)
+                score[suite_breakdown_key] = _json_suite_scores(
+                    scores, suite_breakdown_key, suite_names, json_score_decoder
+                )
         except (ValueError, OverflowError) as exc:
             raise ValueError(f"invalid JSON contamination scores in {context}, batch row {row}: {exc}") from exc
         projected.append(score)
@@ -234,6 +246,7 @@ def _scan_scores(
     group_key,
     group_reservations,
     cutoffs,
+    json_score_decoder,
 ):
     stats_index = schema.get_field_index(Fields.stats)
     if stats_index < 0:
@@ -315,6 +328,7 @@ def _scan_scores(
                             suite_breakdown_key=suite_breakdown_key,
                             suite_names=suite_reservations,
                             context=f"{path}, row group {group}, batch offset {offset}",
+                            json_score_decoder=json_score_decoder,
                         )
                     identities = None
                     if unique_id_key is not None:
@@ -736,13 +750,16 @@ def build_review_queue(
     group_reservations=None,
     payload_columns=None,
     shard_manifest=None,
+    json_score_decoder="stdlib",
     _materialize_queue=None,
 ):
     """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns.
 
-    Arrow JSON stats are ranked using the persisted JSON numbers. Schema union
+    Arrow JSON stats use the selected JSON decoder for eligibility and ranking. Schema union
     aligns compatible score structs by field name and uses one score storage type.
     """
+    if json_score_decoder not in ("stdlib", "datasets"):
+        raise ValueError("json_score_decoder must be 'stdlib' or 'datasets'")
     suite_reservations = {} if suite_reservations is None else suite_reservations
     group_reservations = {} if group_reservations is None else group_reservations
     if group_reservations and not group_key:
@@ -824,6 +841,7 @@ def build_review_queue(
         group_key,
         group_reservations,
         cutoffs,
+        json_score_decoder,
     )
     select = _select_unique_candidates if unique_id_key is not None else _select_candidates
     candidates = select(rejected, budget, reservations, cutoffs)
@@ -869,6 +887,12 @@ def main():
     parser.add_argument("--threshold", type=float, help="Overlap threshold used when scoring the shards")
     parser.add_argument("--ratio-key", default=StatsKeys.contamination_ratio)
     parser.add_argument("--count-key", default=StatsKeys.contamination_ngram_count)
+    parser.add_argument(
+        "--json-score-decoder",
+        choices=("stdlib", "datasets"),
+        default="stdlib",
+        help="Decode Arrow JSON scores as stored (default) or as read by the installed Hugging Face Datasets",
+    )
     parser.add_argument("--batch-size", type=int, default=2048)
     parser.add_argument(
         "--require-score-provenance", action="store_true", help="Require matching recorded scoring digests"

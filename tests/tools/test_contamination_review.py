@@ -132,6 +132,95 @@ class ContaminationReviewTest(unittest.TestCase):
         self.assertEqual(result["id"].to_pylist(), [1, 2])
         self.assertEqual(result[Fields.stats].to_pylist(), pq.read_table(shard)[Fields.stats].to_pylist()[1:])
 
+    def test_json_ranking_matches_dataset_reader_for_global_and_reserved_scores(self):
+        from datasets import Json
+
+        ratio, count = StatsKeys.contamination_ratio, StatsKeys.contamination_ngram_count
+        signature = contamination_provenance_key(ratio)
+        threshold = 0.3
+        above = math.nextafter(threshold, 1.0)
+        below = math.nextafter(threshold, 0.0)
+        scores = [
+            (0.99, 0.0, 9),
+            (0.95, 0.0, 8),
+            (0.52, threshold, 7),
+            (0.41, above, 1),
+            (threshold, 0.0, 7),
+            (above, 0.0, 1),
+            (below, 0.0, 9),
+        ]
+        rows = [
+            {
+                "id": i,
+                Fields.stats: {
+                    ratio: value,
+                    count: hits,
+                    signature: "a" * 64,
+                    "contamination_breakdown": {"suites": {"math": {"ratio": suite, "ngram_count": hits}}},
+                    "previous_operator": {"text": "保留"},
+                },
+            }
+            for i, (value, suite, hits) in enumerate(scores)
+        ]
+        shard = self.write_json_shard("scored.parquet", rows)
+        raw = pq.read_table(shard)[Fields.stats].to_pylist()
+        reader = Json()
+        decoded = [reader.decode_example(value) for value in raw]
+        ranked = sorted(
+            (i for i, stats in enumerate(decoded) if not stats[ratio] <= threshold),
+            key=lambda i: (decoded[i][ratio], decoded[i][count], -i),
+            reverse=True,
+        )
+        suite = [stats["contamination_breakdown"]["suites"]["math"] for stats in decoded]
+        reserved = max(
+            (i for i in ranked if suite[i]["ratio"] > threshold),
+            key=lambda i: (suite[i]["ratio"], suite[i]["ngram_count"], -i),
+        )
+        for budget, reservations, expected in [
+            (319, {}, ranked),
+            (2, {"math": 1}, [i for i in ranked if i in (ranked[0], reserved)]),
+        ]:
+            with self.subTest(budget=budget):
+                self.review.build_review_queue(
+                    [shard],
+                    self.output,
+                    budget=budget,
+                    threshold=threshold,
+                    batch_size=1,
+                    suite_reservations=reservations,
+                    require_score_provenance=True,
+                    json_score_decoder="datasets",
+                )
+                result = pq.read_table(self.output)
+                self.assertEqual(result["id"].to_pylist(), expected)
+                self.assertEqual(result[Fields.stats].type, pa.json_())
+                self.assertEqual(result[Fields.stats].to_pylist(), [raw[i] for i in expected])
+
+    def test_dataset_json_ranking_rejects_inexact_integer_and_unsigned_rows_atomically(self):
+        ratio = StatsKeys.contamination_ratio
+        signed = {ratio: 0.9, contamination_provenance_key(ratio): "a" * 64}
+        for invalid, message in [
+            ({**signed, ratio: 2**53 + 1}, "cannot be ranked exactly"),
+            ({**signed, ratio: None}, "expected a numeric contamination field"),
+            ({ratio: 0.0}, "missing score provenance"),
+        ]:
+            with self.subTest(stats=invalid):
+                shard = self.write_json_shard(
+                    "bad.parquet", [{"id": 0, Fields.stats: signed}, {"id": 1, Fields.stats: invalid}]
+                )
+                self.output.write_bytes(b"previous queue")
+                with self.assertRaisesRegex(ValueError, message):
+                    self.review.build_review_queue(
+                        [shard],
+                        self.output,
+                        budget=1,
+                        threshold=0.3,
+                        batch_size=1,
+                        require_score_provenance=True,
+                        json_score_decoder="datasets",
+                    )
+                self.assertEqual(self.output.read_bytes(), b"previous queue")
+
     def test_json_review_rejects_invalid_and_partially_signed_scores_atomically(self):
         key = StatsKeys.contamination_ratio
         provenance = contamination_provenance_key(key)

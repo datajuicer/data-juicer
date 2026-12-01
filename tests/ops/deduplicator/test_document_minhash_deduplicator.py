@@ -120,6 +120,30 @@ class DocumentMinhashDeduplicatorTest(DataJuicerTestCaseBase):
         self.assertEqual(set(forest.parent), set(expected_members))
         self.assertEqual({forest.find(uid) for uid in expected_members}, {expected_members[-1]})
 
+    def test_arrow_band_scan_follows_indexed_rows_and_uids(self):
+        signatures = [[b"a", b"x"], [b"b", b"y"], [b"a", b"y"], [b"z", None], [b"m", None], None]
+        signatures.extend([[i.to_bytes(4, "little"), i.to_bytes(4, "big")] for i in range(10000)])
+        count = len(signatures)
+        uids = [(1 << 63) + count - i for i in range(count)]
+        uids[5] = None
+        dataset = Dataset.from_dict(
+            {
+                "id": list(range(count)),
+                HashKeys.uid: pa.array(uids, type=pa.uint64()),
+                HashKeys.minhash: pa.chunked_array([signatures[:6], signatures[6:]], type=pa.list_(pa.binary())),
+            }
+        ).select([2, 0, 4, 2, 1, 3, *range(6, count)])
+        for operator_type in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid):
+            with self.subTest(operator=operator_type.__name__):
+                op = operator_type(num_permutations=2, num_bands=2, num_rows_per_band=1)
+                with patch.object(op, "_cluster_arrow_minhashes", wraps=op._cluster_arrow_minhashes) as scan:
+                    actual, traces = op.process(dataset, show_num=2)
+                scan.assert_called_once()
+                with patch(f"{operator_type.__module__}._MINHASH_COLLISION_BATCH_ROWS", count + 1):
+                    expected, scalar_traces = op.process(dataset, show_num=2)
+                self.assertEqual(list(actual["id"]), list(expected["id"]))
+                self.assertEqual(traces, scalar_traces)
+
     def test_arrow_band_windows_unify_nulls_and_transitive_uid_groups(self):
         rows = [
             [b"a", None], [b"a", b"z"], [b"a", b"w"],

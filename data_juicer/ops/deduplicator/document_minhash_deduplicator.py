@@ -343,7 +343,6 @@ class DocumentMinhashDeduplicator(Deduplicator):
             type(self) in (DocumentMinhashDeduplicator, DocumentMinhashDeduplicatorWithUid)
             and type(dataset) in (Dataset, NestedDataset)
             and _MINHASH_COLLISION_BATCH_ROWS <= len(dataset) <= np.iinfo(np.int32).max
-            and dataset._indices is None
             and dataset.format["type"] is None
             and dataset.format["columns"] == dataset.column_names
         ):
@@ -353,21 +352,32 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 pa.types.is_list(column.type)
                 and pa.types.is_binary(column.type.value_type)
                 # Repeated kernel calls dominate on fragmented row-wise output.
-                and len(column) >= _MINHASH_MIN_ARROW_CHUNK_ROWS * column.num_chunks
-                and not column.null_count
-                and (uid_column is None or (pa.types.is_integer(uid_column.type) and not uid_column.null_count))
+                and len(dataset) >= _MINHASH_MIN_ARROW_CHUNK_ROWS * column.num_chunks
+                # Dictionary encoding scans the backing column. Use the row
+                # path for sparse views or physical positions beyond int32.
+                and len(column) <= min(4 * len(dataset), np.iinfo(np.int32).max)
+                and (uid_column is None or pa.types.is_integer(uid_column.type))
             ):
-                lengths = pc.min_max(pc.list_value_length(column)).as_py()
-                if lengths["min"] == lengths["max"] == self.num_bands:
-                    uids = uid_column.to_numpy() if uid_column is not None else None
-                    return self._cluster_minhashes(column, uids)
+                lengths = pc.list_value_length(column)
+                size = pc.min_max(lengths).as_py()
+                if size["min"] == size["max"] == self.num_bands:
+                    row_indices = dataset._indices.column(0) if dataset._indices is not None else None
+                    if row_indices is not None:
+                        if lengths.null_count:
+                            lengths = pc.take(lengths, row_indices)
+                        if uid_column is not None:
+                            uid_column = pc.take(uid_column, row_indices)
+                    if not lengths.null_count and (uid_column is None or not uid_column.null_count):
+                        uids = uid_column.to_numpy() if uid_column is not None else None
+                        return self._cluster_minhashes(column, uids, row_indices=row_indices)
         uids = dataset[HashKeys.uid] if with_uid else None
         return self._cluster_minhashes(dataset[HashKeys.minhash], uids)
 
-    def _cluster_arrow_minhashes(self, minhashes, uids):
+    def _cluster_arrow_minhashes(self, minhashes, uids, *, row_indices=None):
         union_find = UnionFind()
-        positions = np.arange(len(minhashes), dtype=np.int32)
-        last_joined = np.full(len(minhashes), -1, dtype=np.int32)
+        count = len(minhashes) if row_indices is None else len(row_indices)
+        positions = np.arange(count, dtype=np.int32)
+        last_joined = np.full(count, -1, dtype=np.int32)
         window = _MINHASH_ARROW_BAND_WINDOW_ROWS
         # Reconcile local dictionaries only when the leading band compresses
         # well. High-cardinality inputs can use the single encoding pass.
@@ -394,13 +404,17 @@ class DocumentMinhashDeduplicator(Deduplicator):
             distinct = len(encoded.dictionary)
             indices = encoded.indices
             del encoded
+            if row_indices is not None:
+                # Gather integer codes in logical order. Gathering signatures
+                # before encoding would copy the payloads of every band.
+                indices = pc.take(indices, row_indices)
             if indices.null_count:
                 indices = pc.fill_null(indices, distinct)
                 distinct += 1
-            if distinct == len(minhashes):
+            if row_indices is None and distinct == count:
                 continue
             codes = indices.to_numpy()
-            first = np.full(distinct, len(minhashes), dtype=np.int32)
+            first = np.full(distinct, count, dtype=np.int32)
             np.minimum.at(first, codes, positions)
             # Bound the temporary index arrays and Python objects even when
             # most rows in a band share a collision target.
@@ -419,9 +433,9 @@ class DocumentMinhashDeduplicator(Deduplicator):
                         union_find.union(row_id, first_id)
         return union_find
 
-    def _cluster_minhashes(self, minhashes, uids=None):
+    def _cluster_minhashes(self, minhashes, uids=None, *, row_indices=None):
         if isinstance(minhashes, pa.ChunkedArray):
-            union_find = self._cluster_arrow_minhashes(minhashes, uids)
+            union_find = self._cluster_arrow_minhashes(minhashes, uids, row_indices=row_indices)
         else:
             union_find = self._cluster_python_minhashes(minhashes, uids)
 

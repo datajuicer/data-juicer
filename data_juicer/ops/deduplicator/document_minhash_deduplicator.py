@@ -3,7 +3,6 @@
 # --------------------------------------------------------
 
 import hashlib
-import itertools
 import struct
 from typing import Optional
 
@@ -114,6 +113,8 @@ def optimal_param(
 
 
 def _iter_trace_rows(dataset, row_indices_by_group):
+    from itertools import islice
+
     from datasets import Dataset
 
     from data_juicer.core.data.dj_dataset import NestedDataset, nested_obj_factory
@@ -126,7 +127,7 @@ def _iter_trace_rows(dataset, row_indices_by_group):
             yield group, dataset[index]
         return
 
-    while batch := list(itertools.islice(requested, 256)):
+    while batch := list(islice(requested, 256)):
         groups, indices = zip(*batch)
         rows = dataset.__getitems__(list(indices))
         if type(dataset) is NestedDataset:

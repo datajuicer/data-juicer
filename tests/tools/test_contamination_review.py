@@ -239,6 +239,26 @@ class ContaminationReviewTest(unittest.TestCase):
         self.review.build_review_queue([shard], self.output, budget=2, threshold=0.3, ratio_key="audit.ratio")
         self.assertEqual(pq.read_table(self.output).to_pylist(), rows[1:])
 
+    def test_review_ranks_compact_scores_without_rounding_the_threshold_or_changing_the_payload(self):
+        ratio, count = StatsKeys.contamination_ratio, StatsKeys.contamination_ngram_count
+        values = []
+        for score, local in [(1.0, 0.0), (0.875, 0.0), (0.75, 0.0), (0.5, 0.5), (0.25, 0.25)]:
+            suites = {"math": {"ratio": local, "ngram_count": 1}}
+            values.append({ratio: score, count: 1, "contamination_breakdown": {"suites": suites}})
+        shard = self.root / "compact.parquet"
+        for dtype in (pa.float16(), pa.float32()):
+            suite = pa.struct([("ratio", dtype), ("ngram_count", pa.int32())])
+            breakdown = pa.struct([("suites", pa.struct([("math", suite)]))])
+            stats = pa.struct([(ratio, dtype), (count, pa.int32()), ("contamination_breakdown", breakdown)])
+            table = pa.table({"id": range(len(values)), Fields.stats: pa.array(values, type=stats)})
+            pq.write_table(table, shard, row_group_size=3)
+            for threshold, expected in ((math.nextafter(0.5, 0.0), [0, 1, 3]), (0.5, [0, 1, 2])):
+                with self.subTest(dtype=dtype, threshold=threshold):
+                    self.review.build_review_queue(
+                        [shard], self.output, budget=3, threshold=threshold, suite_reservations={"math": 1}
+                    )
+                    self.assertTrue(pq.read_table(self.output).equals(table.take(expected)))
+
     def test_review_payload_projection_only_reads_requested_columns(self):
         provenance = "a" * 64
         shard = self.write_shard("input.parquet", [(1, 0.7, 7), (2, 0.8, 8)], provenance=provenance)

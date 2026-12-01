@@ -116,6 +116,13 @@ def _suite_rank_paths(stats_type, breakdown_key, reservations):
     return paths
 
 
+def _rank_ratios(stats, name):
+    ratios = pc.struct_field(stats, [name])
+    # Arrow lacks comparison and ordering kernels for float16. Widen only
+    # the ranking view while retaining the original scores in the output.
+    return pc.cast(ratios, pa.float32()) if pa.types.is_float16(ratios.type) else ratios
+
+
 def _rank_overall_shortlist(name, indices, ratios, counts, budget, identities, cutoffs, shard, group, offset):
     rows, scores, shortlist_counts = _shortlist_batch(
         indices, ratios, counts, budget, identities, cutoff=cutoffs.get(name)
@@ -329,7 +336,7 @@ def _scan_scores(
                                     raise ValueError(f"invalid score provenance in {path}, row group {group}")
                             if not pc.all(pc.equal(provenance, expected_provenance)).as_py():
                                 raise ValueError(f"score provenance differs in {path}, row group {group}")
-                    ratios = pc.struct_field(stats, [ratio_key])
+                    ratios = _rank_ratios(stats, ratio_key)
                     if ratios.null_count:
                         raise ValueError(f"missing contamination ratio in {path}, row group {group}")
                     # Match the filter predicate, including rejected NaN ratios.
@@ -362,7 +369,7 @@ def _scan_scores(
                             )
                     for name, seats in suite_reservations.items():
                         suite = pc.struct_field(stats, [suite_breakdown_key, "suites", name])
-                        suite_ratios = pc.struct_field(suite, ["ratio"])
+                        suite_ratios = _rank_ratios(suite, "ratio")
                         suite_counts = pc.struct_field(suite, ["ngram_count"])
                         if suite_ratios.null_count or suite_counts.null_count:
                             raise ValueError(

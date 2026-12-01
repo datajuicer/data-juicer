@@ -5,6 +5,8 @@ from typing import Dict
 
 import regex as re
 
+_MAX_NATIVE_SPLIT_NORMALIZATION_CHARS = 1 << 20
+
 
 class UnionFind:
     def __init__(self):
@@ -70,6 +72,12 @@ def split_on_whitespace(document, new_line=False, tab=False):
     :param tag: whether to split document with '\\\\t'
     :return: word list obtained after splitting document
     """
+    if len(document) >= _MAX_NATIVE_SPLIT_NORMALIZATION_CHARS and (
+        (new_line and "\n" in document) or (tab and "\t" in document)
+    ):
+        # Avoid keeping a full normalized copy alive while splitting long text.
+        separators = [" "] + (["\n"] if new_line else []) + (["\t"] if tab else [])
+        return [word for word in re.split("|".join(separators), document) if word]
     if new_line:
         document = document.replace("\n", " ")
     if tab:

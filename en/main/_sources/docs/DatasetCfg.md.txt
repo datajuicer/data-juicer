@@ -28,6 +28,8 @@ dataset:
 
 See [local_json.yaml](https://github.com/datajuicer/data-juicer-hub/blob/main/dataset_config/local_json.yaml) for a complete example.
 
+For datasets without a text column, such as video-only or robot episode data, set `text_keys: []` at the top level of the recipe to skip text-column validation during loading. Operators that need text can still set their own `text_key`.
+
 ### Remote Hugging Face dataset
 
 Load any dataset from the Hugging Face Hub. Set `type` to `remote` and `source` to `huggingface`.

@@ -797,7 +797,7 @@
         <span class="s2">"we support specify only ONE key for each op, for cases "</span>
         <span class="s2">"requiring multiple keys, users can specify the op multiple "</span>
         <span class="s2">"times.  We will only use the first key of `text_keys` when you "</span>
-        <span class="s2">"set multiple keys."</span><span class="p">,</span>
+        <span class="s2">"set multiple keys. Set `text_keys: []` to skip text-column validation when loading data."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--image_key"</span><span class="p">,</span>
@@ -1731,10 +1731,10 @@
 
     <span class="c1"># Apply text_key modification during initializing configs</span>
     <span class="c1"># users can freely specify text_key for different ops using `text_key`</span>
-    <span class="c1"># otherwise, set arg text_key of each op to text_keys</span>
+    <span class="c1"># otherwise, use the first global text key or the default for text operators.</span>
     <span class="n">cfg</span><span class="o">.</span><span class="n">text_keys</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"text_keys"</span><span class="p">,</span> <span class="s2">"text"</span><span class="p">)</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">text_keys</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
-        <span class="n">text_key</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">text_keys</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">text_key</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">text_keys</span><span class="p">),</span> <span class="s2">"text"</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">text_key</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">text_keys</span>
 

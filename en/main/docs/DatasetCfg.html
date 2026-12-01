@@ -474,6 +474,7 @@
 </pre></div>
 </div>
 <p>See <a class="reference external" href="https://github.com/datajuicer/data-juicer-hub/blob/main/dataset_config/local_json.yaml">local_json.yaml</a> for a complete example.</p>
+<p>For datasets without a text column, such as video-only or robot episode data, set <code class="docutils literal notranslate"><span class="pre">text_keys:</span> <span class="pre">[]</span></code> at the top level of the recipe to skip text-column validation during loading. Operators that need text can still set their own <code class="docutils literal notranslate"><span class="pre">text_key</span></code>.</p>
 </section>
 <section id="remote-hugging-face-dataset">
 <h3>Remote Hugging Face dataset<a class="headerlink" href="#remote-hugging-face-dataset" title="Link to this heading">¶</a></h3>

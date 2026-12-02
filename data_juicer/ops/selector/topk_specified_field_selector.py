@@ -60,6 +60,8 @@ class TopkSpecifiedFieldSelector(Selector):
 
     def process(self, dataset):
         if len(dataset) <= 1 or not self.field_key:
+            if self.field_key and self.top_ratio == 0:
+                return dataset.select([])
             return dataset
 
         select_num = 0

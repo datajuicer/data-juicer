@@ -2,6 +2,8 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -382,6 +384,10 @@ class DataMixtureTest(DataJuicerTestCaseBase):
             self.assertEqual(list(self.mixture._iter_rows(selected)), selected.to_list())
 
     def test_shuffle_exports_parquet_in_seeded_order(self):
+        script = Path(self.mixture.__file__)
+        checkout = script.parents[2]
+        python_path = os.pathsep.join(filter(None, [str(checkout), os.environ.get("PYTHONPATH")]))
+        env = {**os.environ, "PYTHONPATH": python_path}
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             source = root / "input.jsonl"
@@ -393,7 +399,8 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                 with self.subTest(shard_size=shard_size):
                     output = root / f"mixed-{shard_size}.parquet"
                     argv = [
-                        "data_mixture.py",
+                        sys.executable,
+                        str(script),
                         "--data_path",
                         str(source),
                         "--export_path",
@@ -406,8 +413,10 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                         "--seed",
                         "17",
                     ]
-                    with patch.object(sys, "argv", argv):
-                        self.mixture.run_mixture()
+                    result = subprocess.run(
+                        argv, cwd=checkout, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+                    )
+                    self.assertEqual(result.returncode, 0, result.stdout)
                     paths = sorted(root.glob(f"{output.stem}-*-of-*.parquet")) if shard_size else [output]
                     self.assertEqual(len(paths), 2 if shard_size else 1)
                     exported = [row for path in paths for row in pq.read_table(path).to_pylist()]

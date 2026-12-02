@@ -245,8 +245,16 @@ class VideoExtractFramesMapper(Mapper):
             source_path = str(video_key)
             if not is_remote_path(source_path):
                 source_path = osp.realpath(source_path)
-            source_hash = dict_to_hash({"source_path": source_path})
-            frame_dir = osp.join(self.frame_dir, source_hash)
+            frame_hash = dict_to_hash(
+                {
+                    "source_path": source_path,
+                    "frame_sampling_method": self.frame_sampling_method,
+                    "frame_num": self.frame_num,
+                    "duration": float(self.duration),
+                    "video_backend": self.video_backend,
+                }
+            )
+            frame_dir = osp.join(self.frame_dir, frame_hash)
             os.makedirs(frame_dir, exist_ok=True)
             cur_frames_path = []
 

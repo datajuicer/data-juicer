@@ -115,6 +115,36 @@ class VideoSplitByKeyFrameMapperTest(DataJuicerTestCaseBase):
         op = VideoSplitByKeyFrameMapper(keep_original_sample=False, save_dir=self.tmp_dir)
         self._run_video_split_by_key_frame_mapper(op, ds_list, tgt_list)
 
+    def test_all_missing_videos_return_empty_columns(self):
+        op = VideoSplitByKeyFrameMapper(save_dir=self.tmp_dir, keep_original_sample=False, skip_op_error=False)
+        batch = {'id': [0, 1], 'text': ['empty', 'missing'], 'videos': [[], None]}
+        self.assertEqual(op.process(batch), {'id': [], 'text': [], 'videos': []})
+
+    def test_missing_video_batches_preserve_valid_video(self):
+        for batch_size, num_proc in ((1, 2), (3, 1)):
+            with self.subTest(batch_size=batch_size, num_proc=num_proc):
+                with tempfile.TemporaryDirectory() as output_dir:
+                    op = VideoSplitByKeyFrameMapper(
+                        keep_original_sample=False,
+                        save_dir=output_dir,
+                        save_field='clips',
+                        batch_size=batch_size,
+                        num_proc=num_proc,
+                        skip_op_error=False,
+                    )
+                    dataset = Dataset.from_list([
+                        {'id': 0, 'text': 'empty', 'videos': []},
+                        {'id': 1, 'text': 'missing', 'videos': None},
+                        {'id': 2, 'text': SpecialTokens.video, 'videos': [self.vid1_path]},
+                        {'id': 3, 'text': 'empty', 'videos': []},
+                    ])
+                    [result] = op.run(dataset).to_list()
+                    self.assertEqual(len(result['clips']), 3)
+                    self.assertTrue(all(os.path.isfile(clip) for clip in result['clips']))
+
+                self.assertEqual(result['id'], 2)
+                self.assertEqual(result[Fields.source_file], [self.vid1_path] * 3)
+
     @TEST_TAG("standalone", "ray")
     def test_keep_ori_sample(self):
         ds_list = [{

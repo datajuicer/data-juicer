@@ -106,6 +106,36 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
                                         keep_original_sample=False)
         self._run_video_split_by_duration_mapper(op, ds_list, tgt_list)
 
+    def test_all_missing_videos_return_empty_columns(self):
+        op = VideoSplitByDurationMapper(keep_original_sample=False, skip_op_error=False)
+        batch = {'id': [0, 1], 'text': ['empty', 'missing'], 'videos': [[], None]}
+        self.assertEqual(op.process(batch), {'id': [], 'text': [], 'videos': []})
+
+    def test_missing_video_batches_preserve_valid_video(self):
+        for batch_size, num_proc in ((1, 2), (3, 1)):
+            with self.subTest(batch_size=batch_size, num_proc=num_proc):
+                with tempfile.TemporaryDirectory() as output_dir:
+                    op = VideoSplitByDurationMapper(
+                        split_duration=20,
+                        keep_original_sample=False,
+                        save_dir=output_dir,
+                        save_field='clips',
+                        batch_size=batch_size,
+                        num_proc=num_proc,
+                        skip_op_error=False,
+                    )
+                    dataset = Dataset.from_list([
+                        {'id': 0, 'text': 'empty', 'videos': []},
+                        {'id': 1, 'text': 'missing', 'videos': None},
+                        {'id': 2, 'text': SpecialTokens.video, 'videos': [self.vid1_path]},
+                        {'id': 3, 'text': 'empty', 'videos': []},
+                    ])
+                    [result] = op.run(dataset).to_list()
+
+                self.assertEqual(result['id'], 2)
+                self.assertEqual(result['clips'], [self.vid1_path])
+                self.assertEqual(result[Fields.source_file], [self.vid1_path])
+
     def test_keep_ori_sample(self):
         ds_list = [{
             'text': f'{SpecialTokens.video} 白色的小羊站在一旁讲话。旁边还有两只灰色猫咪和一只拉着灰狼的猫咪。',

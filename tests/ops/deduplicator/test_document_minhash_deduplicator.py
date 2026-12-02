@@ -1,7 +1,8 @@
 import unittest
 
-from data_juicer.core.data import NestedDataset as Dataset
+from datasets import Value
 
+from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
@@ -1143,6 +1144,119 @@ class DocumentMinhashDeduplicatorBandParamTest(DataJuicerTestCaseBase):
         with self.assertRaises(ValueError):
             DocumentMinhashDeduplicator(
                 num_permutations=256, num_rows_per_band=8)
+
+
+class DocumentMinhashRepresentativeTest(DataJuicerTestCaseBase):
+    def make_dataset(self, rows, op):
+        dataset = Dataset.from_list(rows)
+        return dataset.map(op.compute_hash)
+
+    def test_score_selects_winner_and_updates_trace(self):
+        text = "a long sentence that stays identical across these four samples"
+        rows = [
+            {"text": text, "score": None, "label": "missing"},
+            {"text": "this unrelated document has completely different content", "score": None, "label": "unique"},
+            {"text": text, "score": 0.8, "label": "winner"},
+            {"text": text, "score": 0.8, "label": "tie"},
+            {"text": text, "score": float("inf"), "label": "nonfinite"},
+        ]
+        op = DocumentMinhashDeduplicator(representative_score_key="score")
+        result, pairs = op.process(self.make_dataset(rows, op), show_num=1)
+        self.assertEqual(result.select_columns(["label"]).to_list(), [{"label": "unique"}, {"label": "winner"}])
+        self.assertNotIn(HashKeys.minhash, result.column_names)
+        self.assertEqual([row["label"] for row in pairs[2]], ["winner", "missing"])
+
+    def test_uid_breaks_ties_and_missing_scores(self):
+        text = "a long sentence that stays identical across these four samples"
+        op = DocumentMinhashDeduplicatorWithUid(representative_score_key="score")
+        rows = [
+            {"text": text, "score": 0.7, HashKeys.uid: 30},
+            {"text": text, "score": float("nan"), HashKeys.uid: 10},
+            {"text": text, "score": 0.7, HashKeys.uid: 20},
+            {"text": "an unrelated record with a different text", "score": None, HashKeys.uid: 40},
+        ]
+        result, _ = op.process(self.make_dataset(rows, op))
+        self.assertEqual(list(result[HashKeys.uid]), [20, 40])
+        for row in rows:
+            row["score"] = None
+        result, _ = op.process(self.make_dataset(rows, op))
+        self.assertEqual(list(result[HashKeys.uid]), [10, 40])
+
+    def test_score_selection_uses_transitive_components(self):
+        op = DocumentMinhashDeduplicator(
+            num_permutations=4, num_bands=2, num_rows_per_band=2, representative_score_key="score"
+        )
+        dataset = Dataset.from_list(
+            [
+                {"score": 1, "label": "left", HashKeys.minhash: [b"a", b"b"]},
+                {"score": 9, "label": "right", HashKeys.minhash: [b"d", b"c"]},
+                {"score": 3, "label": "bridge", HashKeys.minhash: [b"a", b"c"]},
+                {"score": 100, "label": "singleton", HashKeys.minhash: [b"e", b"f"]},
+            ]
+        )
+        result, _ = op.process(dataset)
+        self.assertEqual(list(result["label"]), ["right", "singleton"])
+
+    def test_nested_score_field_with_null_struct(self):
+        text = "identical text with sufficiently many words for this test"
+        rows = [
+            {"text": text, "details": None, "label": "null parent"},
+            {"text": text, "details": {"score": None}, "label": "null leaf"},
+            {"text": text, "details": {"score": -1.0}, "label": "winner"},
+            {"text": text, "details": {"score": float("-inf")}, "label": "negative infinity"},
+        ]
+        op = DocumentMinhashDeduplicator(representative_score_key="details.score")
+        result, _ = op.process(self.make_dataset(rows, op))
+        self.assertEqual(list(result["label"]), ["winner"])
+
+    def test_missing_nested_field_in_singleton_is_reported(self):
+        dataset = Dataset.from_list([{"text": "sample", "details": {"other": 1}}])
+        op = DocumentMinhashDeduplicator(representative_score_key="details.score")
+        with self.assertRaisesRegex(ValueError, "details.score"):
+            op.process(dataset)
+
+    def test_nested_score_respects_selected_order_and_uint64_values(self):
+        text = "a long sentence with the same MinHash bands in every row"
+        dataset = Dataset.from_list(
+            [
+                {"text": text, "details": {"metric": {"score": 2**53 + 1}}, "label": "second"},
+                {"text": text, "details": None, "label": "null"},
+                {"text": text, "details": {"metric": {"score": 2**53}}, "label": "winner"},
+                {"text": text, "details": {"metric": {"score": 2**53}}, "label": "tie"},
+            ]
+        )
+        features = dataset.features
+        features["details"]["metric"]["score"] = Value("uint64")
+        dataset = dataset.cast(features).select([1, 0, 2, 3])
+        op = DocumentMinhashDeduplicator(
+            representative_score_key="details.metric.score",
+            representative_score_order="min",
+        )
+        result, pairs = op.process(dataset.map(op.compute_hash), show_num=1)
+        self.assertEqual(list(result["label"]), ["winner"])
+        self.assertEqual([row["label"] for row in pairs[2]], ["winner", "null"])
+
+    def test_minimum_score_preserves_uid_ties_and_ignores_nonfinite_values(self):
+        text = "a sufficiently long identical document for MinHash deduplication"
+        rows = [
+            {"text": text, "score": float("-inf"), HashKeys.uid: 10},
+            {"text": text, "score": 0.3, HashKeys.uid: 11},
+            {"text": text, "score": 0.1, HashKeys.uid: 20},
+            {"text": text, "score": 0.1, HashKeys.uid: 15},
+            {"text": text, "score": None, HashKeys.uid: 5},
+        ]
+        op = DocumentMinhashDeduplicatorWithUid(
+            representative_score_key="score", representative_score_order="min"
+        )
+        result, _ = op.process(self.make_dataset(rows, op))
+        self.assertEqual(list(result[HashKeys.uid]), [15])
+
+    def test_rejects_missing_and_non_numeric_scores(self):
+        op = DocumentMinhashDeduplicator(representative_score_key="score")
+        for values, expected in (({}, "Missing"), ({"score": "high"}, "must be numeric")):
+            rows = [{"text": "a long identical sentence about token hashing", **values}] * 2
+            with self.assertRaisesRegex(ValueError, expected):
+                op.process(self.make_dataset(rows, op))
 
 
 if __name__ == '__main__':

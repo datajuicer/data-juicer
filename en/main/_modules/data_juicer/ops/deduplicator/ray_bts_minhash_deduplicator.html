@@ -480,6 +480,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">.document_minhash_deduplicator</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">MAX_HASH</span><span class="p">,</span>
     <span class="n">MERSENNE_PRIME</span><span class="p">,</span>
+    <span class="n">_minhash_block_minima</span><span class="p">,</span>
     <span class="n">check_band_params</span><span class="p">,</span>
     <span class="n">optimal_param</span><span class="p">,</span>
     <span class="n">sha1_hash32</span><span class="p">,</span>
@@ -514,8 +515,7 @@
     <span class="n">hash_values</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">hv</span><span class="p">),</span> <span class="n">tokens_per_block</span><span class="p">):</span>
         <span class="n">block</span> <span class="o">=</span> <span class="n">hv</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="n">tokens_per_block</span><span class="p">]</span>
-        <span class="n">phv</span> <span class="o">=</span> <span class="p">((</span><span class="n">block</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">perm_a</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]</span> <span class="o">+</span> <span class="n">perm_b</span><span class="p">)</span> <span class="o">%</span> <span class="n">MERSENNE_PRIME</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint32</span><span class="p">)</span>
-        <span class="n">block_min</span> <span class="o">=</span> <span class="n">phv</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+        <span class="n">block_min</span> <span class="o">=</span> <span class="n">_minhash_block_minima</span><span class="p">(</span><span class="n">block</span><span class="p">,</span> <span class="n">perm_a</span><span class="p">,</span> <span class="n">perm_b</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">hash_values</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">hash_values</span> <span class="o">=</span> <span class="n">block_min</span>
         <span class="k">else</span><span class="p">:</span>

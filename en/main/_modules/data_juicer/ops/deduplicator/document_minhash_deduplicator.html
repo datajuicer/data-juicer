@@ -489,6 +489,15 @@
 <span class="n">_MINHASH_PERMUTATION_BLOCK_BYTES</span> <span class="o">=</span> <span class="mi">8</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_minhash_block_minima</span><span class="p">(</span><span class="n">hashes</span><span class="p">,</span> <span class="n">perm_a</span><span class="p">,</span> <span class="n">perm_b</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Reduce one nonempty block with the existing unsigned hash arithmetic."""</span>
+    <span class="n">permuted</span> <span class="o">=</span> <span class="n">hashes</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="n">perm_a</span><span class="p">[</span><span class="kc">None</span><span class="p">,</span> <span class="p">:]</span>
+    <span class="n">permuted</span> <span class="o">+=</span> <span class="n">perm_b</span>
+    <span class="n">np</span><span class="o">.</span><span class="n">remainder</span><span class="p">(</span><span class="n">permuted</span><span class="p">,</span> <span class="n">MERSENNE_PRIME</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">permuted</span><span class="p">)</span>
+    <span class="c1"># Casting keeps the low 32 bits. It must happen before taking the minimum.</span>
+    <span class="k">return</span> <span class="n">permuted</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint32</span><span class="p">)</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+
+
 <div class="viewcode-block" id="sha1_hash32">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_minhash_deduplicator.html#data_juicer.ops.deduplicator.sha1_hash32">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">sha1_hash32</span><span class="p">(</span><span class="n">data</span><span class="p">):</span>
@@ -751,11 +760,8 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="n">unique_shingles</span><span class="p">:</span>
             <span class="k">return</span>
         <span class="n">hv</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">fromiter</span><span class="p">((</span><span class="n">sha1_hash32</span><span class="p">(</span><span class="n">shingle</span><span class="p">)</span> <span class="k">for</span> <span class="n">shingle</span> <span class="ow">in</span> <span class="n">unique_shingles</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">)</span>
-        <span class="n">phv</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">bitwise_and</span><span class="p">(</span>
-            <span class="p">(</span><span class="n">hv</span><span class="p">[:,</span> <span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">perm_a</span> <span class="o">+</span> <span class="bp">self</span><span class="o">.</span><span class="n">perm_b</span><span class="p">)</span> <span class="o">%</span> <span class="n">MERSENNE_PRIME</span><span class="p">,</span>
-            <span class="n">MAX_HASH</span><span class="p">,</span>
-        <span class="p">)</span>
-        <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">hash_values</span><span class="p">,</span> <span class="n">phv</span><span class="o">.</span><span class="n">min</span><span class="p">(</span><span class="n">axis</span><span class="o">=</span><span class="mi">0</span><span class="p">),</span> <span class="n">out</span><span class="o">=</span><span class="n">hash_values</span><span class="p">)</span>
+        <span class="n">block_min</span> <span class="o">=</span> <span class="n">_minhash_block_minima</span><span class="p">(</span><span class="n">hv</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">perm_a</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">perm_b</span><span class="p">)</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">minimum</span><span class="p">(</span><span class="n">hash_values</span><span class="p">,</span> <span class="n">block_min</span><span class="p">,</span> <span class="n">out</span><span class="o">=</span><span class="n">hash_values</span><span class="p">)</span>
 
 <div class="viewcode-block" id="DocumentMinhashDeduplicator.compute_hash">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.html#data_juicer.ops.deduplicator.DocumentMinhashDeduplicator.compute_hash">[docs]</a>

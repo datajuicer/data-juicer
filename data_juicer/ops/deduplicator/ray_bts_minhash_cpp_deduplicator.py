@@ -17,6 +17,7 @@ from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.model_utils import prepare_sentencepiece_model
 
 from ..base_op import OPERATORS, Deduplicator
+from ..common.ray_minhash_checkpoint import empty_checkpoint_result, write_uid_checkpoint
 from .document_minhash_deduplicator import MAX_HASH, check_band_params, optimal_param
 
 ray = LazyLoader("ray")
@@ -628,8 +629,6 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
             raise
 
     def _run(self, dataset, tmp_dir):
-        from ray.data._internal.datasource.parquet_datasink import ParquetDatasink
-
         self._initialize_run()
         start_time = time.time()
         id_generators = self.id_generators
@@ -653,28 +652,9 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
             assigned = ray.data.Dataset.copy(assigned, _deep_copy=True)
             assigned.context.max_errored_blocks = 0
 
-        # Ray omits Parquet files when a successful write has no rows. Use
-        # the write result so a missing nonempty checkpoint still raises.
-        class UIDCheckpointDatasink(ParquetDatasink):
-            def on_write_complete(self, write_result):
-                super().on_write_complete(write_result)
-                self.rows_written = write_result.num_rows
-
-            def get_name(self):
-                return "Parquet"
-
-        sink = UIDCheckpointDatasink(tmp_dir)
-        assigned.write_datasink(sink, ray_remote_args={"num_cpus": 0.25})
-        if sink.rows_written == 0:
-            if error_budget != 0:
-                # The input was materialized under the caller's own budget.
-                return dataset
-            known_schema = dataset.schema(fetch_if_missing=False)
-            schema = known_schema.base_schema if known_schema is not None else None
-            table = schema.empty_table() if isinstance(schema, pa.Schema) else pa.table({})
-            empty = ray.data.from_arrow(table)
-            empty.context.max_errored_blocks = error_budget
-            return empty
+        committed_count = write_uid_checkpoint(assigned, tmp_dir, ray_remote_args={"num_cpus": 0.25})
+        if committed_count == 0:
+            return empty_checkpoint_result(dataset, error_budget)
         del assigned, dataset  # The checkpoint now owns the rows.
         committed_rows = ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid])
         # Fresh Parquet reads inherit the process default rather than the input dataset's budget.
@@ -705,8 +685,8 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         hashed_count = hashed_rows.count()
         # A tolerant hash stage can skip an input block. Compare against the
         # completed write, since a missing file can also shorten the scan.
-        if hashed_count != sink.rows_written:
-            raise RuntimeError(f"Native MinHash hashed {hashed_count} of {sink.rows_written} committed rows")
+        if hashed_count != committed_count:
+            raise RuntimeError(f"Native MinHash hashed {hashed_count} of {committed_count} committed rows")
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 

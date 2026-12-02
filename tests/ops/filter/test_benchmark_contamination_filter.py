@@ -144,7 +144,9 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         with patch.object(Filter, "_filter_dataset", side_effect=AssertionError("expected batched ratio mask")):
             result = op.run(dataset)
         self.assertEqual(list(result["id"]), [2, 0])
-        self.assertEqual(list(result[Fields.stats]), [{ratio_key: 0.0, "other_stat": 2}, {ratio_key: 0.25, "other_stat": 0}])
+        self.assertEqual(
+            list(result[Fields.stats]), [{ratio_key: 0.0, "other_stat": 2}, {ratio_key: 0.25, "other_stat": 0}]
+        )
         self.assertEqual(result.format, dataset.format)
 
     def test_run_uses_normal_predicate_for_custom_filter(self):
@@ -584,6 +586,34 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         for index in indexes:
             np.testing.assert_array_equal(warm, index)
 
+    def test_recovers_only_a_complete_staged_index_for_the_same_key(self):
+        cache = Path(self.tmp_dir) / "cache"
+        options = dict(benchmark_path=self.bench_path, index_cache_dir=str(cache), ngram_size=3)
+        expected = BenchmarkContaminationFilter(**options)._index
+        (entry,) = cache.glob("*.bin")
+        staged = entry.with_suffix(".pending")
+        complete = entry.read_bytes()
+        other = cache / "another-key.pending"
+        other.write_bytes(b"another build")
+
+        entry.rename(staged)
+        with patch.object(BenchmarkContaminationFilter, "_index_texts", side_effect=AssertionError("redundant build")):
+            recovered = BenchmarkContaminationFilter(**options)
+        np.testing.assert_array_equal(recovered._index, expected)
+        self.assertEqual(entry.read_bytes(), complete)
+        self.assertFalse(staged.exists())
+
+        BenchmarkContaminationFilter(**{**options, "ngram_size": 4})
+        (other_entry,) = set(cache.glob("*.bin")) - {entry}
+        for damaged in (complete[: len(complete) // 2], other_entry.read_bytes()):
+            entry.rename(staged)
+            staged.write_bytes(damaged)
+            rebuilt = BenchmarkContaminationFilter(**options)
+            np.testing.assert_array_equal(rebuilt._index, expected)
+            self.assertEqual(entry.read_bytes(), complete)
+            self.assertFalse(staged.exists())
+        self.assertEqual(other.read_bytes(), b"another build")
+
     def test_lock_timeout_builds_without_publishing(self):
         cache = Path(self.tmp_dir) / "cache"
         expected = BenchmarkContaminationFilter(benchmark_path=self.bench_path)._index
@@ -597,6 +627,22 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             fallback = BenchmarkContaminationFilter(benchmark_path=self.bench_path, index_cache_dir=str(cache))
         np.testing.assert_array_equal(fallback._index, expected)
         self.assertEqual(list(cache.glob("*.bin")), [])
+
+    def test_lock_timeout_leaves_another_builders_staged_bytes_untouched(self):
+        cache = Path(self.tmp_dir) / "cache"
+        options = dict(benchmark_path=self.bench_path, index_cache_dir=str(cache), ngram_size=3)
+        expected = BenchmarkContaminationFilter(**options)._index
+        (entry,) = cache.glob("*.bin")
+        staged = entry.with_suffix(".pending")
+        entry.rename(staged)
+        complete = staged.read_bytes()
+        with patch(
+            "data_juicer.ops.filter.benchmark_contamination_filter.FileLock.acquire", side_effect=Timeout("busy")
+        ):
+            fallback = BenchmarkContaminationFilter(**options)
+        np.testing.assert_array_equal(fallback._index, expected)
+        self.assertFalse(entry.exists())
+        self.assertEqual(staged.read_bytes(), complete)
 
     def test_unsupported_format_raises(self):
         bad_path = os.path.join(self.tmp_dir, "bench.csv")

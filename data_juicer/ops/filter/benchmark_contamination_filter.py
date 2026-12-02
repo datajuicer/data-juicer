@@ -7,7 +7,6 @@ import logging
 import math
 import os
 import re
-import tempfile
 import unicodedata
 from contextlib import ExitStack, nullcontext
 from itertools import islice
@@ -231,6 +230,8 @@ class BenchmarkContaminationFilter(Filter):
                 # A different process may have published the index while this one waited.
                 if lease is not None:
                     cached = self._read_cached_index(cache_path)
+                    if cached is None:
+                        cached = self._recover_staged_index(cache_path)
                     if cached is not None:
                         self._check_reference_version(source, original, benchmark_path)
                         return cached
@@ -283,33 +284,48 @@ class BenchmarkContaminationFilter(Filter):
 
         checksum_length = hashlib.sha256().digest_size
         payload = memoryview(entry)[checksum_length:]
-        checksum = hashlib.sha256(path.name.encode("ascii"))
+        # Staged and published bytes both belong to the final content-addressed name.
+        checksum = hashlib.sha256(path.with_suffix(".bin").name.encode("ascii"))
         checksum.update(payload)
         if len(payload) % INDEX_DTYPE.itemsize or entry[:checksum_length] != checksum.digest():
             logger.warning("rebuilding invalid benchmark index cache %s", path)
             return None
         return np.frombuffer(payload, dtype=INDEX_DTYPE)
 
+    @classmethod
+    def _recover_staged_index(cls, path):
+        # Only the owner of this key's build lock opens or moves its staging file.
+        staged = path.with_suffix(".pending")
+        if not staged.is_file() or staged.is_symlink():
+            return None
+        index = cls._read_cached_index(staged)
+        if index is not None:
+            try:
+                os.replace(staged, path)
+            except OSError as exc:
+                logger.warning("could not publish recovered benchmark index %s: %s", path, exc)
+        return index
+
     @staticmethod
     def _write_cached_index(path, index):
         payload = index.astype(INDEX_DTYPE, copy=False)
         checksum = hashlib.sha256(path.name.encode("ascii"))
         checksum.update(payload)
-        temp_path = None
+        staged = path.with_suffix(".pending")
         try:
             path.parent.mkdir(parents=True, exist_ok=True)
-            with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as stream:
-                temp_path = Path(stream.name)
+            # Discard a previous holder's incomplete write before recreating it.
+            staged.unlink(missing_ok=True)
+            with os.fdopen(os.open(staged, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as stream:
                 stream.write(checksum.digest())
                 stream.write(payload)
-            os.replace(temp_path, path)
+            os.replace(staged, path)
         except OSError as exc:
             logger.warning("could not write benchmark index cache %s: %s", path, exc)
-            if temp_path is not None:
-                try:
-                    temp_path.unlink(missing_ok=True)
-                except OSError as cleanup_error:
-                    logger.warning("could not remove temporary benchmark index %s: %s", temp_path, cleanup_error)
+            try:
+                staged.unlink(missing_ok=True)
+            except OSError as cleanup_error:
+                logger.warning("could not remove staged benchmark index %s: %s", staged, cleanup_error)
 
     def _index_texts(self, source, suffix, benchmark_path):
         hashes = [self._ngram_hashes(self._normalize(text)) for text in self._iter_benchmark_texts(source, suffix)]

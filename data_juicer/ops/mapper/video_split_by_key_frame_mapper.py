@@ -3,6 +3,7 @@ import os
 import re
 import uuid
 
+from datasets import List, Value
 from loguru import logger
 
 from data_juicer.utils.constant import Fields
@@ -113,6 +114,14 @@ class VideoSplitByKeyFrameMapper(Mapper):
                 "Please set `legacy_split_by_text_token` to False, "
                 'and use the "videos" field directly.'
             )
+
+    def _get_output_features(self, input_features):
+        if not self.save_field:
+            return {}
+        return {
+            Fields.source_file: List(Value("string")),
+            self.save_field: List(Value("binary" if self.output_format == "bytes" else "string")),
+        }
 
     def get_split_key_frame(self, container, video_key: str = None):
         timestamps = container.extract_keyframes(return_meta_only=True).pts_time
@@ -240,5 +249,9 @@ class VideoSplitByKeyFrameMapper(Mapper):
         res_samples = {}
         for key in keys:
             res_samples[key] = [s[key] for s in samples_after_split]
+        if self.save_field:
+            for key in (self.save_field, Fields.source_file):
+                if key not in res_samples:
+                    res_samples[key] = [sample.get(key) for sample in samples_after_split]
 
         return res_samples

@@ -45,6 +45,8 @@ python tools/postprocess/data_mixture.py  --help
 - `export_path`: 用于导出混合数据集的数据集文件名，支持 `json` / `jsonl` / `parquet` 格式。
 - `export_shard_size`: 数据集文件大小（以字节为单位）。 如果未设置，混合数据集将仅导出到一个文件中。
 - `num_proc`:  加载以及导出数据集使用的进程数量
+- 使用 `--max_samples` 时，`--seed` 控制各来源抽取哪些样本。启用打乱时也用它控制输出顺序，默认值为 42。
+- `--shard_by_tokens` 逐行写入 JSON，导出路径须以 `.jsonl` 结尾。
 
 - 例，`python tools/postprocess/data_mixture.py  --data_path  <w1> ds.jsonl <w2> ds_dir <w3> ds_file.json`
 

@@ -75,6 +75,42 @@ class DataMixtureTest(DataJuicerTestCaseBase):
     def test_export_weighted_oversampling(self):
         self._check_export(20, {"a": 5, "b": 15})
 
+    def test_seed_controls_per_source_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = []
+            for name in ("a", "b"):
+                path = root / f"{name}.jsonl"
+                path.write_text("".join(json.dumps({"text": f"{name}{i}"}) + "\n" for i in range(8)), encoding="utf-8")
+                sources.append(path.as_posix())
+            out = root / "mixed.jsonl"
+            argv = [
+                "data_mixture.py",
+                "--data_path",
+                "1",
+                sources[0],
+                "3",
+                sources[1],
+                "--max_samples",
+                "14",
+                "--export_path",
+                str(out),
+                "--num_proc",
+                "1",
+            ]
+            for seed in (None, 42, 17):
+                with (
+                    self.subTest(seed=seed),
+                    patch.object(sys, "argv", argv + ([] if seed is None else ["--seed", str(seed)])),
+                ):
+                    self.mixture.run_mixture()
+                    ids = [json.loads(line)["text"] for line in out.read_text(encoding="utf-8").splitlines()]
+                    # First source draws four rows; second uses one full cycle plus two.
+                    cycle = list(
+                        Dataset.from_dict({"i": list(range(8))}).shuffle(seed=42 if seed is None else seed)["i"]
+                    )
+                    self.assertEqual(ids, [f"a{i}" for i in cycle[:4]] + [f"b{i}" for i in cycle + cycle[:2]])
+
     def test_reject_nonpositive_sample_budget(self):
         for budget in ("0", "-1"):
             with self.subTest(budget=budget):
@@ -93,6 +129,29 @@ class DataMixtureTest(DataJuicerTestCaseBase):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as error:
                 self.mixture.parse_args()
         self.assertEqual(error.exception.code, 2)
+
+    def test_token_shards_reject_non_jsonl_destination_before_loading(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for suffix in (".parquet", ".json"):
+                with self.subTest(suffix=suffix):
+                    out = Path(directory) / f"mixed{suffix}"
+                    out.write_bytes(b"existing output")
+                    argv = [
+                        "data_mixture.py",
+                        "--data_path",
+                        "missing.jsonl",
+                        "--export_path",
+                        str(out),
+                        "--shard_by_tokens",
+                        "--token_budget",
+                        "10",
+                    ]
+                    with patch.object(sys, "argv", argv), redirect_stderr(io.StringIO()) as stderr:
+                        with self.assertRaises(SystemExit) as error:
+                            self.mixture.run_mixture()
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn("--shard_by_tokens requires a .jsonl export path", stderr.getvalue())
+                    self.assertEqual(out.read_bytes(), b"existing output")
 
     def test_token_budget_shards_respect_budget(self):
         rows = [{"text": f"r{i}"} for i in range(4)]

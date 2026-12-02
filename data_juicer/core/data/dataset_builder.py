@@ -52,10 +52,11 @@ class DatasetBuilder(object):
     DatasetBuilder is a class that builds a dataset from a configuration.
     """
 
-    def __init__(self, cfg: Namespace, executor_type: str = "default"):
+    def __init__(self, cfg: Namespace, executor_type: str = "default", *, sample_seed: int | None = None):
         self.use_generated_dataset_config = False
         self.cfg = cfg
         self.executor_type = executor_type
+        self.sample_seed = sample_seed
         self.require_dataset_arg = False
 
         # initialize data validators
@@ -187,7 +188,7 @@ class DatasetBuilder(object):
 
             # do data sampling, if necessary
             if self.max_sample_num:
-                dataset = random_sample(dataset, weight, sample_num)
+                dataset = random_sample(dataset, weight, sample_num, seed=self.sample_seed)
 
             _datasets.append(dataset)
 

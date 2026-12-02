@@ -62,11 +62,11 @@ def parse_args():
         action="store_true",
         help="Globally shuffle the mixed rows before exporting (seeded by --seed).",
     )
-    parser.add_argument("--seed", type=int, default=42, help="Random seed for shuffle/weighted sampling.")
+    parser.add_argument("--seed", type=int, default=42, help="Seed for per-source sampling and global ordering.")
     parser.add_argument(
         "--shard_by_tokens",
         action="store_true",
-        help="Write shards bounded by --token_budget instead of --export_shard_size bytes.",
+        help="Write .jsonl shards bounded by --token_budget instead of --export_shard_size bytes.",
     )
     parser.add_argument(
         "--token_budget",
@@ -107,8 +107,10 @@ def parse_args():
         parser.error("--max_samples must be a positive integer")
     if args.shard_by_tokens and (args.token_budget is None or args.token_budget <= 0):
         parser.error("--shard_by_tokens requires a positive --token_budget")
-    if args.publish_manifest and (not args.shard_by_tokens or Path(args.export_path).suffix.lower() != ".jsonl"):
+    if args.publish_manifest and not args.shard_by_tokens:
         parser.error("--publish_manifest requires --shard_by_tokens and a .jsonl export path")
+    if args.shard_by_tokens and Path(args.export_path).suffix.lower() != ".jsonl":
+        parser.error("--shard_by_tokens requires a .jsonl export path")
     if args.quality_weight < 0:
         parser.error("--quality_weight must be >= 0")
 
@@ -178,7 +180,8 @@ def run_mixture():
     args = parse_args()
     data_path = shlex.join(args.data_path)
     args.dataset = rewrite_cli_datapath(data_path, max_sample_num=args.max_samples)
-    dataset_builder = DatasetBuilder(args)
+    # random.Random accepts signed integer seeds by magnitude, while NumPy requires a nonnegative seed.
+    dataset_builder = DatasetBuilder(args, sample_seed=abs(args.seed))
     dataset = _order_dataset(dataset_builder.load_dataset(num_proc=args.num_proc), args)
 
     if not args.shard_by_tokens:

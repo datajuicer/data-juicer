@@ -50,6 +50,9 @@ python tools/postprocess/data_mixture.py  --help
   count across datasets; a source is sampled with repetition if its allocation
   exceeds its size. Without this option, all rows are concatenated and weights
   do not change the source sizes.
+- `--seed` controls which rows each source contributes to `--max_samples` and
+  the output order when shuffling. The default is 42.
+- `--shard_by_tokens` writes newline-delimited records and requires a `.jsonl` export path.
 
 For example, `--data_path 1 a.jsonl 3 b.jsonl --max_samples 1000` exports
 250 samples from `a.jsonl` and 750 from `b.jsonl`. Quote paths containing spaces.

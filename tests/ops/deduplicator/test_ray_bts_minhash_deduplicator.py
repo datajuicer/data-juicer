@@ -132,6 +132,54 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                 self.assertEqual(attempts, [runtime_env, None])
                 self.assertEqual(op.runtime_env, runtime_env)
 
+    def test_rebalancing_uses_flat_roots_to_choose_shard_representatives(self):
+        actor = BTSUnionFind(256, 3, 0, [], 20, 10)
+        actor.parent = {
+            3500: 2501,
+            2501: 1004,
+            1004: -10,
+            1002: -10,
+            1066: 2501,
+            4002: -10,
+            3001: -10,
+            8001: 7001,
+            7001: 6001,
+        }
+        expected = {
+            3500: 3001,
+            2501: -10,
+            1004: 1002,
+            1002: -10,
+            1066: 1002,
+            4002: 1002,
+            3001: -10,
+            8001: 6001,
+            7001: 6001,
+        }
+        for _ in range(2):
+            actor.rebalancing()
+            self.assertEqual(actor.parent, expected)
+
+    def test_communication_keeps_full_snapshot_with_independent_owned_parents(self):
+        prior = {3: -1, 1004: -5, 2006: 3, 3007: 3}
+        for partitions, expected_local, expected_edges in (
+            (4, {3: -1}, [(1004, -5), (3007, 3)]),
+            (3, {3: -1, 3007: 3}, [(1004, -5), (3007, 3)]),
+            (1, prior, [(3007, 3)]),
+        ):
+            with self.subTest(partitions=partitions):
+                actor = BTSUnionFind(256, partitions, 0, [], 20, 10)
+                actor.parent = prior.copy()
+                actor.old_parent = prior | {3007: 3009}
+                with patch.object(actor, "set_edge_buffer") as set_edge_buffer:
+                    actor.communication()
+                uids, roots = set_edge_buffer.call_args.args
+                self.assertEqual(list(zip(uids.tolist(), roots.tolist())), expected_edges)
+                self.assertEqual(list(actor.parent.items()), list(expected_local.items()))
+                self.assertEqual(list(actor.old_parent.items()), list(prior.items()))
+                actor.parent[3] = -2
+                self.assertEqual(actor.old_parent, prior)
+
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)
         uids = np.array([-2000, 10, 1500, 3100], dtype=np.int64)

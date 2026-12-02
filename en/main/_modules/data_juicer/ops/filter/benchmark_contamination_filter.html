@@ -463,7 +463,9 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">unicodedata</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">islice</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
@@ -474,6 +476,10 @@
 <span class="n">logger</span> <span class="o">=</span> <span class="n">logging</span><span class="o">.</span><span class="n">getLogger</span><span class="p">(</span><span class="vm">__name__</span><span class="p">)</span>
 
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"benchmark_contamination_filter"</span>
+<span class="c1"># Bound exact-text reuse when several suites share reference records.</span>
+<span class="n">INDEX_SEEN_TEXTS</span> <span class="o">=</span> <span class="mi">65536</span>
+<span class="n">INDEX_SEEN_TEXT_BYTES</span> <span class="o">=</span> <span class="mi">32</span> <span class="o">*</span> <span class="mi">1024</span> <span class="o">*</span> <span class="mi">1024</span>
+<span class="n">NGRAM_HASH_BLOCK_SIZE</span> <span class="o">=</span> <span class="mi">4096</span>
 
 
 <div class="viewcode-block" id="BenchmarkContaminationFilter">
@@ -513,6 +519,7 @@
         <span class="n">contamination_ratio_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">StatsKeys</span><span class="o">.</span><span class="n">contamination_ratio</span><span class="p">,</span>
         <span class="n">contamination_ngram_count_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">StatsKeys</span><span class="o">.</span><span class="n">contamination_ngram_count</span><span class="p">,</span>
         <span class="o">*</span><span class="n">args</span><span class="p">,</span>
+        <span class="n">deduplicate_reference_texts</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -562,6 +569,10 @@
 <span class="sd">            sample contaminated against its benchmark.</span>
 <span class="sd">        :param contamination_ngram_count_key: the stats field that</span>
 <span class="sd">            stores the number of matching n-grams.</span>
+<span class="sd">        :param deduplicate_reference_texts: skip repeated normalized reference</span>
+<span class="sd">            texts before generating n-grams. Enable for references with substantial</span>
+<span class="sd">            repetition. Uses a bounded set during index construction and preserves</span>
+<span class="sd">            the resulting index and scores. Defaults to False.</span>
 <span class="sd">        :param args: extra args</span>
 <span class="sd">        :param kwargs: extra args</span>
 <span class="sd">        """</span>
@@ -580,6 +591,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">lowercase</span> <span class="o">=</span> <span class="n">lowercase</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">normalize_whitespace</span> <span class="o">=</span> <span class="n">normalize_whitespace</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">threshold</span> <span class="o">=</span> <span class="n">threshold</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">deduplicate_reference_texts</span> <span class="o">=</span> <span class="n">deduplicate_reference_texts</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">contamination_ratio_key</span> <span class="o">=</span> <span class="n">contamination_ratio_key</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">contamination_ngram_count_key</span> <span class="o">=</span> <span class="n">contamination_ngram_count_key</span>
 
@@ -603,18 +615,22 @@
         <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">benchmark_path</span><span class="p">):</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"benchmark file </span><span class="si">{</span><span class="n">benchmark_path</span><span class="si">!r}</span><span class="s2"> does not exist"</span><span class="p">)</span>
 
-        <span class="n">hashes</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">raw_text</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_iter_benchmark_texts</span><span class="p">(</span><span class="n">benchmark_path</span><span class="p">):</span>
-            <span class="n">text</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_normalize</span><span class="p">(</span><span class="n">raw_text</span><span class="p">)</span>
-            <span class="n">hashes</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_ngram_hashes</span><span class="p">(</span><span class="n">text</span><span class="p">))</span>
+        <span class="n">texts</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_iter_benchmark_texts</span><span class="p">(</span><span class="n">benchmark_path</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">deduplicate_reference_texts</span><span class="p">:</span>
+            <span class="n">hashes</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_ngram_hashes</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="k">for</span> <span class="n">text</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_distinct_normalized_texts</span><span class="p">(</span><span class="n">texts</span><span class="p">)]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">hashes</span> <span class="o">=</span> <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_ngram_hashes</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_normalize</span><span class="p">(</span><span class="n">text</span><span class="p">))</span> <span class="k">for</span> <span class="n">text</span> <span class="ow">in</span> <span class="n">texts</span><span class="p">]</span>
 
         <span class="k">if</span> <span class="ow">not</span> <span class="n">hashes</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
-                <span class="s2">"benchmark file </span><span class="si">%r</span><span class="s2"> contains no usable text, </span><span class="si">%s</span><span class="s2"> "</span> <span class="s2">"will keep every sample."</span><span class="p">,</span> <span class="n">benchmark_path</span><span class="p">,</span> <span class="n">OP_NAME</span>
+                <span class="s2">"benchmark file </span><span class="si">%r</span><span class="s2"> contains no usable text, </span><span class="si">%s</span><span class="s2"> "</span> <span class="s2">"will keep every sample."</span><span class="p">,</span>
+                <span class="n">benchmark_path</span><span class="p">,</span>
+                <span class="n">OP_NAME</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">return</span> <span class="n">empty</span>
 
         <span class="n">merged</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">concatenate</span><span class="p">(</span><span class="n">hashes</span><span class="p">)</span>
+        <span class="k">del</span> <span class="n">hashes</span>
         <span class="k">if</span> <span class="n">merged</span><span class="o">.</span><span class="n">size</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="c1"># every benchmark document is shorter than ngram_size</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
@@ -626,9 +642,34 @@
             <span class="p">)</span>
             <span class="k">return</span> <span class="n">empty</span>
 
-        <span class="n">index</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">unique</span><span class="p">(</span><span class="n">merged</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"</span><span class="si">%s</span><span class="s2"> indexed </span><span class="si">%d</span><span class="s2"> distinct </span><span class="si">%d</span><span class="s2">-grams from </span><span class="si">%r</span><span class="s2">"</span><span class="p">,</span> <span class="n">OP_NAME</span><span class="p">,</span> <span class="n">index</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">ngram_size</span><span class="p">,</span> <span class="n">benchmark_path</span><span class="p">)</span>
+        <span class="c1"># The concatenation owns its buffer, so it can be sorted in place.</span>
+        <span class="n">merged</span><span class="o">.</span><span class="n">sort</span><span class="p">()</span>
+        <span class="n">keep</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">merged</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">)</span>
+        <span class="n">keep</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">np</span><span class="o">.</span><span class="n">not_equal</span><span class="p">(</span><span class="n">merged</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="n">merged</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">out</span><span class="o">=</span><span class="n">keep</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span>
+        <span class="n">index</span> <span class="o">=</span> <span class="n">merged</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+            <span class="s2">"</span><span class="si">%s</span><span class="s2"> indexed </span><span class="si">%d</span><span class="s2"> distinct </span><span class="si">%d</span><span class="s2">-grams from </span><span class="si">%r</span><span class="s2">"</span><span class="p">,</span>
+            <span class="n">OP_NAME</span><span class="p">,</span>
+            <span class="n">index</span><span class="o">.</span><span class="n">size</span><span class="p">,</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">ngram_size</span><span class="p">,</span>
+            <span class="n">benchmark_path</span><span class="p">,</span>
+        <span class="p">)</span>
         <span class="k">return</span> <span class="n">index</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_distinct_normalized_texts</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">texts</span><span class="p">):</span>
+        <span class="n">seen_texts</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="n">remaining_text_bytes</span> <span class="o">=</span> <span class="n">INDEX_SEEN_TEXT_BYTES</span>
+        <span class="k">for</span> <span class="n">text</span> <span class="ow">in</span> <span class="n">texts</span><span class="p">:</span>
+            <span class="n">normalized</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_normalize</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">normalized</span> <span class="ow">in</span> <span class="n">seen_texts</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">seen_texts</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">INDEX_SEEN_TEXTS</span><span class="p">:</span>
+                <span class="n">text_bytes</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">getsizeof</span><span class="p">(</span><span class="n">normalized</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">text_bytes</span> <span class="o">&lt;=</span> <span class="n">remaining_text_bytes</span><span class="p">:</span>
+                    <span class="n">seen_texts</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">normalized</span><span class="p">)</span>
+                    <span class="n">remaining_text_bytes</span> <span class="o">-=</span> <span class="n">text_bytes</span>
+            <span class="k">yield</span> <span class="n">normalized</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_iter_benchmark_texts</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Yield the raw text of every benchmark record."""</span>
@@ -713,35 +754,32 @@
             <span class="n">text</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\s+"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
         <span class="k">return</span> <span class="n">text</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_tokenize</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""Split a text into the units that n-grams are built from."""</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tokenization</span> <span class="o">==</span> <span class="s2">"word"</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">text</span><span class="o">.</span><span class="n">split</span><span class="p">()</span>
-        <span class="k">return</span> <span class="nb">list</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
-
     <span class="k">def</span><span class="w"> </span><span class="nf">_ngram_hashes</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Return the hashes of all n-grams of a normalized text."""</span>
-        <span class="n">tokens</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tokenize</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
         <span class="n">size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ngram_size</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">tokens</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">size</span><span class="p">:</span>
+        <span class="n">blake2b</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">blake2b</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tokenization</span> <span class="o">==</span> <span class="s2">"char"</span><span class="p">:</span>
+            <span class="n">count</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="o">-</span> <span class="n">size</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+            <span class="n">digests</span> <span class="o">=</span> <span class="p">(</span><span class="n">blake2b</span><span class="p">(</span><span class="n">text</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">size</span><span class="p">]</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">),</span> <span class="n">digest_size</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span><span class="o">.</span><span class="n">digest</span><span class="p">()</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">count</span><span class="p">))</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">tokens</span> <span class="o">=</span> <span class="n">text</span><span class="o">.</span><span class="n">split</span><span class="p">()</span>
+            <span class="n">count</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">tokens</span><span class="p">)</span> <span class="o">-</span> <span class="n">size</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
+            <span class="c1"># Keep word boundaries in the hash input.</span>
+            <span class="n">digests</span> <span class="o">=</span> <span class="p">(</span>
+                <span class="n">blake2b</span><span class="p">(</span><span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tokens</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">size</span><span class="p">])</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">),</span> <span class="n">digest_size</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span><span class="o">.</span><span class="n">digest</span><span class="p">()</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">count</span><span class="p">)</span>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">count</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">)</span>
 
-        <span class="c1"># joining with a space keeps word n-grams unambiguous, while char</span>
-        <span class="c1"># n-grams must stay contiguous</span>
-        <span class="n">separator</span> <span class="o">=</span> <span class="s2">" "</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tokenization</span> <span class="o">==</span> <span class="s2">"word"</span> <span class="k">else</span> <span class="s2">""</span>
-        <span class="n">ngrams</span> <span class="o">=</span> <span class="p">[</span><span class="n">separator</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">tokens</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">size</span><span class="p">])</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">tokens</span><span class="p">)</span> <span class="o">-</span> <span class="n">size</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)]</span>
-        <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">fromiter</span><span class="p">((</span><span class="bp">self</span><span class="o">.</span><span class="n">_hash</span><span class="p">(</span><span class="n">ngram</span><span class="p">)</span> <span class="k">for</span> <span class="n">ngram</span> <span class="ow">in</span> <span class="n">ngrams</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">ngrams</span><span class="p">))</span>
-
-    <span class="nd">@staticmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_hash</span><span class="p">(</span><span class="n">text</span><span class="p">):</span>
-<span class="w">        </span><span class="sd">"""Hash a string into a 64-bit integer.</span>
-
-<span class="sd">        ``hashlib`` is used instead of the built-in ``hash`` because the</span>
-<span class="sd">        latter is randomized per process, which would make the index</span>
-<span class="sd">        unusable across the worker processes spawned by Data-Juicer.</span>
-<span class="sd">        """</span>
-        <span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">blake2b</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">encode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">),</span> <span class="n">digest_size</span><span class="o">=</span><span class="mi">8</span><span class="p">)</span><span class="o">.</span><span class="n">digest</span><span class="p">()</span>
-        <span class="k">return</span> <span class="nb">int</span><span class="o">.</span><span class="n">from_bytes</span><span class="p">(</span><span class="n">digest</span><span class="p">,</span> <span class="n">byteorder</span><span class="o">=</span><span class="s2">"big"</span><span class="p">,</span> <span class="n">signed</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="c1"># Existing indexes interpret BLAKE2b digests as big-endian integers.</span>
+        <span class="c1"># Decode in blocks to bound the temporary byte strings for long texts.</span>
+        <span class="k">if</span> <span class="n">count</span> <span class="o">&lt;=</span> <span class="n">NGRAM_HASH_BLOCK_SIZE</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="sa">b</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">digests</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"&gt;u8"</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">)</span>
+        <span class="n">hashes</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">count</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">count</span><span class="p">,</span> <span class="n">NGRAM_HASH_BLOCK_SIZE</span><span class="p">):</span>
+            <span class="n">chunk</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">islice</span><span class="p">(</span><span class="n">digests</span><span class="p">,</span> <span class="n">NGRAM_HASH_BLOCK_SIZE</span><span class="p">))</span>
+            <span class="n">hashes</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="n">NGRAM_HASH_BLOCK_SIZE</span><span class="p">]</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="n">chunk</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="s2">"&gt;u8"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">hashes</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_count_hits</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">hashes</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Count how many of the given hashes occur in the benchmark index."""</span>

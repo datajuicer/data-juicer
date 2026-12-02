@@ -9,6 +9,7 @@ from numbers import Integral, Real
 from typing import Literal, Optional
 
 import numpy as np
+import pyarrow.compute as pc
 import regex
 from loguru import logger
 from pydantic import Field, PositiveInt
@@ -351,16 +352,32 @@ class DocumentMinhashDeduplicator(Deduplicator):
             feature = feature[segment]
         return path
 
-    def _pick_scored_representatives(self, dataset, union_find, labels, score_path):
+    @staticmethod
+    def _iter_representative_scores(dataset, score_path):
+        from data_juicer.core.data import NestedDataset
+
         column, *fields = score_path
-        prefer_min = self.representative_score_order == "min"
-        # Read only the score column. Keep ranking state only for duplicate components.
-        winners = {}
-        for index, (label, score) in enumerate(zip(labels, iter_column(dataset, column))):
+        if fields and type(dataset) is NestedDataset and dataset.format["type"] is None:
+            # Slice in logical order and traverse the struct in Arrow so sibling
+            # fields are never decoded into Python objects. Struct nulls propagate.
+            projected = dataset.select_columns([column]).with_format("arrow")
+            for start in range(0, len(projected), 10000):
+                batch = projected[start : start + 10000].column(0)
+                yield from pc.struct_field(batch, fields).to_pylist()
+            return
+
+        for score in iter_column(dataset, column):
             for field in fields:
                 if score is None:
                     break
                 score = score[field]
+            yield score
+
+    def _pick_scored_representatives(self, dataset, union_find, labels, score_path):
+        prefer_min = self.representative_score_order == "min"
+        winners = {}
+        scores = self._iter_representative_scores(dataset, score_path)
+        for index, (label, score) in enumerate(zip(labels, scores)):
             if score is not None and (isinstance(score, bool) or not isinstance(score, Real)):
                 raise ValueError(
                     f"MinHash representative score must be numeric at row {index}: {self.representative_score_key!r}"

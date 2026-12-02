@@ -1,7 +1,8 @@
 import unittest
 
-from data_juicer.core.data import NestedDataset as Dataset
+from datasets import Value
 
+from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
@@ -1213,6 +1214,27 @@ class DocumentMinhashRepresentativeTest(DataJuicerTestCaseBase):
         op = DocumentMinhashDeduplicator(representative_score_key="details.score")
         with self.assertRaisesRegex(ValueError, "details.score"):
             op.process(dataset)
+
+    def test_nested_score_respects_selected_order_and_uint64_values(self):
+        text = "a long sentence with the same MinHash bands in every row"
+        dataset = Dataset.from_list(
+            [
+                {"text": text, "details": {"metric": {"score": 2**53 + 1}}, "label": "second"},
+                {"text": text, "details": None, "label": "null"},
+                {"text": text, "details": {"metric": {"score": 2**53}}, "label": "winner"},
+                {"text": text, "details": {"metric": {"score": 2**53}}, "label": "tie"},
+            ]
+        )
+        features = dataset.features
+        features["details"]["metric"]["score"] = Value("uint64")
+        dataset = dataset.cast(features).select([1, 0, 2, 3])
+        op = DocumentMinhashDeduplicator(
+            representative_score_key="details.metric.score",
+            representative_score_order="min",
+        )
+        result, pairs = op.process(dataset.map(op.compute_hash), show_num=1)
+        self.assertEqual(list(result["label"]), ["winner"])
+        self.assertEqual([row["label"] for row in pairs[2]], ["winner", "null"])
 
     def test_minimum_score_preserves_uid_ties_and_ignores_nonfinite_values(self):
         text = "a sufficiently long identical document for MinHash deduplication"

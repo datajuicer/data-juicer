@@ -1,6 +1,8 @@
 import os
 import time
+from copy import copy
 from typing import List, Optional, Union
+from uuid import uuid4
 
 import numpy as np
 import pyarrow as pa
@@ -19,6 +21,7 @@ from ..common.helper_func import split_on_whitespace
 from .document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,
+    _minhash_block_minima,
     check_band_params,
     optimal_param,
     sha1_hash32,
@@ -53,8 +56,7 @@ def _minhash_values_from_tokens(tokens, perm_a, perm_b, num_permutation, block_b
     hash_values = None
     for start in range(0, len(hv), tokens_per_block):
         block = hv[start : start + tokens_per_block]
-        phv = ((block[:, None] * perm_a[None, :] + perm_b) % MERSENNE_PRIME).astype(np.uint32)
-        block_min = phv.min(axis=0)
+        block_min = _minhash_block_minima(block, perm_a, perm_b)
         if hash_values is None:
             hash_values = block_min
         else:
@@ -971,6 +973,13 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         return samples.select(columns_to_keep).filter(mask)
 
     def run(self, dataset, **kwargs):
+        # A result can be consumed after another call to run(). Its filter must
+        # keep the actors that merged its own input, including their state.
+        execution = copy(self)
+        execution._actors_initialized = False
+        return execution._run(dataset)
+
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()
@@ -997,7 +1006,9 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
             return new_table
 
-        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
+        # Parquet writes append by default. Keep each run's generated UIDs and
+        # input rows in its own directory until the executor finishes exporting.
+        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
         if self.use_cuda():
             logger.info("Using GPU for MinHash computation")
             # Get available GPU count and set concurrency
@@ -1080,7 +1091,7 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
         this deduplicator to the combined dataset, duplicates will be resolved in favor of the entries from A.
     """
 
-    def run(self, dataset, **kwargs):
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()
@@ -1092,7 +1103,8 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
             self.calc_minhash(table[self.text_key], uid_list)
             return table
 
-        dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).materialize()
+        # Filter the same rows whose hashes populated the union-find actors.
+        hashed_rows = dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).materialize()
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 
@@ -1100,5 +1112,5 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
-        result = dataset.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
+        result = hashed_rows.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
         return result

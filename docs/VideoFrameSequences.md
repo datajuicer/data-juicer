@@ -99,7 +99,7 @@ It mocks model predictions, while checking transport, empty-first samples,
 group positions, and frame/result correspondence:
 
 ```bash
-DJ_RUN_RAY_TESTS=1 PYTHONPATH=.:tests/ops/mapper python -m pytest -q \
+DJ_RUN_RAY_TESTS=1 PYTHONPATH=. python -m pytest -q \
   tests/ops/mapper/test_video_frame_sequence_ray.py
 ```
 
@@ -116,7 +116,7 @@ Run models in separate processes to release GPU resources between cases:
 ```bash
 export DJ_RUN_GPU_TESTS=1
 export DJ_GPU_MODEL_DIR=/path/to/checkpoints
-export PYTHONPATH=.:tests/ops/mapper
+export PYTHONPATH=.
 for model in animal face body depth moge; do
   python -m pytest -q \
     tests/ops/mapper/test_video_frame_sequence_gpu.py::VideoFrameSequenceGpuTest::test_$model

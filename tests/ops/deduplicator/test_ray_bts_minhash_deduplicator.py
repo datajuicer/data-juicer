@@ -1,8 +1,11 @@
+import gc
 import os
 import random
 import shutil
 import unittest
+import weakref
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -16,6 +19,7 @@ from data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator import (
     EdgeBuffer,
     RayBTSMinhashDeduplicator,
     RayBTSMinhashDeduplicatorWithUid,
+    _minhash_values_from_tokens,
     _group_edges_by_destination,
     _hash_pair_dtype,
     _parent_to_arrays,
@@ -32,6 +36,77 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 class RayBTSMinhashStorageTest(unittest.TestCase):
     # Each Ray container has its own /tmp. All nodes share the test checkout.
     checkpoint_parent = os.path.dirname(os.path.abspath(__file__))
+
+    def test_cpu_minhash_releases_shingles_between_misses_and_signatures_before_send(self):
+        op = RayBTSMinhashDeduplicator(
+            tokenization="character", window_size=3, num_permutations=16, num_bands=4, num_rows_per_band=4
+        )
+        op.union_find_parallel_num = 1
+        tokenize = op.tokenization_func
+        shingle_refs = []
+        signature_refs = []
+        observed = []
+
+        def live_count(refs):
+            gc.collect()
+            return sum(ref() is not None for ref in refs)
+
+        def track_tokens(text):
+            tokens = tokenize(text)
+            shingle_refs.append(weakref.ref(tokens))
+            observed.append(("tokenize", live_count(shingle_refs)))
+            return tokens
+
+        def track_signature(*args):
+            signature = _minhash_values_from_tokens(*args)
+            signature_refs.append(weakref.ref(signature))
+            return signature
+
+        def send(pairs):
+            observed.append(("send", live_count(shingle_refs + signature_refs)))
+            self.assertEqual(len(pairs), 16)
+
+        op.tokenization_func = track_tokens
+        op.union_find_list = [SimpleNamespace(add_key_value_pairs=SimpleNamespace(remote=send))]
+        module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
+        with patch(f"{module}._minhash_values_from_tokens", track_signature), patch("ray.get"):
+            op.calc_minhash(pa.array(["Document A", "Document B", "document a", "document b"]), range(4))
+
+        self.assertEqual(observed, [("tokenize", 1), ("tokenize", 1), ("send", 0)])
+
+    def test_cpu_minhash_reuses_normalized_text_without_changing_band_messages(self):
+        op = RayBTSMinhashDeduplicator(
+            tokenization="character",
+            window_size=3,
+            ignore_pattern=r"[!?]",
+            num_permutations=16,
+            num_bands=4,
+            num_rows_per_band=4,
+        )
+        op.union_find_parallel_num = 1
+        op.empty_hash_value = bytes(4) + np.full(4, np.iinfo(np.uint32).max, dtype=np.uint32).tobytes()
+        op.empty_hash_table_id = 0
+        oversized = "a" * 2048
+        texts = pa.array(["Doc!abcde", "later text", "DOCabcde", "?", "", oversized, oversized])
+        module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
+
+        def capture(cache_bytes):
+            messages = []
+            op.union_find_list = [SimpleNamespace(add_key_value_pairs=SimpleNamespace(remote=messages.extend))]
+            with (
+                patch(f"{module}._MINHASH_SIGNATURE_CACHE_BYTES", cache_bytes),
+                patch(f"{module}._minhash_values_from_tokens", wraps=_minhash_values_from_tokens) as compute,
+                patch("ray.get"),
+            ):
+                op.calc_minhash(texts, range(len(texts)))
+            return messages, compute.call_count
+
+        uncached, baseline_calls = capture(0)
+        cached, cached_calls = capture(1024)
+        self.assertEqual(baseline_calls, 5)
+        self.assertEqual(cached_calls, 4)
+        self.assertEqual(cached, uncached)
+        self.assertEqual(len(cached), 22)
 
     @TEST_TAG("ray")
     def test_chained_auto_uid_runs_read_only_their_own_checkpoint(self):

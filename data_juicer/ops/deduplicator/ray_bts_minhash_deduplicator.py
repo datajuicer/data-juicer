@@ -901,10 +901,8 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             result_refs.append(self.union_find_list[i].add_key_value_pairs.remote(p))
         ray.get(result_refs)
 
-    def calc_minhash(self, text_list: pa.Array, uid_list: List) -> pa.Table:
-        """
-        Logic for computing minhash values for each text in the input table
-        """
+    def _minhash_band_pairs(self, text_list, uid_list):
+        """Build the routed bands and release the batch's signature cache before sending them."""
         pairs = {}
         signatures = {}
         cache_bytes_left = _MINHASH_SIGNATURE_CACHE_BYTES
@@ -924,6 +922,8 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                     if len(tokens) > 0
                     else None
                 )
+                # A long document's shingles can exceed the entire signature cache.
+                del tokens
                 # Count the retained text and signature, including NumPy's owned buffer.
                 size = getsizeof(text) + getsizeof(hash_values)
                 if size <= cache_bytes_left:
@@ -941,6 +941,11 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 if self.empty_hash_table_id not in pairs:
                     pairs[self.empty_hash_table_id] = []
                 pairs[self.empty_hash_table_id].append((self.empty_hash_value, uid))
+        return pairs
+
+    def calc_minhash(self, text_list: pa.Array, uid_list: List) -> pa.Table:
+        """Compute MinHash bands and submit each destination's pairs to its actor."""
+        pairs = self._minhash_band_pairs(text_list, uid_list)
         result_refs = []
         for i, p in pairs.items():
             if len(result_refs) > self.max_pending_filter_tasks:

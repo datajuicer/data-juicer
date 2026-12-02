@@ -1,7 +1,9 @@
+import gc
 import os
 import random
 import shutil
 import unittest
+import weakref
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -34,6 +36,43 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 class RayBTSMinhashStorageTest(unittest.TestCase):
     # Each Ray container has its own /tmp. All nodes share the test checkout.
     checkpoint_parent = os.path.dirname(os.path.abspath(__file__))
+
+    def test_cpu_minhash_releases_shingles_between_misses_and_signatures_before_send(self):
+        op = RayBTSMinhashDeduplicator(
+            tokenization="character", window_size=3, num_permutations=16, num_bands=4, num_rows_per_band=4
+        )
+        op.union_find_parallel_num = 1
+        tokenize = op.tokenization_func
+        shingle_refs = []
+        signature_refs = []
+        observed = []
+
+        def live_count(refs):
+            gc.collect()
+            return sum(ref() is not None for ref in refs)
+
+        def track_tokens(text):
+            tokens = tokenize(text)
+            shingle_refs.append(weakref.ref(tokens))
+            observed.append(("tokenize", live_count(shingle_refs)))
+            return tokens
+
+        def track_signature(*args):
+            signature = _minhash_values_from_tokens(*args)
+            signature_refs.append(weakref.ref(signature))
+            return signature
+
+        def send(pairs):
+            observed.append(("send", live_count(shingle_refs + signature_refs)))
+            self.assertEqual(len(pairs), 16)
+
+        op.tokenization_func = track_tokens
+        op.union_find_list = [SimpleNamespace(add_key_value_pairs=SimpleNamespace(remote=send))]
+        module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
+        with patch(f"{module}._minhash_values_from_tokens", track_signature), patch("ray.get"):
+            op.calc_minhash(pa.array(["Document A", "Document B", "document a", "document b"]), range(4))
+
+        self.assertEqual(observed, [("tokenize", 1), ("tokenize", 1), ("send", 0)])
 
     def test_cpu_minhash_reuses_normalized_text_without_changing_band_messages(self):
         op = RayBTSMinhashDeduplicator(

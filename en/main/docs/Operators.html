@@ -316,6 +316,13 @@
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/remove_table_text_mapper.html">remove_table_text_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/remove_words_with_incorrect_substrings_mapper.html">remove_words_with_incorrect_substrings_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_interaction_geometry_mapper.html">robot_interaction_geometry_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_object_tracking_mapper.html">robot_object_tracking_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/s3_download_file_mapper.html">s3_download_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/s3_upload_file_mapper.html">s3_upload_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/sdxl_prompt2prompt_mapper.html">sdxl_prompt2prompt_mapper</a></li>
@@ -509,7 +516,7 @@ Data-Juicer 中的算子分为以下 8 种类型。</p>
 <td><p>Group samples to batched samples. 将样本分组，每一组组成一个批量样本。</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="../api/data_juicer.ops.mapper.html#module-data_juicer.ops.mapper" title="data_juicer.ops.mapper"><span class="xref myst py py-mod">mapper</span></a></p></td>
-<td class="text-center"><p>142</p></td>
+<td class="text-center"><p>148</p></td>
 <td><p>Edits and transforms samples. 对数据样本进行编辑和转换。</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="../api/data_juicer.ops.pipeline.html#module-data_juicer.ops.pipeline" title="data_juicer.ops.pipeline"><span class="xref myst py py-mod">pipeline</span></a></p></td>
@@ -1679,6 +1686,42 @@ Data-Juicer 中的算子分为以下 8 种类型。</p>
 <td><p>🔤Text 💻CPU 🟢Stable</p></td>
 <td><p>Replaces content in the text that matches a specific regular expression pattern with a designated replacement string. 用指定的替换字符串替换与特定正则表达式模式匹配的文本中的内容。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/replace_content_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-even"><td><p>robot_depth_estimation_mapper</p></td>
+<td><p>🚀GPU 🔴Alpha</p></td>
+<td><p>Estimate every camera frame and persist aligned depth IR outside Arrow metadata. 估计每个相机帧，并在箭头元数据外保持对齐的深度IR。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/robot_depth_estimation_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-odd"><td><p>robot_destination_grounding_mapper</p></td>
+<td><p>💻CPU 🔴Alpha</p></td>
+<td><p>Select a visible final view and ground the demonstrated target location. 选择可见的最终视图，并将演示的目标位置接地。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/robot_destination_grounding_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-even"><td><p>robot_gripper_anchor_mapper</p></td>
+<td><p>💻CPU 🔴Alpha</p></td>
+<td><p>Extract an anchor on the gripper-state timeline. 在夹持器状态时间线上提取锚点。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/robot_gripper_anchor_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-odd"><td><p>robot_gripper_tracking_mapper</p></td>
+<td><p>🚀GPU 🔴Alpha</p></td>
+<td><p>Segment the robot gripper and propagate its mask across all frames. 分割机器人抓手并在所有帧上传播其遮罩。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/robot_gripper_tracking_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-even"><td><p>robot_interaction_geometry_mapper</p></td>
+<td><p>💻CPU 🔴Alpha</p></td>
+<td><p>Compose tracked geometry, state anchors and synchronized views into episode IR. 将跟踪的几何图形，状态锚和同步视图组合到情节IR中。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/robot_interaction_geometry_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-odd"><td><p>robot_object_tracking_mapper</p></td>
+<td><p>🚀GPU 🔴Alpha</p></td>
+<td><p>Localize the instructed object with VLM/SAM3 and track the full episode. 使用VLM/SAM3定位指示的对象，并跟踪整个事件。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/robot_object_tracking_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
 <tr class="row-even"><td><p>s3_download_file_mapper</p></td>

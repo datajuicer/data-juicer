@@ -315,6 +315,13 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/remove_table_text_mapper.html">remove_table_text_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/remove_words_with_incorrect_substrings_mapper.html">remove_words_with_incorrect_substrings_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_interaction_geometry_mapper.html">robot_interaction_geometry_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_object_tracking_mapper.html">robot_object_tracking_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_download_file_mapper.html">s3_download_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_upload_file_mapper.html">s3_upload_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/sdxl_prompt2prompt_mapper.html">sdxl_prompt2prompt_mapper</a></li>
@@ -1435,6 +1442,30 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ReplaceContentMapper.__init__">(data_juicer.ops.mapper.ReplaceContentMapper method)</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper.__init__">(data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper.__init__">(data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper.__init__">(data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper.__init__">(data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper.__init__">(data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.__init__">(data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper.__init__">(data_juicer.ops.mapper.RobotDepthEstimationMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper.__init__">(data_juicer.ops.mapper.RobotDestinationGroundingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperAnchorMapper.__init__">(data_juicer.ops.mapper.RobotGripperAnchorMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperTrackingMapper.__init__">(data_juicer.ops.mapper.RobotGripperTrackingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.__init__">(data_juicer.ops.mapper.RobotInteractionGeometryMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.__init__">(data_juicer.ops.mapper.RobotObjectTrackingMapper method)</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.__init__">(data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.s3_upload_file_mapper.html#data_juicer.ops.mapper.s3_upload_file_mapper.S3UploadFileMapper.__init__">(data_juicer.ops.mapper.s3_upload_file_mapper.S3UploadFileMapper method)</a>
@@ -1779,6 +1810,16 @@
 </li>
         <li><a href="api/data_juicer.utils.registry.html#data_juicer.utils.registry.Registry.__init__">(data_juicer.utils.registry.Registry method)</a>
 </li>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.__init__">(data_juicer.utils.robot_perception_utils.ChatGenerationConfig method)</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatJSONClient.__init__">(data_juicer.utils.robot_perception_utils.ChatJSONClient method)</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.__init__">(data_juicer.utils.robot_perception_utils.GripperTrackingContext method)</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext.__init__">(data_juicer.utils.robot_perception_utils.ObjectTrackingContext method)</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.VLLMChatClient.__init__">(data_juicer.utils.robot_perception_utils.VLLMChatClient method)</a>
+</li>
         <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.AVReader.__init__">(data_juicer.utils.video_utils.AVReader method)</a>
 </li>
         <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.Clip.__init__">(data_juicer.utils.video_utils.Clip method)</a>
@@ -1857,6 +1898,8 @@
 </li>
       </ul></li>
       <li><a href="api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.add_parameters">add_parameters() (data_juicer.ops.base_op.OP method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.add_prompt_to_session">add_prompt_to_session() (in module data_juicer.utils.sam3_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.data.html#data_juicer.core.data.add_same_content_to_new_column">add_same_content_to_new_column() (in module data_juicer.core.data)</a>
 
@@ -2000,14 +2043,14 @@
         <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.analyze_lazy_loaded_requirements">(in module data_juicer.ops.op_env)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.html#data_juicer.ops.analyze_lazy_loaded_requirements_for_code_file">analyze_lazy_loaded_requirements_for_code_file() (in module data_juicer.ops)</a>
 
       <ul>
         <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.analyze_lazy_loaded_requirements_for_code_file">(in module data_juicer.ops.op_env)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.tools.op_search.html#data_juicer.tools.op_search.analyze_modality_tag">analyze_modality_tag() (in module data_juicer.tools.op_search)</a>
 </li>
       <li><a href="api/data_juicer.tools.op_search.html#data_juicer.tools.op_search.analyze_model_tags">analyze_model_tags() (in module data_juicer.tools.op_search)</a>
@@ -2073,6 +2116,10 @@
       <li><a href="api/data_juicer.utils.unittest_utils.html#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.assertListOfDictEqual">assertListOfDictEqual() (data_juicer.utils.unittest_utils.DataJuicerTestCaseBase method)</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_identity.html#data_juicer.core.elasticjuicer.stage_identity.assign_stage_identities">assign_stage_identities() (in module data_juicer.core.elasticjuicer.stage_identity)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.assistant_content">assistant_content() (in module data_juicer.utils.robot_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.assistant_reasoning">assistant_reasoning() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.Attention">Attention (class in data_juicer.ops.common.hawor_func)</a>
 
@@ -2147,6 +2194,8 @@
 </li>
       </ul></li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.auto_configure_resources">auto_configure_resources() (in module data_juicer.core.executor.partition_size_optimizer)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.auto_device">auto_device() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.AV_STREAM_THREAD_TYPE">AV_STREAM_THREAD_TYPE (in module data_juicer.utils.mm_utils)</a>
 </li>
@@ -2240,6 +2289,8 @@
 </li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.bb_intersection_over_union">bb_intersection_over_union() (in module data_juicer.utils.ASD_mapper_utils)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.bbox_center">bbox_center() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.HAWOR.bbox_est">bbox_est() (data_juicer.ops.common.hawor_func.HAWOR method)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.bbox_tag">bbox_tag (data_juicer.utils.constant.MetaKeys attribute)</a>
@@ -2290,6 +2341,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.dialog_llm_input_utils.html#data_juicer.ops.mapper.dialog_llm_input_utils.build_dialog_turns_for_prompt">build_dialog_turns_for_prompt() (in module data_juicer.ops.mapper.dialog_llm_input_utils)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.build_grounding_client">build_grounding_client() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.filter.llm_analysis_filter.html#data_juicer.ops.filter.llm_analysis_filter.LLMAnalysisFilter.build_input">build_input() (data_juicer.ops.filter.llm_analysis_filter.LLMAnalysisFilter method)</a>
 
       <ul>
@@ -2339,6 +2392,8 @@
       <li><a href="api/data_juicer.ops.common.mano_func.html#data_juicer.ops.common.mano_func.MANO.build_left">build_left() (data_juicer.ops.common.mano_func.MANO class method)</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_identity.html#data_juicer.core.elasticjuicer.stage_identity.build_stage_id">build_stage_id() (in module data_juicer.core.elasticjuicer.stage_identity)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.build_vllm_json_client">build_vllm_json_client() (in module data_juicer.utils.robot_perception_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.byte_size_to_size_str">byte_size_to_size_str() (in module data_juicer.utils.file_utils)</a>
 </li>
@@ -2407,6 +2462,8 @@
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.PartitionSizeOptimizer.calculate_target_partition_mb">calculate_target_partition_mb() (data_juicer.core.executor.partition_size_optimizer.PartitionSizeOptimizer method)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.PartitionSizeOptimizer.calculate_text_partition_size_simple">calculate_text_partition_size_simple() (data_juicer.core.executor.partition_size_optimizer.PartitionSizeOptimizer method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.calibrated_depth">calibrated_depth() (in module data_juicer.utils.robot_depth_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.CalibrateQAMapper">CalibrateQAMapper (class in data_juicer.ops.mapper)</a>
 
@@ -2478,7 +2535,15 @@
         <li><a href="api/data_juicer.ops.filter.character_repetition_filter.html#data_juicer.ops.filter.character_repetition_filter.CharacterRepetitionFilter">(class in data_juicer.ops.filter.character_repetition_filter)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.VLLMChatClient.chat">chat() (data_juicer.utils.robot_perception_utils.VLLMChatClient method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatJSONClient.chat_json">chat_json() (data_juicer.utils.robot_perception_utils.ChatJSONClient method)</a>
+</li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.ChatAPIModel">ChatAPIModel (class in data_juicer.utils.model_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig">ChatGenerationConfig (class in data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatJSONClient">ChatJSONClient (class in data_juicer.utils.robot_perception_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.ray_utils.html#data_juicer.utils.ray_utils.check_and_initialize_ray">check_and_initialize_ray() (in module data_juicer.utils.ray_utils)</a>
 </li>
@@ -2558,6 +2623,8 @@
         <li><a href="api/data_juicer.ops.mapper.chinese_convert_mapper.html#data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper">(class in data_juicer.ops.mapper.chinese_convert_mapper)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.choose_best_candidate">choose_best_candidate() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.class_label_tag">class_label_tag (data_juicer.utils.constant.MetaKeys attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.nltk_utils.html#data_juicer.utils.nltk_utils.clean_nltk_cache">clean_nltk_cache() (in module data_juicer.utils.nltk_utils)</a>
@@ -3095,6 +3162,8 @@
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.ConflictResolveStrategy">ConflictResolveStrategy (class in data_juicer.ops.op_env)</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.BatchControllerState.consecutive_successes">consecutive_successes (data_juicer.core.elasticjuicer.batch_controller.BatchControllerState attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.contact_sheet">contact_sheet() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.data.dj_dataset.html#data_juicer.core.data.dj_dataset.DJDataset.contain_column">contain_column() (data_juicer.core.data.dj_dataset.DJDataset method)</a>
 
@@ -5074,6 +5143,48 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.ops.mapper.robot_depth_estimation_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#module-data_juicer.ops.mapper.robot_depth_estimation_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_destination_grounding_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#module-data_juicer.ops.mapper.robot_destination_grounding_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_gripper_anchor_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#module-data_juicer.ops.mapper.robot_gripper_anchor_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_gripper_tracking_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#module-data_juicer.ops.mapper.robot_gripper_tracking_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_interaction_geometry_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#module-data_juicer.ops.mapper.robot_interaction_geometry_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_object_tracking_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#module-data_juicer.ops.mapper.robot_object_tracking_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.ops.mapper.s3_download_file_mapper
 
       <ul>
@@ -5909,10 +6020,38 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.utils.robot_depth_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.robot_depth_utils.html#module-data_juicer.utils.robot_depth_utils">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.utils.robot_perception_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#module-data_juicer.utils.robot_perception_utils">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.utils.robot_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.robot_utils.html#module-data_juicer.utils.robot_utils">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.utils.s3_utils
 
       <ul>
         <li><a href="api/data_juicer.utils.s3_utils.html#module-data_juicer.utils.s3_utils">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.utils.sam3_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.sam3_utils.html#module-data_juicer.utils.sam3_utils">module</a>
 </li>
       </ul></li>
       <li>
@@ -5992,6 +6131,8 @@
       <li><a href="api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.DataValidatorRegistry">DataValidatorRegistry (class in data_juicer.core.data.data_validator)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.decode">decode() (in module data_juicer.ops.common.dwpose_func)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.decode_camera_views">decode_camera_views() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.compress.html#data_juicer.utils.compress.CacheCompressManager.decompress">decompress() (data_juicer.utils.compress.CacheCompressManager method)</a>
 
@@ -6589,6 +6730,8 @@
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.depth">depth (data_juicer.utils.constant.CameraCalibrationKeys attribute)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.depth_units">depth_units() (in module data_juicer.utils.robot_depth_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.detect_and_mark_anomalies">detect_and_mark_anomalies() (in module data_juicer.utils.ASD_mapper_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.ray_cluster_utils.html#data_juicer.utils.ray_cluster_utils.detect_cluster_topology">detect_cluster_topology() (in module data_juicer.utils.ray_cluster_utils)</a>
@@ -6760,6 +6903,8 @@
       <li><a href="api/data_juicer.utils.job.monitor.html#data_juicer.utils.job.monitor.JobProgressMonitor.display_progress">display_progress() (data_juicer.utils.job.monitor.JobProgressMonitor method)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.dist_coeffs">dist_coeffs (data_juicer.utils.constant.CameraCalibrationKeys attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.distance">distance() (in module data_juicer.utils.robot_perception_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.deduplicator.ray_bts_image_minhash_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_image_minhash_deduplicator.BTSUnionFind.distribute_edge">distribute_edge() (data_juicer.ops.deduplicator.ray_bts_image_minhash_deduplicator.BTSUnionFind method)</a>
 </li>
@@ -7007,6 +7152,8 @@
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.SpecialTokens.eoc">eoc (data_juicer.utils.mm_utils.SpecialTokens attribute)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.episode_root">episode_root() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.ray_executor_partitioned.html#data_juicer.core.executor.ray_executor_partitioned.PartitionResult.error">error (data_juicer.core.executor.ray_executor_partitioned.PartitionResult attribute)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.Event.error_message">error_message (data_juicer.core.executor.event_logging_mixin.Event attribute)</a>
@@ -7194,6 +7341,8 @@
 </li>
       </ul></li>
       <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.VideoReader.extract_frames_uniformly_by_seconds">extract_frames_uniformly_by_seconds() (data_juicer.utils.video_utils.VideoReader method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.extract_gripper_anchor">extract_gripper_anchor() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.dialog_quality_llm_utils.html#data_juicer.ops.mapper.dialog_quality_llm_utils.extract_json_object">extract_json_object() (in module data_juicer.ops.mapper.dialog_quality_llm_utils)</a>
 </li>
@@ -7415,6 +7564,8 @@
       </ul></li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_profile.html#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.finish">finish() (data_juicer.core.elasticjuicer.stage_profile.StageProfileSession method)</a>
 </li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.first_mask_from_postprocessed">first_mask_from_postprocessed() (in module data_juicer.utils.sam3_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.ray_executor_partitioned.html#data_juicer.core.executor.ray_executor_partitioned.PartitionMetadata.first_row_hash">first_row_hash (data_juicer.core.executor.ray_executor_partitioned.PartitionMetadata attribute)</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.FixUnicodeMapper">FixUnicodeMapper (class in data_juicer.ops.mapper)</a>
@@ -7631,6 +7782,8 @@
         <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.generate_status_report">(data_juicer.core.executor.event_logging_mixin.EventLoggingMixin method)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.generate_text_candidates">generate_text_candidates() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.GenerateQAFromExamplesMapper">GenerateQAFromExamplesMapper (class in data_juicer.ops.mapper)</a>
 
       <ul>
@@ -8011,6 +8164,12 @@
 </li>
       <li><a href="api/data_juicer.utils.ray_cluster_utils.html#data_juicer.utils.ray_cluster_utils.ClusterTopology.gpus_per_node">gpus_per_node (data_juicer.utils.ray_cluster_utils.ClusterTopology property)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.gripper_tracking_config">gripper_tracking_config() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext">GripperTrackingContext (class in data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ground_final_target">ground_final_target() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.RayCheckpointManager.group_operations_for_checkpointing">group_operations_for_checkpointing() (data_juicer.utils.ckpt_utils.RayCheckpointManager method)</a>
 </li>
       <li><a href="api/data_juicer.ops.html#data_juicer.ops.Grouper">Grouper (class in data_juicer.ops)</a>
@@ -8114,6 +8273,8 @@
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.image_nsfw_score">image_nsfw_score (data_juicer.utils.constant.StatsKeysConstant attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.image_pair_similarity">image_pair_similarity (data_juicer.utils.constant.StatsKeysConstant attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.image_part">image_part() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.image_path_to_base64">image_path_to_base64() (in module data_juicer.utils.mm_utils)</a>
 </li>
@@ -8375,6 +8536,8 @@
       </ul></li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.interpolate_bboxes">interpolate_bboxes() (in module data_juicer.ops.common.hawor_func)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.intersection">intersection() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.InterVars">InterVars (class in data_juicer.utils.constant)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.intrinsics">intrinsics (data_juicer.utils.constant.CameraCalibrationKeys attribute)</a>
@@ -8520,6 +8683,8 @@
 </li>
       </ul></li>
       <li><a href="api/data_juicer.analysis.measure.html#data_juicer.analysis.measure.JSDivMeasure">JSDivMeasure (class in data_juicer.analysis.measure)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.json_ready">json_ready() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.format.html#data_juicer.format.JsonFormatter">JsonFormatter (class in data_juicer.format)</a>
 
@@ -8727,6 +8892,8 @@
       </ul></li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManager.load_ckpt">load_ckpt() (data_juicer.utils.ckpt_utils.CheckpointManager method)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.load_common_modules">load_common_modules() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.load_custom_operators">load_custom_operators() (in module data_juicer.config.config)</a>
 </li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_dag_plan">load_dag_plan() (data_juicer.utils.job.ProcessingSnapshotAnalyzer method)</a>
@@ -8767,8 +8934,6 @@
         <li><a href="api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.RayS3DataLoadStrategy.load_data">(data_juicer.core.data.load_strategy.RayS3DataLoadStrategy method)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.load_data_with_context">load_data_with_context() (in module data_juicer.utils.mm_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.DatasetBuilder.load_dataset">load_dataset() (data_juicer.core.data.dataset_builder.DatasetBuilder method)</a>
@@ -8803,6 +8968,8 @@
         <li><a href="api/data_juicer.tools.quality_classifier.qc_utils.html#data_juicer.tools.quality_classifier.qc_utils.load_dataset">(in module data_juicer.tools.quality_classifier.qc_utils)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.DatasetBuilder.load_dataset_by_generated_config">load_dataset_by_generated_config() (data_juicer.core.data.dataset_builder.DatasetBuilder class method)</a>
 </li>
       <li><a href="api/data_juicer.utils.job.common.html#data_juicer.utils.job.common.JobUtils.load_dataset_mapping">load_dataset_mapping() (data_juicer.utils.job.common.JobUtils method)</a>
@@ -8881,8 +9048,20 @@
       </ul></li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.load_ops_with_stats_meta">load_ops_with_stats_meta() (in module data_juicer.config.config)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.load_rows">load_rows() (in module data_juicer.utils.robot_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.load_sam3">load_sam3() (in module data_juicer.utils.sam3_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext.load_text_model">load_text_model() (data_juicer.utils.robot_perception_utils.ObjectTrackingContext method)</a>
+</li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.load_video">load_video() (in module data_juicer.utils.mm_utils)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext.load_video_tracker">load_video_tracker() (data_juicer.utils.robot_perception_utils.ObjectTrackingContext method)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.load_video_tracker">(in module data_juicer.utils.sam3_utils)</a>
+</li>
+      </ul></li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.load_videos">load_videos() (in module data_juicer.utils.mm_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.asset_utils.html#data_juicer.utils.asset_utils.load_words_asset">load_words_asset() (in module data_juicer.utils.asset_utils)</a>
@@ -8953,7 +9132,11 @@
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.log_partition_start">log_partition_start() (data_juicer.core.executor.event_logging_mixin.EventLoggingMixin method)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.log_timing">log_timing() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.longest_continuous_actives">longest_continuous_actives() (in module data_juicer.utils.ASD_mapper_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.lowercase_first_char">lowercase_first_char() (in module data_juicer.utils.robot_perception_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.compress.html#data_juicer.utils.compress.Lz4Compressor">Lz4Compressor (class in data_juicer.utils.compress)</a>
 </li>
@@ -9029,6 +9212,8 @@
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.mask">mask (data_juicer.utils.constant.CameraCalibrationKeys attribute)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.mask_to_bbox">mask_to_bbox() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.StrategyKey.matches">matches() (data_juicer.core.data.load_strategy.StrategyKey method)</a>
 </li>
       <li><a href="api/data_juicer.core.html#data_juicer.core.Adapter.MAX_BATCH_SIZE">MAX_BATCH_SIZE (data_juicer.core.Adapter attribute)</a>
@@ -9042,6 +9227,8 @@
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.max_line_length">max_line_length (data_juicer.utils.constant.StatsKeysConstant attribute)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.ModalityConfig.max_partition_size">max_partition_size (data_juicer.core.executor.partition_size_optimizer.ModalityConfig attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.max_tokens">max_tokens (data_juicer.utils.robot_perception_utils.ChatGenerationConfig attribute)</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.MaximumLineLengthFilter">MaximumLineLengthFilter (class in data_juicer.ops.filter)</a>
 
@@ -9180,6 +9367,8 @@
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.Sizes.MiB">MiB (data_juicer.utils.file_utils.Sizes attribute)</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.BatchControllerState.min_batch_size">min_batch_size (data_juicer.core.elasticjuicer.batch_controller.BatchControllerState attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.min_p">min_p (data_juicer.utils.robot_perception_utils.ChatGenerationConfig attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.HashKeys.minhash">minhash (data_juicer.utils.constant.HashKeys attribute)</a>
 </li>
@@ -9727,6 +9916,18 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.replace_content_mapper.html#module-data_juicer.ops.mapper.replace_content_mapper">data_juicer.ops.mapper.replace_content_mapper</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#module-data_juicer.ops.mapper.robot_depth_estimation_mapper">data_juicer.ops.mapper.robot_depth_estimation_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#module-data_juicer.ops.mapper.robot_destination_grounding_mapper">data_juicer.ops.mapper.robot_destination_grounding_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#module-data_juicer.ops.mapper.robot_gripper_anchor_mapper">data_juicer.ops.mapper.robot_gripper_anchor_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#module-data_juicer.ops.mapper.robot_gripper_tracking_mapper">data_juicer.ops.mapper.robot_gripper_tracking_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#module-data_juicer.ops.mapper.robot_interaction_geometry_mapper">data_juicer.ops.mapper.robot_interaction_geometry_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#module-data_juicer.ops.mapper.robot_object_tracking_mapper">data_juicer.ops.mapper.robot_object_tracking_mapper</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#module-data_juicer.ops.mapper.s3_download_file_mapper">data_juicer.ops.mapper.s3_download_file_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.s3_upload_file_mapper.html#module-data_juicer.ops.mapper.s3_upload_file_mapper">data_juicer.ops.mapper.s3_upload_file_mapper</a>
@@ -9965,7 +10166,15 @@
 </li>
         <li><a href="api/data_juicer.utils.resource_utils.html#module-data_juicer.utils.resource_utils">data_juicer.utils.resource_utils</a>
 </li>
+        <li><a href="api/data_juicer.utils.robot_depth_utils.html#module-data_juicer.utils.robot_depth_utils">data_juicer.utils.robot_depth_utils</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#module-data_juicer.utils.robot_perception_utils">data_juicer.utils.robot_perception_utils</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_utils.html#module-data_juicer.utils.robot_utils">data_juicer.utils.robot_utils</a>
+</li>
         <li><a href="api/data_juicer.utils.s3_utils.html#module-data_juicer.utils.s3_utils">data_juicer.utils.s3_utils</a>
+</li>
+        <li><a href="api/data_juicer.utils.sam3_utils.html#module-data_juicer.utils.sam3_utils">data_juicer.utils.sam3_utils</a>
 </li>
         <li><a href="api/data_juicer.utils.sample.html#module-data_juicer.utils.sample">data_juicer.utils.sample</a>
 </li>
@@ -10022,6 +10231,8 @@
         <li><a href="api/data_juicer.ops.aggregator.most_relevant_entities_aggregator.html#data_juicer.ops.aggregator.most_relevant_entities_aggregator.MostRelevantEntitiesAggregator">(class in data_juicer.ops.aggregator.most_relevant_entities_aggregator)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.move_inputs_to_device">move_inputs_to_device() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.multiclass_nms">multiclass_nms() (in module data_juicer.ops.common.dwpose_func)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.ModalityType.MULTIMODAL">MULTIMODAL (data_juicer.core.executor.partition_size_optimizer.ModalityType attribute)</a>
@@ -10106,14 +10317,14 @@
         <li><a href="api/data_juicer.ops.mapper.nlpaug_en_mapper.html#data_juicer.ops.mapper.nlpaug_en_mapper.NlpaugEnMapper">(class in data_juicer.ops.mapper.nlpaug_en_mapper)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.NlpcdaZhMapper">NlpcdaZhMapper (class in data_juicer.ops.mapper)</a>
 
       <ul>
         <li><a href="api/data_juicer.ops.mapper.nlpcda_zh_mapper.html#data_juicer.ops.mapper.nlpcda_zh_mapper.NlpcdaZhMapper">(class in data_juicer.ops.mapper.nlpcda_zh_mapper)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.nms">nms() (in module data_juicer.ops.common.dwpose_func)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func_vit.html#data_juicer.ops.common.hawor_func_vit.ViT.no_weight_decay">no_weight_decay() (data_juicer.ops.common.hawor_func_vit.ViT method)</a>
@@ -10128,9 +10339,15 @@
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.normalization_layer">normalization_layer() (in module data_juicer.ops.common.hawor_func)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.normalize_point">normalize_point() (in module data_juicer.utils.robot_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.normalize_point_1000">normalize_point_1000() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.agent_output_locale.html#data_juicer.utils.agent_output_locale.normalize_preferred_output_lang">normalize_preferred_output_lang() (in module data_juicer.utils.agent_output_locale)</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.dialog_quality_llm_utils.html#data_juicer.ops.mapper.dialog_quality_llm_utils.normalize_score_1_5">normalize_score_1_5() (in module data_juicer.ops.mapper.dialog_quality_llm_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.normalized_center">normalized_center() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingStatus.NOT_STARTED">NOT_STARTED (data_juicer.utils.job.ProcessingStatus attribute)</a>
 
@@ -10181,6 +10398,10 @@
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.tools.hpo.objects.html#data_juicer.tools.hpo.objects.obj_quality_score">obj_quality_score() (in module data_juicer.tools.hpo.objects)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.object_tracking_config">object_tracking_config() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext">ObjectTrackingContext (class in data_juicer.utils.robot_perception_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController.observe_oom">observe_oom() (data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController method)</a>
 </li>
@@ -10264,10 +10485,10 @@
         <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.OPEnvSpec">(class in data_juicer.ops.op_env)</a>
 </li>
       </ul></li>
-      <li><a href="api/data_juicer.core.executor.dag_execution_strategies.html#data_juicer.core.executor.dag_execution_strategies.DAGNodeType.OPERATION">OPERATION (data_juicer.core.executor.dag_execution_strategies.DAGNodeType attribute)</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/data_juicer.core.executor.dag_execution_strategies.html#data_juicer.core.executor.dag_execution_strategies.DAGNodeType.OPERATION">OPERATION (data_juicer.core.executor.dag_execution_strategies.DAGNodeType attribute)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.Event.operation_idx">operation_idx (data_juicer.core.executor.event_logging_mixin.Event attribute)</a>
 
       <ul>
@@ -10364,6 +10585,8 @@
         <li><a href="api/data_juicer.analysis.overall_analysis.html#data_juicer.analysis.overall_analysis.OverallAnalysis">(class in data_juicer.analysis.overall_analysis)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.overlap_ratio">overlap_ratio() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.ConflictResolveStrategy.OVERWRITE">OVERWRITE (data_juicer.ops.op_env.ConflictResolveStrategy attribute)</a>
 </li>
   </ul></td>
@@ -10526,9 +10749,15 @@
 </li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.parse_requirements_list">parse_requirements_list() (in module data_juicer.ops.op_env)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.parse_selected_candidate">parse_selected_candidate() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.parse_single_requirement">parse_single_requirement() (in module data_juicer.ops.op_env)</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.parse_string_to_roi">parse_string_to_roi() (in module data_juicer.utils.mm_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.parse_text">parse_text() (in module data_juicer.utils.robot_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.parse_vlm_json">parse_vlm_json() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventType.PARTITION_COMPLETE">PARTITION_COMPLETE (data_juicer.core.executor.event_logging_mixin.EventType attribute)</a>
 </li>
@@ -10596,6 +10825,8 @@
       </ul></li>
       <li><a href="api/data_juicer.core.executor.pipeline_dag.html#data_juicer.core.executor.pipeline_dag.DAGNodeStatus.PENDING">PENDING (data_juicer.core.executor.pipeline_dag.DAGNodeStatus attribute)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.perception_settings">perception_settings() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.perplexity">perplexity (data_juicer.utils.constant.StatsKeysConstant attribute)</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.PerplexityFilter">PerplexityFilter (class in data_juicer.ops.filter)</a>
@@ -10646,6 +10877,10 @@
 </li>
       <li><a href="api/data_juicer.core.executor.gpu_memory_probe.html#data_juicer.core.executor.gpu_memory_probe.plan_parallel_probe_jobs">plan_parallel_probe_jobs() (in module data_juicer.core.executor.gpu_memory_probe)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.point_1000_to_pixel">point_1000_to_pixel() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.point_from_bbox_or_point">point_from_bbox_or_point() (in module data_juicer.utils.sam3_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.points">points (data_juicer.utils.constant.CameraCalibrationKeys attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.pose_estimation_tags">pose_estimation_tags (data_juicer.utils.constant.MetaKeys attribute)</a>
@@ -10676,6 +10911,8 @@
         <li><a href="api/data_juicer.ops.pipeline.html#data_juicer.ops.pipeline.LLMRayVLLMEnginePipeline.postprocess_fn_api">(data_juicer.ops.pipeline.LLMRayVLLMEnginePipeline static method)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.postprocess_output_mask">postprocess_output_mask() (in module data_juicer.utils.sam3_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.preflight.html#data_juicer.core.preflight.pre_instantiation_check">pre_instantiation_check() (in module data_juicer.core.preflight)</a>
 </li>
       <li><a href="api/data_juicer.tools.quality_classifier.qc_utils.html#data_juicer.tools.quality_classifier.qc_utils.predict">predict() (in module data_juicer.tools.quality_classifier.qc_utils)</a>
@@ -10756,6 +10993,10 @@
 </li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_recognizeAnything_model">prepare_recognizeAnything_model() (in module data_juicer.utils.model_utils)</a>
 </li>
+      <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_robot_depth_model">prepare_robot_depth_model() (in module data_juicer.utils.model_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_robot_sam3_model">prepare_robot_sam3_model() (in module data_juicer.utils.model_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_sam_3d_body_model">prepare_sam_3d_body_model() (in module data_juicer.utils.model_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_sdxl_prompt2prompt">prepare_sdxl_prompt2prompt() (in module data_juicer.utils.model_utils)</a>
@@ -10823,6 +11064,8 @@
 </li>
       </ul></li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.preprocess_pose">preprocess_pose() (in module data_juicer.ops.common.dwpose_func)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.presence_penalty">presence_penalty (data_juicer.utils.robot_perception_utils.ChatGenerationConfig attribute)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.DataCharacteristics.primary_modality">primary_modality (data_juicer.core.executor.partition_size_optimizer.DataCharacteristics attribute)</a>
 </li>
@@ -11579,6 +11822,30 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RelationIdentityMapper.process_single">(data_juicer.ops.mapper.RelationIdentityMapper method)</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper.process_single">(data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper.process_single">(data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper.process_single">(data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper.process_single">(data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper.process_single">(data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.process_single">(data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper.process_single">(data_juicer.ops.mapper.RobotDepthEstimationMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper.process_single">(data_juicer.ops.mapper.RobotDestinationGroundingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperAnchorMapper.process_single">(data_juicer.ops.mapper.RobotGripperAnchorMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperTrackingMapper.process_single">(data_juicer.ops.mapper.RobotGripperTrackingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.process_single">(data_juicer.ops.mapper.RobotInteractionGeometryMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.process_single">(data_juicer.ops.mapper.RobotObjectTrackingMapper method)</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.html#data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper.process_single">(data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.SDXLPrompt2PromptMapper.process_single">(data_juicer.ops.mapper.SDXLPrompt2PromptMapper method)</a>
@@ -11748,6 +12015,8 @@
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoWholeBodyPoseEstimationMapper.process_single">(data_juicer.ops.mapper.VideoWholeBodyPoseEstimationMapper method)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.processed_to_candidates">processed_to_candidates() (in module data_juicer.utils.sam3_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventType.PROCESSING_COMPLETE">PROCESSING_COMPLETE (data_juicer.core.executor.event_logging_mixin.EventType attribute)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.DataCharacteristics.processing_complexity_score">processing_complexity_score (data_juicer.core.executor.partition_size_optimizer.DataCharacteristics attribute)</a>
@@ -12030,13 +12299,23 @@
       </ul></li>
       <li><a href="api/data_juicer.utils.webdataset_utils.html#data_juicer.utils.webdataset_utils.read_file_as_bytes">read_file_as_bytes() (in module data_juicer.utils.webdataset_utils)</a>
 </li>
-      <li><a href="api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.RayDataset.read_json">read_json() (data_juicer.core.data.ray_dataset.RayDataset class method)</a>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.read_first_frame">read_first_frame() (in module data_juicer.utils.robot_perception_utils)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.read_instruction">read_instruction() (in module data_juicer.utils.robot_utils)</a>
+</li>
+      <li><a href="api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.RayDataset.read_json">read_json() (data_juicer.core.data.ray_dataset.RayDataset class method)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.read_json">(in module data_juicer.utils.robot_utils)</a>
+</li>
+      </ul></li>
       <li><a href="api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.read_json_stream">read_json_stream() (in module data_juicer.core.data.ray_dataset)</a>
 </li>
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.read_single_partition">read_single_partition() (in module data_juicer.utils.file_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.text_field_utils.html#data_juicer.utils.text_field_utils.read_text_from_sample">read_text_from_sample() (in module data_juicer.utils.text_field_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.read_video_frame">read_video_frame() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.RayDataset.read_webdataset">read_webdataset() (data_juicer.core.data.ray_dataset.RayDataset class method)</a>
 </li>
@@ -12176,8 +12455,6 @@
         <li><a href="api/data_juicer.ops.mapper.remove_header_mapper.html#data_juicer.ops.mapper.remove_header_mapper.RemoveHeaderMapper">(class in data_juicer.ops.mapper.remove_header_mapper)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveLongWordsMapper">RemoveLongWordsMapper (class in data_juicer.ops.mapper)</a>
 
       <ul>
@@ -12202,6 +12479,8 @@
         <li><a href="api/data_juicer.ops.mapper.remove_specific_chars_mapper.html#data_juicer.ops.mapper.remove_specific_chars_mapper.RemoveSpecificCharsMapper">(class in data_juicer.ops.mapper.remove_specific_chars_mapper)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveTableTextMapper">RemoveTableTextMapper (class in data_juicer.ops.mapper)</a>
 
       <ul>
@@ -12225,6 +12504,8 @@
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.render_openpose">render_openpose() (in module data_juicer.ops.common.hawor_func)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.render_openpose_landmarks">render_openpose_landmarks() (in module data_juicer.ops.common.hawor_func)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.repetition_penalty">repetition_penalty (data_juicer.utils.robot_perception_utils.ChatGenerationConfig attribute)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.prompt2prompt_pipeline.html#data_juicer.ops.common.prompt2prompt_pipeline.AttentionControlEdit.replace_cross_attention">replace_cross_attention() (data_juicer.ops.common.prompt2prompt_pipeline.AttentionControlEdit method)</a>
 
@@ -12264,6 +12545,8 @@
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController.reset_oom_bound">reset_oom_bound() (data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController method)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.resize_intrinsics">resize_intrinsics() (in module data_juicer.utils.robot_depth_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.gpu_memory_probe.html#data_juicer.core.executor.gpu_memory_probe.GPUMemoryProbe.resolve">resolve() (data_juicer.core.executor.gpu_memory_probe.GPUMemoryProbe method)</a>
 </li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.RayCheckpointManager.resolve_checkpoint_filename">resolve_checkpoint_filename() (data_juicer.utils.ckpt_utils.RayCheckpointManager method)</a>
@@ -12280,7 +12563,11 @@
         <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.resolve_job_id">(in module data_juicer.config.config)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.resolve_modelscope_model">resolve_modelscope_model() (in module data_juicer.utils.sam3_utils)</a>
+</li>
       <li><a href="api/data_juicer.tools.DJ_mcp_granular_ops.html#data_juicer.tools.DJ_mcp_granular_ops.resolve_signature_annotations">resolve_signature_annotations() (in module data_juicer.tools.DJ_mcp_granular_ops)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.resolve_vllm_model">resolve_vllm_model() (in module data_juicer.utils.robot_perception_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.monitor.html#data_juicer.core.monitor.resource_monitor">resource_monitor() (in module data_juicer.core.monitor)</a>
 </li>
@@ -12300,6 +12587,42 @@
 </li>
       <li><a href="api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.rewrite_cli_datapath">rewrite_cli_datapath() (in module data_juicer.core.data.dataset_builder)</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper">RobotDepthEstimationMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper">(class in data_juicer.ops.mapper.robot_depth_estimation_mapper)</a>
+</li>
+      </ul></li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper">RobotDestinationGroundingMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper">(class in data_juicer.ops.mapper.robot_destination_grounding_mapper)</a>
+</li>
+      </ul></li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperAnchorMapper">RobotGripperAnchorMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper">(class in data_juicer.ops.mapper.robot_gripper_anchor_mapper)</a>
+</li>
+      </ul></li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperTrackingMapper">RobotGripperTrackingMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper">(class in data_juicer.ops.mapper.robot_gripper_tracking_mapper)</a>
+</li>
+      </ul></li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper">RobotInteractionGeometryMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper">(class in data_juicer.ops.mapper.robot_interaction_geometry_mapper)</a>
+</li>
+      </ul></li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper">RobotObjectTrackingMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper">(class in data_juicer.ops.mapper.robot_object_tracking_mapper)</a>
+</li>
+      </ul></li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.role_relation">role_relation (data_juicer.utils.constant.MetaKeys attribute)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.rot6d_to_rotmat">rot6d_to_rotmat() (in module data_juicer.ops.common.hawor_func)</a>
@@ -12422,7 +12745,17 @@
         <li><a href="api/data_juicer.ops.grouper.html#data_juicer.ops.grouper.KeyValueGrouper.run_ray">(data_juicer.ops.grouper.KeyValueGrouper method)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_sam3_candidates">run_sam3_candidates() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.run_sam3_text">run_sam3_text() (in module data_juicer.utils.sam3_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.unittest_utils.html#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.run_single_op">run_single_op() (data_juicer.utils.unittest_utils.DataJuicerTestCaseBase method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_target_tracking">run_target_tracking() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_vlm_pointing">run_vlm_pointing() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_vlm_target_object">run_vlm_target_object() (in module data_juicer.utils.robot_perception_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.pipeline_dag.html#data_juicer.core.executor.pipeline_dag.DAGNodeStatus.RUNNING">RUNNING (data_juicer.core.executor.pipeline_dag.DAGNodeStatus attribute)</a>
 </li>
@@ -12456,6 +12789,10 @@
         <li><a href="api/data_juicer.ops.mapper.s3_upload_file_mapper.html#data_juicer.ops.mapper.s3_upload_file_mapper.S3UploadFileMapper">(class in data_juicer.ops.mapper.s3_upload_file_mapper)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.sam3_text">sam3_text() (data_juicer.utils.robot_perception_utils.GripperTrackingContext method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.sam3_video">sam3_video() (data_juicer.utils.robot_perception_utils.GripperTrackingContext method)</a>
+</li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.PartitionStatus.sample_count">sample_count (data_juicer.utils.job.PartitionStatus attribute)</a>
 
       <ul>
@@ -12470,6 +12807,8 @@
         <li><a href="api/data_juicer.core.executor.html#data_juicer.core.executor.DefaultExecutor.sample_data">(data_juicer.core.executor.DefaultExecutor method)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.sample_depth">sample_depth() (in module data_juicer.utils.robot_depth_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.DataCharacteristics.sample_size_analyzed">sample_size_analyzed (data_juicer.core.executor.partition_size_optimizer.DataCharacteristics attribute)</a>
 </li>
       <li><a href="api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.sample_to_dict">sample_to_dict() (in module data_juicer.ops.base_op)</a>
@@ -12484,6 +12823,10 @@
 </li>
       <li><a href="api/data_juicer.core.executor.ray_executor_partitioned.html#data_juicer.core.executor.ray_executor_partitioned.PartitioningInfo.save">save() (data_juicer.core.executor.ray_executor_partitioned.PartitioningInfo method)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.save_bbox_only_candidate_images">save_bbox_only_candidate_images() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.save_candidates">save_candidates() (in module data_juicer.utils.sam3_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManager.save_checkpoint">save_checkpoint() (data_juicer.utils.ckpt_utils.CheckpointManager method)</a>
 
       <ul>
@@ -12496,7 +12839,17 @@
 </li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.save_cli_arguments">save_cli_arguments() (in module data_juicer.config.config)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.save_context_frames">save_context_frames() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.pipeline_dag.html#data_juicer.core.executor.pipeline_dag.PipelineDAG.save_execution_plan">save_execution_plan() (data_juicer.core.executor.pipeline_dag.PipelineDAG method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.save_first_frame">save_first_frame() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.save_mask_png">save_mask_png() (in module data_juicer.utils.robot_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.save_prediction_batch">save_prediction_batch() (in module data_juicer.utils.robot_depth_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.save_rgb_image">save_rgb_image() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.dag_execution_strategies.html#data_juicer.core.executor.dag_execution_strategies.DAGNodeType.SCATTER_GATHER">SCATTER_GATHER (data_juicer.core.executor.dag_execution_strategies.DAGNodeType attribute)</a>
 </li>
@@ -12522,6 +12875,10 @@
         <li><a href="api/data_juicer.core.html#data_juicer.core.NestedDataset.schema">(data_juicer.core.NestedDataset method)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.score_from_segment">score_from_segment() (in module data_juicer.utils.sam3_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.score_value">score_value() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.common.prompt2prompt_pipeline.html#data_juicer.ops.common.prompt2prompt_pipeline.ScoreParams">ScoreParams (class in data_juicer.ops.common.prompt2prompt_pipeline)</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.SDXLPrompt2PromptMapper">SDXLPrompt2PromptMapper (class in data_juicer.ops.mapper)</a>
@@ -12548,6 +12905,8 @@
         <li><a href="api/data_juicer.core.html#data_juicer.core.NestedDataset.select">(data_juicer.core.NestedDataset method)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.select_candidate_with_vlm">select_candidate_with_vlm() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.data.dj_dataset.html#data_juicer.core.data.dj_dataset.NestedDataset.select_columns">select_columns() (data_juicer.core.data.dj_dataset.NestedDataset method)</a>
 
       <ul>
@@ -12656,6 +13015,8 @@
         <li><a href="api/data_juicer.core.tracer.html#data_juicer.core.tracer.should_trace_op">(in module data_juicer.core.tracer)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.utils.job.monitor.html#data_juicer.utils.job.monitor.show_job_progress">show_job_progress() (in module data_juicer.utils.job.monitor)</a>
 </li>
       <li><a href="api/data_juicer.tools.quality_classifier.qc_utils.html#data_juicer.tools.quality_classifier.qc_utils.shuffle">shuffle() (in module data_juicer.tools.quality_classifier.qc_utils)</a>
@@ -12668,8 +13029,6 @@
 </li>
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.Sizes">Sizes (class in data_juicer.utils.file_utils)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.utils.unittest_utils.html#data_juicer.utils.unittest_utils.skip_if_from_fork">skip_if_from_fork() (in module data_juicer.utils.unittest_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.smart_resize">smart_resize() (in module data_juicer.ops.common.dwpose_func)</a>
@@ -12677,6 +13036,8 @@
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.smart_resize_k">smart_resize_k() (in module data_juicer.ops.common.dwpose_func)</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_profile.html#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.snapshot">snapshot() (data_juicer.core.elasticjuicer.stage_profile.StageProfileStore method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.snapshot_download_model">snapshot_download_model() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.oom.html#data_juicer.core.elasticjuicer.oom.snapshot_is_oom">snapshot_is_oom() (in module data_juicer.core.elasticjuicer.oom)</a>
 </li>
@@ -12930,7 +13291,11 @@
         <li><a href="api/data_juicer.core.executor.ray_executor_partitioned.html#data_juicer.core.executor.ray_executor_partitioned.TempDirManager">(class in data_juicer.core.executor.ray_executor_partitioned)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.temperature">temperature (data_juicer.utils.robot_perception_utils.ChatGenerationConfig attribute)</a>
+</li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.temporal_attention">temporal_attention (class in data_juicer.ops.common.hawor_func)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.tensor_to_numpy">tensor_to_numpy() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.HAWOR.tensorboard_logging">tensorboard_logging() (data_juicer.ops.common.hawor_func.HAWOR method)</a>
 </li>
@@ -12945,6 +13310,8 @@
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.text_len">text_len (data_juicer.utils.constant.StatsKeysConstant attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.text_pair_similarity">text_pair_similarity (data_juicer.utils.constant.StatsKeysConstant attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.text_part">text_part() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.Fields.text_tags">text_tags (data_juicer.utils.constant.Fields attribute)</a>
 </li>
@@ -13064,8 +13431,6 @@
       </ul></li>
       <li><a href="api/data_juicer.ops.mapper.video_camera_pose_megasam_mapper.html#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.to_standard_list">to_standard_list() (in module data_juicer.ops.mapper.video_camera_pose_megasam_mapper)</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.tools.quality_classifier.qc_utils.html#data_juicer.tools.quality_classifier.qc_utils.tokenize_dataset">tokenize_dataset() (in module data_juicer.tools.quality_classifier.qc_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.TokenNumFilter">TokenNumFilter (class in data_juicer.ops.filter)</a>
@@ -13074,6 +13439,8 @@
         <li><a href="api/data_juicer.ops.filter.token_num_filter.html#data_juicer.ops.filter.token_num_filter.TokenNumFilter">(class in data_juicer.ops.filter.token_num_filter)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.tool_fail_count">tool_fail_count (data_juicer.utils.constant.MetaKeys attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.tool_results">tool_results (data_juicer.utils.constant.MetaKeys attribute)</a>
@@ -13098,12 +13465,18 @@
       </ul></li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.top_down_affine">top_down_affine() (in module data_juicer.ops.common.dwpose_func)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.top_k">top_k (data_juicer.utils.robot_perception_utils.ChatGenerationConfig attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.top_p">top_p (data_juicer.utils.robot_perception_utils.ChatGenerationConfig attribute)</a>
+</li>
       <li><a href="api/data_juicer.ops.selector.html#data_juicer.ops.selector.TopkSpecifiedFieldSelector">TopkSpecifiedFieldSelector (class in data_juicer.ops.selector)</a>
 
       <ul>
         <li><a href="api/data_juicer.ops.selector.topk_specified_field_selector.html#data_juicer.ops.selector.topk_specified_field_selector.TopkSpecifiedFieldSelector">(class in data_juicer.ops.selector.topk_specified_field_selector)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.torch_dtype">torch_dtype() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.ClusterResources.total_cpu_cores">total_cpu_cores (data_juicer.core.executor.partition_size_optimizer.ClusterResources attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.ray_cluster_utils.html#data_juicer.utils.ray_cluster_utils.ClusterTopology.total_cpus">total_cpus (data_juicer.utils.ray_cluster_utils.ClusterTopology attribute)</a>
@@ -13176,11 +13549,19 @@
         <li><a href="api/data_juicer.core.tracer.tracer.html#data_juicer.core.tracer.tracer.Tracer">(class in data_juicer.core.tracer.tracer)</a>
 </li>
       </ul></li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.track_episode_gripper">track_episode_gripper() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.track_episode_object">track_episode_object() (in module data_juicer.utils.robot_perception_utils)</a>
+</li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.track_shot">track_shot() (in module data_juicer.utils.ASD_mapper_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.track_video">track_video() (in module data_juicer.utils.sam3_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.track_video_caption">track_video_caption (data_juicer.utils.constant.MetaKeys attribute)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.TrackDatasetEval">TrackDatasetEval (class in data_juicer.ops.common.hawor_func)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.tracked_depth">tracked_depth() (in module data_juicer.utils.robot_depth_utils)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func_vit.html#data_juicer.ops.common.hawor_func_vit.ViT.train">train() (data_juicer.ops.common.hawor_func_vit.ViT method)</a>
 
@@ -13421,6 +13802,8 @@
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.video_facetrack_attribute_demographic">video_facetrack_attribute_demographic (data_juicer.utils.constant.MetaKeys attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.video_facetrack_attribute_emotion">video_facetrack_attribute_emotion (data_juicer.utils.constant.MetaKeys attribute)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.video_frame_count">video_frame_count() (in module data_juicer.utils.robot_utils)</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.video_frame_tags">video_frame_tags (data_juicer.utils.constant.MetaKeys attribute)</a>
 </li>
@@ -13862,6 +14245,12 @@
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func_vit.html#data_juicer.ops.common.hawor_func_vit.vit">vit() (in module data_juicer.ops.common.hawor_func_vit)</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.VLLMChatClient">VLLMChatClient (class in data_juicer.utils.robot_perception_utils)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.vlm_client">vlm_client() (data_juicer.utils.robot_perception_utils.GripperTrackingContext method)</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.vlm_settings">vlm_settings() (in module data_juicer.utils.robot_utils)</a>
+</li>
       <li><a href="api/data_juicer.ops.pipeline.html#data_juicer.ops.pipeline.VLMRayVLLMEnginePipeline">VLMRayVLLMEnginePipeline (class in data_juicer.ops.pipeline)</a>
 
       <ul>
@@ -13908,14 +14297,14 @@
         <li><a href="api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.words_augmentation">(in module data_juicer.ops.common.helper_func)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.common.html#data_juicer.ops.common.words_refinement">words_refinement() (in module data_juicer.ops.common)</a>
 
       <ul>
         <li><a href="api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.words_refinement">(in module data_juicer.ops.common.helper_func)</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.WordsNumFilter">WordsNumFilter (class in data_juicer.ops.filter)</a>
 
       <ul>
@@ -13938,6 +14327,8 @@
 
       <ul>
         <li><a href="api/data_juicer.core.html#data_juicer.core.RayExporter.write_json">(data_juicer.core.RayExporter static method)</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.write_json">(in module data_juicer.utils.robot_utils)</a>
 </li>
       </ul></li>
       <li><a href="api/data_juicer.core.ray_exporter.html#data_juicer.core.ray_exporter.RayExporter.write_others">write_others() (data_juicer.core.ray_exporter.RayExporter static method)</a>

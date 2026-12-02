@@ -316,6 +316,13 @@
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/remove_table_text_mapper.html">remove_table_text_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/remove_words_with_incorrect_substrings_mapper.html">remove_words_with_incorrect_substrings_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/robot_interaction_geometry_mapper.html">robot_interaction_geometry_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/robot_object_tracking_mapper.html">robot_object_tracking_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/s3_download_file_mapper.html">s3_download_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/s3_upload_file_mapper.html">s3_upload_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/sdxl_prompt2prompt_mapper.html">sdxl_prompt2prompt_mapper</a></li>
@@ -1142,6 +1149,18 @@ It is used to load a mmdeploy model and run inference on given images.</p>
 <dd></dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.model_utils.prepare_robot_sam3_model">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.model_utils.</span></span><span class="sig-name descname"><span class="pre">prepare_robot_sam3_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pretrained_model_name_or_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tracking</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">torch_dtype</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">device</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'cpu'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/model_utils.html#prepare_robot_sam3_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.model_utils.prepare_robot_sam3_model" title="Link to this definition">¶</a></dt>
+<dd><p>Load the SAM3 image or video model through the shared model cache.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.model_utils.prepare_robot_depth_model">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.model_utils.</span></span><span class="sig-name descname"><span class="pre">prepare_robot_depth_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pretrained_model_name_or_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">device</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'cpu'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/model_utils.html#prepare_robot_depth_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.model_utils.prepare_robot_depth_model" title="Link to this definition">¶</a></dt>
+<dd><p>Load the optional Depth Anything 3 SDK model lazily.</p>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="data_juicer.utils.model_utils.prepare_model">
 <span class="sig-prename descclassname"><span class="pre">data_juicer.utils.model_utils.</span></span><span class="sig-name descname"><span class="pre">prepare_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model_type</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">model_kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/model_utils.html#prepare_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.model_utils.prepare_model" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
@@ -1235,6 +1254,8 @@ It is used to load a mmdeploy model and run inference on given images.</p>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_YOLOv8_human_model"><code class="docutils literal notranslate"><span class="pre">prepare_YOLOv8_human_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_face_detect_S3FD_model"><code class="docutils literal notranslate"><span class="pre">prepare_face_detect_S3FD_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_wav2vec2_age_gender_model"><code class="docutils literal notranslate"><span class="pre">prepare_wav2vec2_age_gender_model()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_robot_sam3_model"><code class="docutils literal notranslate"><span class="pre">prepare_robot_sam3_model()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_robot_depth_model"><code class="docutils literal notranslate"><span class="pre">prepare_robot_depth_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_model"><code class="docutils literal notranslate"><span class="pre">prepare_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.get_model"><code class="docutils literal notranslate"><span class="pre">get_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.free_models"><code class="docutils literal notranslate"><span class="pre">free_models()</span></code></a></li>

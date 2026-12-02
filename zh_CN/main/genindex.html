@@ -315,6 +315,13 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/remove_table_text_mapper.html">remove_table_text_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/remove_words_with_incorrect_substrings_mapper.html">remove_words_with_incorrect_substrings_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_interaction_geometry_mapper.html">robot_interaction_geometry_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_object_tracking_mapper.html">robot_object_tracking_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_download_file_mapper.html">s3_download_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_upload_file_mapper.html">s3_upload_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/sdxl_prompt2prompt_mapper.html">sdxl_prompt2prompt_mapper</a></li>
@@ -1136,8 +1143,6 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.annotation.annotation_mapper.html#data_juicer.ops.mapper.annotation.annotation_mapper.LabelStudioAnnotationMapper.__init__">__init__() （data_juicer.ops.mapper.annotation.annotation_mapper.LabelStudioAnnotationMapper 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.annotation.human_preference_annotation_mapper.html#data_juicer.ops.mapper.annotation.human_preference_annotation_mapper.HumanPreferenceAnnotationMapper.__init__">__init__() （data_juicer.ops.mapper.annotation.human_preference_annotation_mapper.HumanPreferenceAnnotationMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.audio_add_gaussian_noise_mapper.html#data_juicer.ops.mapper.audio_add_gaussian_noise_mapper.AudioAddGaussianNoiseMapper.__init__">__init__() （data_juicer.ops.mapper.audio_add_gaussian_noise_mapper.AudioAddGaussianNoiseMapper 方法）</a>
@@ -1156,6 +1161,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ChineseConvertMapper.__init__">__init__() （data_juicer.ops.mapper.ChineseConvertMapper 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.clean_copyright_mapper.html#data_juicer.ops.mapper.clean_copyright_mapper.CleanCopyrightMapper.__init__">__init__() （data_juicer.ops.mapper.clean_copyright_mapper.CleanCopyrightMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.clean_email_mapper.html#data_juicer.ops.mapper.clean_email_mapper.CleanEmailMapper.__init__">__init__() （data_juicer.ops.mapper.clean_email_mapper.CleanEmailMapper 方法）</a>
@@ -1425,6 +1432,30 @@
       <li><a href="api/data_juicer.ops.mapper.replace_content_mapper.html#data_juicer.ops.mapper.replace_content_mapper.ReplaceContentMapper.__init__">__init__() （data_juicer.ops.mapper.replace_content_mapper.ReplaceContentMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ReplaceContentMapper.__init__">__init__() （data_juicer.ops.mapper.ReplaceContentMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper.__init__">__init__() （data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper.__init__">__init__() （data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper.__init__">__init__() （data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper.__init__">__init__() （data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper.__init__">__init__() （data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.__init__">__init__() （data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper.__init__">__init__() （data_juicer.ops.mapper.RobotDepthEstimationMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper.__init__">__init__() （data_juicer.ops.mapper.RobotDestinationGroundingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperAnchorMapper.__init__">__init__() （data_juicer.ops.mapper.RobotGripperAnchorMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperTrackingMapper.__init__">__init__() （data_juicer.ops.mapper.RobotGripperTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.__init__">__init__() （data_juicer.ops.mapper.RobotInteractionGeometryMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.__init__">__init__() （data_juicer.ops.mapper.RobotObjectTrackingMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.__init__">__init__() （data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper 方法）</a>
 </li>
@@ -1770,6 +1801,16 @@
 </li>
       <li><a href="api/data_juicer.utils.registry.html#data_juicer.utils.registry.Registry.__init__">__init__() （data_juicer.utils.registry.Registry 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.__init__">__init__() （data_juicer.utils.robot_perception_utils.ChatGenerationConfig 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatJSONClient.__init__">__init__() （data_juicer.utils.robot_perception_utils.ChatJSONClient 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.__init__">__init__() （data_juicer.utils.robot_perception_utils.GripperTrackingContext 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext.__init__">__init__() （data_juicer.utils.robot_perception_utils.ObjectTrackingContext 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.VLLMChatClient.__init__">__init__() （data_juicer.utils.robot_perception_utils.VLLMChatClient 方法）</a>
+</li>
       <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.AVReader.__init__">__init__() （data_juicer.utils.video_utils.AVReader 方法）</a>
 </li>
       <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.Clip.__init__">__init__() （data_juicer.utils.video_utils.Clip 方法）</a>
@@ -1835,6 +1876,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ExtractEntityRelationMapper.add_message">add_message() （data_juicer.ops.mapper.ExtractEntityRelationMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.add_parameters">add_parameters() （data_juicer.ops.base_op.OP 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.add_prompt_to_session">add_prompt_to_session()（在 data_juicer.utils.sam3_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.data.html#data_juicer.core.data.add_same_content_to_new_column">add_same_content_to_new_column()（在 data_juicer.core.data 模块中）</a>
 </li>
@@ -1946,10 +1989,10 @@
 </li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.analyze_events">analyze_events() （data_juicer.utils.job.ProcessingSnapshotAnalyzer 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.snapshot.ProcessingSnapshotAnalyzer.analyze_events">analyze_events() （data_juicer.utils.job.snapshot.ProcessingSnapshotAnalyzer 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.html#data_juicer.ops.analyze_lazy_loaded_requirements">analyze_lazy_loaded_requirements()（在 data_juicer.ops 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.analyze_lazy_loaded_requirements">analyze_lazy_loaded_requirements()（在 data_juicer.ops.op_env 模块中）</a>
@@ -2016,6 +2059,10 @@
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_identity.html#data_juicer.core.elasticjuicer.stage_identity.assign_stage_identities">assign_stage_identities()（在 data_juicer.core.elasticjuicer.stage_identity 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.assistant_content">assistant_content()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.assistant_reasoning">assistant_reasoning()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.Attention">Attention（data_juicer.ops.common.hawor_func 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func_vit.html#data_juicer.ops.common.hawor_func_vit.Attention">Attention（data_juicer.ops.common.hawor_func_vit 中的类）</a>
@@ -2063,6 +2110,8 @@
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.SpecialTokens.audio">audio（data_juicer.utils.mm_utils.SpecialTokens 属性）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.auto_configure_resources">auto_configure_resources()（在 data_juicer.core.executor.partition_size_optimizer 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.auto_device">auto_device()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.AV_STREAM_THREAD_TYPE">AV_STREAM_THREAD_TYPE()（在 data_juicer.utils.mm_utils 模块中）</a>
 </li>
@@ -2144,6 +2193,8 @@
 </li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.bb_intersection_over_union">bb_intersection_over_union()（在 data_juicer.utils.ASD_mapper_utils 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.bbox_center">bbox_center()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.HAWOR.bbox_est">bbox_est() （data_juicer.ops.common.hawor_func.HAWOR 方法）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.bbox_tag">bbox_tag（data_juicer.utils.constant.MetaKeys 属性）</a>
@@ -2181,6 +2232,8 @@
       <li><a href="api/data_juicer.ops.mapper.dialog_quality_llm_utils.html#data_juicer.ops.mapper.dialog_quality_llm_utils.build_dialog_turn_eval_user_content">build_dialog_turn_eval_user_content()（在 data_juicer.ops.mapper.dialog_quality_llm_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.dialog_llm_input_utils.html#data_juicer.ops.mapper.dialog_llm_input_utils.build_dialog_turns_for_prompt">build_dialog_turns_for_prompt()（在 data_juicer.ops.mapper.dialog_llm_input_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.build_grounding_client">build_grounding_client()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.llm_analysis_filter.html#data_juicer.ops.filter.llm_analysis_filter.LLMAnalysisFilter.build_input">build_input() （data_juicer.ops.filter.llm_analysis_filter.LLMAnalysisFilter 方法）</a>
 </li>
@@ -2229,6 +2282,8 @@
       <li><a href="api/data_juicer.ops.common.mano_func.html#data_juicer.ops.common.mano_func.MANO.build_left">build_left()（data_juicer.ops.common.mano_func.MANO 类方法）</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_identity.html#data_juicer.core.elasticjuicer.stage_identity.build_stage_id">build_stage_id()（在 data_juicer.core.elasticjuicer.stage_identity 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.build_vllm_json_client">build_vllm_json_client()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.byte_size_to_size_str">byte_size_to_size_str()（在 data_juicer.utils.file_utils 模块中）</a>
 </li>
@@ -2290,6 +2345,8 @@
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.PartitionSizeOptimizer.calculate_text_partition_size_simple">calculate_text_partition_size_simple() （data_juicer.core.executor.partition_size_optimizer.PartitionSizeOptimizer 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.calibrated_depth">calibrated_depth()（在 data_juicer.utils.robot_depth_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.CalibrateQAMapper">CalibrateQAMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.calibrate_qa_mapper.html#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper">CalibrateQAMapper（data_juicer.ops.mapper.calibrate_qa_mapper 中的类）</a>
@@ -2346,7 +2403,15 @@
 </li>
       <li><a href="api/data_juicer.ops.filter.character_repetition_filter.html#data_juicer.ops.filter.character_repetition_filter.CharacterRepetitionFilter">CharacterRepetitionFilter（data_juicer.ops.filter.character_repetition_filter 中的类）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.VLLMChatClient.chat">chat() （data_juicer.utils.robot_perception_utils.VLLMChatClient 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatJSONClient.chat_json">chat_json() （data_juicer.utils.robot_perception_utils.ChatJSONClient 方法）</a>
+</li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.ChatAPIModel">ChatAPIModel（data_juicer.utils.model_utils 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig">ChatGenerationConfig（data_juicer.utils.robot_perception_utils 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatJSONClient">ChatJSONClient（data_juicer.utils.robot_perception_utils 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.ray_utils.html#data_juicer.utils.ray_utils.check_and_initialize_ray">check_and_initialize_ray()（在 data_juicer.utils.ray_utils 模块中）</a>
 </li>
@@ -2411,6 +2476,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ChineseConvertMapper">ChineseConvertMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.chinese_convert_mapper.html#data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper">ChineseConvertMapper（data_juicer.ops.mapper.chinese_convert_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.choose_best_candidate">choose_best_candidate()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.class_label_tag">class_label_tag（data_juicer.utils.constant.MetaKeys 属性）</a>
 </li>
@@ -2624,12 +2691,12 @@
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.CharacterRepetitionFilter.compute_stats_batched">compute_stats_batched() （data_juicer.ops.filter.CharacterRepetitionFilter 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.flagged_words_filter.html#data_juicer.ops.filter.flagged_words_filter.FlaggedWordFilter.compute_stats_batched">compute_stats_batched() （data_juicer.ops.filter.flagged_words_filter.FlaggedWordFilter 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.FlaggedWordFilter.compute_stats_batched">compute_stats_batched() （data_juicer.ops.filter.FlaggedWordFilter 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.image_aspect_ratio_filter.html#data_juicer.ops.filter.image_aspect_ratio_filter.ImageAspectRatioFilter.compute_stats_batched">compute_stats_batched() （data_juicer.ops.filter.image_aspect_ratio_filter.ImageAspectRatioFilter 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.ImageAspectRatioFilter.compute_stats_batched">compute_stats_batched() （data_juicer.ops.filter.ImageAspectRatioFilter 方法）</a>
@@ -2897,6 +2964,8 @@
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.ConflictResolveStrategy">ConflictResolveStrategy（data_juicer.ops.op_env 中的类）</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.BatchControllerState.consecutive_successes">consecutive_successes（data_juicer.core.elasticjuicer.batch_controller.BatchControllerState 属性）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.contact_sheet">contact_sheet()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.data.dj_dataset.html#data_juicer.core.data.dj_dataset.DJDataset.contain_column">contain_column() （data_juicer.core.data.dj_dataset.DJDataset 方法）</a>
 </li>
@@ -4841,6 +4910,48 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.ops.mapper.robot_depth_estimation_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#module-data_juicer.ops.mapper.robot_depth_estimation_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_destination_grounding_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#module-data_juicer.ops.mapper.robot_destination_grounding_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_gripper_anchor_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#module-data_juicer.ops.mapper.robot_gripper_anchor_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_gripper_tracking_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#module-data_juicer.ops.mapper.robot_gripper_tracking_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_interaction_geometry_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#module-data_juicer.ops.mapper.robot_interaction_geometry_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.robot_object_tracking_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#module-data_juicer.ops.mapper.robot_object_tracking_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.ops.mapper.s3_download_file_mapper
 
       <ul>
@@ -5071,6 +5182,8 @@
         <li><a href="api/data_juicer.ops.mapper.video_hand_motion_smooth_mapper.html#module-data_juicer.ops.mapper.video_hand_motion_smooth_mapper">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper
 
@@ -5078,8 +5191,6 @@
         <li><a href="api/data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.html#module-data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_reconstruction_mapper
 
@@ -5676,10 +5787,38 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.utils.robot_depth_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.robot_depth_utils.html#module-data_juicer.utils.robot_depth_utils">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.utils.robot_perception_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#module-data_juicer.utils.robot_perception_utils">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.utils.robot_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.robot_utils.html#module-data_juicer.utils.robot_utils">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.utils.s3_utils
 
       <ul>
         <li><a href="api/data_juicer.utils.s3_utils.html#module-data_juicer.utils.s3_utils">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.utils.sam3_utils
+
+      <ul>
+        <li><a href="api/data_juicer.utils.sam3_utils.html#module-data_juicer.utils.sam3_utils">module</a>
 </li>
       </ul></li>
       <li>
@@ -5759,6 +5898,8 @@
       <li><a href="api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.DataValidator">DataValidator（data_juicer.core.data.data_validator 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.decode">decode()（在 data_juicer.ops.common.dwpose_func 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.decode_camera_views">decode_camera_views()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.compress.html#data_juicer.utils.compress.CacheCompressManager.decompress">decompress() （data_juicer.utils.compress.CacheCompressManager 方法）</a>
 </li>
@@ -6276,6 +6417,8 @@
 </li>
       <li><a href="api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.deprecated_load_data_np_kwargs">deprecated_load_data_np_kwargs()（在 data_juicer.core.data.dataset_builder 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.depth_units">depth_units()（在 data_juicer.utils.robot_depth_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.depth">depth（data_juicer.utils.constant.CameraCalibrationKeys 属性）</a>
 </li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.detect_and_mark_anomalies">detect_and_mark_anomalies()（在 data_juicer.utils.ASD_mapper_utils 模块中）</a>
@@ -6413,6 +6556,8 @@
       <li><a href="api/data_juicer.utils.job.monitor.html#data_juicer.utils.job.monitor.JobProgressMonitor.display_progress">display_progress() （data_juicer.utils.job.monitor.JobProgressMonitor 方法）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.dist_coeffs">dist_coeffs（data_juicer.utils.constant.CameraCalibrationKeys 属性）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.distance">distance()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.deduplicator.ray_bts_image_minhash_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_image_minhash_deduplicator.BTSUnionFind.distribute_edge">distribute_edge() （data_juicer.ops.deduplicator.ray_bts_image_minhash_deduplicator.BTSUnionFind 方法）</a>
 </li>
@@ -6610,6 +6755,8 @@
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.SpecialTokens.eoc">eoc（data_juicer.utils.mm_utils.SpecialTokens 属性）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.episode_root">episode_root()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.Event.error_message">error_message（data_juicer.core.executor.event_logging_mixin.Event 属性）</a>
 </li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.OperationStatus.error_message">error_message（data_juicer.utils.job.OperationStatus 属性）</a>
@@ -6767,6 +6914,8 @@
       <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.VideoReader.extract_frames_uniformly">extract_frames_uniformly() （data_juicer.utils.video_utils.VideoReader 方法）</a>
 </li>
       <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.VideoReader.extract_frames_uniformly_by_seconds">extract_frames_uniformly_by_seconds() （data_juicer.utils.video_utils.VideoReader 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.extract_gripper_anchor">extract_gripper_anchor()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.dialog_quality_llm_utils.html#data_juicer.ops.mapper.dialog_quality_llm_utils.extract_json_object">extract_json_object()（在 data_juicer.ops.mapper.dialog_quality_llm_utils 模块中）</a>
 </li>
@@ -6948,6 +7097,8 @@
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_profile.html#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.finish">finish() （data_juicer.core.elasticjuicer.stage_profile.StageProfileSession 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.first_mask_from_postprocessed">first_mask_from_postprocessed()（在 data_juicer.utils.sam3_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.core.executor.ray_executor_partitioned.html#data_juicer.core.executor.ray_executor_partitioned.PartitionMetadata.first_row_hash">first_row_hash（data_juicer.core.executor.ray_executor_partitioned.PartitionMetadata 属性）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.FixUnicodeMapper">FixUnicodeMapper（data_juicer.ops.mapper 中的类）</a>
@@ -7128,6 +7279,8 @@
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.generate_status_report">generate_status_report() （data_juicer.core.executor.event_logging_mixin.EventLoggingMixin 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.generate_text_candidates">generate_text_candidates()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.GenerateQAFromExamplesMapper">GenerateQAFromExamplesMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.generate_qa_from_examples_mapper.html#data_juicer.ops.mapper.generate_qa_from_examples_mapper.GenerateQAFromExamplesMapper">GenerateQAFromExamplesMapper（data_juicer.ops.mapper.generate_qa_from_examples_mapper 中的类）</a>
@@ -7262,10 +7415,10 @@
 </li>
       <li><a href="api/data_juicer.ops.deduplicator.ray_image_deduplicator.html#data_juicer.ops.deduplicator.ray_image_deduplicator.get_hash_method">get_hash_method()（在 data_juicer.ops.deduplicator.ray_image_deduplicator 模块中）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.tools.hpo.objects.html#data_juicer.tools.hpo.objects.get_hpo_objective">get_hpo_objective()（在 data_juicer.tools.hpo.objects 模块中）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.config.html#data_juicer.config.get_init_configs">get_init_configs()（在 data_juicer.config 模块中）</a>
 </li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.get_init_configs">get_init_configs()（在 data_juicer.config.config 模块中）</a>
@@ -7424,6 +7577,12 @@
 </li>
       <li><a href="api/data_juicer.utils.ray_cluster_utils.html#data_juicer.utils.ray_cluster_utils.ClusterTopology.gpus_per_node">gpus_per_node（data_juicer.utils.ray_cluster_utils.ClusterTopology 属性）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.gripper_tracking_config">gripper_tracking_config()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext">GripperTrackingContext（data_juicer.utils.robot_perception_utils 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ground_final_target">ground_final_target()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.RayCheckpointManager.group_operations_for_checkpointing">group_operations_for_checkpointing() （data_juicer.utils.ckpt_utils.RayCheckpointManager 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.html#data_juicer.ops.Grouper">Grouper（data_juicer.ops 中的类）</a>
@@ -7515,6 +7674,8 @@
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.image_nsfw_score">image_nsfw_score（data_juicer.utils.constant.StatsKeysConstant 属性）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.image_pair_similarity">image_pair_similarity（data_juicer.utils.constant.StatsKeysConstant 属性）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.image_part">image_part()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.image_path_to_base64">image_path_to_base64()（在 data_juicer.utils.mm_utils 模块中）</a>
 </li>
@@ -7712,6 +7873,8 @@
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.interpolate_bboxes">interpolate_bboxes()（在 data_juicer.ops.common.hawor_func 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.intersection">intersection()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.InterVars">InterVars（data_juicer.utils.constant 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.intrinsics">intrinsics（data_juicer.utils.constant.CameraCalibrationKeys 属性）</a>
@@ -7818,10 +7981,10 @@
 </li>
       <li><a href="api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.snapshot.JobSnapshot.job_start_time">job_start_time（data_juicer.utils.job.snapshot.JobSnapshot 属性）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventType.JOB_START">JOB_START（data_juicer.core.executor.event_logging_mixin.EventType 属性）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.utils.job.monitor.html#data_juicer.utils.job.monitor.JobProgressMonitor">JobProgressMonitor（data_juicer.utils.job.monitor 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.JobRequiredKeys">JobRequiredKeys（data_juicer.utils.constant 中的类）</a>
@@ -7837,6 +8000,8 @@
       <li><a href="api/data_juicer.utils.job.common.html#data_juicer.utils.job.common.JobUtils">JobUtils（data_juicer.utils.job.common 中的类）</a>
 </li>
       <li><a href="api/data_juicer.analysis.measure.html#data_juicer.analysis.measure.JSDivMeasure">JSDivMeasure（data_juicer.analysis.measure 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.json_ready">json_ready()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.format.html#data_juicer.format.JsonFormatter">JsonFormatter（data_juicer.format 中的类）</a>
 </li>
@@ -8006,6 +8171,8 @@
 </li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManager.load_ckpt">load_ckpt() （data_juicer.utils.ckpt_utils.CheckpointManager 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.load_common_modules">load_common_modules()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.load_custom_operators">load_custom_operators()（在 data_juicer.config.config 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_dag_plan">load_dag_plan() （data_juicer.utils.job.ProcessingSnapshotAnalyzer 方法）</a>
@@ -8038,14 +8205,14 @@
 </li>
       <li><a href="api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.RayHuggingfaceDataLoadStrategy.load_data">load_data() （data_juicer.core.data.load_strategy.RayHuggingfaceDataLoadStrategy 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.RayLocalJsonDataLoadStrategy.load_data">load_data() （data_juicer.core.data.load_strategy.RayLocalJsonDataLoadStrategy 方法）</a>
 </li>
       <li><a href="api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.RayS3DataLoadStrategy.load_data">load_data() （data_juicer.core.data.load_strategy.RayS3DataLoadStrategy 方法）</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.load_data_with_context">load_data_with_context()（在 data_juicer.utils.mm_utils 模块中）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.DatasetBuilder.load_dataset">load_dataset() （data_juicer.core.data.dataset_builder.DatasetBuilder 方法）</a>
 </li>
       <li><a href="api/data_juicer.format.empty_formatter.html#data_juicer.format.empty_formatter.EmptyFormatter.load_dataset">load_dataset() （data_juicer.format.empty_formatter.EmptyFormatter 方法）</a>
@@ -8140,7 +8307,17 @@
 </li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.load_ops_with_stats_meta">load_ops_with_stats_meta()（在 data_juicer.config.config 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.load_rows">load_rows()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.load_sam3">load_sam3()（在 data_juicer.utils.sam3_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext.load_text_model">load_text_model() （data_juicer.utils.robot_perception_utils.ObjectTrackingContext 方法）</a>
+</li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.load_video">load_video()（在 data_juicer.utils.mm_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext.load_video_tracker">load_video_tracker() （data_juicer.utils.robot_perception_utils.ObjectTrackingContext 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.load_video_tracker">load_video_tracker()（在 data_juicer.utils.sam3_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.load_videos">load_videos()（在 data_juicer.utils.mm_utils 模块中）</a>
 </li>
@@ -8208,7 +8385,11 @@
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.log_partition_start">log_partition_start() （data_juicer.core.executor.event_logging_mixin.EventLoggingMixin 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.log_timing">log_timing()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.longest_continuous_actives">longest_continuous_actives()（在 data_juicer.utils.ASD_mapper_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.lowercase_first_char">lowercase_first_char()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.compress.html#data_juicer.utils.compress.Lz4Compressor">Lz4Compressor（data_juicer.utils.compress 中的类）</a>
 </li>
@@ -8274,6 +8455,8 @@
 </li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.Requirement.markers">markers（data_juicer.ops.op_env.Requirement 属性）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.mask_to_bbox">mask_to_bbox()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.mask">mask（data_juicer.utils.constant.CameraCalibrationKeys 属性）</a>
 </li>
       <li><a href="api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.StrategyKey.matches">matches() （data_juicer.core.data.load_strategy.StrategyKey 方法）</a>
@@ -8287,6 +8470,8 @@
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.max_line_length">max_line_length（data_juicer.utils.constant.StatsKeysConstant 属性）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.ModalityConfig.max_partition_size">max_partition_size（data_juicer.core.executor.partition_size_optimizer.ModalityConfig 属性）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.max_tokens">max_tokens（data_juicer.utils.robot_perception_utils.ChatGenerationConfig 属性）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.MaximumLineLengthFilter">MaximumLineLengthFilter（data_juicer.ops.filter 中的类）</a>
 </li>
@@ -8403,6 +8588,8 @@
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.Sizes.MiB">MiB（data_juicer.utils.file_utils.Sizes 属性）</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.BatchControllerState.min_batch_size">min_batch_size（data_juicer.core.elasticjuicer.batch_controller.BatchControllerState 属性）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.min_p">min_p（data_juicer.utils.robot_perception_utils.ChatGenerationConfig 属性）</a>
 </li>
       <li><a href="api/data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator.MinhashCalculator">MinhashCalculator（data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator 中的类）</a>
 </li>
@@ -8944,6 +9131,18 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.replace_content_mapper.html#module-data_juicer.ops.mapper.replace_content_mapper">data_juicer.ops.mapper.replace_content_mapper</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#module-data_juicer.ops.mapper.robot_depth_estimation_mapper">data_juicer.ops.mapper.robot_depth_estimation_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#module-data_juicer.ops.mapper.robot_destination_grounding_mapper">data_juicer.ops.mapper.robot_destination_grounding_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#module-data_juicer.ops.mapper.robot_gripper_anchor_mapper">data_juicer.ops.mapper.robot_gripper_anchor_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#module-data_juicer.ops.mapper.robot_gripper_tracking_mapper">data_juicer.ops.mapper.robot_gripper_tracking_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#module-data_juicer.ops.mapper.robot_interaction_geometry_mapper">data_juicer.ops.mapper.robot_interaction_geometry_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#module-data_juicer.ops.mapper.robot_object_tracking_mapper">data_juicer.ops.mapper.robot_object_tracking_mapper</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#module-data_juicer.ops.mapper.s3_download_file_mapper">data_juicer.ops.mapper.s3_download_file_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.s3_upload_file_mapper.html#module-data_juicer.ops.mapper.s3_upload_file_mapper">data_juicer.ops.mapper.s3_upload_file_mapper</a>
@@ -9182,7 +9381,15 @@
 </li>
         <li><a href="api/data_juicer.utils.resource_utils.html#module-data_juicer.utils.resource_utils">data_juicer.utils.resource_utils</a>
 </li>
+        <li><a href="api/data_juicer.utils.robot_depth_utils.html#module-data_juicer.utils.robot_depth_utils">data_juicer.utils.robot_depth_utils</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_perception_utils.html#module-data_juicer.utils.robot_perception_utils">data_juicer.utils.robot_perception_utils</a>
+</li>
+        <li><a href="api/data_juicer.utils.robot_utils.html#module-data_juicer.utils.robot_utils">data_juicer.utils.robot_utils</a>
+</li>
         <li><a href="api/data_juicer.utils.s3_utils.html#module-data_juicer.utils.s3_utils">data_juicer.utils.s3_utils</a>
+</li>
+        <li><a href="api/data_juicer.utils.sam3_utils.html#module-data_juicer.utils.sam3_utils">data_juicer.utils.sam3_utils</a>
 </li>
         <li><a href="api/data_juicer.utils.sample.html#module-data_juicer.utils.sample">data_juicer.utils.sample</a>
 </li>
@@ -9226,6 +9433,8 @@
       <li><a href="api/data_juicer.ops.aggregator.html#data_juicer.ops.aggregator.MostRelevantEntitiesAggregator">MostRelevantEntitiesAggregator（data_juicer.ops.aggregator 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.aggregator.most_relevant_entities_aggregator.html#data_juicer.ops.aggregator.most_relevant_entities_aggregator.MostRelevantEntitiesAggregator">MostRelevantEntitiesAggregator（data_juicer.ops.aggregator.most_relevant_entities_aggregator 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.move_inputs_to_device">move_inputs_to_device()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.multiclass_nms">multiclass_nms()（在 data_juicer.ops.common.dwpose_func 模块中）</a>
 </li>
@@ -9297,10 +9506,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.NlpaugEnMapper">NlpaugEnMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.nlpaug_en_mapper.html#data_juicer.ops.mapper.nlpaug_en_mapper.NlpaugEnMapper">NlpaugEnMapper（data_juicer.ops.mapper.nlpaug_en_mapper 中的类）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.NlpcdaZhMapper">NlpcdaZhMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.nlpcda_zh_mapper.html#data_juicer.ops.mapper.nlpcda_zh_mapper.NlpcdaZhMapper">NlpcdaZhMapper（data_juicer.ops.mapper.nlpcda_zh_mapper 中的类）</a>
@@ -9319,9 +9528,15 @@
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.normalization_layer">normalization_layer()（在 data_juicer.ops.common.hawor_func 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.normalize_point">normalize_point()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.normalize_point_1000">normalize_point_1000()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.agent_output_locale.html#data_juicer.utils.agent_output_locale.normalize_preferred_output_lang">normalize_preferred_output_lang()（在 data_juicer.utils.agent_output_locale 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.dialog_quality_llm_utils.html#data_juicer.ops.mapper.dialog_quality_llm_utils.normalize_score_1_5">normalize_score_1_5()（在 data_juicer.ops.mapper.dialog_quality_llm_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.normalized_center">normalized_center()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingStatus.NOT_STARTED">NOT_STARTED（data_juicer.utils.job.ProcessingStatus 属性）</a>
 </li>
@@ -9364,6 +9579,10 @@
 <table style="width: 100%" class="indextable genindextable"><tr>
   <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.tools.hpo.objects.html#data_juicer.tools.hpo.objects.obj_quality_score">obj_quality_score()（在 data_juicer.tools.hpo.objects 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.object_tracking_config">object_tracking_config()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ObjectTrackingContext">ObjectTrackingContext（data_juicer.utils.robot_perception_utils 中的类）</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController.observe_oom">observe_oom() （data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController 方法）</a>
 </li>
@@ -9437,10 +9656,10 @@
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.Event.operation_idx">operation_idx（data_juicer.core.executor.event_logging_mixin.Event 属性）</a>
 </li>
-      <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.OperationStatus.operation_idx">operation_idx（data_juicer.utils.job.OperationStatus 属性）</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.OperationStatus.operation_idx">operation_idx（data_juicer.utils.job.OperationStatus 属性）</a>
+</li>
       <li><a href="api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.snapshot.OperationStatus.operation_idx">operation_idx（data_juicer.utils.job.snapshot.OperationStatus 属性）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.dag_execution_strategies.html#data_juicer.core.executor.dag_execution_strategies.ScatterGatherNode.operation_index">operation_index（data_juicer.core.executor.dag_execution_strategies.ScatterGatherNode 属性）</a>
@@ -9514,6 +9733,8 @@
       <li><a href="api/data_juicer.analysis.html#data_juicer.analysis.OverallAnalysis">OverallAnalysis（data_juicer.analysis 中的类）</a>
 </li>
       <li><a href="api/data_juicer.analysis.overall_analysis.html#data_juicer.analysis.overall_analysis.OverallAnalysis">OverallAnalysis（data_juicer.analysis.overall_analysis 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.overlap_ratio">overlap_ratio()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.ConflictResolveStrategy.OVERWRITE">OVERWRITE（data_juicer.ops.op_env.ConflictResolveStrategy 属性）</a>
 </li>
@@ -9663,9 +9884,15 @@
 </li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.parse_requirements_list">parse_requirements_list()（在 data_juicer.ops.op_env 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.parse_selected_candidate">parse_selected_candidate()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.parse_single_requirement">parse_single_requirement()（在 data_juicer.ops.op_env 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.parse_string_to_roi">parse_string_to_roi()（在 data_juicer.utils.mm_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.parse_text">parse_text()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.parse_vlm_json">parse_vlm_json()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventType.PARTITION_COMPLETE">PARTITION_COMPLETE（data_juicer.core.executor.event_logging_mixin.EventType 属性）</a>
 </li>
@@ -9723,6 +9950,8 @@
 </li>
       <li><a href="api/data_juicer.core.executor.pipeline_dag.html#data_juicer.core.executor.pipeline_dag.DAGNodeStatus.PENDING">PENDING（data_juicer.core.executor.pipeline_dag.DAGNodeStatus 属性）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.perception_settings">perception_settings()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.PerplexityFilter">PerplexityFilter（data_juicer.ops.filter 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.perplexity_filter.html#data_juicer.ops.filter.perplexity_filter.PerplexityFilter">PerplexityFilter（data_juicer.ops.filter.perplexity_filter 中的类）</a>
@@ -9763,6 +9992,10 @@
 </li>
       <li><a href="api/data_juicer.core.executor.gpu_memory_probe.html#data_juicer.core.executor.gpu_memory_probe.plan_parallel_probe_jobs">plan_parallel_probe_jobs()（在 data_juicer.core.executor.gpu_memory_probe 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.point_1000_to_pixel">point_1000_to_pixel()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.point_from_bbox_or_point">point_from_bbox_or_point()（在 data_juicer.utils.sam3_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.CameraCalibrationKeys.points">points（data_juicer.utils.constant.CameraCalibrationKeys 属性）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.pose_estimation_tags">pose_estimation_tags（data_juicer.utils.constant.MetaKeys 属性）</a>
@@ -9788,6 +10021,8 @@
       <li><a href="api/data_juicer.ops.pipeline.llm_inference_with_ray_vllm_pipeline.html#data_juicer.ops.pipeline.llm_inference_with_ray_vllm_pipeline.LLMRayVLLMEnginePipeline.postprocess_fn_api">postprocess_fn_api()（data_juicer.ops.pipeline.llm_inference_with_ray_vllm_pipeline.LLMRayVLLMEnginePipeline 静态方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.pipeline.html#data_juicer.ops.pipeline.LLMRayVLLMEnginePipeline.postprocess_fn_api">postprocess_fn_api()（data_juicer.ops.pipeline.LLMRayVLLMEnginePipeline 静态方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.postprocess_output_mask">postprocess_output_mask()（在 data_juicer.utils.sam3_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.preflight.html#data_juicer.core.preflight.pre_instantiation_check">pre_instantiation_check()（在 data_juicer.core.preflight 模块中）</a>
 </li>
@@ -9863,6 +10098,10 @@
 </li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_recognizeAnything_model">prepare_recognizeAnything_model()（在 data_juicer.utils.model_utils 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_robot_depth_model">prepare_robot_depth_model()（在 data_juicer.utils.model_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_robot_sam3_model">prepare_robot_sam3_model()（在 data_juicer.utils.model_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_sam_3d_body_model">prepare_sam_3d_body_model()（在 data_juicer.utils.model_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_sdxl_prompt2prompt">prepare_sdxl_prompt2prompt()（在 data_juicer.utils.model_utils 模块中）</a>
@@ -9922,6 +10161,8 @@
       <li><a href="api/data_juicer.ops.pipeline.html#data_juicer.ops.pipeline.LLMRayVLLMEnginePipeline.preprocess_fn_api">preprocess_fn_api()（data_juicer.ops.pipeline.LLMRayVLLMEnginePipeline 静态方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.preprocess_pose">preprocess_pose()（在 data_juicer.ops.common.dwpose_func 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.presence_penalty">presence_penalty（data_juicer.utils.robot_perception_utils.ChatGenerationConfig 属性）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.DataCharacteristics.primary_modality">primary_modality（data_juicer.core.executor.partition_size_optimizer.DataCharacteristics 属性）</a>
 </li>
@@ -10203,12 +10444,12 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveCommentsMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveCommentsMapper 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveHeaderMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveHeaderMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveLongWordsMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveLongWordsMapper 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveNonChineseCharacterlMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveNonChineseCharacterlMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveRepeatSentencesMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveRepeatSentencesMapper 方法）</a>
@@ -10669,6 +10910,30 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RelationIdentityMapper.process_single">process_single() （data_juicer.ops.mapper.RelationIdentityMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper.process_single">process_single() （data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper.process_single">process_single() （data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper.process_single">process_single() （data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper.process_single">process_single() （data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper.process_single">process_single() （data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.process_single">process_single() （data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper.process_single">process_single() （data_juicer.ops.mapper.RobotDepthEstimationMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper.process_single">process_single() （data_juicer.ops.mapper.RobotDestinationGroundingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperAnchorMapper.process_single">process_single() （data_juicer.ops.mapper.RobotGripperAnchorMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperTrackingMapper.process_single">process_single() （data_juicer.ops.mapper.RobotGripperTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.process_single">process_single() （data_juicer.ops.mapper.RobotInteractionGeometryMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.process_single">process_single() （data_juicer.ops.mapper.RobotObjectTrackingMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.html#data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper.process_single">process_single() （data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.SDXLPrompt2PromptMapper.process_single">process_single() （data_juicer.ops.mapper.SDXLPrompt2PromptMapper 方法）</a>
@@ -10836,6 +11101,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUniversalSegmentationMapper.process_single">process_single() （data_juicer.ops.mapper.VideoUniversalSegmentationMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoWholeBodyPoseEstimationMapper.process_single">process_single() （data_juicer.ops.mapper.VideoWholeBodyPoseEstimationMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.processed_to_candidates">processed_to_candidates()（在 data_juicer.utils.sam3_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventType.PROCESSING_COMPLETE">PROCESSING_COMPLETE（data_juicer.core.executor.event_logging_mixin.EventType 属性）</a>
 </li>
@@ -11053,13 +11320,21 @@
 </li>
       <li><a href="api/data_juicer.utils.webdataset_utils.html#data_juicer.utils.webdataset_utils.read_file_as_bytes">read_file_as_bytes()（在 data_juicer.utils.webdataset_utils 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.read_first_frame">read_first_frame()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.read_instruction">read_instruction()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.RayDataset.read_json">read_json()（data_juicer.core.data.ray_dataset.RayDataset 类方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.read_json">read_json()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.read_json_stream">read_json_stream()（在 data_juicer.core.data.ray_dataset 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.read_single_partition">read_single_partition()（在 data_juicer.utils.file_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.text_field_utils.html#data_juicer.utils.text_field_utils.read_text_from_sample">read_text_from_sample()（在 data_juicer.utils.text_field_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.read_video_frame">read_video_frame()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.RayDataset.read_webdataset">read_webdataset()（data_juicer.core.data.ray_dataset.RayDataset 类方法）</a>
 </li>
@@ -11163,8 +11438,6 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveBibliographyMapper">RemoveBibliographyMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.remove_bibliography_mapper.html#data_juicer.ops.mapper.remove_bibliography_mapper.RemoveBibliographyMapper">RemoveBibliographyMapper（data_juicer.ops.mapper.remove_bibliography_mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveCommentsMapper">RemoveCommentsMapper（data_juicer.ops.mapper 中的类）</a>
@@ -11183,6 +11456,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.remove_non_chinese_character_mapper.html#data_juicer.ops.mapper.remove_non_chinese_character_mapper.RemoveNonChineseCharacterlMapper">RemoveNonChineseCharacterlMapper（data_juicer.ops.mapper.remove_non_chinese_character_mapper 中的类）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveRepeatSentencesMapper">RemoveRepeatSentencesMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.remove_repeat_sentences_mapper.html#data_juicer.ops.mapper.remove_repeat_sentences_mapper.RemoveRepeatSentencesMapper">RemoveRepeatSentencesMapper（data_juicer.ops.mapper.remove_repeat_sentences_mapper 中的类）</a>
@@ -11211,6 +11486,8 @@
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.render_openpose_landmarks">render_openpose_landmarks()（在 data_juicer.ops.common.hawor_func 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.repetition_penalty">repetition_penalty（data_juicer.utils.robot_perception_utils.ChatGenerationConfig 属性）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.video_split_by_scene_mapper.html#data_juicer.ops.mapper.video_split_by_scene_mapper.replace_func">replace_func()（在 data_juicer.ops.mapper.video_split_by_scene_mapper 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ReplaceContentMapper">ReplaceContentMapper（data_juicer.ops.mapper 中的类）</a>
@@ -11227,6 +11504,8 @@
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController.reset_oom_bound">reset_oom_bound() （data_juicer.core.elasticjuicer.batch_controller.AdaptiveBatchController 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.resize_intrinsics">resize_intrinsics()（在 data_juicer.utils.robot_depth_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.core.executor.gpu_memory_probe.html#data_juicer.core.executor.gpu_memory_probe.GPUMemoryProbe.resolve">resolve() （data_juicer.core.executor.gpu_memory_probe.GPUMemoryProbe 方法）</a>
 </li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.RayCheckpointManager.resolve_checkpoint_filename">resolve_checkpoint_filename() （data_juicer.utils.ckpt_utils.RayCheckpointManager 方法）</a>
@@ -11239,7 +11518,11 @@
 </li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.resolve_job_id">resolve_job_id()（在 data_juicer.config.config 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.resolve_modelscope_model">resolve_modelscope_model()（在 data_juicer.utils.sam3_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.tools.DJ_mcp_granular_ops.html#data_juicer.tools.DJ_mcp_granular_ops.resolve_signature_annotations">resolve_signature_annotations()（在 data_juicer.tools.DJ_mcp_granular_ops 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.resolve_vllm_model">resolve_vllm_model()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.monitor.html#data_juicer.core.monitor.resource_monitor">resource_monitor()（在 data_juicer.core.monitor 模块中）</a>
 </li>
@@ -11256,6 +11539,30 @@
       <li><a href="api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.Event.retry_count">retry_count（data_juicer.core.executor.event_logging_mixin.Event 属性）</a>
 </li>
       <li><a href="api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.rewrite_cli_datapath">rewrite_cli_datapath()（在 data_juicer.core.data.dataset_builder 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper">RobotDepthEstimationMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_depth_estimation_mapper.html#data_juicer.ops.mapper.robot_depth_estimation_mapper.RobotDepthEstimationMapper">RobotDepthEstimationMapper（data_juicer.ops.mapper.robot_depth_estimation_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper">RobotDestinationGroundingMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_destination_grounding_mapper.html#data_juicer.ops.mapper.robot_destination_grounding_mapper.RobotDestinationGroundingMapper">RobotDestinationGroundingMapper（data_juicer.ops.mapper.robot_destination_grounding_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperAnchorMapper">RobotGripperAnchorMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_gripper_anchor_mapper.html#data_juicer.ops.mapper.robot_gripper_anchor_mapper.RobotGripperAnchorMapper">RobotGripperAnchorMapper（data_juicer.ops.mapper.robot_gripper_anchor_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotGripperTrackingMapper">RobotGripperTrackingMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_gripper_tracking_mapper.html#data_juicer.ops.mapper.robot_gripper_tracking_mapper.RobotGripperTrackingMapper">RobotGripperTrackingMapper（data_juicer.ops.mapper.robot_gripper_tracking_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper">RobotInteractionGeometryMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper">RobotInteractionGeometryMapper（data_juicer.ops.mapper.robot_interaction_geometry_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper">RobotObjectTrackingMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper">RobotObjectTrackingMapper（data_juicer.ops.mapper.robot_object_tracking_mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.role_relation">role_relation（data_juicer.utils.constant.MetaKeys 属性）</a>
 </li>
@@ -11375,7 +11682,17 @@
 </li>
       <li><a href="api/data_juicer.ops.grouper.html#data_juicer.ops.grouper.KeyValueGrouper.run_ray">run_ray() （data_juicer.ops.grouper.KeyValueGrouper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_sam3_candidates">run_sam3_candidates()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.run_sam3_text">run_sam3_text()（在 data_juicer.utils.sam3_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.unittest_utils.html#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.run_single_op">run_single_op() （data_juicer.utils.unittest_utils.DataJuicerTestCaseBase 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_target_tracking">run_target_tracking()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_vlm_pointing">run_vlm_pointing()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.run_vlm_target_object">run_vlm_target_object()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.pipeline_dag.html#data_juicer.core.executor.pipeline_dag.DAGNodeStatus.RUNNING">RUNNING（data_juicer.core.executor.pipeline_dag.DAGNodeStatus 属性）</a>
 </li>
@@ -11403,6 +11720,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.s3_upload_file_mapper.html#data_juicer.ops.mapper.s3_upload_file_mapper.S3UploadFileMapper">S3UploadFileMapper（data_juicer.ops.mapper.s3_upload_file_mapper 中的类）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.sam3_text">sam3_text() （data_juicer.utils.robot_perception_utils.GripperTrackingContext 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.sam3_video">sam3_video() （data_juicer.utils.robot_perception_utils.GripperTrackingContext 方法）</a>
+</li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.PartitionStatus.sample_count">sample_count（data_juicer.utils.job.PartitionStatus 属性）</a>
 </li>
       <li><a href="api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.snapshot.PartitionStatus.sample_count">sample_count（data_juicer.utils.job.snapshot.PartitionStatus 属性）</a>
@@ -11412,6 +11733,8 @@
       <li><a href="api/data_juicer.core.executor.default_executor.html#data_juicer.core.executor.default_executor.DefaultExecutor.sample_data">sample_data() （data_juicer.core.executor.default_executor.DefaultExecutor 方法）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.html#data_juicer.core.executor.DefaultExecutor.sample_data">sample_data() （data_juicer.core.executor.DefaultExecutor 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.sample_depth">sample_depth()（在 data_juicer.utils.robot_depth_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.DataCharacteristics.sample_size_analyzed">sample_size_analyzed（data_juicer.core.executor.partition_size_optimizer.DataCharacteristics 属性）</a>
 </li>
@@ -11425,6 +11748,10 @@
 </li>
       <li><a href="api/data_juicer.core.executor.ray_executor_partitioned.html#data_juicer.core.executor.ray_executor_partitioned.PartitioningInfo.save">save() （data_juicer.core.executor.ray_executor_partitioned.PartitioningInfo 方法）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.save_bbox_only_candidate_images">save_bbox_only_candidate_images()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.save_candidates">save_candidates()（在 data_juicer.utils.sam3_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManager.save_checkpoint">save_checkpoint() （data_juicer.utils.ckpt_utils.CheckpointManager 方法）</a>
 </li>
       <li><a href="api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManagerBase.save_checkpoint">save_checkpoint() （data_juicer.utils.ckpt_utils.CheckpointManagerBase 方法）</a>
@@ -11435,7 +11762,17 @@
 </li>
       <li><a href="api/data_juicer.config.config.html#data_juicer.config.config.save_cli_arguments">save_cli_arguments()（在 data_juicer.config.config 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.save_context_frames">save_context_frames()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.core.executor.pipeline_dag.html#data_juicer.core.executor.pipeline_dag.PipelineDAG.save_execution_plan">save_execution_plan() （data_juicer.core.executor.pipeline_dag.PipelineDAG 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.save_first_frame">save_first_frame()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.save_mask_png">save_mask_png()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.save_prediction_batch">save_prediction_batch()（在 data_juicer.utils.robot_depth_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.save_rgb_image">save_rgb_image()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.dag_execution_strategies.html#data_juicer.core.executor.dag_execution_strategies.DAGNodeType.SCATTER_GATHER">SCATTER_GATHER（data_juicer.core.executor.dag_execution_strategies.DAGNodeType 属性）</a>
 </li>
@@ -11459,6 +11796,10 @@
 </li>
       <li><a href="api/data_juicer.core.data.schema.html#data_juicer.core.data.schema.Schema">Schema（data_juicer.core.data.schema 中的类）</a>
 </li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.score_from_segment">score_from_segment()（在 data_juicer.utils.sam3_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.score_value">score_value()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.SDXLPrompt2PromptMapper">SDXLPrompt2PromptMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.html#data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper">SDXLPrompt2PromptMapper（data_juicer.ops.mapper.sdxl_prompt2prompt_mapper 中的类）</a>
@@ -11478,6 +11819,8 @@
       <li><a href="api/data_juicer.core.data.html#data_juicer.core.data.NestedDataset.select">select() （data_juicer.core.data.NestedDataset 方法）</a>
 </li>
       <li><a href="api/data_juicer.core.html#data_juicer.core.NestedDataset.select">select() （data_juicer.core.NestedDataset 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.select_candidate_with_vlm">select_candidate_with_vlm()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.data.dj_dataset.html#data_juicer.core.data.dj_dataset.NestedDataset.select_columns">select_columns() （data_juicer.core.data.dj_dataset.NestedDataset 方法）</a>
 </li>
@@ -11565,6 +11908,8 @@
 </li>
       <li><a href="api/data_juicer.core.tracer.tracer.html#data_juicer.core.tracer.tracer.Tracer.should_trace_op">should_trace_op() （data_juicer.core.tracer.tracer.Tracer 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.core.tracer.html#data_juicer.core.tracer.should_trace_op">should_trace_op()（在 data_juicer.core.tracer 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.job.monitor.html#data_juicer.utils.job.monitor.show_job_progress">show_job_progress()（在 data_juicer.utils.job.monitor 模块中）</a>
@@ -11577,8 +11922,6 @@
 </li>
       <li><a href="api/data_juicer.utils.mm_utils.html#data_juicer.utils.mm_utils.size_to_bytes">size_to_bytes()（在 data_juicer.utils.mm_utils 模块中）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.Sizes">Sizes（data_juicer.utils.file_utils 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.unittest_utils.html#data_juicer.utils.unittest_utils.skip_if_from_fork">skip_if_from_fork()（在 data_juicer.utils.unittest_utils 模块中）</a>
@@ -11588,6 +11931,8 @@
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.smart_resize_k">smart_resize_k()（在 data_juicer.ops.common.dwpose_func 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.stage_profile.html#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.snapshot">snapshot() （data_juicer.core.elasticjuicer.stage_profile.StageProfileStore 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.snapshot_download_model">snapshot_download_model()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.oom.html#data_juicer.core.elasticjuicer.oom.snapshot_is_oom">snapshot_is_oom()（在 data_juicer.core.elasticjuicer.oom 模块中）</a>
 </li>
@@ -11795,7 +12140,11 @@
 </li>
       <li><a href="api/data_juicer.core.executor.ray_executor_partitioned.html#data_juicer.core.executor.ray_executor_partitioned.TempDirManager">TempDirManager（data_juicer.core.executor.ray_executor_partitioned 中的类）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.temperature">temperature（data_juicer.utils.robot_perception_utils.ChatGenerationConfig 属性）</a>
+</li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.temporal_attention">temporal_attention（data_juicer.ops.common.hawor_func 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.tensor_to_numpy">tensor_to_numpy()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.HAWOR.tensorboard_logging">tensorboard_logging() （data_juicer.ops.common.hawor_func.HAWOR 方法）</a>
 </li>
@@ -11808,6 +12157,8 @@
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.text_len">text_len（data_juicer.utils.constant.StatsKeysConstant 属性）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.text_pair_similarity">text_pair_similarity（data_juicer.utils.constant.StatsKeysConstant 属性）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.text_part">text_part()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.Fields.text_tags">text_tags（data_juicer.utils.constant.Fields 属性）</a>
 </li>
@@ -11901,12 +12252,12 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_camera_pose_megasam_mapper.html#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.to_standard_list">to_standard_list()（在 data_juicer.ops.mapper.video_camera_pose_megasam_mapper 模块中）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.tools.quality_classifier.qc_utils.html#data_juicer.tools.quality_classifier.qc_utils.tokenize_dataset">tokenize_dataset()（在 data_juicer.tools.quality_classifier.qc_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.TokenNumFilter">TokenNumFilter（data_juicer.ops.filter 中的类）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.token_num_filter.html#data_juicer.ops.filter.token_num_filter.TokenNumFilter">TokenNumFilter（data_juicer.ops.filter.token_num_filter 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.tool_fail_count">tool_fail_count（data_juicer.utils.constant.MetaKeys 属性）</a>
@@ -11929,9 +12280,15 @@
 </li>
       <li><a href="api/data_juicer.ops.common.dwpose_func.html#data_juicer.ops.common.dwpose_func.top_down_affine">top_down_affine()（在 data_juicer.ops.common.dwpose_func 模块中）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.top_k">top_k（data_juicer.utils.robot_perception_utils.ChatGenerationConfig 属性）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.ChatGenerationConfig.top_p">top_p（data_juicer.utils.robot_perception_utils.ChatGenerationConfig 属性）</a>
+</li>
       <li><a href="api/data_juicer.ops.selector.html#data_juicer.ops.selector.TopkSpecifiedFieldSelector">TopkSpecifiedFieldSelector（data_juicer.ops.selector 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.selector.topk_specified_field_selector.html#data_juicer.ops.selector.topk_specified_field_selector.TopkSpecifiedFieldSelector">TopkSpecifiedFieldSelector（data_juicer.ops.selector.topk_specified_field_selector 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.torch_dtype">torch_dtype()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.executor.partition_size_optimizer.html#data_juicer.core.executor.partition_size_optimizer.ClusterResources.total_cpu_cores">total_cpu_cores（data_juicer.core.executor.partition_size_optimizer.ClusterResources 属性）</a>
 </li>
@@ -11985,11 +12342,19 @@
 </li>
       <li><a href="api/data_juicer.core.tracer.tracer.html#data_juicer.core.tracer.tracer.Tracer">Tracer（data_juicer.core.tracer.tracer 中的类）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.track_episode_gripper">track_episode_gripper()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.track_episode_object">track_episode_object()（在 data_juicer.utils.robot_perception_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.ASD_mapper_utils.html#data_juicer.utils.ASD_mapper_utils.track_shot">track_shot()（在 data_juicer.utils.ASD_mapper_utils 模块中）</a>
+</li>
+      <li><a href="api/data_juicer.utils.sam3_utils.html#data_juicer.utils.sam3_utils.track_video">track_video()（在 data_juicer.utils.sam3_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.track_video_caption">track_video_caption（data_juicer.utils.constant.MetaKeys 属性）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.TrackDatasetEval">TrackDatasetEval（data_juicer.ops.common.hawor_func 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_depth_utils.html#data_juicer.utils.robot_depth_utils.tracked_depth">tracked_depth()（在 data_juicer.utils.robot_depth_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func_vit.html#data_juicer.ops.common.hawor_func_vit.ViT.train">train() （data_juicer.ops.common.hawor_func_vit.ViT 方法）</a>
 </li>
@@ -12193,6 +12558,8 @@
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.video_facetrack_attribute_emotion">video_facetrack_attribute_emotion（data_juicer.utils.constant.MetaKeys 属性）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.video_frame_count">video_frame_count()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.video_frame_tags">video_frame_tags（data_juicer.utils.constant.MetaKeys 属性）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.StatsKeysConstant.video_frames_aesthetics_score">video_frames_aesthetics_score（data_juicer.utils.constant.StatsKeysConstant 属性）</a>
@@ -12311,10 +12678,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoDepthEstimationMapper">VideoDepthEstimationMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.video_depth_estimation_mapper.html#data_juicer.ops.mapper.video_depth_estimation_mapper.VideoDepthEstimationMapper">VideoDepthEstimationMapper（data_juicer.ops.mapper.video_depth_estimation_mapper 中的类）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.VideoDurationFilter">VideoDurationFilter（data_juicer.ops.filter 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.video_duration_filter.html#data_juicer.ops.filter.video_duration_filter.VideoDurationFilter">VideoDurationFilter（data_juicer.ops.filter.video_duration_filter 中的类）</a>
@@ -12515,6 +12882,12 @@
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func_vit.html#data_juicer.ops.common.hawor_func_vit.ViT">ViT（data_juicer.ops.common.hawor_func_vit 中的类）</a>
 </li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.VLLMChatClient">VLLMChatClient（data_juicer.utils.robot_perception_utils 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_perception_utils.html#data_juicer.utils.robot_perception_utils.GripperTrackingContext.vlm_client">vlm_client() （data_juicer.utils.robot_perception_utils.GripperTrackingContext 方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.vlm_settings">vlm_settings()（在 data_juicer.utils.robot_utils 模块中）</a>
+</li>
       <li><a href="api/data_juicer.ops.pipeline.html#data_juicer.ops.pipeline.VLMRayVLLMEnginePipeline">VLMRayVLLMEnginePipeline（data_juicer.ops.pipeline 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.pipeline.vlm_inference_with_ray_vllm_pipeline.html#data_juicer.ops.pipeline.vlm_inference_with_ray_vllm_pipeline.VLMRayVLLMEnginePipeline">VLMRayVLLMEnginePipeline（data_juicer.ops.pipeline.vlm_inference_with_ray_vllm_pipeline 中的类）</a>
@@ -12553,10 +12926,10 @@
 </li>
       <li><a href="api/data_juicer.ops.common.html#data_juicer.ops.common.words_refinement">words_refinement()（在 data_juicer.ops.common 模块中）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.words_refinement">words_refinement()（在 data_juicer.ops.common.helper_func 模块中）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.WordsNumFilter">WordsNumFilter（data_juicer.ops.filter 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.words_num_filter.html#data_juicer.ops.filter.words_num_filter.WordsNumFilter">WordsNumFilter（data_juicer.ops.filter.words_num_filter 中的类）</a>
@@ -12576,6 +12949,8 @@
       <li><a href="api/data_juicer.core.ray_exporter.html#data_juicer.core.ray_exporter.RayExporter.write_json">write_json()（data_juicer.core.ray_exporter.RayExporter 静态方法）</a>
 </li>
       <li><a href="api/data_juicer.core.html#data_juicer.core.RayExporter.write_json">write_json()（data_juicer.core.RayExporter 静态方法）</a>
+</li>
+      <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.write_json">write_json()（在 data_juicer.utils.robot_utils 模块中）</a>
 </li>
       <li><a href="api/data_juicer.core.ray_exporter.html#data_juicer.core.ray_exporter.RayExporter.write_others">write_others()（data_juicer.core.ray_exporter.RayExporter 静态方法）</a>
 </li>

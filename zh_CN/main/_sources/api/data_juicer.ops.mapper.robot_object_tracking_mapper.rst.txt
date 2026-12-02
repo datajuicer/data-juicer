@@ -1,0 +1,7 @@
+data\_juicer.ops.mapper.robot\_object\_tracking\_mapper module
+==============================================================
+
+.. automodule:: data_juicer.ops.mapper.robot_object_tracking_mapper
+   :members:
+   :show-inheritance:
+   :undoc-members:

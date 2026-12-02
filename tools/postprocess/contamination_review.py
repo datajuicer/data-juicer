@@ -139,10 +139,35 @@ def _rank_ratios(stats, name):
     return pc.cast(ratios, pa.float32()) if pa.types.is_float16(ratios.type) else ratios
 
 
-def _rank_overall_shortlist(name, indices, ratios, counts, budget, identities, cutoffs, shard, group, offset):
-    rows, scores, shortlist_counts = _shortlist_batch(
-        indices, ratios, counts, budget, identities, cutoff=cutoffs.get(name)
+def _group_positions(labels, reserved_names, keys, scores, counts, cutoffs):
+    """Route competitive rows to reserved groups, in input order within a group."""
+    codes = pc.fill_null(pc.index_in(labels, value_set=reserved_names), -1).to_numpy()
+    matched = codes >= 0
+    if not matched.any():
+        return
+    # A full shortlist accepts only a higher score or a larger count at the
+    # same score: every existing winner is from an earlier batch and wins ties.
+    # Cutoffs normalize NaN scores to -inf, leaving NaN to denote an open seat.
+    bounds = [cutoffs.get(key, (math.nan, 0)) for key in keys]
+    values, ngrams = scores.to_numpy(), counts.to_numpy()
+    values = np.where(np.isnan(values), -math.inf, values)
+    min_scores = np.array([ratio for ratio, _ in bounds])[codes]
+    min_counts = np.array([count for _, count in bounds], dtype=ngrams.dtype)[codes]
+    positions = np.flatnonzero(
+        matched & (np.isnan(min_scores) | (values > min_scores) | ((values == min_scores) & (ngrams > min_counts)))
     )
+    if not len(positions):
+        return
+    order = np.argsort(codes[positions], kind="stable")
+    positions = positions[order]
+    groups = codes[positions]
+    boundaries = np.flatnonzero(groups[:-1] != groups[1:]) + 1
+    for members in np.split(positions, boundaries):
+        yield codes[members[0]], members
+
+
+def _rank_overall_shortlist(name, indices, ratios, counts, budget, identities, cutoff, shard, group, offset):
+    rows, scores, shortlist_counts = _shortlist_batch(indices, ratios, counts, budget, identities, cutoff=cutoff)
     row_ids = pc.take(identities, rows).to_pylist() if identities is not None else [None] * len(rows)
     for row, ratio, count, identity in zip(
         rows.to_pylist(), scores.to_pylist(), shortlist_counts.to_pylist(), row_ids, strict=True
@@ -318,6 +343,8 @@ def _scan_scores(
             group_type = group_type.value_type
         if not (pa.types.is_string(group_type) or pa.types.is_large_string(group_type)):
             raise ValueError(f"expected a string review group column {group_key!r}")
+        reserved_names = pa.array(list(group_reservations), type=group_type)
+        group_keys = [("group", name) for name in group_reservations]
         if columns is not None:
             columns = None if "." in group_key else list(dict.fromkeys([*columns, group_key]))
 
@@ -378,20 +405,31 @@ def _scan_scores(
                     )
                     overall_scores = pc.take(ratios, rejected)
                     yield from _rank_overall_shortlist(
-                        None, rejected, overall_scores, global_counts, budget, identities, cutoffs, shard, group, offset
+                        None,
+                        rejected,
+                        overall_scores,
+                        global_counts,
+                        budget,
+                        identities,
+                        cutoffs.get(None),
+                        shard,
+                        group,
+                        offset,
                     )
                     if group_reservations:
                         groups = pc.cast(pc.take(batch.column(group_key), rejected), group_type)
-                        for name, seats in group_reservations.items():
-                            positions = pc.indices_nonzero(pc.equal(groups, name))
+                        for code, positions in _group_positions(
+                            groups, reserved_names, group_keys, overall_scores, global_counts, cutoffs
+                        ):
+                            key = group_keys[code]
                             yield from _rank_overall_shortlist(
-                                ("group", name),
+                                key,
                                 pc.take(rejected, positions),
                                 pc.take(overall_scores, positions),
                                 pc.take(global_counts, positions),
-                                seats,
+                                group_reservations[key[1]],
                                 identities,
-                                cutoffs,
+                                None,
                                 shard,
                                 group,
                                 offset,

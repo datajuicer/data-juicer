@@ -1331,6 +1331,58 @@ assert output.read_bytes() == previous
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
+    def test_group_cutoffs_follow_decoded_labels_and_keep_uint64_ties_in_input_order(self):
+        largest = 2**64 - 1
+        paths = []
+        stats_type = pa.struct(
+            [(StatsKeys.contamination_ratio, pa.float64()), (StatsKeys.contamination_ngram_count, pa.uint64())]
+        )
+        for i, (dictionary, codes, identities, ratios, counts) in enumerate(
+            [
+                (
+                    ["b", "", "a"],
+                    [2, 0, None, 1],
+                    ["retry", "old", "null", "empty"],
+                    [0.75, math.nan, 1.0, 1.0],
+                    [largest - 1, largest - 1, largest, largest],
+                ),
+                (
+                    ["", "a", "b"],
+                    [1, 1, 2, 2],
+                    ["retry", "later-a", "best-b", "later-b"],
+                    [0.75, 0.75, math.nan, math.nan],
+                    [largest] * 4,
+                ),
+            ]
+        ):
+            groups = pa.DictionaryArray.from_arrays(pa.array(codes, type=pa.int8()), pa.array(dictionary))
+            stats = pa.StructArray.from_arrays(
+                [pa.array(ratios), pa.array(counts, type=pa.uint64())], fields=list(stats_type)
+            )
+            table = pa.table({"id": identities, "group": groups, Fields.stats: stats})
+            path = self.root / f"part-{i}.parquet"
+            pq.write_table(table, path, row_group_size=2)
+            paths.append(path)
+        self.review.build_review_queue(
+            paths,
+            self.output,
+            budget=2,
+            threshold=0.5,
+            group_key="group",
+            group_reservations={"b": 1, "a": 1},
+            unique_id_key="id",
+            explain_selection=True,
+        )
+        ranked = pq.read_table(self.output)
+        self.assertEqual(ranked["id"].to_pylist(), ["retry", "best-b"])
+        self.assertEqual(
+            ranked["selection_reasons"].to_pylist(),
+            [
+                [{"kind": "group", "name": name, "shard": 1, "row_group": index, "row": 0}]
+                for index, name in enumerate(["a", "b"])
+            ],
+        )
+
     def test_review_reserves_groups_and_fills_unavailable_seats_globally(self):
         first = self.write_shard("first.parquet", [(1, 0.99, 9), (2, 0.98, 8), (3, 0.8, 5)])
         second = self.write_shard("second.parquet", [(4, 0.97, 7), (3, 0.75, 4), (5, 0.77, 6)])

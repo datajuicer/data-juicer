@@ -501,13 +501,30 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">kwargs</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">tool_error_flag_key</span></code></p></td>
+<td><p>typing.Optional[str]</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p>Top-level boolean error field on a tool message. 消息顶层表示本次调用是否失败的布尔字段。</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">kwargs</span></code></p></td>
 <td><p></p></td>
 <td><p>``</p></td>
 <td><p></p></td>
 </tr>
 </tbody>
 </table>
+<section id="use-a-runtime-error-flag">
+<h3>Use a runtime error flag 使用运行时错误标志<a class="headerlink" href="#use-a-runtime-error-flag" title="Link to this heading">¶</a></h3>
+<p>A boolean in the configured field takes precedence over text patterns. <code class="docutils literal notranslate"><span class="pre">true</span></code> counts as failure and <code class="docutils literal notranslate"><span class="pre">false</span></code> as success, even if the tool returned a historical error message. With the default configuration, or if the field is missing or non-boolean, the mapper uses the configured text patterns.</p>
+<p>指定字段的布尔值优先于文本规则。例如，工具成功查到一条历史错误记录时，消息顶层的 <code class="docutils literal notranslate"><span class="pre">isError:</span> <span class="pre">false</span></code> 表示本次调用成功。未配置字段名、字段缺失或值为非布尔类型时，算子使用原有文本规则。</p>
+<p>For Pi messages with <code class="docutils literal notranslate"><span class="pre">role:</span> <span class="pre">toolResult</span></code> and a top-level <code class="docutils literal notranslate"><span class="pre">isError</span></code> field:</p>
+<div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">process</span><span class="p">:</span>
+<span class="w">  </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="nt">tool_success_tagger_mapper</span><span class="p">:</span>
+<span class="w">      </span><span class="nt">tool_role_names</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="s">"toolresult"</span><span class="p p-Indicator">]</span>
+<span class="w">      </span><span class="nt">tool_error_flag_key</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">isError</span>
+</pre></div>
+</div>
+</section>
 </section>
 <section id="related-links">
 <h2>🔗 related links 相关链接<a class="headerlink" href="#related-links" title="Link to this heading">¶</a></h2>
@@ -526,7 +543,10 @@
             <p class="toc-title">On this page</p>
             <ul>
 <li><a class="reference internal" href="#">tool_success_tagger_mapper</a><ul>
-<li><a class="reference internal" href="#parameter-configuration">🔧 Parameter Configuration 参数配置</a></li>
+<li><a class="reference internal" href="#parameter-configuration">🔧 Parameter Configuration 参数配置</a><ul>
+<li><a class="reference internal" href="#use-a-runtime-error-flag">Use a runtime error flag 使用运行时错误标志</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#related-links">🔗 related links 相关链接</a></li>
 </ul>
 </li>

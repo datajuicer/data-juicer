@@ -1,7 +1,9 @@
 # Copyright 2025 The Data-Juicer Authors. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import unittest
+from copy import deepcopy
 
 from data_juicer.ops.mapper.agent_dialog_normalize_mapper import (
     AgentDialogNormalizeMapper,
@@ -23,6 +25,32 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
+
+    def test_turn_source_positions_follow_normalization(self):
+        raw = {
+            "messages": [
+                {"role": "tool", "content": "ignored before any turn"},
+                {"role": "assistant", "content": "initial assistant"},
+                {"role": "system", "content": "include this instruction"},
+                {"role": "user", "content": "first question"},
+                {"role": "assistant", "content": "", "tool_calls": [{"name": "search"}]},
+                {"role": "tool", "content": "a" * 200},
+                {"role": "assistant", "content": ""},
+                {"role": "user", "content": "second question"},
+            ],
+            "choices": [{"message": {"content": "fallback"}}],
+        }
+        options = dict(include_system_in_first_user=True, history_tool_result_max_chars=90)
+        baseline = AgentDialogNormalizeMapper(**options).process_single(deepcopy(raw))
+        mapper = AgentDialogNormalizeMapper(**options, emit_turn_source_indices=True)
+        output = mapper.process_single(deepcopy(raw))
+        positions = output[Fields.meta].pop(MetaKeys.agent_turn_source_indices)
+        self.assertEqual(json.loads(positions), [[1], [2, 3, 4, 5], [7]])
+        self.assertEqual(output, baseline)
+        self.assertTrue(output[Fields.meta][MetaKeys.agent_dialog_history_compressed])
+
+        empty = mapper.process_single({"messages": [], "choices": raw["choices"]})
+        self.assertEqual(json.loads(empty[Fields.meta][MetaKeys.agent_turn_source_indices]), [])
 
     def test_content_to_text_handles_multimodal_nested_and_reasoning_blocks(self):
         content = [

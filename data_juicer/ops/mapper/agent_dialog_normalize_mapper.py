@@ -4,6 +4,7 @@
 # Normalize agent interaction format (messages + choices) to DJ fields for
 # dialog/text ops. Supports multi-platform, multi-agent tool formats.
 
+import json
 import re
 from typing import Any, List, Optional, Sequence, Tuple
 
@@ -208,6 +209,7 @@ def _messages_to_history(
     history_max_user_chars: int = 0,
     history_compress_head_ratio: float = 0.62,
     compressed_ref: Optional[List[bool]] = None,
+    source_indices: Optional[List[List[int]]] = None,
 ) -> List[Tuple[str, str]]:
     """Convert messages to [(query, response), ...]. User/assistant only.
 
@@ -228,9 +230,10 @@ def _messages_to_history(
     """
     history = []
     pending_system = []
+    pending_system_indices = []
     ratio = history_compress_head_ratio
 
-    for m in messages:
+    for index, m in enumerate(messages):
         role = (m.get("role") or "").lower()
         content = _content_to_text(m.get("content"))
         tool_calls = m.get("tool_calls") or m.get("tool_use") or []
@@ -238,6 +241,8 @@ def _messages_to_history(
         if role == "system":
             if include_system_in_first_user and content:
                 pending_system.append(content)
+                if source_indices is not None:
+                    pending_system_indices.append(index)
             continue
         if role == "user":
             if pending_system:
@@ -245,6 +250,9 @@ def _messages_to_history(
                 pending_system = []
             content = _apply_char_cap(content, history_max_user_chars, ratio, compressed_ref)
             history.append((content, ""))
+            if source_indices is not None:
+                source_indices.append([*pending_system_indices, index])
+                pending_system_indices.clear()
             continue
         if role == "assistant":
             if not content and tool_calls:
@@ -265,6 +273,8 @@ def _messages_to_history(
                     compressed_ref,
                 )
                 history[-1] = (prev_q, new_r)
+                if source_indices is not None and piece:
+                    source_indices[-1].append(index)
             else:
                 piece_capped = _apply_char_cap(
                     piece,
@@ -273,6 +283,8 @@ def _messages_to_history(
                     compressed_ref,
                 )
                 history.append(("", piece_capped))
+                if source_indices is not None:
+                    source_indices.append([index])
             continue
         if role == "tool":
             body = _apply_char_cap(
@@ -281,6 +293,8 @@ def _messages_to_history(
                 ratio,
                 compressed_ref,
             )
+            if history and source_indices is not None:
+                source_indices[-1].append(index)
             # Append tool result to last assistant response for context
             if history and history[-1][1]:
                 new_r = history[-1][1] + "\n[Tool result]\n" + body
@@ -387,7 +401,11 @@ class AgentDialogNormalizeMapper(Mapper):
     Optional ``history_*_max_chars`` caps keep head+tail with an explicit
     middle-omitted marker so ``dialog_history``, flattened ``text``, and last
     ``query`` / ``response`` stay aligned; ``meta.agent_dialog_history_compressed``
-    is set when any cap fires.
+    is set when any cap fires. Enable emit_turn_source_indices to write
+    meta.agent_turn_source_indices as a JSON string containing one list of
+    zero-based raw message positions per history turn. Positions refer to
+    turn assembly before compression or a fallback response from choices.
+    JSON keeps the metadata type consistent for both empty and nonempty histories.
     """
 
     def __init__(
@@ -413,6 +431,7 @@ class AgentDialogNormalizeMapper(Mapper):
         history_max_assistant_trace_chars: int = 0,
         history_max_user_chars: int = 0,
         history_compress_head_ratio: float = 0.62,
+        emit_turn_source_indices: bool = False,
         **kwargs,
     ):
         super().__init__(text_key=text_key, **kwargs)
@@ -432,6 +451,7 @@ class AgentDialogNormalizeMapper(Mapper):
         self.history_max_assistant_trace_chars = history_max_assistant_trace_chars
         self.history_max_user_chars = history_max_user_chars
         self.history_compress_head_ratio = history_compress_head_ratio
+        self.emit_turn_source_indices = emit_turn_source_indices
 
     def process_single(self, sample):
         messages = sample.get(self.messages_key) or []
@@ -441,6 +461,7 @@ class AgentDialogNormalizeMapper(Mapper):
             messages = []
 
         compressed_ref = [False]
+        turn_sources = [] if self.emit_turn_source_indices else None
         history = _messages_to_history(
             messages,
             include_system_in_first_user=self.include_system_in_first_user,
@@ -449,6 +470,7 @@ class AgentDialogNormalizeMapper(Mapper):
             history_max_user_chars=self.history_max_user_chars,
             history_compress_head_ratio=self.history_compress_head_ratio,
             compressed_ref=compressed_ref,
+            source_indices=turn_sources,
         )
         flat_text = _flatten_history_to_text(
             history,
@@ -471,6 +493,8 @@ class AgentDialogNormalizeMapper(Mapper):
         # Always set bool so HF Arrow struct schema matches across rows (num_proc>1)
         meta[MetaKeys.agent_dialog_history_compressed] = bool(compressed_ref[0])
         meta[MetaKeys.agent_turn_count] = len(history)
+        if turn_sources is not None:
+            meta[MetaKeys.agent_turn_source_indices] = json.dumps(turn_sources)
         if self.extract_tool_skill_tags:
             meta[MetaKeys.agent_tool_types] = _list_str_for_hf_meta(_extract_tool_types(messages))
             meta[MetaKeys.agent_skill_types] = _list_str_for_hf_meta(_extract_skill_types(messages))

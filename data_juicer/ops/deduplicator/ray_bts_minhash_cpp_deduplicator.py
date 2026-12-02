@@ -640,10 +640,21 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
 
         # Hash tasks can replay after sending bands. Commit their UIDs before
         # submitting any bands so a retry adds the same edges.
-        dataset.map_batches(assign_uid, batch_format="pyarrow", zero_copy_batch=True).write_parquet(
-            tmp_dir, ray_remote_args={"num_cpus": 0.25}
-        )
+        error_budget = dataset.context.max_errored_blocks
+        if error_budget != 0:
+            # Let upstream transforms finish under their configured error budget.
+            dataset = dataset.materialize()
+        assigned = dataset.map_batches(assign_uid, batch_format="pyarrow", zero_copy_batch=True)
+        if error_budget != 0:
+            # Ray transformations share a context. Isolate the new UID plan
+            # before making its map and write strict, including concurrent uses of the input.
+            assigned = ray.data.Dataset.copy(assigned, _deep_copy=True)
+            assigned.context.max_errored_blocks = 0
+        assigned.write_parquet(tmp_dir, ray_remote_args={"num_cpus": 0.25})
+        del assigned, dataset  # The checkpoint now owns the rows.
         committed_rows = ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid])
+        # Fresh Parquet reads inherit the process default rather than the input dataset's budget.
+        committed_rows.context.max_errored_blocks = error_budget
         hashed_rows = committed_rows.map_batches(
             MinhashCalculator,
             batch_format="pyarrow",
@@ -668,7 +679,7 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         )
         # Consume all hash tasks without retaining their UID-only output blocks.
         hashed_count = hashed_rows.count()
-        if hashed_rows.context.max_errored_blocks != 0:
+        if error_budget != 0:
             # Ray can skip failed blocks while the final filter still reads all
             # committed rows. Parquet metadata supplies the required row count.
             committed_count = committed_rows.count()
@@ -682,7 +693,6 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
         dataset = ray.data.read_parquet(tmp_dir)
-        error_budget = dataset.context.max_errored_blocks
         dataset.context.max_errored_blocks = 0
         filter_rows = MinhashFilter(
             self.union_find_list,

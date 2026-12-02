@@ -8,6 +8,75 @@ from data_juicer.utils.unittest_utils import TEST_TAG as op_test_tag
 
 class RayBTSMinhashCppUIDReplayTest(unittest.TestCase):
     @op_test_tag("ray")
+    def test_uid_checkpoint_rejects_partial_input_after_upstream_skips(self):
+        import pyarrow as pa
+        import ray
+
+        from data_juicer.ops.deduplicator import ray_bts_minhash_cpp_deduplicator as minhash_module
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        @ray.remote
+        class RejectThreeRows:
+            def __init__(self, start_id=0):
+                self.next_id = start_id
+
+            @ray.method(num_returns=2)
+            def get_next_id(self, count):
+                if count == 3:
+                    raise RuntimeError("failed to allocate checkpoint UIDs")
+                first = self.next_id
+                self.next_id += count
+                return first, self.next_id
+
+        def skip_upstream(batch):
+            if batch["text"][0].as_py() == "discard at source":
+                raise RuntimeError("allow this upstream block to be skipped")
+            return batch
+
+        good = ["healthy row", "second survivor"]
+        source = ray.data.from_arrow(
+            [pa.table({"text": [word] * size}) for word, size in zip(["discard at source", *good], (4, 3, 2))]
+        )
+        context = ray.data.DataContext.get_current()
+        original_default = context.max_errored_blocks
+        self.addCleanup(setattr, context, "max_errored_blocks", original_default)
+        context.max_errored_blocks = 0
+        source.context.max_errored_blocks = 1
+        upstream = source.map_batches(skip_upstream, batch_format="pyarrow")
+        with TemporaryDirectory(dir=Path(__file__).resolve().parent) as work_dir:
+            operator = minhash_module.RayBTSMinhashCppDeduplicator(
+                work_dir=work_dir,
+                tokenization="character",
+                window_size=3,
+                num_permutations=16,
+                num_bands=4,
+                num_rows_per_band=4,
+                union_find_parallel_num=1,
+            )
+            with (
+                patch.object(minhash_module, "define_id_generator", return_value=RejectThreeRows),
+                self.assertRaisesRegex(Exception, "failed to allocate checkpoint UIDs"),
+            ):
+                operator.run(source)
+            root = Path(work_dir) / ".tmp" / ray.get_runtime_context().get_job_id()
+            self.assertFalse(root.exists() and any(root.iterdir()))
+            self.assertEqual(source.context.max_errored_blocks, 1)
+            result = operator.run(upstream)
+            self.assertEqual(result.context.max_errored_blocks, 1)
+            self.assertCountEqual(result.take_all(), [{"text": word} for word in good])
+            self.assertEqual(upstream.context.max_errored_blocks, 1)
+            self.assertEqual(context.max_errored_blocks, 0)
+
+            context.max_errored_blocks = 1
+            source.context.max_errored_blocks = 0
+            strict = operator.run(source)
+            self.assertEqual(strict.context.max_errored_blocks, 0)
+            self.assertEqual(context.max_errored_blocks, 1)
+            self.assertCountEqual(strict.take_all(), [{"text": word} for word in ["discard at source", *good]])
+
+    @op_test_tag("ray")
     def test_lazy_filter_propagates_errors_without_changing_the_input_context(self):
         import ray
 
@@ -80,6 +149,7 @@ class RayBTSMinhashCppUIDReplayTest(unittest.TestCase):
         previous = context.max_errored_blocks
         try:
             context.max_errored_blocks = -1
+            source.context.max_errored_blocks = -1
             with (
                 TemporaryDirectory(dir=Path(__file__).resolve().parent) as work_dir,
                 patch.object(minhash_module, "MinhashCalculator", SkipOneHashBlock),

@@ -343,6 +343,50 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
             self.assertTrue(all(isinstance(v, bytes) for v in res[save_field]))
 
 
+    def test_short_video_bytes_output_preserves_original_data(self):
+        original = load_file_byte(self.vid1_path)
+        for backend in ('av', 'ffmpeg'):
+            for legacy in (False, True):
+                op = VideoSplitByDurationMapper(
+                    split_duration=20,
+                    min_last_split_duration=15,
+                    keep_original_sample=False,
+                    output_format='bytes',
+                    legacy_split_by_text_token=legacy,
+                    video_backend=backend,
+                )
+                for source in (self.vid1_path, original):
+                    with self.subTest(backend=backend, legacy=legacy, input_type=type(source)):
+                        result = op.process({'text': [SpecialTokens.video], 'videos': [[source]]})
+                        self.assertEqual(len(result['videos'][0]), 1)
+                        self.assertTrue(result['videos'][0][0] == original)
+                        expected_sources = [self.vid1_path] if isinstance(source, str) else []
+                        self.assertEqual(result[Fields.source_file], [expected_sources])
+                        if legacy:
+                            self.assertEqual(result['text'], [SpecialTokens.video + SpecialTokens.eoc])
+
+    def test_short_byte_video_path_output_is_readable(self):
+        with tempfile.TemporaryDirectory() as root:
+            output_dir = os.path.join(root, 'clips')
+            op = VideoSplitByDurationMapper(
+                split_duration=20,
+                min_last_split_duration=15,
+                keep_original_sample=False,
+                save_dir=output_dir,
+                legacy_split_by_text_token=False,
+            )
+            result = op.process({'text': ['clip'], 'videos': [[load_file_byte(self.vid1_path)]]})
+            [clip_path] = result['videos'][0]
+            self.assertEqual(os.path.dirname(clip_path), output_dir)
+            self.assertEqual(result[Fields.source_file], [[clip_path]])
+            from data_juicer.utils.video_utils import create_video_reader
+
+            reader = create_video_reader(clip_path, backend='ffmpeg')
+            try:
+                self.assertAlmostEqual(reader.metadata.duration, 11.76, delta=0.15)
+            finally:
+                reader.close()
+
     # ─── overlap_duration tests ───────────────────────────────────
 
     def test_overlap_basic(self):

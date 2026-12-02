@@ -1068,7 +1068,7 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         if committed_count == 0:
             return empty_checkpoint_result(dataset, error_budget)
         del checkpoint, dataset
-        new_dataset = ray.data.read_parquet(tmp_dir)
+        new_dataset = ray.data.read_parquet(tmp_dir, file_extensions=["parquet"])
         new_dataset.context.max_errored_blocks = 0
         hash_input = new_dataset.select_columns([self.text_key, HashKeys.uid])
         if use_cuda:

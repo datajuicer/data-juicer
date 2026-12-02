@@ -3,6 +3,7 @@ import random
 import shutil
 import unittest
 from contextlib import ExitStack
+from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -200,6 +201,38 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                 op.run(strict.map_batches(reject_all_blocks, batch_format="pyarrow"))
             self.assertEqual(context.max_errored_blocks, -1)
             self.assertEqual(data.context.max_errored_blocks, -1)
+
+    @TEST_TAG("ray")
+    def test_auto_uid_rejects_a_checkpoint_shard_renamed_to_a_sidecar(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        with TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
+            operator = RayBTSMinhashDeduplicator(
+                work_dir=work_dir,
+                tokenization="character",
+                window_size=3,
+                num_permutations=16,
+                num_bands=4,
+                num_rows_per_band=4,
+                union_find_parallel_num=1,
+            )
+            data = ray.data.from_arrow([pa.table({"text": ["abcdefghij"]}), pa.table({"text": ["zyxwvutsrq"]})])
+            write_datasink = ray.data.Dataset.write_datasink
+
+            def move_one_shard(dataset, sink, **kwargs):
+                write_datasink(dataset, sink, **kwargs)
+                paths = sorted(Path(sink.path).rglob("*.parquet"))
+                self.assertEqual(len(paths), 2)
+                paths[0].rename(paths[0].with_suffix(".moved"))
+
+            with (
+                patch.object(ray.data.Dataset, "write_datasink", move_one_shard),
+                self.assertRaisesRegex(RuntimeError, "hashed 1 of 2 committed rows"),
+            ):
+                operator.run(data)
 
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)

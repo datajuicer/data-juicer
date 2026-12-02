@@ -16,12 +16,17 @@ from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.contamination_provenance import contamination_provenance_key
 
 
+def load_postprocess_tool(name):
+    script = Path(__file__).resolve().parents[2] / "tools" / "postprocess" / f"{name}.py"
+    spec = importlib.util.spec_from_file_location(name, script)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 class ContaminationReviewTest(unittest.TestCase):
     def setUp(self):
-        script = Path(__file__).resolve().parents[2] / "tools/postprocess/contamination_review.py"
-        spec = importlib.util.spec_from_file_location("contamination_review", script)
-        self.review = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(self.review)
+        self.review = load_postprocess_tool("contamination_review")
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
@@ -1028,7 +1033,9 @@ with patch.object(evidence, "_REFERENCE_BATCH_CHARS", 24):
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
     def test_long_reference_matches_across_tiles_once_per_document(self):
-        from tools.postprocess import contamination_reference_evidence as evidence
+        # tests/run.py can discover tests/tools as the top-level tools package.
+        with patch.dict(sys.modules, {"tools.postprocess.contamination_review": self.review}):
+            evidence = load_postprocess_tool("contamination_reference_evidence")
 
         reference = self.root / "reference.jsonl"
         docs = ["x" * 21 + "bcde😀FGHI" + "z" * 27 + "bcde😀FGHI", "later 😀FGHI and SECOND"]

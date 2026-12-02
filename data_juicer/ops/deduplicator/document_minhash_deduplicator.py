@@ -22,6 +22,7 @@ from ..base_op import OPERATORS, Deduplicator
 from ..common.helper_func import UnionFind, split_on_whitespace
 
 integrate = LazyLoader("scipy.integrate")
+special = LazyLoader("scipy.special")
 
 OP_NAME = "document_minhash_deduplicator"
 
@@ -87,6 +88,29 @@ def optimal_param(
     :return: Tuple[int, int]. The optimal `b` and `r` parameters. The number of
         bands, and the number of rows per band respectively
     """
+
+    if 0 < threshold < 1 and num_perm > 0 and false_positive_weight > 0 and false_negative_weight > 0:
+        band_counts = np.arange(1, num_perm + 1)
+        rows_per_band = num_perm // band_counts
+        bands = np.repeat(band_counts, rows_per_band)
+        rows = np.concatenate([np.arange(1, count + 1) for count in rows_per_band])
+
+        # Substitute u = s**rows in the integral of (1 - s**rows)**bands.
+        # The full integral is Beta(1 / rows, bands + 1) / rows. Its
+        # lower part is the non-collision area below the threshold.
+        log_x = rows * np.log(threshold)
+        shape = 1 / rows
+        total = special.beta(shape, bands + 1) * shape
+        below = total * special.betainc(shape, bands + 1, np.exp(log_x))
+        above = total * special.betainc(bands + 1, shape, -np.expm1(log_x))
+        losses = false_positive_weight * np.maximum(threshold - below, 0) + false_negative_weight * above
+
+        best = int(np.argmin(losses))
+        # Keep the original evaluation when the two best candidates are
+        # within twice quad's default absolute tolerance on the weighted sum.
+        tolerance = 3e-8 * (false_positive_weight + false_negative_weight)
+        if np.count_nonzero(losses <= losses[best] + tolerance) == 1:
+            return int(bands[best]), int(rows[best])
 
     def false_positive_probability(th: float, band: int, rows: int):
         """Source: `datasketch.lsh`"""

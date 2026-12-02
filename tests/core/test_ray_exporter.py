@@ -82,6 +82,25 @@ class TestRayExporter(DataJuicerTestCaseBase):
         self.assertListOfDictEqual(data_list, self.data)
 
     @TEST_TAG('ray')
+    def test_empty_parquet_is_readable_with_and_without_schema(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        import ray
+
+        populated = pa.table({'text': ['example'], HashKeys.hash: ['a']})
+        typed = ray.data.from_arrow(populated.slice(0, 0)).materialize()
+        inferred = ray.data.from_arrow(populated).filter(lambda _: False).materialize()
+        for label, dataset in (('typed', typed), ('inferred', inferred)):
+            with self.subTest(label=label):
+                path = osp.join(self.tmp_dir, f'{label}.parquet')
+                exporter = RayExporter(path, export_shard_size=128 * 1024 * 1024)
+                exporter.export(dataset)
+                restored = pq.read_table(path)
+                self.assertEqual(restored.num_rows, 0)
+                self.assertEqual(restored.column_names, ['text'] if label == 'typed' else [])
+                self.assertEqual(ray.data.read_parquet(path).count(), 0)
+
+    @TEST_TAG('ray')
     def test_parquet_keep_stats(self):
         import ray
 

@@ -21,7 +21,9 @@ class RayExportSchemaTest(unittest_utils.DataJuicerTestCaseBase):
             HashKeys.hash: "digest",
         }
         dataset = ray.data.from_items([row])
-        with tempfile.TemporaryDirectory() as directory:
+        # The Ray worker containers share the checkout with the driver. A
+        # node-local temporary directory can hide successful writes from it.
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
             for keep_stats, keep_hashes in ((False, False), (False, True), (True, False), (True, True)):
                 with self.subTest(keep_stats=keep_stats, keep_hashes=keep_hashes):
                     path = (Path(directory) / f"retained-{keep_stats}-{keep_hashes}.parquet").as_posix()

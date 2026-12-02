@@ -966,6 +966,38 @@ with patch.object(evidence, "_REFERENCE_BATCH_CHARS", 24):
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
+    def test_long_reference_matches_across_tiles_once_per_document(self):
+        from tools.postprocess import contamination_reference_evidence as evidence
+
+        reference = self.root / "reference.jsonl"
+        docs = ["x" * 21 + "bcde😀FGHI" + "z" * 27 + "bcde😀FGHI", "later 😀FGHI and SECOND"]
+        reference.write_text("".join(json.dumps({"text": doc}) + "\n" for doc in docs), encoding="utf-8")
+        texts = ["de😀FGHI", "later 😀FGHI", "SECOND bcde😀", "unmatched", ""]
+        tile = 24
+        grams = evidence._grams
+
+        def check_length(text, size):
+            self.assertLessEqual(len(text), tile, "oversized reference materialized as a set")
+            return grams(text, size)
+
+        for size in (2, 6):
+            with self.subTest(size=size):
+                queries = [grams(text.lower(), size) for text in texts]
+                refs = [grams(doc.lower(), size) for doc in docs]
+                with (
+                    patch.object(evidence, "_REFERENCE_BATCH_CHARS", tile),
+                    patch.object(evidence, "_grams", side_effect=check_length),
+                ):
+                    results, pooled, sizes, _ = evidence.reference_evidence(texts, reference, size, "text")
+                for i, query in enumerate(queries):
+                    hits = [len(query & ref) for ref in refs]
+                    best = max(hits)
+                    self.assertEqual(results[i]["reference_line"], hits.index(best) + 1 if best else None)
+                    self.assertEqual(results[i]["matching_ngram_count"], best)
+                    self.assertEqual(results[i]["overlap_ratio"], best / len(query) if query else 0)
+                    self.assertEqual(pooled[i], len(query & (refs[0] | refs[1])))
+                    self.assertEqual(sizes[i], len(query))
+
     def test_reference_evidence_reuses_normalized_query_and_preserves_row_positions(self):
         fixture = """
 import hashlib

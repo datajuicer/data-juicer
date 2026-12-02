@@ -74,14 +74,18 @@ def _ngram_bitmap(grams, size):
     return bitmap
 
 
+def _screen_positions(text, size, bitmap):
+    chars = _codepoints(text)
+    count = len(chars) - size + 1
+    columns = (chars[offset : offset + count] for offset in range(size))
+    return np.flatnonzero(bitmap[_ngram_bucket_ids(columns, count)])
+
+
 def _screen_reference_batch(batch, size, bitmap):
     lines, texts = zip(*batch, strict=True)
     ends = np.cumsum([len(text) for text in texts])
     starts = np.r_[0, ends[:-1]]
-    chars = _codepoints("".join(texts))
-    windows = len(chars) - size + 1
-    columns = (chars[offset : offset + windows] for offset in range(size))
-    positions = np.flatnonzero(bitmap[_ngram_bucket_ids(columns, windows)])
+    positions = _screen_positions("".join(texts), size, bitmap)
     rows = np.searchsorted(ends, positions, side="right")
     valid = positions + size <= ends[rows]
     rows, positions = rows[valid], positions[valid]
@@ -89,6 +93,20 @@ def _screen_reference_batch(batch, size, bitmap):
     for row, hits in groupby(zip(rows.tolist(), offsets, strict=True), key=itemgetter(0)):
         text = texts[row]
         yield lines[row], {text[offset : offset + size] for _, offset in hits}
+
+
+def _long_reference_matches(text, size, postings, bitmap):
+    windows = len(text) - size + 1
+    if bitmap is None:
+        return postings.keys() & (text[i : i + size] for i in range(windows))
+
+    matches = set()
+    # Partition window starts. The overlap supplies the final window of each tile.
+    for start in range(0, windows, _REFERENCE_BATCH_CHARS):
+        tile = text[start : start + _REFERENCE_BATCH_CHARS + size - 1]
+        hits = _screen_positions(tile, size, bitmap)
+        matches.update(postings.keys() & (tile[i : i + size] for i in hits.tolist()))
+    return matches
 
 
 def _reference_grams(reference, digest, size, field, postings, lowercase, normalize_whitespace):
@@ -115,7 +133,9 @@ def _reference_grams(reference, digest, size, field, postings, lowercase, normal
                 yield from _screen_reference_batch(batch, size, bitmap)
                 batch.clear()
                 chars = 0
-            if bitmap is None or len(text) > _REFERENCE_BATCH_CHARS:
+            if len(text) > _REFERENCE_BATCH_CHARS:
+                yield line, _long_reference_matches(text, size, postings, bitmap)
+            elif bitmap is None:
                 yield line, _grams(text, size)
             else:
                 batch.append((line, text))

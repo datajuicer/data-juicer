@@ -2108,20 +2108,23 @@ class FusedFilterFingerprintTest(DataJuicerTestCaseBase):
     """Tests that FusedFilter fingerprints exclude child OP work_dirs."""
 
     def test_fused_filter_stable_across_work_dirs(self):
-        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
-        from data_juicer.ops.filter.words_num_filter import WordsNumFilter
+        from data_juicer.ops.load import load_ops
         from data_juicer.ops.op_fusion import FusedFilter
         from data_juicer.utils.fingerprint_utils import Hasher
 
-        f1a = TextLengthFilter(min_len=5, max_len=10000, work_dir='/tmp/a')
-        f2a = WordsNumFilter(min_num=2, max_num=1000, work_dir='/tmp/a')
-        fused_a = FusedFilter('fused', [f1a, f2a])
+        def configured_fusion(work_dir):
+            recipe = [
+                {"text_length_filter": {"min_len": 5, "max_len": 10000, "work_dir": work_dir}},
+                {"words_num_filter": {"min_num": 2, "max_num": 1000, "work_dir": work_dir}},
+            ]
+            fused = FusedFilter("fused", load_ops(recipe))
+            fused._op_cfg = {"fused": recipe}
+            return fused
 
-        f1b = TextLengthFilter(min_len=5, max_len=10000, work_dir='/tmp/b')
-        f2b = WordsNumFilter(min_num=2, max_num=1000, work_dir='/tmp/b')
-        fused_b = FusedFilter('fused', [f1b, f2b])
-
+        fused_a = configured_fusion("/tmp/a")
+        fused_b = configured_fusion("/tmp/b")
         self.assertEqual(Hasher.hash(fused_a), Hasher.hash(fused_b))
+        self.assertEqual(fused_a._op_cfg["fused"][0]["text_length_filter"]["work_dir"], "/tmp/a")
 
     def test_fused_filter_differs_when_child_params_change(self):
         from data_juicer.ops.filter.text_length_filter import TextLengthFilter

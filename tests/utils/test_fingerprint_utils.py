@@ -1,10 +1,14 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 import dill
+from datasets import disable_caching, enable_caching, is_caching_enabled
 
 from data_juicer.core import NestedDataset
 from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+from data_juicer.ops.load import load_ops
 from data_juicer.utils.fingerprint_utils import (
     Hasher,
     generate_fingerprint,
@@ -113,50 +117,51 @@ class WrappedFunctionFingerprintTest(DataJuicerTestCaseBase):
         self.assertNotEqual(Hasher.hash(wa), Hasher.hash(wb))
 
     def test_multistep_pipeline_cache_hit(self):
-        """Full pipeline with multiple OPs: second run with different
-        work_dir must produce zero new cache files."""
-        import glob
-        import os
+        """A loaded recipe reuses cached outputs across job directories."""
+        if not is_caching_enabled():
+            enable_caching()
+            self.addCleanup(disable_caching)
 
-        from datasets import load_dataset, enable_caching
-
-        from data_juicer.ops.filter.alphanumeric_filter import AlphanumericFilter
-        from data_juicer.ops.filter.words_num_filter import WordsNumFilter
-        from data_juicer.utils.constant import Fields
-
-        enable_caching()
-        ds = NestedDataset(load_dataset(
-            'json',
-            data_files='demos/data/demo-dataset.jsonl',
-            split='train',
-        ))
-        if Fields.stats not in ds.features:
-            ds = ds.map(lambda x: {Fields.stats: {}})
-        cache_dir = os.path.dirname(ds.cache_files[0]['filename'])
-
-        def run_pipeline(dataset, work_dir):
-            ops = [
-                TextLengthFilter(min_len=5, max_len=10000, work_dir=work_dir),
-                WordsNumFilter(min_num=2, max_num=1000, work_dir=work_dir),
-                AlphanumericFilter(min_ratio=0.0, max_ratio=1.0,
-                                   work_dir=work_dir),
+        def run_pipeline(dataset, work_dir, max_len=10000):
+            runtime = {"work_dir": str(work_dir), "auto_op_parallelism": False}
+            recipe = [
+                {"whitespace_normalization_mapper": runtime.copy()},
+                {"text_length_filter": {**runtime, "min_len": 5, "max_len": max_len}},
+                {"words_num_filter": {**runtime, "min_num": 2, "max_num": 1000}},
             ]
-            cur = dataset
-            for op in ops:
-                cur = cur.map(op.compute_stats, num_proc=1)
-                cur = cur.filter(op.process, num_proc=1)
-            return cur
+            for op in load_ops(recipe):
+                dataset = op.run(dataset)
+            return dataset
 
-        run_pipeline(ds, '/tmp/pipeline_test_A')
-        cache_after_a = set(glob.glob(os.path.join(cache_dir, '*.arrow')))
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            NestedDataset.from_dict({"text": [" a short sample ", "one more longer sample", "short"]}).save_to_disk(source)
+            dataset = NestedDataset.load_from_disk(source)
+            first = run_pipeline(dataset, root / "job-a")
+            cached = set(source.glob("cache-*.arrow"))
+            self.assertTrue(cached)
+            second = run_pipeline(dataset, root / "job-b")
+            self.assertEqual(set(source.glob("cache-*.arrow")), cached)
+            self.assertEqual(second.to_list(), first.to_list())
 
-        run_pipeline(ds, '/tmp/pipeline_test_B')
-        cache_after_b = set(glob.glob(os.path.join(cache_dir, '*.arrow')))
+            changed = run_pipeline(dataset, root / "job-c", max_len=16)
+            self.assertTrue(set(source.glob("cache-*.arrow")) - cached)
+            self.assertNotEqual(changed.to_list(), first.to_list())
 
-        new_files = cache_after_b - cache_after_a
-        self.assertEqual(len(new_files), 0,
-                         f'Pipeline B created {len(new_files)} new cache '
-                         f'files; expected 0 (full cache hit)')
+    def test_recipe_fingerprint_preserves_nested_metadata(self):
+        def configured_filter(work_dir, text_column):
+            op = TextLengthFilter(min_len=5, work_dir=work_dir)
+            op._op_cfg = {"text_length_filter": {"work_dir": work_dir, "input_columns": {"work_dir": text_column}}}
+            return op
+
+        first = configured_filter("job-a", "text")
+        same = configured_filter("job-b", "text")
+        changed = configured_filter("job-b", "article")
+        self.assertEqual(Hasher.hash(first), Hasher.hash(same))
+        self.assertNotEqual(Hasher.hash(first), Hasher.hash(changed))
+        self.assertEqual(first._op_cfg["text_length_filter"]["work_dir"], "job-a")
+        self.assertEqual(dill.loads(dill.dumps(first))._op_cfg, first._op_cfg)
 
 
 class HasherBasicTest(DataJuicerTestCaseBase):

@@ -1,3 +1,6 @@
+import json
+import os
+import tempfile
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -82,8 +85,18 @@ class FlaggedWordFilterTest(DataJuicerTestCaseBase):
         }]
         tgt_list = []
         dataset = Dataset.from_list(ds_list)
-        op = FlaggedWordFilter(lang='es', max_ratio=0.045)
-        self._run_flagged_words_filter(dataset, tgt_list, op)
+        # use a minimal fixture instead of the default flagged words
+        # asset, so the test result does not depend on whether that
+        # asset contains 'Cabrón'
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with open(os.path.join(tmp_dir, 'flagged_words.json'),
+                      'w',
+                      encoding='utf-8') as file:
+                json.dump({'es': ['Cabrón']}, file, ensure_ascii=False)
+            op = FlaggedWordFilter(lang='es',
+                                   max_ratio=0.045,
+                                   flagged_words_dir=tmp_dir)
+            self._run_flagged_words_filter(dataset, tgt_list, op)
 
 
 if __name__ == '__main__':

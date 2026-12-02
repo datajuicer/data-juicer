@@ -127,12 +127,20 @@ def _has_cross_batch_repeats(column, batch_size, num_proc, indices=None):
     # Reading individual scalars avoids concatenating the chunked text column.
     for position in positions:
         physical_row = position if indices is None else indices[position].as_py()
+        # A StringScalar may copy the entire value. Inspect the one-row
+        # Arrow slice first when its storage could exceed the remaining budget.
+        cell = column.slice(physical_row, 1)
+        remaining = _MINHASH_CACHE_SAMPLE_BYTES - sampled_bytes
+        if cell.nbytes > remaining:
+            size = pc.binary_length(cell)[0].as_py()
+            if size is None:
+                continue
+            if size > remaining:
+                return False
         value = column[physical_row]
         if not value.is_valid:
             continue
         sampled_bytes += value.as_buffer().size
-        if sampled_bytes > _MINHASH_CACHE_SAMPLE_BYTES:
-            return False
         text = value.as_py()
         if position < larger_end:
             shard, offset = divmod(position, shard_size + 1)

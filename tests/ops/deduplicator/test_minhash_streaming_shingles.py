@@ -276,6 +276,37 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         with patch(module + "._MINHASH_CACHE_SAMPLE_BYTES", 1):
             self.assertFalse(_has_cross_batch_repeats(chunked, 128, 3))
 
+    def test_sample_budget_checked_before_materializing_a_string_scalar(self):
+        class TrackingColumn:
+            def __init__(self, array):
+                self.array = array
+                self.type = array.type
+                self.scalar_reads = []
+
+            def __len__(self):
+                return len(self.array)
+
+            def slice(self, offset, length):
+                return self.array.slice(offset, length)
+
+            def __getitem__(self, index):
+                self.scalar_reads.append(index)
+                return self.array[index]
+
+        module = DocumentMinhashDeduplicator.__module__
+        for dtype in (pa.string(), pa.large_string()):
+            # Logical position zero indexes past a physical slice offset.
+            array = pa.chunked_array([pa.array(["prefix", None, "é", "abc"], type=dtype).slice(1)])
+            column = TrackingColumn(array)
+            indices = pa.array([0, 1, 2] + [2] * 16381)
+            with (
+                patch(module + "._MINHASH_CACHE_SAMPLE_BYTES", 2),
+                patch.object(random.Random, "sample", return_value=[0, 1, 2]),
+            ):
+                self.assertFalse(_has_cross_batch_repeats(column, 128, 1, indices))
+            self.assertIn(1, column.scalar_reads)
+            self.assertNotIn(2, column.scalar_reads)
+
     def test_signature_cache_keeps_admitted_entries_when_full(self):
         signature = b"abcdef"
         entry_size = sys.getsizeof("a") + sys.getsizeof(b"abcdef") + 192

@@ -659,9 +659,11 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         if committed_count == 0:
             return empty_checkpoint_result(dataset, error_budget)
         del assigned, dataset  # The checkpoint now owns the rows.
-        committed_rows = ray.data.read_parquet(tmp_dir, columns=[self.text_key, HashKeys.uid])
+        # Hash and filter the same checkpoint listing even if its directory changes.
+        checkpoint = ray.data.read_parquet(tmp_dir)
         # Fresh Parquet reads inherit the process default rather than the input dataset's budget.
-        committed_rows.context.max_errored_blocks = error_budget
+        checkpoint.context.max_errored_blocks = error_budget
+        committed_rows = checkpoint.select_columns([self.text_key, HashKeys.uid])
         hashed_rows = committed_rows.map_batches(
             MinhashCalculator,
             batch_format="pyarrow",
@@ -697,14 +699,13 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
-        dataset = ray.data.read_parquet(tmp_dir)
-        dataset.context.max_errored_blocks = 0
+        checkpoint.context.max_errored_blocks = 0
         filter_rows = MinhashFilter(
             self.union_find_list,
             self.max_pending_filter_tasks,
             self.num_filter_task_returns,
         )
-        filtered = dataset.map_batches(
+        filtered = checkpoint.map_batches(
             filter_rows.__call__,
             batch_format="pyarrow",
             zero_copy_batch=True,

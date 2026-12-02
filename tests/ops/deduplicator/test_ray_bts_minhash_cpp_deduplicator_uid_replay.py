@@ -8,6 +8,54 @@ from data_juicer.utils.unittest_utils import TEST_TAG as op_test_tag
 
 class RayBTSMinhashCppUIDReplayTest(unittest.TestCase):
     @op_test_tag("ray")
+    def test_filter_uses_the_checkpoint_listing_seen_by_hashing(self):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        import ray
+
+        from data_juicer.ops.deduplicator import (
+            ray_bts_minhash_cpp_deduplicator as minhash_module,
+        )
+        from data_juicer.utils.constant import HashKeys
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        records = [{"text": "abcdefghij", "id": 1}, {"text": "zyxwvutsrq", "id": 2}]
+        merged = minhash_module.RayBTSMinhashCppDeduplicator.merge
+
+        for change in ("missing", "extra"):
+            with self.subTest(change=change), TemporaryDirectory(dir=Path(__file__).resolve().parent) as work_dir:
+
+                def change_checkpoint(operator):
+                    merged(operator)
+                    files = sorted((Path(work_dir) / ".tmp").rglob("*.parquet"))
+                    self.assertEqual(len(files), 2)
+                    if change == "missing":
+                        files[0].rename(Path(work_dir) / "removed.parquet")
+                    else:
+                        extra = pa.Table.from_pylist([{"text": "late checkpoint row", "id": 3, HashKeys.uid: 1 << 60}])
+                        pq.write_table(extra, files[0].with_name("late.parquet"))
+
+                operator = minhash_module.RayBTSMinhashCppDeduplicator(
+                    work_dir=work_dir,
+                    tokenization="character",
+                    window_size=3,
+                    num_permutations=16,
+                    num_bands=4,
+                    num_rows_per_band=4,
+                    union_find_parallel_num=1,
+                )
+                source = ray.data.from_arrow([pa.Table.from_pylist([record]) for record in records])
+                with patch.object(type(operator), "merge", change_checkpoint):
+                    filtered = operator.run(source)
+                if change == "missing":
+                    with self.assertRaisesRegex(Exception, "FileNotFound|does not exist|No such file"):
+                        filtered.take_all()
+                else:
+                    self.assertCountEqual(filtered.take_all(), records)
+
+    @op_test_tag("ray")
     def test_empty_uid_checkpoint_requires_a_successful_zero_row_write(self):
         import pyarrow as pa
         import ray

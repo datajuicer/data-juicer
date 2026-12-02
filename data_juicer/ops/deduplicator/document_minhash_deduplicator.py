@@ -4,6 +4,8 @@
 
 import hashlib
 import struct
+from math import isfinite
+from numbers import Real
 from typing import Optional
 
 import numpy as np
@@ -127,7 +129,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
       not include punctuations.
     - For 'sentencepiece' tokenization, a tokenizer model path is required.
     - The deduplication process involves clustering and filtering, and only unique samples
-      or the first sample in a cluster are retained.
+      or one representative in each cluster is retained. The default is the first sample.
     - Shingle hashes are folded in bounded blocks instead of materializing every shingle
       and every hash. Shingle hash and permutation buffers are bounded by the block
       size. Tokenization may still materialize all tokens for a document."""
@@ -144,6 +146,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
         num_rows_per_band: Optional[PositiveInt] = None,
         tokenizer_model: Optional[str] = None,
         *args,
+        representative_score_key: Optional[str] = None,
         **kwargs,
     ):
         """
@@ -178,8 +181,13 @@ class DocumentMinhashDeduplicator(Deduplicator):
             with num_bands.
         :param tokenizer_model: path for the sentencepiece model, used for
             sentencepiece tokenization.
+        :param representative_score_key: optional numeric field or dot-separated struct path used to keep
+            the highest finite score in each duplicate cluster. Null and nonfinite
+            scores rank below finite scores. Ties retain the earliest row (or smallest
+            UID for the UID-based operator). By default, no score column is read.
         """
         super().__init__(*args, **kwargs)
+        self.representative_score_key = representative_score_key
         # about minhash computation
         self.tokenization = tokenization
         self.window_size = window_size
@@ -326,6 +334,40 @@ class DocumentMinhashDeduplicator(Deduplicator):
         # set per hash would be allocated for every sample in every band
         self.hash_tables = [{} for _ in range(self.num_bands)]
 
+    def _representative_score_path(self, dataset):
+        field = self.representative_score_key
+        if field is None or not len(dataset):
+            return ()
+        path = (field,) if field in dataset.column_names else tuple(field.split("."))
+        feature = dataset.features
+        for segment in path:
+            if not isinstance(feature, dict) or segment not in feature:
+                raise ValueError(f"Missing MinHash representative score field: {field!r}")
+            feature = feature[segment]
+        return path
+
+    def _pick_scored_representatives(self, dataset, union_find, labels, score_path):
+        column, *fields = score_path
+        # Read only the score column. Keep ranking state only for duplicate components.
+        winners = {}
+        for index, (label, score) in enumerate(zip(labels, iter_column(dataset, column))):
+            for field in fields:
+                if score is None:
+                    break
+                score = score[field]
+            if score is not None and (isinstance(score, bool) or not isinstance(score, Real)):
+                raise ValueError(
+                    f"MinHash representative score must be numeric at row {index}: {self.representative_score_key!r}"
+                )
+            if label not in union_find.parent:
+                continue
+            root = union_find.find(label)
+            quality = score if score is not None and isfinite(score) else float("-inf")
+            candidate = (quality, -int(label), index)
+            if root not in winners or candidate > winners[root]:
+                winners[root] = candidate
+        return {root: index for root, (_, _, index) in winners.items()}
+
     def process(self, dataset, show_num=0):
         """
         For doc-level, dataset --> dataset.
@@ -336,6 +378,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
         :return: deduplicated dataset and the sampled duplicate pairs.
         """
         self._reset_hash_tables()
+        score_path = self._representative_score_path(dataset)
 
         # no need to deduplicate because too few samples
         if len(dataset) <= 1:
@@ -370,11 +413,18 @@ class DocumentMinhashDeduplicator(Deduplicator):
             f"clusters that includes multiple near-duplicate samples."
         )
 
+        scored = (
+            self._pick_scored_representatives(dataset, union_find, range(len(dataset)), score_path)
+            if score_path
+            else {}
+        )
+
         # record the duplicate sample pairs
         dup_pairs = {}
         if show_num > 0:
             for i in range(len(dataset)):
-                cluster_idx = union_find.find(i)
+                root = union_find.find(i)
+                cluster_idx = scored.get(root, root)
                 if cluster_idx != i:
                     if cluster_idx not in dup_pairs:
                         dup_pairs[cluster_idx] = [
@@ -386,8 +436,12 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 if len(dup_pairs) >= show_num:
                     break
 
-        # Keep roots only. `select` avoids a Python UDF call for every row.
-        keep_indices = [index for index in range(len(dataset)) if union_find.find(index) == index]
+        if scored:
+            keep_indices = [
+                index for index in range(len(dataset)) if scored.get(union_find.find(index), index) == index
+            ]
+        else:
+            keep_indices = [index for index in range(len(dataset)) if union_find.find(index) == index]
         dataset = dataset.select(keep_indices)
         logger.info(f"Keep {len(dataset)} samples after MinHash dedup.")
 
@@ -419,6 +473,7 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
         :return: deduplicated dataset and the sampled duplicate pairs.
         """
         self._reset_hash_tables()
+        score_path = self._representative_score_path(dataset)
 
         # no need to deduplicate because too few samples
         if len(dataset) <= 1:
@@ -455,6 +510,12 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             f"clusters that includes multiple near-duplicate samples."
         )
 
+        scored = (
+            self._pick_scored_representatives(dataset, union_find, iter_column(dataset, HashKeys.uid), score_path)
+            if score_path
+            else {}
+        )
+
         # record the duplicate sample pairs
         dup_pairs = {}
         if show_num > 0:
@@ -462,8 +523,8 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
             for i in range(len(dataset)):
                 uid = uids[i]
                 cluster_uid = union_find.find(uid)
-                cluster_idx = uid2idx[cluster_uid]
-                if cluster_uid != uid and cluster_idx not in dup_pairs:
+                cluster_idx = scored.get(cluster_uid, uid2idx[cluster_uid])
+                if cluster_idx != i and cluster_idx not in dup_pairs:
                     dup_pairs[cluster_idx] = [
                         dataset[cluster_idx],
                         dataset[i],
@@ -471,11 +532,12 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
                 if len(dup_pairs) >= show_num:
                     break
 
-        # Keep the minimum UID in each component, in input row order. Read
-        # only the UID column: filtering full rows also decodes text/media.
-        keep_indices = [
-            idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)) if union_find.find(uid) == uid
-        ]
+        # Recover the selected records in input order without decoding their payloads.
+        indexed_uids = enumerate(iter_column(dataset, HashKeys.uid))
+        if scored:
+            keep_indices = [idx for idx, uid in indexed_uids if scored.get(union_find.find(uid), idx) == idx]
+        else:
+            keep_indices = [idx for idx, uid in indexed_uids if union_find.find(uid) == uid]
         dataset = dataset.select(keep_indices)
         logger.info(f"Keep {len(dataset)} samples after MinHash dedup.")
 

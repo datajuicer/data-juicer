@@ -660,7 +660,7 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
             return empty_checkpoint_result(dataset, error_budget)
         del assigned, dataset  # The checkpoint now owns the rows.
         # Hash and filter the same checkpoint listing even if its directory changes.
-        checkpoint = ray.data.read_parquet(tmp_dir)
+        checkpoint = ray.data.read_parquet(tmp_dir, file_extensions=["parquet"])
         # Fresh Parquet reads inherit the process default rather than the input dataset's budget.
         checkpoint.context.max_errored_blocks = error_budget
         committed_rows = checkpoint.select_columns([self.text_key, HashKeys.uid])

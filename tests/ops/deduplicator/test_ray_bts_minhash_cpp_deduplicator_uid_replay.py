@@ -8,6 +8,76 @@ from data_juicer.utils.unittest_utils import TEST_TAG as op_test_tag
 
 class RayBTSMinhashCppUIDReplayTest(unittest.TestCase):
     @op_test_tag("ray")
+    def test_empty_uid_checkpoint_requires_a_successful_zero_row_write(self):
+        import pyarrow as pa
+        import ray
+
+        from data_juicer.ops.deduplicator import ray_bts_minhash_cpp_deduplicator as minhash_module
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        def fail_upstream(batch):
+            raise ValueError("intentional upstream block failure")
+
+        context = ray.data.DataContext.get_current()
+        self.addCleanup(setattr, context, "max_errored_blocks", context.max_errored_blocks)
+        context.max_errored_blocks = 0
+        data = ray.data.from_arrow(pa.table({"text": ["source record"], "id": [1]}))
+        empty = data.filter(lambda row: False)
+        bad = data.map_batches(fail_upstream, batch_format="pyarrow")
+        write_datasink = ray.data.Dataset.write_datasink
+
+        def lose_written_files(dataset, sink, **kwargs):
+            write_datasink(dataset, sink, **kwargs)
+            checkpoint = Path(sink.path)
+            checkpoint.rename(checkpoint.with_suffix(".moved"))
+
+        with TemporaryDirectory(dir=Path(__file__).resolve().parent) as work_dir:
+            op = minhash_module.RayBTSMinhashCppDeduplicator(
+                work_dir=work_dir,
+                tokenization="character",
+                window_size=3,
+                num_permutations=16,
+                num_bands=4,
+                num_rows_per_band=4,
+                union_find_parallel_num=1,
+            )
+            self.assertEqual(op.run(empty).count(), 0)
+            with self.assertRaisesRegex(Exception, "intentional upstream block failure"):
+                op.run(bad)
+            bad = ray.data.Dataset.copy(bad, _deep_copy=True)
+            bad.context.max_errored_blocks = -1
+            allowed = op.run(bad)
+            self.assertEqual(allowed.count(), 0)
+            self.assertEqual(allowed.context.max_errored_blocks, -1)
+            self.assertEqual(context.max_errored_blocks, 0)
+            root = Path(work_dir) / ".tmp" / ray.get_runtime_context().get_job_id()
+            self.assertFalse(list(root.rglob("*.parquet")))
+
+            with (
+                patch.object(ray.data.Dataset, "write_datasink", lose_written_files),
+                self.assertRaises(FileNotFoundError),
+            ):
+                op.run(data)
+
+            two_blocks = ray.data.from_arrow(
+                [pa.table({"text": ["first document"]}), pa.table({"text": ["second document"]})]
+            )
+
+            def lose_one_file(dataset, sink, **kwargs):
+                write_datasink(dataset, sink, **kwargs)
+                files = sorted(Path(sink.path).rglob("*.parquet"))
+                self.assertEqual(len(files), 2)
+                files[0].rename(files[0].with_suffix(".moved"))
+
+            with (
+                patch.object(ray.data.Dataset, "write_datasink", lose_one_file),
+                self.assertRaisesRegex(RuntimeError, "hashed 1 of 2 committed rows"),
+            ):
+                op.run(two_blocks)
+
+    @op_test_tag("ray")
     def test_uid_checkpoint_rejects_partial_input_after_upstream_skips(self):
         import pyarrow as pa
         import ray

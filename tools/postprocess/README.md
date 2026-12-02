@@ -129,6 +129,8 @@ Paths on the same drive are relative to the manifest directory. Keep the same di
 
 Use `--group-key language --reserve-group zh 80` to reserve up to 80 slots for flagged records whose top-level `language` field equals `zh`. Repeat `--reserve-group VALUE COUNT` for other values of the same column. The queue fills unused slots from the global ranking and presents the selected records in global score order. Group and suite reservations share the same overall budget.
 
+Add `--explain-selection` to audit how that budget was spent. Each output row gains a `selection_reasons` list with its winning suites in request order, followed by its winning groups. A global fill has a single `global` entry with a null `name`. Each entry records `kind`, `name`, and the zero-based location of the winning occurrence (`shard` in the supplied input order, `row_group` within that file, and `row` within the group). Keep the ordered input manifests with the queue to look up the scored records. With stable IDs, separate occurrences of the same ID can win different reservations and share one review slot.
+
 For a shortlist scored against one JSONL reference with character n-grams, record the best matching reference line for each candidate.
 
 ```bash

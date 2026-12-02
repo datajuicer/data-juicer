@@ -596,6 +596,67 @@ class ContaminationReviewTest(unittest.TestCase):
                 self.review.build_review_queue(paths, self.output, **options, suite_reservations=reservations)
         self.assertEqual(self.output.read_bytes(), prior)
 
+    def test_explains_winning_occurrences_across_retried_shards(self):
+        def row(identity, ratio, suite_ratio, domain):
+            return {
+                "id": identity,
+                "domain": domain,
+                Fields.stats: {
+                    StatsKeys.contamination_ratio: ratio,
+                    StatsKeys.contamination_ngram_count: 10,
+                    "contamination_breakdown": {"suites": {"math": {"ratio": suite_ratio, "ngram_count": 10}}},
+                },
+            }
+
+        first, retry = self.root / "first.parquet", self.root / "retry.parquet"
+        records = [
+            row("Y", 0.98, 0.1, "other"),
+            row("Z", 0.94, 0.1, "other"),
+            row("low", 0.1, 0.1, "other"),
+            row("X", 0.91, 0.9, "other"),
+        ]
+        pq.write_table(pa.Table.from_pylist(records), first, row_group_size=2)
+        pq.write_table(pa.Table.from_pylist([records[2], row("X", 0.99, 0.1, "math")]), retry)
+        options = dict(
+            budget=3,
+            threshold=0.3,
+            batch_size=1,
+            suite_reservations={"math": 1},
+            group_key="domain",
+            group_reservations={"math": 1},
+            payload_columns=["id"],
+        )
+        suite = {"kind": "suite", "name": "math", "shard": 0, "row_group": 1, "row": 1}
+        group = {"kind": "group", "name": "math", "shard": 1, "row_group": 0, "row": 1}
+        global_y = {"kind": "global", "name": None, "shard": 0, "row_group": 0, "row": 0}
+        global_z = {**global_y, "row": 1}
+        for id_key, ids, reasons in (
+            ("id", ["X", "Y", "Z"], [[suite, group], [global_y], [global_z]]),
+            (None, ["X", "Y", "X"], [[group], [global_y], [suite]]),
+        ):
+            with self.subTest(id_key=id_key):
+                self.review.build_review_queue([first, retry], self.output, unique_id_key=id_key, **options)
+                plain = pq.read_table(self.output)
+                self.review.build_review_queue(
+                    [first, retry], self.output, unique_id_key=id_key, explain_selection=True, **options
+                )
+                explained = pq.read_table(self.output)
+                self.assertEqual(explained["id"].to_pylist(), ids)
+                self.assertEqual(explained["selection_reasons"].to_pylist(), reasons)
+                self.assertTrue(explained.drop_columns(["selection_reasons"]).equals(plain, check_metadata=True))
+
+    def test_explanation_schema_for_empty_queue_and_payload_collision(self):
+        path = self.write_shard("scores.parquet", [(1, 0.5, 3)])
+        options = dict(budget=1, threshold=1, explain_selection=True)
+        self.assertEqual(self.review.build_review_queue([path], self.output, **options), 0)
+        empty = pq.read_table(self.output)
+        self.assertEqual(empty["selection_reasons"].type, self.review._REASONS_TYPE)
+        previous = self.output.read_bytes()
+        pq.write_table(pq.read_table(path).append_column("selection_reasons", pa.array(["source tag"])), path)
+        with self.assertRaisesRegex(ValueError, "already contains 'selection_reasons'"):
+            self.review.build_review_queue([path], self.output, payload_columns=["id"], **options)
+        self.assertEqual(self.output.read_bytes(), previous)
+
     def test_unique_review_ranks_distinct_ids_before_batch_cutoff(self):
         first = self.write_shard(
             "first.parquet",

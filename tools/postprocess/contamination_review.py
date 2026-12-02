@@ -27,6 +27,18 @@ from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.contamination_provenance import contamination_provenance_key
 
 SHARD_MANIFEST_VERSION = 1
+_REASONS_COLUMN = "selection_reasons"
+_REASONS_TYPE = pa.list_(
+    pa.struct(
+        [
+            ("kind", pa.string()),
+            ("name", pa.string()),
+            ("shard", pa.int64()),
+            ("row_group", pa.int64()),
+            ("row", pa.int64()),
+        ]
+    )
+)
 
 
 class Candidate(NamedTuple):
@@ -40,6 +52,9 @@ class Candidate(NamedTuple):
     def priority(self):
         ratio = -math.inf if math.isnan(self.ratio) else self.ratio
         return ratio, self.count, -self.shard, -self.row_group, -self.row
+
+    def selection_key(self):
+        return self.identity if self.identity is not None else (self.shard, self.row_group, self.row)
 
 
 def _shortlist_batch(rejected, scores, counts, budget, identities=None, *, cutoff=None):
@@ -455,7 +470,7 @@ class _UniqueShortlist:
         return True
 
 
-def _select_unique_candidates(ranked, budget, reservations, cutoffs):
+def _unique_shortlists(ranked, budget, reservations, cutoffs):
     shortlists = {name: _UniqueShortlist(seats) for name, seats in {None: budget, **reservations}.items()}
     for name, priority, item in ranked:
         shortlist = shortlists[name]
@@ -463,20 +478,10 @@ def _select_unique_candidates(ranked, budget, reservations, cutoffs):
             # A replaced priority may still be at the root. It can only make
             # this bound lower than the true worst live priority.
             cutoffs[name] = shortlist.heap[0][0][:2]
-    selected = {}
-    for name in reservations:
-        for _, item in shortlists[name].entries.values():
-            previous = selected.get(item.identity)
-            if previous is None or item.priority() > previous.priority():
-                selected[item.identity] = item
-    for _, item in sorted(shortlists[None].entries.values(), reverse=True):
-        if len(selected) == budget:
-            break
-        selected.setdefault(item.identity, item)
-    return sorted(selected.values(), key=Candidate.priority, reverse=True)
+    return {name: shortlist.entries.values() for name, shortlist in shortlists.items()}
 
 
-def _select_candidates(ranked, budget, reservations, cutoffs):
+def _row_shortlists(ranked, budget, reservations, cutoffs):
     capacities = {None: budget, **reservations}
     heaps = {name: [] for name in capacities}
     for name, priority, item in ranked:
@@ -490,16 +495,44 @@ def _select_candidates(ranked, budget, reservations, cutoffs):
         if len(heap) == capacities[name]:
             cutoffs[name] = heap[0][0][:2]
 
-    globally_ranked = sorted(heaps[None], reverse=True)
-    if not reservations:
-        return [item for _, item in globally_ranked]
+    return heaps
 
-    selected = {(item.shard, item.row_group, item.row): item for name in reservations for _, item in heaps[name]}
-    for _, item in globally_ranked:
+
+def _merge_shortlists(shortlists, budget, reservations, explain):
+    global_ranking = sorted(shortlists[None], reverse=True)
+    if not reservations and not explain:
+        return [item for _, item in global_ranking], None
+
+    selected = {}
+    reasons = defaultdict(list) if explain else None
+
+    def record(identity, kind, name, item):
+        reasons[identity].append(
+            {"kind": kind, "name": name, "shard": item.shard, "row_group": item.row_group, "row": item.row}
+        )
+
+    for name in reservations:
+        kind, label = name if isinstance(name, tuple) else ("suite", name)
+        for _, item in shortlists[name]:
+            identity = item.selection_key()
+            previous = selected.get(identity)
+            if previous is None or item.priority() > previous.priority():
+                selected[identity] = item
+            if explain:
+                record(identity, kind, label, item)
+    for _, item in global_ranking:
         if len(selected) == budget:
             break
-        selected[(item.shard, item.row_group, item.row)] = item
-    return sorted(selected.values(), key=Candidate.priority, reverse=True)
+        identity = item.selection_key()
+        if identity not in selected:
+            selected[identity] = item
+            if explain:
+                record(identity, "global", None, item)
+    ordered = sorted(selected.values(), key=Candidate.priority, reverse=True)
+    reason_column = None
+    if explain:
+        reason_column = pa.array([reasons[item.selection_key()] for item in ordered], type=_REASONS_TYPE)
+    return ordered, reason_column
 
 
 def _compatible_score_type(expected, actual):
@@ -751,12 +784,14 @@ def build_review_queue(
     payload_columns=None,
     shard_manifest=None,
     json_score_decoder="stdlib",
+    explain_selection=False,
     _materialize_queue=None,
 ):
     """Write a ranked queue, retaining all stats and optionally projecting top-level payload columns.
 
     Arrow JSON stats use the selected JSON decoder for eligibility and ranking. Schema union
     aligns compatible score structs by field name and uses one score storage type.
+    With explain_selection, each reason points to the input occurrence that won its slot.
     """
     if json_score_decoder not in ("stdlib", "datasets"):
         raise ValueError("json_score_decoder must be 'stdlib' or 'datasets'")
@@ -812,6 +847,8 @@ def build_review_queue(
         with pq.ParquetFile(shards[0]) as first:
             schema = first.schema_arrow
         shard_schemas = [schema] * len(shards)
+    if explain_selection and _REASONS_COLUMN in schema.names:
+        raise ValueError(f"scored input already contains {_REASONS_COLUMN!r}")
     queue_schema = schema
     if payload_columns is not None:
         requested = set(payload_columns)
@@ -843,8 +880,9 @@ def build_review_queue(
         cutoffs,
         json_score_decoder,
     )
-    select = _select_unique_candidates if unique_id_key is not None else _select_candidates
-    candidates = select(rejected, budget, reservations, cutoffs)
+    select = _unique_shortlists if unique_id_key is not None else _row_shortlists
+    shortlists = select(rejected, budget, reservations, cutoffs)
+    candidates, reasons = _merge_shortlists(shortlists, budget, reservations, explain_selection)
     project_payload = queue_schema is not schema
 
     def load_queue(columns=None, positions=None):
@@ -858,6 +896,8 @@ def build_review_queue(
 
     if _materialize_queue is None:
         queue = load_queue()
+        if reasons is not None:
+            queue = queue.append_column(_REASONS_COLUMN, reasons)
     else:
         can_project = len(set(schema.names)) == len(schema.names) and not any("." in name for name in schema.names)
         queue = _materialize_queue(queue_schema, load_queue, can_project)
@@ -884,6 +924,11 @@ def main():
     )
     parser.add_argument("--output", type=Path, help="Parquet review queue")
     parser.add_argument("--budget", type=int, help="Shared review budget across all shards")
+    parser.add_argument(
+        "--explain-selection",
+        action="store_true",
+        help="Append each winning reservation or global fill and its source row to the review queue",
+    )
     parser.add_argument("--threshold", type=float, help="Overlap threshold used when scoring the shards")
     parser.add_argument("--ratio-key", default=StatsKeys.contamination_ratio)
     parser.add_argument("--count-key", default=StatsKeys.contamination_ngram_count)
@@ -931,6 +976,8 @@ def main():
     args = parser.parse_args()
     try:
         if args.write_shard_manifest is not None:
+            if args.explain_selection:
+                raise ValueError("--explain-selection requires a review queue output")
             if args.shards is None or any(value is not None for value in (args.output, args.budget, args.threshold)):
                 raise ValueError("--write-shard-manifest requires --shards and runs separately from queue building")
             count = write_shard_manifest(args.shards, args.write_shard_manifest)

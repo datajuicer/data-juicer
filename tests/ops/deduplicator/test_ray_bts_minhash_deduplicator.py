@@ -133,6 +133,74 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                 self.assertEqual(attempts, [runtime_env, None])
                 self.assertEqual(op.runtime_env, runtime_env)
 
+    @TEST_TAG("ray")
+    def test_auto_uid_rejects_failed_checkpoint_after_tolerant_input(self):
+        import ray
+
+        if not ray.is_initialized():
+            ray.init("auto", ignore_reinit_error=True)
+
+        def reject_bad_block(batch):
+            if batch["text"][0].as_py() == "reject this block":
+                raise RuntimeError("intentional UID checkpoint failure")
+            return batch
+
+        def reject_all_blocks(batch):
+            raise RuntimeError("intentional upstream failure")
+
+        def run_with_failed_assignment(dataset, fn, *args, **kwargs):
+            if getattr(fn, "__name__", None) == "assign_uid":
+
+                def assign_then_reject(batch):
+                    return reject_bad_block(fn(batch))
+
+                return map_batches(dataset, assign_then_reject, *args, **kwargs)
+            return map_batches(dataset, fn, *args, **kwargs)
+
+        data = ray.data.from_arrow(
+            [pa.table({"text": [text] * 4}) for text in ("reject this block", "a healthy record")]
+        )
+        context = ray.data.DataContext.get_current()
+        self.addCleanup(setattr, context, "max_errored_blocks", context.max_errored_blocks)
+        context.max_errored_blocks = 0
+        data.context.max_errored_blocks = -1
+        map_batches = ray.data.Dataset.map_batches
+        with TemporaryDirectory(dir=self.checkpoint_parent) as work_dir:
+            op = RayBTSMinhashDeduplicator(
+                work_dir=work_dir,
+                tokenization="character",
+                window_size=5,
+                num_permutations=16,
+                num_bands=4,
+                num_rows_per_band=4,
+                union_find_parallel_num=1,
+            )
+            with (
+                patch.object(ray.data.Dataset, "map_batches", run_with_failed_assignment),
+                self.assertRaisesRegex(Exception, "intentional UID checkpoint failure"),
+            ):
+                op.run(data)
+            job_root = os.path.join(work_dir, ".tmp", ray.get_runtime_context().get_job_id())
+            self.assertFalse(os.path.exists(job_root) and os.listdir(job_root))
+            self.assertEqual(
+                op.run(data.map_batches(reject_bad_block, batch_format="pyarrow")).take_all(),
+                [{"text": "a healthy record"}],
+            )
+            all_skipped = op.run(data.map_batches(reject_all_blocks, batch_format="pyarrow"))
+            self.assertEqual(all_skipped.count(), 0)
+            self.assertEqual(all_skipped.context.max_errored_blocks, -1)
+
+            context.max_errored_blocks = -1
+            strict = ray.data.Dataset.copy(data, _deep_copy=True)
+            strict.context.max_errored_blocks = 0
+            strict_empty = op.run(strict.filter(lambda row: False))
+            self.assertEqual(strict_empty.count(), 0)
+            self.assertEqual(strict_empty.context.max_errored_blocks, 0)
+            with self.assertRaisesRegex(Exception, "intentional upstream failure"):
+                op.run(strict.map_batches(reject_all_blocks, batch_format="pyarrow"))
+            self.assertEqual(context.max_errored_blocks, -1)
+            self.assertEqual(data.context.max_errored_blocks, -1)
+
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)
         uids = np.array([-2000, 10, 1500, 3100], dtype=np.int64)

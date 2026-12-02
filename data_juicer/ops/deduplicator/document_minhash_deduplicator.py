@@ -5,8 +5,8 @@
 import hashlib
 import struct
 from math import isfinite
-from numbers import Real
-from typing import Optional
+from numbers import Integral, Real
+from typing import Literal, Optional
 
 import numpy as np
 import regex
@@ -147,6 +147,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
         tokenizer_model: Optional[str] = None,
         *args,
         representative_score_key: Optional[str] = None,
+        representative_score_order: Literal["max", "min"] = "max",
         **kwargs,
     ):
         """
@@ -182,12 +183,16 @@ class DocumentMinhashDeduplicator(Deduplicator):
         :param tokenizer_model: path for the sentencepiece model, used for
             sentencepiece tokenization.
         :param representative_score_key: optional numeric field or dot-separated struct path used to keep
-            the highest finite score in each duplicate cluster. Null and nonfinite
+            the preferred finite score in each duplicate cluster. Null and nonfinite
             scores rank below finite scores. Ties retain the earliest row (or smallest
             UID for the UID-based operator). By default, no score column is read.
+        :param representative_score_order: use "max" for larger-is-better scores or "min" for costs such as repetition.
         """
         super().__init__(*args, **kwargs)
         self.representative_score_key = representative_score_key
+        if representative_score_order not in ("max", "min"):
+            raise ValueError("representative_score_order must be 'max' or 'min'")
+        self.representative_score_order = representative_score_order
         # about minhash computation
         self.tokenization = tokenization
         self.window_size = window_size
@@ -348,6 +353,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
 
     def _pick_scored_representatives(self, dataset, union_find, labels, score_path):
         column, *fields = score_path
+        prefer_min = self.representative_score_order == "min"
         # Read only the score column. Keep ranking state only for duplicate components.
         winners = {}
         for index, (label, score) in enumerate(zip(labels, iter_column(dataset, column))):
@@ -362,7 +368,12 @@ class DocumentMinhashDeduplicator(Deduplicator):
             if label not in union_find.parent:
                 continue
             root = union_find.find(label)
-            quality = score if score is not None and isfinite(score) else float("-inf")
+            quality = float("-inf")
+            if score is not None and isfinite(score):
+                # Use Python integers so negation cannot wrap an Arrow/NumPy integer.
+                if isinstance(score, Integral):
+                    score = int(score)
+                quality = -score if prefer_min else score
             candidate = (quality, -int(label), index)
             if root not in winners or candidate > winners[root]:
                 winners[root] = candidate

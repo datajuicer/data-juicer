@@ -1214,6 +1214,21 @@ class DocumentMinhashRepresentativeTest(DataJuicerTestCaseBase):
         with self.assertRaisesRegex(ValueError, "details.score"):
             op.process(dataset)
 
+    def test_minimum_score_preserves_uid_ties_and_ignores_nonfinite_values(self):
+        text = "a sufficiently long identical document for MinHash deduplication"
+        rows = [
+            {"text": text, "score": float("-inf"), HashKeys.uid: 10},
+            {"text": text, "score": 0.3, HashKeys.uid: 11},
+            {"text": text, "score": 0.1, HashKeys.uid: 20},
+            {"text": text, "score": 0.1, HashKeys.uid: 15},
+            {"text": text, "score": None, HashKeys.uid: 5},
+        ]
+        op = DocumentMinhashDeduplicatorWithUid(
+            representative_score_key="score", representative_score_order="min"
+        )
+        result, _ = op.process(self.make_dataset(rows, op))
+        self.assertEqual(list(result[HashKeys.uid]), [15])
+
     def test_rejects_missing_and_non_numeric_scores(self):
         op = DocumentMinhashDeduplicator(representative_score_key="score")
         for values, expected in (({}, "Missing"), ({"score": "high"}, "must be numeric")):

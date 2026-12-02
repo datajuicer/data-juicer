@@ -4,13 +4,13 @@ A Deduplicator that performs document-level deduplication using MinHashLSH.
 
 Unlike `DocumentMinhashDeduplicator`, this class requires the dataset to include an additional column named '__dj__uid' of type int, with unique values for each sample. This column is essential for supporting incremental deduplication scenarios.
 
-For example, consider a scenario where you have an already deduplicated dataset A and a new dataset B that you wish to add. If you want to perform joint deduplication on both A and B while prioritizing the retention of data from A, you can ensure that all '__dj__uid' values in B are greater than those in A. Then, by applying this deduplicator to the combined dataset, duplicates will be resolved in favor of the entries from A by default. With `representative_score_key`, the highest finite score wins. Ties favor the minimum UID.
+For example, consider a scenario where you have an already deduplicated dataset A and a new dataset B that you wish to add. If you want to perform joint deduplication on both A and B while prioritizing the retention of data from A, you can ensure that all '__dj__uid' values in B are greater than those in A. Then, by applying this deduplicator to the combined dataset, duplicates will be resolved in favor of the entries from A by default. With `representative_score_key`, the highest finite score wins by default. Set `representative_score_order: min` to prefer the lowest finite score. Ties favor the minimum UID.
 
 一种使用 MinHashLSH 执行文档级去重的 Deduplicator。
 
 与 `DocumentMinhashDeduplicator` 不同，此类要求数据集中包含一个名为 '__dj__uid' 的额外列，其类型为 int，并且每个样本具有唯一值。该列对于支持增量去重场景至关重要。
 
-例如，假设你已有一个去重后的数据集 A，以及一个希望添加的新数据集 B。如果你希望对 A 和 B 联合执行去重操作，同时优先保留 A 中的数据，你可以确保 B 中所有 '__dj__uid' 的值均大于 A 中的值。然后，将此去重器应用于合并后的数据集，默认优先保留来自 A 的条目。设置 `representative_score_key` 后保留有限分数最高的记录，同分时保留 UID 最小的记录。
+例如，假设你已有一个去重后的数据集 A，以及一个希望添加的新数据集 B。如果你希望对 A 和 B 联合执行去重操作，同时优先保留 A 中的数据，你可以确保 B 中所有 '__dj__uid' 的值均大于 A 中的值。然后，将此去重器应用于合并后的数据集，默认优先保留来自 A 的条目。设置 `representative_score_key` 后默认保留有限分数最高的记录。设置 `representative_score_order: min` 可优先保留最低的有限分数。同分时保留 UID 最小的记录。
 
 Type 算子类型: **deduplicator**
 
@@ -29,7 +29,8 @@ Tags 标签: cpu
 | `num_rows_per_band` | typing.Optional[typing.Annotated[int, Gt(gt=0)]] | `None` | number of rows in each band in LSH. Default it's None, and it will be determined by an optimal params computation algorithm |
 | `tokenizer_model` | typing.Optional[str] | `None` | path for the sentencepiece model, used for sentencepiece tokenization. |
 | `args` |  | `''` |  |
-| `representative_score_key` | typing.Optional[str] | `None` | Optional numeric field or dot-separated struct path used to keep the highest-scoring representative in each cluster. |
+| `representative_score_key` | typing.Optional[str] | `None` | Optional numeric field or dot-separated struct path used to rank representatives in each cluster. |
+| `representative_score_order` | `"max"` or `"min"` | `"max"` | Use `min` when a smaller metric is preferred, such as the word repetition ratio. |
 | `kwargs` |  | `''` |  |
 
 

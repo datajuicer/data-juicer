@@ -31,14 +31,15 @@ Tags 标签: cpu, text
 | `num_rows_per_band` | typing.Optional[typing.Annotated[int, Gt(gt=0)]] | `None` | number of rows in each band in LSH. Default it's None, and it will be determined by an optimal params computation algorithm |
 | `tokenizer_model` | typing.Optional[str] | `None` | path for the sentencepiece model, used for sentencepiece tokenization. |
 | `args` |  | `''` |  |
-| `representative_score_key` | typing.Optional[str] | `None` | Optional numeric field or dot-separated struct path used to keep the highest-scoring representative in each cluster. |
+| `representative_score_key` | typing.Optional[str] | `None` | Optional numeric field or dot-separated struct path used to rank representatives in each cluster. |
+| `representative_score_order` | `"max"` or `"min"` | `"max"` | Use `min` when a smaller metric is preferred, such as the word repetition ratio. |
 | `kwargs` |  | `''` |  |
 
 ## Quality-based representative 按质量选择代表
 
-To keep the highest-scoring record in a duplicate cluster, set a numeric field such as `quality.score`. Null, NaN, and infinite scores rank below finite scores. Ties favor the earliest record. The selected rows remain in input order.
+To keep the highest-scoring record in a duplicate cluster, set a numeric field such as `quality.score`. Null, NaN, and infinite scores rank below finite scores. Ties favor the earliest record. The selected rows remain in input order. Set `representative_score_order: min` for smaller-is-better metrics such as `__dj__stats__.word_rep_ratio`.
 
-设置数值字段（例如 `quality.score`）后，每个重复簇保留有限分数最高的记录。空值、NaN 和无穷值排在有限值之后。同分时保留最早出现的记录。输出保持输入顺序。
+设置数值字段（例如 `quality.score`）后，每个重复簇保留有限分数最高的记录。空值、NaN 和无穷值排在有限值之后。同分时保留最早出现的记录。输出保持输入顺序。若使用词片段重复率等数值越低越好的指标，设置 `representative_score_order: min`。
 
 ```yaml
 process:

@@ -1,4 +1,5 @@
 import os
+import shutil
 import time
 from copy import copy
 from typing import Optional, Union
@@ -16,6 +17,10 @@ from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.model_utils import prepare_sentencepiece_model
 
 from ..base_op import OPERATORS, Deduplicator
+from ..common.ray_minhash_checkpoint import (
+    empty_checkpoint_result,
+    write_uid_checkpoint,
+)
 from .document_minhash_deduplicator import MAX_HASH, check_band_params, optimal_param
 
 ray = LazyLoader("ray")
@@ -272,7 +277,6 @@ def define_bts_union_find():
 class MinhashCalculator:
     def __init__(
         self,
-        id_generators,
         hash_aggregators_by_node,
         num_permutation,
         num_bands,
@@ -287,10 +291,7 @@ class MinhashCalculator:
     ):
         node_id = ray.get_runtime_context().get_node_id()
         # A Ray worker may start after a run has captured its initial node list.
-        if node_id not in id_generators:
-            node_id = next(iter(id_generators))
-        self.id_generator = id_generators[node_id]
-        self.hash_aggregators = hash_aggregators_by_node[node_id]
+        self.hash_aggregators = hash_aggregators_by_node.get(node_id, next(iter(hash_aggregators_by_node.values())))
         # about minhash computation
         self.text_key = text_key
         self.tokenization = tokenization
@@ -356,14 +357,14 @@ class MinhashCalculator:
         self.empty_hash_value = b"\x00\x00\x00\x00" + empty_hash_value.tobytes()
         self.empty_hash_table_id = int(MAX_HASH % self.union_find_parallel_num)
 
-    def calc_minhash(self, text_list: pa.Array, uid_begin: int, thread_num: int = 4) -> pa.Table:
+    def calc_minhash(self, text_list: pa.Array, uids: list[int], thread_num: int = 4):
         from .minhash import calc_minhash_batch_c
         from .tokenize import n_grams
 
         tokens = [n_grams(self.tokenization_func(text.as_py()), self.window_size) for text in text_list]
         pairs = calc_minhash_batch_c(
             tokens,
-            uid_begin,
+            uids,
             self.perm_a,
             self.perm_b,
             self.empty_hash_value,
@@ -375,12 +376,8 @@ class MinhashCalculator:
         ray.get(self.hash_aggregators[idx].set_hash_pairs.remote(pairs))
 
     def __call__(self, table: pa.Table) -> pa.Table:
-        num_rows = len(table)
-        min_id, max_id = ray.get(self.id_generator.get_next_id.remote(num_rows))
-        uid_list = range(min_id, max_id)
-        self.calc_minhash(table[self.text_key], min_id)
-        new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
-        return new_table
+        self.calc_minhash(table[self.text_key], table[HashKeys.uid].to_pylist())
+        return table.select([HashKeys.uid])
 
 
 class MinhashFilter:
@@ -621,13 +618,53 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
 
     def run(self, dataset, **kwargs):
         # The lazy filter must retain the actors and checkpoint for this input.
-        return copy(self)._run(dataset)
-
-    def _run(self, dataset):
-        self._initialize_run()
         tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
+        try:
+            return copy(self)._run(dataset, tmp_dir)
+        except BaseException:
+            # A failed run never returns a lazy result that uses this checkpoint.
+            try:
+                shutil.rmtree(tmp_dir)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                logger.warning("Could not remove failed MinHash checkpoint {} ({})", tmp_dir, error)
+            raise
+
+    def _run(self, dataset, tmp_dir):
+        self._initialize_run()
         start_time = time.time()
-        dataset.map_batches(
+        id_generators = self.id_generators
+
+        def assign_uid(table: pa.Table) -> pa.Table:
+            node_id = ray.get_runtime_context().get_node_id()
+            generator = id_generators.get(node_id, next(iter(id_generators.values())))
+            first, end = ray.get(generator.get_next_id.remote(len(table)))
+            return table.append_column(HashKeys.uid, pa.array(range(first, end), type=pa.int64()))
+
+        # Hash tasks can replay after sending bands. Commit their UIDs before
+        # submitting any bands so a retry adds the same edges.
+        error_budget = dataset.context.max_errored_blocks
+        if error_budget != 0:
+            # Let upstream transforms finish under their configured error budget.
+            dataset = dataset.materialize()
+        assigned = dataset.map_batches(assign_uid, batch_format="pyarrow", zero_copy_batch=True)
+        if error_budget != 0:
+            # Ray transformations share a context. Isolate the new UID plan
+            # before making its map and write strict, including concurrent uses of the input.
+            assigned = ray.data.Dataset.copy(assigned, _deep_copy=True)
+            assigned.context.max_errored_blocks = 0
+
+        committed_count = write_uid_checkpoint(assigned, tmp_dir, ray_remote_args={"num_cpus": 0.25})
+        if committed_count == 0:
+            return empty_checkpoint_result(dataset, error_budget)
+        del assigned, dataset  # The checkpoint now owns the rows.
+        # Hash and filter the same checkpoint listing even if its directory changes.
+        checkpoint = ray.data.read_parquet(tmp_dir, file_extensions=["parquet"])
+        # Fresh Parquet reads inherit the process default rather than the input dataset's budget.
+        checkpoint.context.max_errored_blocks = error_budget
+        committed_rows = checkpoint.select_columns([self.text_key, HashKeys.uid])
+        hashed_rows = committed_rows.map_batches(
             MinhashCalculator,
             batch_format="pyarrow",
             zero_copy_batch=True,
@@ -636,7 +673,6 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
                 max_tasks_in_flight_per_actor=2,
             ),
             fn_constructor_kwargs={
-                "id_generators": self.id_generators,
                 "hash_aggregators_by_node": self.hash_aggregators_by_node,
                 "num_permutation": self.num_permutation,
                 "num_bands": self.num_bands,
@@ -649,7 +685,13 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
                 "ignore_pattern": self.ignore_pattern,
                 "tokenizer_model": self.tokenizer_model,
             },
-        ).write_parquet(tmp_dir, ray_remote_args={"num_cpus": 0.25})
+        )
+        # Consume all hash tasks without retaining their UID-only output blocks.
+        hashed_count = hashed_rows.count()
+        # A tolerant hash stage can skip an input block. Compare against the
+        # completed write, since a missing file can also shorten the scan.
+        if hashed_count != committed_count:
+            raise RuntimeError(f"Native MinHash hashed {hashed_count} of {committed_count} committed rows")
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 
@@ -657,15 +699,21 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
-        dataset = ray.data.read_parquet(tmp_dir)
+        checkpoint.context.max_errored_blocks = 0
         filter_rows = MinhashFilter(
             self.union_find_list,
             self.max_pending_filter_tasks,
             self.num_filter_task_returns,
         )
-        return dataset.map_batches(
+        filtered = checkpoint.map_batches(
             filter_rows.__call__,
             batch_format="pyarrow",
             zero_copy_batch=True,
             compute=ray.data.TaskPoolStrategy(size=self.filter_concurrency),
         )
+        if error_budget != 0:
+            # Ray applies its error budget to the whole lazy plan. Finish the
+            # committed reads and filter before restoring it for later stages.
+            filtered = filtered.materialize()
+            filtered.context.max_errored_blocks = error_budget
+        return filtered

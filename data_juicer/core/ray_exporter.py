@@ -1,6 +1,7 @@
 import os
 from functools import partial
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from urllib.parse import urlparse
 
 from loguru import logger
@@ -143,6 +144,40 @@ class RayExporter:
         export_format = suffix
         return export_format
 
+    def _write_empty_parquet(self, export_path, schema=None, removed_fields=()):
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+
+        table = schema.empty_table() if isinstance(schema, pa.Schema) else pa.table({})
+        for name in removed_fields:
+            if name in table.column_names:
+                table = table.drop_columns([name])
+        parsed = urlparse(export_path)
+        if self.hdfs_filesystem is not None:
+            from data_juicer.utils.hdfs_utils import strip_hdfs_scheme
+
+            path = strip_hdfs_scheme(export_path)
+            self.hdfs_filesystem.create_dir(os.path.dirname(path), recursive=True)
+            pq.write_table(table, path, filesystem=self.hdfs_filesystem)
+        elif self.s3_filesystem is not None:
+            pq.write_table(table, parsed.netloc + parsed.path, filesystem=self.s3_filesystem)
+        elif is_remote_path(export_path):
+            pq.write_table(table, export_path)
+        else:
+            destination = Path(export_path)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile(dir=destination.parent, delete=False) as stream:
+                staged = Path(stream.name)
+            try:
+                pq.write_table(table, staged)
+                if self.encrypt_before_export and self._fernet is not None:
+                    from data_juicer.utils.encryption_utils import encrypt_file
+
+                    encrypt_file(str(staged), str(staged), self._fernet)
+                staged.replace(destination)
+            finally:
+                staged.unlink(missing_ok=True)
+
     def _export_impl(self, dataset, export_path, columns=None):
         """
         Export a dataset to specific path.
@@ -156,6 +191,8 @@ class RayExporter:
         # Check if dataset is empty by calling columns() regardless of columns parameter
         cols = dataset.columns()
         if cols is None:
+            if self.export_format == "parquet":
+                return self._write_empty_parquet(export_path)
             # Empty dataset with unknown schema - create an empty file
             logger.warning(f"Dataset is empty, creating empty export file at {export_path}")
             os.makedirs(os.path.dirname(export_path) or ".", exist_ok=True)
@@ -178,6 +215,14 @@ class RayExporter:
                 HashKeys.videohash,
             }
             removed_fields.extend(list(extra_fields.intersection(feature_fields)))
+
+        if self.export_format == "parquet":
+            from ray.data.dataset import MaterializedDataset
+
+            # The executor passes a materialized result, whose count uses
+            # block metadata. A lazy input keeps the normal streaming path.
+            if isinstance(dataset, MaterializedDataset) and dataset.count() == 0:
+                return self._write_empty_parquet(export_path, dataset.schema().base_schema, removed_fields)
 
         if len(removed_fields):
             dataset = dataset.drop_columns(removed_fields)

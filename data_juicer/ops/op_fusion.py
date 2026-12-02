@@ -11,6 +11,7 @@ from data_juicer.ops.fused_batch_executor import (
 from data_juicer.ops.load import load_ops
 from data_juicer.utils.constant import Fields, InterVars
 from data_juicer.utils.lazy_loader import LazyLoader
+from data_juicer.utils.mm_utils import close_video
 from data_juicer.utils.registry import Registry
 
 # Type of intermediate vars
@@ -180,8 +181,7 @@ class FusedFilter(Filter):
         for ctx in samples[Fields.context]:
             for context_key in ctx:
                 if isinstance(ctx[context_key], av.container.InputContainer):
-                    ctx[context_key].streams.video[0].close()
-                    ctx[context_key].close()
+                    close_video(ctx[context_key])
         _ = samples.pop(Fields.context)
         return samples
 

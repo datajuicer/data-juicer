@@ -388,6 +388,10 @@ process:
       max_num: null                                           # The max num of returned QA sample for each text. Not limit if it is None.
       output_pattern: null                                    # Regular expression pattern to extract questions and answers from model response.
       enable_vllm: false                                      # Whether to use vllm for inference acceleration.
+      api_model: null                                         # Set an API model name to use API inference.
+      api_endpoint: null                                      # API URL or path. Defaults to /chat/completions.
+      response_path: null                                     # Dot-separated path to text in the API response.
+      system_prompt: null                                     # Optional instructions. API mode uses a QA format prompt by default.
       model_params: {}                                        # Parameters for initializing the model.
       sampling_params: {}                                     # Sampling parameters for text generation. e.g {'temperature': 0.9, 'top_p': 0.95}
       memory: '31GB'                                    # This operation (Op) utilizes deep neural network models that consume a significant amount of memory for computation, hence the system's available memory might constrain the maximum number of processes that can be launched
@@ -563,6 +567,7 @@ process:
   - remove_table_text_mapper:                               # remove possible table texts from text.
       min_col: 2                                              # the min num of columns in tables to remove
       max_col: 20                                             # the max num of columns in tables to remove
+      remove_boundary_tables: false                           # whether to also remove tables at the very start or end of the text
   - remove_words_with_incorrect_substrings_mapper:          # remove words with incorrect substrings from text.
       lang: en                                                # sample in which language
       tokenization: false                                     # whether to use model to tokenize documents
@@ -868,6 +873,7 @@ process:
       detect_interval: 5
 
   # video_audio_detect_age_gender_mapper should be operated after video_tagging_from_audio_mapper.
+  # The default age/gender weight has a CC-BY-NC-SA-4.0 model card; review it for production use.
   - video_audio_detect_age_gender_mapper:                   # If the audio is speech, classify the gender and age of the speech
       hf_audio_mapper: 'audeering/wav2vec2-large-robust-24-ft-age-gender'   # Huggingface model name for speech age and gender classification
       mem_required: '7GB'

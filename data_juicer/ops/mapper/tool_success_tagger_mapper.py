@@ -107,12 +107,19 @@ class ToolSuccessTaggerMapper(Mapper):
         success_patterns: Optional[List[str]] = None,
         error_patterns: Optional[List[str]] = None,
         store_per_tool_results: bool = True,
+        tool_error_flag_key: Optional[str] = None,
         **kwargs,
     ):
+        """
+        :param tool_error_flag_key: Optional top-level field on each tool message.
+            A boolean value takes precedence over text patterns: True marks failure and False marks success.
+            With the default of None, or if the field is missing or non-boolean, use the text patterns.
+        """
         super().__init__(**kwargs)
         self.messages_key = messages_key
         self.tool_role_names = tool_role_names or ["tool", "tool_use"]
         self.store_per_tool_results = store_per_tool_results
+        self.tool_error_flag_key = tool_error_flag_key
         self._success_pats = [re.compile(p) for p in (success_patterns or DEFAULT_SUCCESS_PATTERNS)]
         self._error_pats = [re.compile(p) for p in (error_patterns or DEFAULT_ERROR_PATTERNS)]
 
@@ -131,7 +138,11 @@ class ToolSuccessTaggerMapper(Mapper):
             if role not in self.tool_role_names:
                 continue
             content = _content_to_str(m.get("content"))
-            label = _classify_tool_content(content, self._success_pats, self._error_pats)
+            flag = m.get(self.tool_error_flag_key) if self.tool_error_flag_key else None
+            if isinstance(flag, bool):
+                label = "error" if flag else "success"
+            else:
+                label = _classify_tool_content(content, self._success_pats, self._error_pats)
             results.append({"content_preview": content[:200], "result": label})
             if label == "success":
                 success_count += 1

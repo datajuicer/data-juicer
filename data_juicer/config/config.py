@@ -329,7 +329,7 @@ def build_base_parser() -> ArgumentParser:
         "we support specify only ONE key for each op, for cases "
         "requiring multiple keys, users can specify the op multiple "
         "times.  We will only use the first key of `text_keys` when you "
-        "set multiple keys.",
+        "set multiple keys. Set `text_keys: []` to skip text-column validation when loading data.",
     )
     parser.add_argument(
         "--image_key",
@@ -1254,10 +1254,10 @@ def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
 
     # Apply text_key modification during initializing configs
     # users can freely specify text_key for different ops using `text_key`
-    # otherwise, set arg text_key of each op to text_keys
+    # otherwise, use the first global text key or the default for text operators.
     cfg.text_keys = cfg.get("text_keys", "text")
     if isinstance(cfg.text_keys, list):
-        text_key = cfg.text_keys[0]
+        text_key = next(iter(cfg.text_keys), "text")
     else:
         text_key = cfg.text_keys
 

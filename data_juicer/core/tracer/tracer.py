@@ -145,7 +145,7 @@ class Tracer:
             logger.debug(f"Trace the sample in filter [{op_name}]: {sample}")
 
             self._collected_counts[op_name] += 1
-            with open(self.get_trace_file_path(op_name), "a") as f:
+            with open(self.get_trace_file_path(op_name), "a", encoding="utf-8") as f:
                 entry_str = pd.DataFrame([sample]).to_json(orient="records", lines=True, force_ascii=False)
                 f.write(entry_str)
                 f.flush()

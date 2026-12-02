@@ -659,13 +659,7 @@ class OP(metaclass=OPMetaClass):
             and self._name not in NON_STATS_FILTERS.modules
             and Fields.stats not in dataset.features
         ):
-            dataset = dataset.map(
-                add_same_content_to_new_column,
-                fn_kwargs={"new_column_name": Fields.stats, "initial_value": {}},
-                num_proc=self.runtime_np(),
-                batch_size=self.batch_size,
-                desc="Adding new column for stats",
-            )
+            dataset = self._add_stats_column(dataset)
         if self.index_key is not None and self.index_key not in dataset.features:
 
             def add_index(sample, idx):
@@ -895,6 +889,17 @@ class Filter(OP):
     def __call__(self, *args, **kwargs):
         return self.compute_stats(*args, **kwargs)
 
+    def _add_stats_column(self, dataset):
+        from data_juicer.core.data import add_same_content_to_new_column
+
+        return dataset.map(
+            add_same_content_to_new_column,
+            fn_kwargs={"new_column_name": Fields.stats, "initial_value": {}},
+            num_proc=self.runtime_np(),
+            batch_size=self.batch_size,
+            desc="Adding new column for stats",
+        )
+
     def get_keep_boolean(self, val, min_val=None, max_val=None):
         res_bool = True
         if min_val is not None:
@@ -941,6 +946,19 @@ class Filter(OP):
         """
         raise NotImplementedError
 
+    def _filter_dataset(self, dataset, *, tracer=None):
+        """Reduce a scored dataset, collecting rejected samples when requested."""
+        original_process = self.process
+        if tracer is not None:
+            self.process = wrap_filter_with_tracer(original_process, self._name, tracer, self.is_batched_op())
+        try:
+            return dataset.filter(
+                self.process, num_proc=self.runtime_np(), batch_size=self.batch_size, desc=self._name + "_process"
+            )
+        finally:
+            if tracer is not None:
+                self.process = original_process
+
     def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
         dataset = super(Filter, self).run(dataset)
         new_dataset = dataset.map(
@@ -953,24 +971,10 @@ class Filter(OP):
         if exporter and self.stats_export_path is not None:
             exporter.export_compute_stats(new_dataset, self.stats_export_path)
         if reduce:
-            # Wrap process method with tracer for sample-level collection
             from data_juicer.core.tracer import should_trace_op
 
-            original_process = None
-            if tracer and should_trace_op(tracer, self._name):
-                # Store original process method
-                original_process = self.process
-                # Wrap with tracer
-                self.process = wrap_filter_with_tracer(original_process, self._name, tracer, self.is_batched_op())
-
-            try:
-                new_dataset = new_dataset.filter(
-                    self.process, num_proc=self.runtime_np(), batch_size=self.batch_size, desc=self._name + "_process"
-                )
-            finally:
-                # Restore original process method
-                if tracer and should_trace_op(tracer, self._name) and original_process:
-                    self.process = original_process
+            active_tracer = tracer if tracer and should_trace_op(tracer, self._name) else None
+            new_dataset = self._filter_dataset(new_dataset, tracer=active_tracer)
 
         free_models()
         return new_dataset

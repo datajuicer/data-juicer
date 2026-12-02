@@ -2,6 +2,7 @@ from datetime import date, datetime, timezone
 
 import json
 import os
+import pickle
 import shutil
 import tempfile
 import unittest
@@ -220,6 +221,56 @@ class ExporterTest(DataJuicerTestCaseBase):
         self.assertTrue(os.path.exists(add_suffix_to_filename(export_path, '-00-of-01')))
         self.assertTrue(os.path.exists(add_suffix_to_filename(export_path, '_stats')))
 
+    def test_indexed_shards_preserve_repeated_rows_and_names(self):
+        base = Dataset.from_list([{'id': i, 'text': '语料' * (i + 1)} for i in range(12)])
+        data = base.select([9, 1, 7, 3, 9, 8, 5, 0, 4, 6, 4, 10])
+        budget = 72
+        expected_count = min(int(data.data.nbytes / budget) + 1, len(data))
+        self.assertGreater(expected_count, 2)
+        digits = len(str(expected_count)) + 1
+        expected = [
+            data.shard(num_shards=expected_count, index=index, contiguous=True).to_list()
+            for index in range(expected_count)
+        ]
+        for workers in (1, 2):
+            with self.subTest(workers=workers):
+                export_dir = os.path.join(self.work_dir, f'indexed-{workers}')
+                exporter = Exporter(
+                    export_path=os.path.join(export_dir, 'result.v1.jsonl'),
+                    export_shard_size=budget,
+                    num_proc=workers,
+                    export_stats=False,
+                )
+                exporter.export(data)
+                filenames = sorted(os.listdir(export_dir))
+                self.assertEqual(
+                    filenames,
+                    [f'result.v1-{index:0{digits}d}-of-{expected_count:0{digits}d}.jsonl'
+                     for index in range(expected_count)],
+                )
+                for name, rows in zip(filenames, expected, strict=True):
+                    with jl.open(os.path.join(export_dir, name)) as reader:
+                        self.assertEqual(list(reader), rows)
+
+    def test_spawn_snapshot_preserves_dataset_selection_and_format(self):
+        data = Dataset.from_dict({'id': [1, 2, 3], 'text': ['α', 'β', 'γ']}).select([2, 1, 2])
+        data = data.with_format('numpy')
+        with patch.object(exporter_module, 'get_start_method', return_value='spawn'):
+            with exporter_module._dataset_for_export_pool(data) as shared:
+                path = shared.data.path
+                self.assertTrue(os.path.isfile(path))
+                restored = pickle.loads(pickle.dumps(shared))
+                self.assertEqual(restored.format, data.format)
+                self.assertEqual(restored.to_list(), data.to_list())
+                del restored
+        self.assertFalse(os.path.exists(path))
+
+    def test_spawn_snapshot_falls_back_when_temporary_storage_is_unavailable(self):
+        with patch.object(exporter_module, 'get_start_method', return_value='spawn'):
+            with patch.object(exporter_module, 'TemporaryDirectory', side_effect=PermissionError):
+                with exporter_module._dataset_for_export_pool(self.test_data) as shared:
+                    self.assertIs(shared, self.test_data)
+
     def test_export_multiple_shards_raises_shard_write_error(self):
         # bytes values are not JSON serializable, so writing any shard fails
         data = Dataset.from_list([{'text': f'text {i}', 'raw': b'\x00\x01'} for i in range(20)])
@@ -229,9 +280,11 @@ class ExporterTest(DataJuicerTestCaseBase):
         with self.assertRaises(TypeError):
             single.export(data)
 
-        sharded = Exporter(export_path=export_path, export_shard_size=128, num_proc=1, export_stats=False)
-        with self.assertRaises(TypeError):
-            sharded.export(data)
+        for workers in (1, 2):
+            with self.subTest(workers=workers):
+                sharded = Exporter(export_path=export_path, export_shard_size=128, num_proc=workers, export_stats=False)
+                with self.assertRaises(TypeError):
+                    sharded.export(data)
 
     def test_export_compute_stats(self):
         export_path = os.path.join(self.work_dir, 'stats', 'res.jsonl')

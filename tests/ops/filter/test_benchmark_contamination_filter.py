@@ -644,6 +644,20 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         self.assertFalse(entry.exists())
         self.assertEqual(staged.read_bytes(), complete)
 
+    def test_staging_lookup_io_error_still_scores_from_the_reference(self):
+        cache = Path(self.tmp_dir) / "cache"
+        expected = BenchmarkContaminationFilter(benchmark_path=self.bench_path)._index
+        is_file = Path.is_file
+
+        def check_file(path):
+            if path.suffix == ".pending":
+                raise PermissionError("staging lookup unavailable")
+            return is_file(path)
+
+        with patch.object(Path, "is_file", check_file), self.assertLogs(level="WARNING"):
+            actual = BenchmarkContaminationFilter(benchmark_path=self.bench_path, index_cache_dir=str(cache))._index
+        np.testing.assert_array_equal(actual, expected)
+
     def test_unsupported_format_raises(self):
         bad_path = os.path.join(self.tmp_dir, "bench.csv")
         with open(bad_path, "w", encoding="utf-8") as fout:

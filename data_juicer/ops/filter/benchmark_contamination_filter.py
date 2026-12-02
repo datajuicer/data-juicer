@@ -296,7 +296,11 @@ class BenchmarkContaminationFilter(Filter):
     def _recover_staged_index(cls, path):
         # Only the owner of this key's build lock opens or moves its staging file.
         staged = path.with_suffix(".pending")
-        if not staged.is_file() or staged.is_symlink():
+        try:
+            if not staged.is_file() or staged.is_symlink():
+                return None
+        except OSError as exc:
+            logger.warning("could not inspect staged benchmark index %s: %s", staged, exc)
             return None
         index = cls._read_cached_index(staged)
         if index is not None:

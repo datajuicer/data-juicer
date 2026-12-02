@@ -17,7 +17,10 @@ from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.model_utils import prepare_sentencepiece_model
 
 from ..base_op import OPERATORS, Deduplicator
-from ..common.ray_minhash_checkpoint import empty_checkpoint_result, write_uid_checkpoint
+from ..common.ray_minhash_checkpoint import (
+    empty_checkpoint_result,
+    write_uid_checkpoint,
+)
 from .document_minhash_deduplicator import MAX_HASH, check_band_params, optimal_param
 
 ray = LazyLoader("ray")

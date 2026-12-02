@@ -2362,6 +2362,8 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
     def _prepare_operators(self):
         """Prepare process operators."""
         ops = load_ops(self.cfg.process)
+        if any(isinstance(op, Filter) and op.stats_export_manifest for op in ops):
+            raise ValueError("stats_export_manifest requires the ray executor with a separate path per scoring job")
         if getattr(self.cfg, "elastic_juicer_adaptive_batching", False):
             from data_juicer.core.elasticjuicer.ray_adaptive_mapper import (
                 adaptive_batching_enabled,

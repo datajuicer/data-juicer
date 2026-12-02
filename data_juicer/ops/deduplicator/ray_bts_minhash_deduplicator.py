@@ -19,7 +19,10 @@ from data_juicer.utils.ray_utils import ray_available_gpu_memories, ray_gpu_coun
 
 from ..base_op import OPERATORS, Deduplicator
 from ..common.helper_func import split_on_whitespace
-from ..common.ray_minhash_checkpoint import empty_checkpoint_result, write_uid_checkpoint
+from ..common.ray_minhash_checkpoint import (
+    empty_checkpoint_result,
+    write_uid_checkpoint,
+)
 from .document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,

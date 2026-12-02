@@ -4,12 +4,19 @@ import os
 import shutil
 import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from data_juicer.core.data import NestedDataset as Dataset
+from data_juicer.core.exporter import Exporter
 from data_juicer.ops.filter.benchmark_contamination_filter import (
     BenchmarkContaminationFilter,
 )
 from data_juicer.utils.constant import Fields
+from data_juicer.utils.contamination_provenance import contamination_provenance_key
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 BENCH_EN = (
@@ -164,6 +171,39 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         with self.assertRaises(ValueError):
             BenchmarkContaminationFilter(benchmark_path=bad_path)
 
+    def test_provenance_recomputes_scores_after_text_changes(self):
+        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, record_score_provenance=True)
+        key = contamination_provenance_key(op.contamination_ratio_key)
+        sample = {"text": BENCH_EN, Fields.stats: {op.contamination_ratio_key: 0.1}}
+        scored = op.compute_stats_single(sample)
+        self.assertEqual(scored[Fields.stats][op.contamination_ratio_key], 1.0)
+        digest = scored[Fields.stats][key]
+        self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
+        scored["text"] = "hi"
+        rescored = op.compute_stats_single(scored)
+        self.assertEqual(rescored[Fields.stats][op.contamination_ratio_key], 0.0)
+        self.assertEqual(rescored[Fields.stats][op.contamination_ngram_count_key], 0)
+        self.assertEqual(rescored[Fields.stats][key], digest)
+
+    def test_provenance_binds_the_effective_index_and_scoring_settings(self):
+        reordered = os.path.join(self.tmp_dir, "reordered.txt")
+        different = os.path.join(self.tmp_dir, "different.txt")
+        with open(reordered, "w", encoding="utf-8") as stream:
+            stream.write(f"{BENCH_ZH}\n{BENCH_EN}\n")
+        with open(different, "w", encoding="utf-8") as stream:
+            stream.write(f"{BENCH_EN}\n")
+
+        def score_provenance(reference, **settings):
+            op = BenchmarkContaminationFilter(benchmark_path=reference, record_score_provenance=True, **settings)
+            key = contamination_provenance_key(op.contamination_ratio_key)
+            return op.compute_stats_single({"text": BENCH_EN, Fields.stats: {}})[Fields.stats][key]
+
+        digest = score_provenance(self.bench_path)
+        self.assertEqual(digest, score_provenance(reordered, threshold=0.3))
+        self.assertNotEqual(digest, score_provenance(different))
+        self.assertNotEqual(digest, score_provenance(self.bench_path, lowercase=False))
+
     def test_invalid_arguments_raise(self):
         with self.assertRaises(ValueError):
             BenchmarkContaminationFilter(benchmark_path=self.bench_path, tokenization="sentence")
@@ -210,6 +250,77 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
 
         filtered = dataset.filter(op_b.process, batch_size=1)
         self.assertEqual(filtered.num_rows, 0)
+
+
+class ContaminationParquetExportTest(unittest.TestCase):
+    def test_writes_typed_scores_and_keeps_overlap_at_threshold(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            reference = Path(temp_dir) / "benchmark.txt"
+            reference.write_text("abc", encoding="utf-8")
+            scored_path = str(Path(temp_dir) / "scored.parquet")
+            op = BenchmarkContaminationFilter(
+                benchmark_path=str(reference),
+                ngram_size=1,
+                threshold=0.3,
+                num_proc=2,
+                auto_op_parallelism=False,
+                stats_export_path=scored_path,
+                record_score_provenance=True,
+            )
+            dataset = Dataset.from_dict(
+                {"id": ["at-threshold", "above-threshold", "clean"], "text": ["abcdefghij", "abxy", "xyz"]}
+            )
+            with patch("data_juicer.ops.base_op.free_models", new=lambda: None):
+                retained = op.run(dataset, exporter=Exporter(str(Path(temp_dir) / "retained.parquet")))
+
+            scored = pq.read_table(scored_path)
+            stats = scored[Fields.stats]
+            self.assertTrue(pa.types.is_struct(stats.type))
+            self.assertEqual(
+                [row[op.contamination_ratio_key] for row in stats.to_pylist()],
+                [0.3, 0.5, 0.0],
+            )
+            self.assertEqual([row[op.contamination_ngram_count_key] for row in stats.to_pylist()], [3, 2, 0])
+            key = contamination_provenance_key(op.contamination_ratio_key)
+            self.assertEqual(stats.type.field(key).type, pa.string())
+            self.assertEqual(len({row[key] for row in stats.to_pylist()}), 1)
+            self.assertEqual(list(retained["id"]), ["at-threshold", "clean"])
+
+    def test_stats_export_projection_preserves_typed_scores_and_retained_payload(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            reference = Path(temp_dir) / "benchmark.txt"
+            reference.write_text("abc", encoding="utf-8")
+            scored_path = Path(temp_dir) / "scored.parquet"
+            options = dict(
+                benchmark_path=str(reference),
+                ngram_size=1,
+                threshold=0.3,
+                num_proc=1,
+                auto_op_parallelism=False,
+                stats_export_path=str(scored_path),
+                record_score_provenance=True,
+            )
+            dataset = Dataset.from_dict(
+                {"id": ["rejected", "retained"], "text": ["abc", "xyz"], "attachment": [b"left", b"right"]}
+            )
+            exporter = Exporter(str(Path(temp_dir) / "retained.parquet"))
+            full = BenchmarkContaminationFilter(**options)
+            with patch("data_juicer.ops.base_op.free_models", new=lambda: None):
+                expected_retained = full.run(dataset, exporter=exporter).to_list()
+                expected_export = pq.read_table(scored_path)
+                self.assertIn("attachment", expected_export.column_names)
+                for selected in (["id", "text"], []):
+                    with self.subTest(columns=selected):
+                        op = BenchmarkContaminationFilter(**options, stats_export_columns=selected)
+                        self.assertEqual(op._fingerprint_bytes(), full._fingerprint_bytes())
+                        self.assertEqual(op.run(dataset, exporter=exporter).to_list(), expected_retained)
+                        expected_columns = expected_export.select([*selected, Fields.stats])
+                        self.assertTrue(pq.read_table(scored_path).equals(expected_columns))
+                previous = scored_path.read_bytes()
+                invalid = BenchmarkContaminationFilter(**options, stats_export_columns=["absent"])
+                with self.assertRaisesRegex(ValueError, "unknown stats export columns: absent"):
+                    invalid.run(dataset, exporter=exporter)
+                self.assertEqual(scored_path.read_bytes(), previous)
 
 
 if __name__ == "__main__":

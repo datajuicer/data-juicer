@@ -56,7 +56,8 @@ def fuse_operators(ops, probe_res=None, mapper_fusion=True, mapper_fusion_vram_l
     fused_ops = []
     filter_group = []
     for op, op_probe in zip(ops, probe_res):
-        if isinstance(op, Filter):
+        # A projected stats export must run at that filter's own pipeline position.
+        if isinstance(op, Filter) and op.stats_export_columns is None:
             filter_group.append((op, op_probe))
         else:
             if filter_group:

@@ -10,6 +10,22 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class OpFusionTest(DataJuicerTestCaseBase):
 
+    def test_preserve_filter_with_projected_stats_export(self):
+        process = [
+            {"words_num_filter": {"tokenization": False, "min_num": 2}},
+            {
+                "words_num_filter": {
+                    "tokenization": False,
+                    "min_num": 3,
+                    "stats_export_path": "scored.parquet",
+                    "stats_export_columns": ["text"],
+                }
+            },
+            {"words_num_filter": {"tokenization": False, "min_num": 4}},
+        ]
+        ops = load_ops(process)
+        self.assertEqual(fuse_operators(ops), ops)
+
     def _run_equal_config(self, original_process_list):
         dataset = NestedDataset.from_list([
             {'text': 'This is a test.'},

@@ -1,6 +1,8 @@
 import json
-import unittest
 import os
+import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
@@ -540,6 +542,50 @@ class TestRayDataset(DataJuicerTestCaseBase):
         result = dataset.process([PunctuationNormalizationMapper()])
 
         self.assertIs(result, dataset)
+
+
+class RayFilterStatsProjectionTest(DataJuicerTestCaseBase):
+    @TEST_TAG("ray")
+    def test_project_scored_rows_without_dropping_retained_payload(self):
+        import ray
+        from data_juicer.core.data.ray_dataset import RayDataset
+        from data_juicer.ops.filter.benchmark_contamination_filter import BenchmarkContaminationFilter
+        from data_juicer.utils.constant import Fields, StatsKeys
+        from data_juicer.utils.contamination_provenance import contamination_provenance_key
+
+        rows = [
+            {"id": "matched", "text": "overlapping language target", "payload": "matched data"},
+            {"id": "clean", "text": "ordinary green leaves", "payload": "retained data"},
+        ]
+        with TemporaryDirectory() as directory:
+            reference = Path(directory) / "reference.txt"
+            reference.write_text(rows[0]["text"] + "\n", encoding="utf-8")
+            scores = Path(directory) / "scores.jsonl"
+            op = BenchmarkContaminationFilter(
+                benchmark_path=str(reference),
+                threshold=0.3,
+                ngram_size=5,
+                record_score_provenance=True,
+                stats_export_path=scores.as_posix(),
+                stats_export_columns=["id", "id", Fields.stats],
+                num_proc=1,
+            )
+            dataset = RayDataset(ray.data.from_items(rows), auto_op_parallelism=False)
+            retained = dataset.process(op).data.take_all()
+            scored = {
+                row["id"]: row
+                for part in scores.glob("*.json")
+                for row in map(json.loads, part.read_text(encoding="utf-8").splitlines())
+            }
+
+        self.assertEqual(set(scored), {"matched", "clean"})
+        self.assertEqual(len(retained), 1)
+        self.assertEqual({key: retained[0][key] for key in rows[1]}, rows[1])
+        self.assertEqual(scored["clean"][Fields.stats], retained[0][Fields.stats])
+        for key, ratio in (("matched", 1.0), ("clean", 0.0)):
+            self.assertEqual(set(scored[key]), {"id", Fields.stats})
+            self.assertEqual(scored[key][Fields.stats][StatsKeys.contamination_ratio], ratio)
+            self.assertIn(contamination_provenance_key(StatsKeys.contamination_ratio), scored[key][Fields.stats])
 
 
 class RayComputeStrategyTest(DataJuicerTestCaseBase):

@@ -513,7 +513,9 @@
             <span class="n">ipv4</span> <span class="o">+=</span> <span class="sa">r</span><span class="s2">"(?:25[0-5]\.)|(?:[1-9][0-9]\.)|(?:[0-9]\.))"</span>
             <span class="n">ipv4</span> <span class="o">+=</span> <span class="sa">r</span><span class="s2">"</span><span class="si">{3}</span><span class="s2">(?:(?:1[0-9][0-9])|(?:2[0-4][0-9])|"</span>
             <span class="n">ipv4</span> <span class="o">+=</span> <span class="sa">r</span><span class="s2">"(?:25[0-5])|(?:[1-9][0-9])|(?:[0-9]))"</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">pattern</span> <span class="o">=</span> <span class="n">ipv4</span> <span class="o">+</span> <span class="s2">"|"</span>
+            <span class="c1"># no digit or dotted digit may touch an ipv4 address, so the</span>
+            <span class="c1"># 1.2.3.4567 or 3.10.12.1000 in a longer number is not cut apart</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">pattern</span> <span class="o">=</span> <span class="sa">rf</span><span class="s2">"(?&lt;![0-9])(?&lt;![0-9]\.)</span><span class="si">{</span><span class="n">ipv4</span><span class="si">}</span><span class="s2">(?![0-9])(?!\.[0-9])|"</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">pattern</span> <span class="o">+=</span> <span class="sa">r</span><span class="s2">"([\da-fA-F]{1,4}:)</span><span class="si">{7}</span><span class="s2">[\da-fA-F]{1,4}"</span>  <span class="c1"># ipv6</span>
             <span class="c1"># compressed ipv6 ("::"), not touching other ASCII word characters</span>
             <span class="c1"># or colons, so "std::cout" and partial matches are left alone</span>

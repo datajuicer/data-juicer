@@ -43,9 +43,14 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
         frames_list = [osp.join(frames_dir, f'frame_{i}.jpg') for i in range(frame_num)]
         return frames_list
 
-    def _get_frames_dir(self, filepath, frame_dir):
-        frames_dir = osp.join(frame_dir, dict_to_hash({'source_path': osp.realpath(filepath)}))
-        return frames_dir
+    def _get_frames_dir(self, filepath, frame_dir, *, method='all_keyframes', frame_num=3, duration=0, backend='av'):
+        return osp.join(frame_dir, dict_to_hash({
+            'source_path': osp.realpath(filepath),
+            'frame_sampling_method': method,
+            'frame_num': frame_num,
+            'duration': float(duration),
+            'video_backend': backend,
+        }))
 
     def _sort_files(self, file_list):
         return sorted(file_list, key=lambda x: int(re.search(r'(\d+)', x).group()))
@@ -92,6 +97,27 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
             reversed_paths = extractor.process_single({'videos': sources[::-1]})[MetaKeys.video_frames]
             self.assertEqual(reversed_paths, frame_paths[::-1])
 
+    def test_frame_cache_separates_sampling_settings(self):
+        sample = {'videos': [self.vid1_path]}
+        with tempfile.TemporaryDirectory() as frame_dir:
+            options = {
+                'frame_dir': frame_dir,
+                'frame_sampling_method': 'uniform',
+                'legacy_split_by_text_token': False,
+            }
+            two_frames = VideoExtractFramesMapper(frame_num=2, **options)
+            three_frames = VideoExtractFramesMapper(frame_num=3, **options)
+            uncached = VideoExtractFramesMapper(frame_num=3, output_format='bytes', **options)
+            two_paths = two_frames.process_single(sample.copy())[MetaKeys.video_frames][0]
+            three_paths = three_frames.process_single(sample.copy())[MetaKeys.video_frames][0]
+            expected = uncached.process_single(sample.copy())[MetaKeys.video_frames][0]
+
+            with open(three_paths[1], 'rb') as frame:
+                self.assertTrue(frame.read() == expected[1], 'The middle frame must use the new sampling settings')
+            self.assertEqual(len(three_paths), 3)
+            self.assertNotEqual(osp.dirname(two_paths[0]), osp.dirname(three_paths[0]))
+            self.assertEqual(three_frames.process_single(sample.copy())[MetaKeys.video_frames][0], three_paths)
+
     def test_duration(self):
         ds_list = [{
             'text': f'{SpecialTokens.video} 白色的小羊站在一旁讲话。旁边还有两只灰色猫咪和一只拉着灰狼的猫咪。',
@@ -108,9 +134,9 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
 
         frame_num = 2
         frame_dir=os.path.join(self.tmp_dir, 'test1')
-        vid1_frame_dir =  self._get_frames_dir(self.vid1_path, frame_dir)
-        vid2_frame_dir =  self._get_frames_dir(self.vid2_path, frame_dir)
-        vid3_frame_dir =  self._get_frames_dir(self.vid3_path, frame_dir)
+        vid1_frame_dir =  self._get_frames_dir(self.vid1_path, frame_dir, method='uniform', frame_num=frame_num)
+        vid2_frame_dir =  self._get_frames_dir(self.vid2_path, frame_dir, method='uniform', frame_num=frame_num)
+        vid3_frame_dir =  self._get_frames_dir(self.vid3_path, frame_dir, method='uniform', frame_num=frame_num)
 
         op = VideoExtractFramesMapper(
             frame_sampling_method='uniform',
@@ -153,9 +179,9 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
         }]
         frame_num = 3
         frame_dir = os.path.join(self.tmp_dir, 'test1')
-        vid1_frame_dir =  self._get_frames_dir(self.vid1_path, frame_dir)
-        vid2_frame_dir =  self._get_frames_dir(self.vid2_path, frame_dir)
-        vid3_frame_dir =  self._get_frames_dir(self.vid3_path, frame_dir)
+        vid1_frame_dir =  self._get_frames_dir(self.vid1_path, frame_dir, method='uniform', frame_num=frame_num, duration=10)
+        vid2_frame_dir =  self._get_frames_dir(self.vid2_path, frame_dir, method='uniform', frame_num=frame_num, duration=10)
+        vid3_frame_dir =  self._get_frames_dir(self.vid3_path, frame_dir, method='uniform', frame_num=frame_num, duration=10)
 
         op = VideoExtractFramesMapper(
             frame_sampling_method='uniform',
@@ -197,9 +223,9 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
             'videos': [self.vid3_path]
         }]
         frame_dir=os.path.join(self.tmp_dir, 'test2')
-        vid1_frame_dir =  self._get_frames_dir(self.vid1_path, frame_dir)
-        vid2_frame_dir =  self._get_frames_dir(self.vid2_path, frame_dir)
-        vid3_frame_dir =  self._get_frames_dir(self.vid3_path, frame_dir)
+        vid1_frame_dir =  self._get_frames_dir(self.vid1_path, frame_dir, duration=5)
+        vid2_frame_dir =  self._get_frames_dir(self.vid2_path, frame_dir, duration=5)
+        vid3_frame_dir =  self._get_frames_dir(self.vid3_path, frame_dir, duration=5)
 
         op = VideoExtractFramesMapper(
             frame_sampling_method='all_keyframes',
@@ -371,9 +397,9 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
 
         frame_num = 2
         frame_dir = os.path.join(self.tmp_dir, 'test_ffmpeg_uniform_no_dur')
-        vid1_frame_dir = self._get_frames_dir(self.vid1_path, frame_dir)
-        vid2_frame_dir = self._get_frames_dir(self.vid2_path, frame_dir)
-        vid3_frame_dir = self._get_frames_dir(self.vid3_path, frame_dir)
+        vid1_frame_dir = self._get_frames_dir(self.vid1_path, frame_dir, method='uniform', frame_num=frame_num, backend='ffmpeg')
+        vid2_frame_dir = self._get_frames_dir(self.vid2_path, frame_dir, method='uniform', frame_num=frame_num, backend='ffmpeg')
+        vid3_frame_dir = self._get_frames_dir(self.vid3_path, frame_dir, method='uniform', frame_num=frame_num, backend='ffmpeg')
 
         op = VideoExtractFramesMapper(
             frame_sampling_method='uniform',
@@ -423,9 +449,9 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
 
         frame_num = 3
         frame_dir = os.path.join(self.tmp_dir, 'test_ffmpeg_uniform_dur')
-        vid1_frame_dir = self._get_frames_dir(self.vid1_path, frame_dir)
-        vid2_frame_dir = self._get_frames_dir(self.vid2_path, frame_dir)
-        vid3_frame_dir = self._get_frames_dir(self.vid3_path, frame_dir)
+        vid1_frame_dir = self._get_frames_dir(self.vid1_path, frame_dir, method='uniform', frame_num=frame_num, duration=10, backend='ffmpeg')
+        vid2_frame_dir = self._get_frames_dir(self.vid2_path, frame_dir, method='uniform', frame_num=frame_num, duration=10, backend='ffmpeg')
+        vid3_frame_dir = self._get_frames_dir(self.vid3_path, frame_dir, method='uniform', frame_num=frame_num, duration=10, backend='ffmpeg')
 
         op = VideoExtractFramesMapper(
             frame_sampling_method='uniform',
@@ -546,7 +572,7 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
 
         frame_num = 1
         frame_dir = os.path.join(self.tmp_dir, 'test_ffmpeg_single')
-        vid1_frame_dir = self._get_frames_dir(self.vid1_path, frame_dir)
+        vid1_frame_dir = self._get_frames_dir(self.vid1_path, frame_dir, method='uniform', frame_num=frame_num, backend='ffmpeg')
 
         op = VideoExtractFramesMapper(
             frame_sampling_method='uniform',
@@ -578,8 +604,8 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
 
         frame_num = 4
         frame_dir = os.path.join(self.tmp_dir, 'test_ffmpeg_multi')
-        vid2_frame_dir = self._get_frames_dir(self.vid2_path, frame_dir)
-        vid3_frame_dir = self._get_frames_dir(self.vid3_path, frame_dir)
+        vid2_frame_dir = self._get_frames_dir(self.vid2_path, frame_dir, method='uniform', frame_num=frame_num, backend='ffmpeg')
+        vid3_frame_dir = self._get_frames_dir(self.vid3_path, frame_dir, method='uniform', frame_num=frame_num, backend='ffmpeg')
 
         op = VideoExtractFramesMapper(
             frame_sampling_method='uniform',

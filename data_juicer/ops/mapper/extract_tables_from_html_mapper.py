@@ -67,7 +67,9 @@ class ExtractTablesFromHtmlMapper(Mapper):
         extracted_tables = []
         for table in tables:
             extracted_rows = []
-            for row in table.find_all("tr"):
+            # rows of a table nested in a cell belong to that inner table, which
+            # find_all("table") already returns on its own
+            for row in (tr for tr in table.find_all("tr") if tr.find_parent("table") is table):
                 cells = row.find_all(["td", "th"], recursive=False)
                 # rows in <thead> are header rows; elsewhere a header row has
                 # <th> cells and no <td> with text (an empty corner cell is

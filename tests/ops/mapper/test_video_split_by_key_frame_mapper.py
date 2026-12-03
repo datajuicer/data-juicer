@@ -422,6 +422,21 @@ class VideoSplitByKeyFrameMapperTest(DataJuicerTestCaseBase):
             self.assertEqual(len(res[save_field]), tgt['split_frames_num'])
             self.assertTrue(all(isinstance(v, bytes) for v in res[save_field]))
 
+    def test_batch_without_videos(self):
+        # with keep_original_sample=False a sample without videos yields no
+        # sample, also when no sample of the batch has a video
+        op = VideoSplitByKeyFrameMapper(keep_original_sample=False, save_dir=self.tmp_dir)
+        samples = {'text': ['no video', 'no video either'], 'videos': [[], []]}
+        self.assertEqual(op.process_batched(samples), {'text': [], 'videos': []})
+
+        ds = Dataset.from_dict({
+            'text': ['no video', f'{SpecialTokens.video} one video'],
+            'videos': [[], [self.vid1_path]],
+        })
+        res = ds.map(op.process, batched=True, batch_size=1)
+        self.assertEqual(len(res), 1)
+        self.assertTrue(res[0]['videos'])
+
 
 if __name__ == '__main__':
     unittest.main()

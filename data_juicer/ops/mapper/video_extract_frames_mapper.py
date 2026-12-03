@@ -289,28 +289,20 @@ class VideoExtractFramesMapper(Mapper):
         sample, videos = load_data_with_context(sample, context, loaded_video_keys, video_reader)
         videos_frames_list = [[] for _ in range(len(loaded_video_keys))]
 
+        video_keys_to_extract = loaded_video_keys
         if self.legacy_split_by_text_token:
-            text = sample[self.text_key]
-            offset = 0
+            chunks = sample[self.text_key].split(SpecialTokens.eoc)
+            video_count = sum(chunk.count(SpecialTokens.video) for chunk in chunks if chunk)
+            video_keys_to_extract = loaded_video_keys[:video_count]
 
-            for chunk in text.split(SpecialTokens.eoc):
-                video_count = chunk.count(SpecialTokens.video)
-                # no video or no text
-                if video_count == 0 or len(chunk) == 0:
-                    continue
-                else:
-                    for video_key in loaded_video_keys[offset : offset + video_count]:
-                        video_idx = loaded_video_keys.index(video_key)
-                        video = videos[video_key]
-                        cur_frames = self._process_video(video, video_key)
-                        videos_frames_list[video_idx] = cur_frames
-                    offset += video_count
-        else:
-            for video_key in loaded_video_keys:
-                video_idx = loaded_video_keys.index(video_key)
-                video = videos[video_key]
-                cur_frames = self._process_video(video, video_key)
-                videos_frames_list[video_idx] = cur_frames
+        frames_by_video = {}
+        for video_idx, video_key in enumerate(video_keys_to_extract):
+            if video_key in frames_by_video:
+                frames = frames_by_video[video_key].copy()
+            else:
+                frames = self._process_video(videos[video_key], video_key)
+                frames_by_video[video_key] = frames
+            videos_frames_list[video_idx] = frames
 
         if not context:
             for vid_key in videos:

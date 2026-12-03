@@ -41,6 +41,17 @@ class SuffixFilter(Filter):
     def compute_stats_single(self, sample):
         return sample
 
+    # With batch_mode=True the Filter defaults do not work here: no stats column
+    # is added for non-stats filters, and process_batched passes only the stats
+    # of each sample, while the suffix is a field of its own.
+    def compute_stats_batched(self, samples, *args, **kwargs):
+        return samples
+
+    def process_batched(self, samples):
+        if not self.suffixes:
+            return [True] * len(next(iter(samples.values())))
+        return [self.process_single({Fields.suffix: suffix}) for suffix in samples[Fields.suffix]]
+
     def process_single(self, sample):
         if self.suffixes:
             suffix = sample[Fields.suffix]

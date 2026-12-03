@@ -190,6 +190,20 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         self.assertIn("[REDACTED]", msg["tool_use"][1]["arguments"])
         self.assertIn("[ID_REDACTED]", messages[2]["content"])
 
+    def test_default_redact_keys_follow_messages_key(self):
+        sample = {
+            "text": "hi",
+            "conversations": [{"role": "user", "content": "Email alice@example.com"}],
+        }
+        m = self._m(messages_key="conversations")
+        out = m.process_single(sample)
+        self.assertNotIn("alice@example.com", out["conversations"][0]["content"])
+        self.assertIn("conversations", m.redact_keys)
+        # with the default messages_key the default keys are unchanged
+        self.assertEqual(
+            self._m().redact_keys, ["text", "query", "response", "dialog_history", "messages"]
+        )
+
     def test_redact_messages_ignores_non_list(self):
         m = self._m()
         self.assertIsNone(m._redact_messages({"content": "dev@example.com"}))

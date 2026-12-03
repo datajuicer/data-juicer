@@ -188,12 +188,13 @@ class PiiRedactionMapper(Mapper):
         if redact_keys is not None:
             self.redact_keys = redact_keys
         else:
+            # the messages are read from messages_key, so redact that field
             self.redact_keys = [
                 text_key,
                 "query",
                 "response",
                 "dialog_history",
-                "messages",
+                messages_key or "messages",
             ]
         self.messages_key = messages_key
 

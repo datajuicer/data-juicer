@@ -607,17 +607,15 @@
         <span class="n">export_format</span> <span class="o">=</span> <span class="n">suffix</span>
         <span class="k">return</span> <span class="n">export_format</span>
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_export_impl</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_export_impl</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Export a dataset to specific path.</span>
 
 <span class="sd">        :param dataset: the dataset to export.</span>
 <span class="sd">        :param export_path: the path to export the dataset.</span>
-<span class="sd">        :param columns: the columns to export.</span>
 <span class="sd">        :return:</span>
 <span class="sd">        """</span>
-        <span class="c1"># Handle empty dataset case - Ray returns None for columns() on empty datasets</span>
-        <span class="c1"># Check if dataset is empty by calling columns() regardless of columns parameter</span>
+        <span class="c1"># Filters and deduplicators can add fields after the input schema was read.</span>
         <span class="n">cols</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">columns</span><span class="p">()</span>
         <span class="k">if</span> <span class="n">cols</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="c1"># Empty dataset with unknown schema - create an empty file</span>
@@ -627,12 +625,10 @@
                 <span class="k">pass</span>  <span class="c1"># Create empty file</span>
             <span class="k">return</span>
 
-        <span class="c1"># Use provided columns or infer from dataset</span>
-        <span class="n">feature_fields</span> <span class="o">=</span> <span class="n">columns</span> <span class="k">if</span> <span class="n">columns</span> <span class="k">else</span> <span class="n">cols</span>
         <span class="n">removed_fields</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_stats_in_res_ds</span><span class="p">:</span>
             <span class="n">extra_fields</span> <span class="o">=</span> <span class="p">{</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">,</span> <span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">}</span>
-            <span class="n">removed_fields</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">extra_fields</span><span class="o">.</span><span class="n">intersection</span><span class="p">(</span><span class="n">feature_fields</span><span class="p">)))</span>
+            <span class="n">removed_fields</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">extra_fields</span><span class="o">.</span><span class="n">intersection</span><span class="p">(</span><span class="n">cols</span><span class="p">))</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_hashes_in_res_ds</span><span class="p">:</span>
             <span class="n">extra_fields</span> <span class="o">=</span> <span class="p">{</span>
                 <span class="n">HashKeys</span><span class="o">.</span><span class="n">hash</span><span class="p">,</span>
@@ -641,7 +637,7 @@
                 <span class="n">HashKeys</span><span class="o">.</span><span class="n">imagehash</span><span class="p">,</span>
                 <span class="n">HashKeys</span><span class="o">.</span><span class="n">videohash</span><span class="p">,</span>
             <span class="p">}</span>
-            <span class="n">removed_fields</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="nb">list</span><span class="p">(</span><span class="n">extra_fields</span><span class="o">.</span><span class="n">intersection</span><span class="p">(</span><span class="n">feature_fields</span><span class="p">)))</span>
+            <span class="n">removed_fields</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">extra_fields</span><span class="o">.</span><span class="n">intersection</span><span class="p">(</span><span class="n">cols</span><span class="p">))</span>
 
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">removed_fields</span><span class="p">):</span>
             <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">drop_columns</span><span class="p">(</span><span class="n">removed_fields</span><span class="p">)</span>
@@ -701,10 +697,10 @@
 <span class="sd">        Export method for a dataset.</span>
 
 <span class="sd">        :param dataset: the dataset to export.</span>
-<span class="sd">        :param columns: the columns to export.</span>
+<span class="sd">        :param columns: legacy input column hint retained for caller compatibility.</span>
 <span class="sd">        :return:</span>
 <span class="sd">        """</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_export_impl</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">export_path</span><span class="p">,</span> <span class="n">columns</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_export_impl</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">export_path</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="RayExporter.write_json">

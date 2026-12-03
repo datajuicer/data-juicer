@@ -464,6 +464,8 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">regex</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">re</span>
 
+<span class="n">_MAX_NATIVE_SPLIT_NORMALIZATION_CHARS</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span>
+
 
 <div class="viewcode-block" id="UnionFind">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.UnionFind">[docs]</a>
@@ -546,11 +548,18 @@
 <span class="sd">    :param tag: whether to split document with '\\\\t'</span>
 <span class="sd">    :return: word list obtained after splitting document</span>
 <span class="sd">    """</span>
-    <span class="n">sep</span> <span class="o">=</span> <span class="p">[</span><span class="s2">" "</span><span class="p">]</span> <span class="o">+</span> <span class="n">new_line</span> <span class="o">*</span> <span class="p">[</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">]</span> <span class="o">+</span> <span class="n">tab</span> <span class="o">*</span> <span class="p">[</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">]</span>
-    <span class="n">sep</span> <span class="o">=</span> <span class="s2">"|"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">sep</span><span class="p">)</span>
-    <span class="n">split_document</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">sep</span><span class="p">,</span> <span class="n">document</span><span class="p">)</span>
-    <span class="n">split_document</span> <span class="o">=</span> <span class="p">[</span><span class="n">word</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">split_document</span> <span class="k">if</span> <span class="n">word</span><span class="p">]</span>
-    <span class="k">return</span> <span class="n">split_document</span></div>
+    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">document</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">_MAX_NATIVE_SPLIT_NORMALIZATION_CHARS</span> <span class="ow">and</span> <span class="p">(</span>
+        <span class="p">(</span><span class="n">new_line</span> <span class="ow">and</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span> <span class="ow">in</span> <span class="n">document</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">tab</span> <span class="ow">and</span> <span class="s2">"</span><span class="se">\t</span><span class="s2">"</span> <span class="ow">in</span> <span class="n">document</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="c1"># Avoid keeping a full normalized copy alive while splitting long text.</span>
+        <span class="n">separators</span> <span class="o">=</span> <span class="p">[</span><span class="s2">" "</span><span class="p">]</span> <span class="o">+</span> <span class="p">([</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">]</span> <span class="k">if</span> <span class="n">new_line</span> <span class="k">else</span> <span class="p">[])</span> <span class="o">+</span> <span class="p">([</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">]</span> <span class="k">if</span> <span class="n">tab</span> <span class="k">else</span> <span class="p">[])</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">word</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">re</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"|"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">separators</span><span class="p">),</span> <span class="n">document</span><span class="p">)</span> <span class="k">if</span> <span class="n">word</span><span class="p">]</span>
+    <span class="k">if</span> <span class="n">new_line</span><span class="p">:</span>
+        <span class="n">document</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">tab</span><span class="p">:</span>
+        <span class="n">document</span> <span class="o">=</span> <span class="n">document</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span>
+    <span class="c1"># An explicit delimiter preserves other whitespace (such as CR and NBSP).</span>
+    <span class="k">return</span> <span class="p">[</span><span class="n">word</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">document</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">" "</span><span class="p">)</span> <span class="k">if</span> <span class="n">word</span><span class="p">]</span></div>
 
 
 

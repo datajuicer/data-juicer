@@ -13,7 +13,8 @@ from PIL import Image
 from data_juicer.core.data.ray_dataset import RayDataset
 from data_juicer.ops.base_op import Mapper
 from data_juicer.utils.constant import CameraCalibrationKeys, Fields, MetaKeys
-from tests.ops.mapper import test_video_frame_sequence_contract as contract
+
+from . import test_video_frame_sequence_contract as contract
 
 animal, body, depth = contract.animal, contract.body, contract.depth
 face, hawor, moge = contract.face, contract.hawor, contract.moge

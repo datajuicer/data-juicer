@@ -778,6 +778,10 @@ class Mapper(OP):
         """
         raise NotImplementedError
 
+    def _output_features(self, dataset):
+        """Return a declared Arrow schema, or let the dataset infer it."""
+        return None
+
     def run(self, dataset, *, exporter=None, tracer=None):
         dataset = super(Mapper, self).run(dataset)
         source_features = dataset.features if getattr(self, "drop_text", False) else None
@@ -794,6 +798,8 @@ class Mapper(OP):
                 original_process, self._name, self.text_key, tracer, self.is_batched_op()
             )
 
+        features = self._output_features(dataset)
+        map_kwargs = {"features": features} if features is not None else {}
         try:
             new_dataset = dataset.map(
                 self.process,
@@ -801,6 +807,7 @@ class Mapper(OP):
                 with_rank=self.use_cuda(),
                 batch_size=self.batch_size,
                 desc=self._name + "_process",
+                **map_kwargs,
             )
         finally:
             # Restore original process method

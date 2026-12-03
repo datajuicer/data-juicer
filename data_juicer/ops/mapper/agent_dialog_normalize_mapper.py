@@ -7,6 +7,10 @@
 import re
 from typing import Any, List, Optional, Sequence, Tuple
 
+from datasets import Features
+from datasets import List as FeatureList
+from datasets import Value
+
 from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
 from data_juicer.utils.constant import Fields, MetaKeys
 
@@ -432,6 +436,16 @@ class AgentDialogNormalizeMapper(Mapper):
         self.history_max_assistant_trace_chars = history_max_assistant_trace_chars
         self.history_max_user_chars = history_max_user_chars
         self.history_compress_head_ratio = history_compress_head_ratio
+
+    def _output_features(self, dataset):
+        # Arrow cannot infer the element type when a worker sees an empty
+        # history first. Declare all columns produced by this mapper up front.
+        features = Features(dataset.features)
+        features[self.text_key] = Value("string")
+        features[self.history_key] = FeatureList(FeatureList(Value("string")))
+        features[self.query_key] = Value("string")
+        features[self.response_key] = Value("string")
+        return features
 
     def process_single(self, sample):
         messages = sample.get(self.messages_key) or []

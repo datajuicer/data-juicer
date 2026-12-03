@@ -37,7 +37,7 @@ class TagsSpecifiedFieldSelector(Selector):
         """
         super().__init__(*args, **kwargs)
         self.field_key = field_key
-        self.target_tags = set(target_tags)
+        self.target_tags = set(target_tags or [])
 
     def process(self, dataset):
         if len(dataset) <= 1 or not self.field_key:

@@ -88,6 +88,15 @@ class TagsSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         op = TagsSpecifiedFieldSelector(field_key="meta.topics", target_tags=[])
         self.assertEqual(op.process(dataset).to_list(), [])
 
+    def test_default_target_tags(self):
+        rows = [{"tags": ["math"]}, {"tags": ["code"]}]
+        dataset = Dataset.from_list(rows)
+        # The default op (no field_key) keeps every sample.
+        self.assertEqual(TagsSpecifiedFieldSelector().process(dataset).to_list(), rows)
+        # Without target_tags nothing matches, like target_tags=[].
+        op = TagsSpecifiedFieldSelector(field_key="tags")
+        self.assertEqual(op.process(dataset).to_list(), [])
+
     def test_list_numbers_and_null_elements(self):
         rows = [{"tags": [1, 2]}, {"tags": [3]}, {"tags": [None]}, {"tags": []}, {"tags": None}]
         dataset = Dataset.from_list(rows)

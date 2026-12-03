@@ -235,6 +235,9 @@ class VideoSplitByKeyFrameMapper(Mapper):
             generated_samples = self._process_single_sample(ori_sample)
             if len(generated_samples) != 0:
                 samples_after_split.extend(generated_samples)
+        # a batch whose samples have no videos to split yields no samples
+        if not samples_after_split:
+            return {key: [] for key in samples}
         # reconstruct samples from "list of dicts" to "dict of lists"
         keys = samples_after_split[0].keys()
         res_samples = {}

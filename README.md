@@ -247,7 +247,7 @@ We welcome contributions at all levels:
 
 | Discord | DingTalk |
 |:---:|:---:|
-| <img src="https://gw.alicdn.com/imgextra/i1/O1CN011Oj8CB1f8Bw5JpgJA_!!6000000003961-0-tps-762-769.jpg" width="100"> | <img src="./docs/imgs/dingtalk-qr.png" width="100" alt="Data-Juicer DingTalk group QR code"> |
+| <img src="https://gw.alicdn.com/imgextra/i1/O1CN011Oj8CB1f8Bw5JpgJA_!!6000000003961-0-tps-762-769.jpg" width="100"> | <img src="https://github.com/user-attachments/assets/3a378106-c99a-4242-8bfb-6759dbd077ff" width="100" alt="Data-Juicer DingTalk group QR code"> |
 
 
 Data-Juicer is made possible by the users and community:

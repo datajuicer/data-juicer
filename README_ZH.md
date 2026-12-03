@@ -244,7 +244,7 @@ Data-Juicer 可无缝集成到您现有的技术栈，并随着社区贡献而�
 
 | Discord | 钉钉 |
 |:---:|:---:|
-| <img src="https://gw.alicdn.com/imgextra/i1/O1CN011Oj8CB1f8Bw5JpgJA_!!6000000003961-0-tps-762-769.jpg" width="100"> | <img src="./docs/imgs/dingtalk-qr.png" width="100" alt="Data-Juicer 钉钉群二维码"> |
+| <img src="https://gw.alicdn.com/imgextra/i1/O1CN011Oj8CB1f8Bw5JpgJA_!!6000000003961-0-tps-762-769.jpg" width="100"> | <img src="https://github.com/user-attachments/assets/3a378106-c99a-4242-8bfb-6759dbd077ff" width="100" alt="Data-Juicer 钉钉群二维码"> |
 
 Data-Juicer 由用户和社区共同打造：
 - **发起方**：阿里巴巴通义实验室

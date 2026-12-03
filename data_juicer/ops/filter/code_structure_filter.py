@@ -1,0 +1,151 @@
+import ast
+from typing import Optional, Tuple
+
+from data_juicer.utils.constant import Fields, StatsKeys
+
+from ..base_op import OPERATORS, Filter
+
+OP_NAME = "code_structure_filter"
+
+SUPPORTED_LANGUAGES = ("python",)
+
+
+def _compute_code_stats(text: str) -> Tuple[bool, float, float, float]:
+    """Compute the structural statistics of one code sample.
+
+    :param text: the code text.
+    :return: a tuple of (parse_ok, comment_ratio, avg_function_length,
+        docstring_ratio). When the sample does not parse, the ratios are 0.0.
+    """
+    lines = text.splitlines()
+    total_lines = len(lines)
+    comment_lines = sum(1 for line in lines if line.strip().startswith("#"))
+    comment_ratio = comment_lines / total_lines if total_lines else 0.0
+
+    try:
+        tree = ast.parse(text)
+    except (SyntaxError, ValueError, TypeError):
+        return False, comment_ratio, 0.0, 0.0
+
+    functions = [node for node in ast.walk(tree) if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))]
+    if not functions:
+        # A module without functions has nothing to document, so the docstring
+        # ratio is vacuously satisfied and the average function length is 0.
+        return True, comment_ratio, 0.0, 1.0
+
+    lengths = [max(0, (node.end_lineno or node.lineno) - node.lineno + 1) for node in functions]
+    avg_function_length = sum(lengths) / len(lengths)
+    documented = sum(1 for node in functions if ast.get_docstring(node, clean=False))
+    docstring_ratio = documented / len(functions)
+    return True, comment_ratio, avg_function_length, docstring_ratio
+
+
+@OPERATORS.register_module(OP_NAME)
+class CodeStructureFilter(Filter):
+    """Filter code samples by deterministic structural statistics.
+
+    For every sample this operator parses the code and writes four statistics
+    to ``Fields.stats``:
+
+    - ``code_parse_ok``: whether the sample parses as Python;
+    - ``code_comment_ratio``: the share of lines whose stripped form starts
+      with ``#`` (blank lines count in the denominator);
+    - ``code_avg_function_length``: the average length in lines of all
+      ``def``/``async def`` bodies, counted from the ``def`` line to the last
+      line of the body; 0 when there are no functions;
+    - ``code_docstring_ratio``: the share of functions that carry a docstring;
+      1.0 when there are no functions.
+
+    The filter keeps a sample when the parse requirement is met and every
+    configured bound holds: the comment ratio is at least
+    ``min_comment_ratio``, the docstring ratio is at least
+    ``min_docstring_ratio``, and the average function length is at most
+    ``max_avg_function_length`` (when set).
+
+    Only Python is supported in v1. Any other ``language`` value raises a
+    ``ValueError`` instead of silently passing samples through, so users do
+    not mistake an unchecked sample for a checked one.
+    """
+
+    def __init__(
+        self,
+        min_comment_ratio: float = 0.0,
+        max_avg_function_length: Optional[int] = None,
+        min_docstring_ratio: float = 0.0,
+        require_parse: bool = True,
+        language: str = "python",
+        *args,
+        **kwargs,
+    ):
+        """
+        Initialization method.
+
+        :param min_comment_ratio: the minimum share of comment lines a sample
+            must contain to be kept, in [0, 1]. Default: 0.0.
+        :param max_avg_function_length: the maximum average function length
+            in lines, or None to disable the check. Default: None.
+        :param min_docstring_ratio: the minimum share of functions that must
+            carry a docstring, in [0, 1]. Default: 0.0.
+        :param require_parse: whether samples that do not parse as Python are
+            dropped. When False, unparsable samples are kept unchanged.
+            Default: True.
+        :param language: the language of the code samples. v1 supports only
+            ``"python"``; any other value raises a ``ValueError``.
+            Default: "python".
+        :param args: extra args.
+        :param kwargs: extra args.
+        """
+        super().__init__(*args, **kwargs)
+        normalized_language = language.lower() if isinstance(language, str) else language
+        if normalized_language not in SUPPORTED_LANGUAGES:
+            raise ValueError(
+                f"Unsupported language {language!r} for {OP_NAME}; "
+                f"supported values: {', '.join(SUPPORTED_LANGUAGES)}"
+            )
+        if not 0.0 <= min_comment_ratio <= 1.0:
+            raise ValueError(f"min_comment_ratio must be in [0, 1], got {min_comment_ratio!r}")
+        if not 0.0 <= min_docstring_ratio <= 1.0:
+            raise ValueError(f"min_docstring_ratio must be in [0, 1], got {min_docstring_ratio!r}")
+        if max_avg_function_length is not None and max_avg_function_length < 0:
+            raise ValueError(
+                f"max_avg_function_length must be non-negative or None, " f"got {max_avg_function_length!r}"
+            )
+        self.language = normalized_language
+        self.min_comment_ratio = float(min_comment_ratio)
+        self.max_avg_function_length = max_avg_function_length
+        self.min_docstring_ratio = float(min_docstring_ratio)
+        self.require_parse = require_parse
+
+    def compute_stats_single(self, sample, context=False):
+        stats = sample.setdefault(Fields.stats, {})
+        if StatsKeys.code_parse_ok in stats:
+            return sample
+
+        text = sample.get(self.text_key, "")
+        if not isinstance(text, str):
+            text = ""
+        parse_ok, comment_ratio, avg_function_length, docstring_ratio = _compute_code_stats(text)
+        stats[StatsKeys.code_parse_ok] = parse_ok
+        stats[StatsKeys.code_comment_ratio] = comment_ratio
+        stats[StatsKeys.code_avg_function_length] = avg_function_length
+        stats[StatsKeys.code_docstring_ratio] = docstring_ratio
+        return sample
+
+    def process_single(self, sample) -> bool:
+        stats = sample.get(Fields.stats, {})
+        if self.require_parse and not stats.get(StatsKeys.code_parse_ok, False):
+            return False
+        if not stats.get(StatsKeys.code_parse_ok, False):
+            # Without a parse the structural stats are not meaningful; keep the
+            # sample because the user explicitly disabled the parse requirement.
+            return True
+        if stats[StatsKeys.code_comment_ratio] < self.min_comment_ratio:
+            return False
+        if (
+            self.max_avg_function_length is not None
+            and stats[StatsKeys.code_avg_function_length] > self.max_avg_function_length
+        ):
+            return False
+        if stats[StatsKeys.code_docstring_ratio] < self.min_docstring_ratio:
+            return False
+        return True

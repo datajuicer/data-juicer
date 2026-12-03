@@ -115,6 +115,24 @@ class MMTest(DataJuicerTestCaseBase):
         rgba_img = pil_img.convert('RGBA')
         self.assertEqual(load_image(image_to_bytes(rgba_img)).size, rgba_img.size)
 
+    def test_load_image_bytes_applies_exif_orientation(self):
+        # a photo stored sideways with an EXIF tag that tells viewers to turn it upright
+        from PIL import Image as PILImage
+        exif = PILImage.Exif()
+        exif[0x0112] = 6  # Orientation: rotate 90 degrees clockwise to display
+        buf = io.BytesIO()
+        load_image(self.img_path).resize((300, 200)).transpose(PILImage.Transpose.ROTATE_90).save(
+            buf, format='JPEG', exif=exif)
+        photo_path = os.path.join(self.temp_output_path, 'rotated.jpg')
+        with open(photo_path, 'wb') as f:
+            f.write(buf.getvalue())
+
+        from_path = load_image(photo_path)
+        from_bytes = load_image(buf.getvalue())
+        self.assertEqual(from_path.size, (300, 200))
+        self.assertEqual(from_bytes.size, (300, 200))
+        np.testing.assert_array_equal(np.array(from_bytes), np.array(from_path))
+
     def test_pil_to_opencv(self):
         pil_img = load_image(self.img_path)
         opencv_img = pil_to_opencv(pil_img)

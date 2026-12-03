@@ -487,6 +487,8 @@
 <li><p>将生成的视频文件保存在指定目录或输入文件的目录中。</p></li>
 <li><p>使用秒数来确定片段的边界。</p></li>
 </ul>
+<p>When <code class="docutils literal notranslate"><span class="pre">keep_original_sample</span></code> and <code class="docutils literal notranslate"><span class="pre">save_field</span></code> are both set, generated rows store their clips in <code class="docutils literal notranslate"><span class="pre">save_field</span></code>. Preserved rows retain any existing value and have a null value when the field was absent.</p>
+<p>同时设置 <code class="docutils literal notranslate"><span class="pre">keep_original_sample</span></code> 和 <code class="docutils literal notranslate"><span class="pre">save_field</span></code> 时，切分结果写入指定字段。保留的原始样本保留该字段原有值，缺少该字段时填 null。</p>
 <p>Type 算子类型: <strong>mapper</strong></p>
 <p>Tags 标签: cpu, multimodal</p>
 <section id="parameter-configuration">

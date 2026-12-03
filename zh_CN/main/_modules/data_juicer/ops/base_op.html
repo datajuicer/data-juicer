@@ -1255,8 +1255,35 @@
         <span class="k">else</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">process</span> <span class="o">=</span> <span class="n">catch_map_single_exception</span><span class="p">(</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">process_single</span><span class="p">,</span> <span class="n">skip_op_error</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">skip_op_error</span><span class="p">,</span> <span class="n">op_name</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span>
-            <span class="p">)</span></div>
+            <span class="p">)</span>
+        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">_get_output_features</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">Mapper</span><span class="o">.</span><span class="n">_get_output_features</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">process</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_preserve_arrow_schema</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">process</span><span class="p">)</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_preserve_arrow_schema</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">process</span><span class="p">):</span>
+        <span class="nd">@wraps</span><span class="p">(</span><span class="n">process</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">wrapped</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="p">):</span>
+                <span class="k">return</span> <span class="n">process</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+            <span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">Features</span>
+
+            <span class="c1"># Ray feeds Arrow tables directly to the mapper. Keep their input</span>
+            <span class="c1"># types and declare output types even for all-null worker batches.</span>
+            <span class="n">output_features</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_output_features</span><span class="p">(</span><span class="n">Features</span><span class="o">.</span><span class="n">from_arrow_schema</span><span class="p">(</span><span class="n">sample</span><span class="o">.</span><span class="n">schema</span><span class="p">))</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">output_features</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">process</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+            <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">field</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">sample</span><span class="o">.</span><span class="n">schema</span><span class="p">}</span>
+            <span class="n">fields</span><span class="o">.</span><span class="n">update</span><span class="p">({</span><span class="n">field</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">field</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">Features</span><span class="p">(</span><span class="n">output_features</span><span class="p">)</span><span class="o">.</span><span class="n">arrow_schema</span><span class="p">})</span>
+            <span class="n">schema</span> <span class="o">=</span> <span class="n">pa</span><span class="o">.</span><span class="n">schema</span><span class="p">(</span><span class="n">fields</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+            <span class="k">if</span> <span class="n">sample</span><span class="o">.</span><span class="n">num_rows</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">schema</span><span class="o">.</span><span class="n">empty_table</span><span class="p">()</span>
+            <span class="n">result</span> <span class="o">=</span> <span class="n">process</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">len</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">result</span><span class="o">.</span><span class="n">values</span><span class="p">()),</span> <span class="p">[])):</span>
+                <span class="k">return</span> <span class="n">schema</span><span class="o">.</span><span class="n">empty_table</span><span class="p">()</span>
+            <span class="k">return</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_pydict</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="n">schema</span><span class="o">=</span><span class="n">schema</span><span class="p">)</span>
+
+        <span class="k">return</span> <span class="n">wrapped</span>
 
     <span class="c1"># set the process method is not allowed to be overridden</span>
     <span class="nd">@classmethod</span>
@@ -1322,11 +1349,22 @@
         <span class="k">raise</span> <span class="ne">NotImplementedError</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_output_features</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">input_features</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Return features for columns the mapper adds or replaces."""</span>
+        <span class="k">return</span> <span class="p">{}</span>
+
 <div class="viewcode-block" id="Mapper.run">
 <a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Mapper.run">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">exporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tracer</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="nb">super</span><span class="p">(</span><span class="n">Mapper</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="n">source_features</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">features</span> <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"drop_text"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="n">map_kwargs</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">_get_output_features</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">Mapper</span><span class="o">.</span><span class="n">_get_output_features</span><span class="p">:</span>
+            <span class="n">features</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">features</span>
+            <span class="n">output_features</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_output_features</span><span class="p">(</span><span class="n">features</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">output_features</span><span class="p">:</span>
+                <span class="n">features</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">output_features</span><span class="p">)</span>
+                <span class="n">map_kwargs</span><span class="p">[</span><span class="s2">"features"</span><span class="p">]</span> <span class="o">=</span> <span class="n">features</span>
 
         <span class="c1"># Wrap process method with tracer for sample-level collection</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.tracer</span><span class="w"> </span><span class="kn">import</span> <span class="n">should_trace_op</span>
@@ -1347,6 +1385,7 @@
                 <span class="n">with_rank</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">(),</span>
                 <span class="n">batch_size</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">batch_size</span><span class="p">,</span>
                 <span class="n">desc</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span> <span class="o">+</span> <span class="s2">"_process"</span><span class="p">,</span>
+                <span class="o">**</span><span class="n">map_kwargs</span><span class="p">,</span>
             <span class="p">)</span>
         <span class="k">finally</span><span class="p">:</span>
             <span class="c1"># Restore original process method</span>

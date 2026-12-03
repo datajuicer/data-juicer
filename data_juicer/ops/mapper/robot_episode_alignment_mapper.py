@@ -81,13 +81,17 @@ class RobotEpisodeAlignmentMapper(Mapper):
         states = _record_features(episode["states"])
         cameras = _record_features(episode["cameras"])
         frames = _record_features(cameras.get("frames"))
+        state = states.get("state", Value("null"))
+        if isinstance(state, List) and state.length >= 0:
+            # Parquet cannot read a null entry in this nested fixed-size list.
+            state = List(state.feature)
         match = {"delay_ms": Value("float64"), "valid": Value("bool")}
         steps = List(
             {
                 "timestamp_ms": actions.get("timestamp_ms", Value("float64")),
                 "action": actions.get("action", Value("null")),
                 "state": {
-                    "state": states.get("state", Value("null")),
+                    "state": state,
                     "timestamp_ms": states.get("timestamp_ms", Value("float64")),
                     **match,
                 },

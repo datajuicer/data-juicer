@@ -157,6 +157,67 @@ class RobotEpisodeAlignmentMapperTest(unittest.TestCase):
 
         self.assertEqual(result, [mapper(row) for row in rows])
 
+    def test_ray_blocks_share_schema_when_stream_types_are_inferred_independently(self):
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        rows = self._samples_with_empty_streams()
+        blocks = [pa.Table.from_pylist([row]) for row in rows]
+        self.assertNotEqual(blocks[0].schema, blocks[-1].schema)
+        self.assertNotEqual(blocks[1].schema, blocks[-1].schema)
+        if not ray.is_initialized():
+            ray.init(
+                address="local",
+                num_cpus=2,
+                include_dashboard=False,
+                object_store_memory=256 * 1024**2,
+                log_to_driver=False,
+            )
+            self.addCleanup(ray.shutdown)
+
+        for mode in ("task", "actor"):
+            with self.subTest(mode=mode), TemporaryDirectory() as directory:
+                dataset = RayDataset(ray.data.from_arrow(blocks), auto_op_parallelism=False)
+                mapper = RobotEpisodeAlignmentMapper(num_proc=1, max_delay_ms=10, ray_execution_mode=mode)
+                result = dataset.process(mapper).data.materialize()
+
+                schemas = []
+                for index, block in enumerate(result.iter_batches(batch_size=None, batch_format="pyarrow")):
+                    shard = Path(directory) / f"{index}.parquet"
+                    pq.write_table(block, shard)
+                    schemas.append(pq.read_schema(shard))
+                self.assertEqual(len(schemas), len(rows))
+                self.assertTrue(all(schema == schemas[0] for schema in schemas))
+                self.assertCountEqual(pq.read_table(directory).to_pylist(), [mapper(row) for row in rows])
+
+    def test_fixed_size_state_vector_can_be_missing_in_parquet_output(self):
+        block = pa.Table.from_pylist([self.sample])
+        episode_type = block.schema.field("episode").type
+        state_record_type = pa.struct([("timestamp_ms", pa.int64()), ("state", pa.list_(pa.float32(), list_size=1))])
+        episode_type = pa.struct(
+            [
+                field.with_type(pa.list_(state_record_type)) if field.name == "states" else field
+                for field in episode_type
+            ]
+        )
+        block = pa.Table.from_pylist([self.sample], schema=pa.schema([("episode", episode_type)]))
+
+        result = RobotEpisodeAlignmentMapper(max_delay_ms=10)(block)
+
+        with TemporaryDirectory() as directory:
+            shard = Path(directory) / "aligned.parquet"
+            pq.write_table(result, shard)
+            restored = pq.read_table(shard)
+
+        state_type = restored.schema.field("steps").type.value_type.field("state").type.field("state").type
+        self.assertEqual(state_type, pa.list_(pa.float32()))
+        self.assertEqual(restored["episode"].to_pylist(), block["episode"].to_pylist())
+        steps = restored["steps"][0].as_py()
+        self.assertEqual(steps[0]["state"]["state"], [1.0])
+        self.assertIsNone(steps[-1]["state"]["state"])
+        self.assertFalse(steps[-1]["state"]["valid"])
+
 
 if __name__ == "__main__":
     unittest.main()

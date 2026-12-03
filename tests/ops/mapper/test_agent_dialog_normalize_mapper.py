@@ -5,6 +5,7 @@ import json
 import unittest
 from copy import deepcopy
 
+from data_juicer.core.data import NestedDataset
 from data_juicer.ops.mapper.agent_dialog_normalize_mapper import (
     AgentDialogNormalizeMapper,
     _choices_to_text,
@@ -51,6 +52,21 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
 
         empty = mapper.process_single({"messages": [], "choices": raw["choices"]})
         self.assertEqual(json.loads(empty[Fields.meta][MetaKeys.agent_turn_source_indices]), [])
+
+    def test_source_positions_survive_mixed_dataset_map(self):
+        rows = [
+            {"messages": [{"role": "user", "content": "First"}]},
+            {"messages": []},
+            {"messages": [{"role": "user", "content": "Last"}, {"role": "tool", "content": "Done"}]},
+            {"messages": []},
+        ]
+        dataset = NestedDataset.from_list(rows)
+        op = AgentDialogNormalizeMapper(emit_turn_source_indices=True, num_proc=2)
+        output = op.run(dataset)
+        self.assertEqual(
+            [json.loads(row[Fields.meta][MetaKeys.agent_turn_source_indices]) for row in output],
+            [[[0]], [], [[0, 1]], []],
+        )
 
     def test_content_to_text_handles_multimodal_nested_and_reasoning_blocks(self):
         content = [

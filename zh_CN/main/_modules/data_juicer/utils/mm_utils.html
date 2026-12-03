@@ -477,6 +477,7 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">PIL</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">Audio</span><span class="p">,</span> <span class="n">Image</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">PIL</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExifTags</span><span class="p">,</span> <span class="n">ImageOps</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">PositiveInt</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">DEFAULT_PREFIX</span><span class="p">,</span> <span class="n">SPECIAL_TOKEN_ENV_PREFIX</span><span class="p">,</span> <span class="n">Fields</span>
@@ -690,6 +691,10 @@
 <span class="k">def</span><span class="w"> </span><span class="nf">load_image</span><span class="p">(</span><span class="n">path_or_bytes</span><span class="p">):</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">path_or_bytes</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">):</span>
         <span class="n">img</span> <span class="o">=</span> <span class="n">PIL</span><span class="o">.</span><span class="n">Image</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">io</span><span class="o">.</span><span class="n">BytesIO</span><span class="p">(</span><span class="n">path_or_bytes</span><span class="p">))</span>
+        <span class="c1"># turn the image upright like the datasets Image feature does for paths, so a</span>
+        <span class="c1"># photo stored sideways with an EXIF Orientation tag is seen as it is shown</span>
+        <span class="k">if</span> <span class="n">img</span><span class="o">.</span><span class="n">getexif</span><span class="p">()</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ExifTags</span><span class="o">.</span><span class="n">Base</span><span class="o">.</span><span class="n">Orientation</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">img</span> <span class="o">=</span> <span class="n">ImageOps</span><span class="o">.</span><span class="n">exif_transpose</span><span class="p">(</span><span class="n">img</span><span class="p">)</span>
     <span class="k">else</span><span class="p">:</span>
         <span class="n">img_feature</span> <span class="o">=</span> <span class="n">Image</span><span class="p">()</span>
         <span class="n">img</span> <span class="o">=</span> <span class="n">img_feature</span><span class="o">.</span><span class="n">decode_example</span><span class="p">(</span><span class="n">img_feature</span><span class="o">.</span><span class="n">encode_example</span><span class="p">(</span><span class="n">path_or_bytes</span><span class="p">))</span>

@@ -1,4 +1,6 @@
 import os
+import shutil
+import tempfile
 from multiprocessing import Pool
 from typing import Optional
 
@@ -225,12 +227,20 @@ class TextFormatter(LocalFormatter):
         _num_proc = self.kwargs.pop("num_proc", 1)
         num_proc = num_proc or _num_proc
 
+        extract_dirs = []
         for file_type in self.data_files:
             # extract text from docx or pdf files, and save as txt type
             if file_type == ".docx" or file_type == ".pdf":
-                extracted_filetype_path = os.path.join(extracted_dataset_path, file_type.strip("."))
-                if not os.path.exists(extracted_filetype_path):
-                    os.makedirs(extracted_filetype_path)
+                # Extracted files are named after their source's basename and
+                # collected by listing the directory, so use a new directory
+                # for each load (the cache path is shared by every dataset with
+                # the same directory name) and a sub-directory per source file
+                # (same-named files would overwrite each other).
+                os.makedirs(extracted_dataset_path, exist_ok=True)
+                extracted_filetype_path = tempfile.mkdtemp(
+                    prefix=file_type.strip(".") + "_", dir=extracted_dataset_path
+                )
+                extract_dirs.append(extracted_filetype_path)
                 logger.info("Extracting text from {} files...".format(file_type.strip(".")))
 
                 extract_func = extract_txt_from_docx if file_type == ".docx" else extract_txt_from_pdf
@@ -242,13 +252,15 @@ class TextFormatter(LocalFormatter):
                     # its own Fernet instance and decrypts independently.
                     fernet_key_bytes = fernet._signing_key + fernet._encryption_key
                     pool = Pool(num_proc)
-                    for data_file in self.data_files[file_type]:
+                    for idx, data_file in enumerate(self.data_files[file_type]):
+                        file_out_dir = os.path.join(extracted_filetype_path, str(idx))
+                        os.makedirs(file_out_dir)
                         pool.apply_async(
                             func=_decrypt_and_extract,
                             args=(
                                 data_file,
                                 fernet_key_bytes,
-                                extracted_filetype_path,
+                                file_out_dir,
                                 file_type,
                             ),
                         )
@@ -256,12 +268,14 @@ class TextFormatter(LocalFormatter):
                     pool.join()
                 else:
                     pool = Pool(num_proc)
-                    for data_file in self.data_files[file_type]:
+                    for idx, data_file in enumerate(self.data_files[file_type]):
+                        file_out_dir = os.path.join(extracted_filetype_path, str(idx))
+                        os.makedirs(file_out_dir)
                         pool.apply_async(
                             func=extract_func,
                             args=(
                                 data_file,
-                                extracted_filetype_path,
+                                file_out_dir,
                             ),
                         )
                     pool.close()
@@ -277,8 +291,6 @@ class TextFormatter(LocalFormatter):
         # For plain text files (not PDF/DOCX), apply in-memory decryption via
         # temporary files: decrypt to a NamedTemporaryFile, load, then delete.
         if decrypt and fernet is not None:
-            import tempfile
-
             from data_juicer.utils.encryption_utils import (
                 decrypt_file_to_bytes,
                 get_secure_tmpdir,
@@ -321,6 +333,9 @@ class TextFormatter(LocalFormatter):
                 num_proc=num_proc,
                 **self.kwargs,
             )
+        # the loaded dataset holds the text now, so drop the extracted copies
+        for extract_dir in extract_dirs:
+            shutil.rmtree(extract_dir, ignore_errors=True)
         # whether to add file suffix to dataset meta info
         if self.add_suffix:
             logger.info("Add suffix info into dataset...")

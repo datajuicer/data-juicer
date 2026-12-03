@@ -461,8 +461,10 @@
 <h1>topk_specified_field_selector<a class="headerlink" href="#topk-specified-field-selector" title="Link to this heading">¶</a></h1>
 <p>Selects top samples based on the sorted values of a specified field.</p>
 <p>This operator selects the top samples from a dataset based on the values of a specified field. The field can be multi-level, with keys separated by dots. The selection is based on either a specified ratio of the dataset or a fixed number of top samples. If both <code class="docutils literal notranslate"><span class="pre">top_ratio</span></code> and <code class="docutils literal notranslate"><span class="pre">topk</span></code> are provided, the one resulting in fewer samples is used. The sorting order can be ascending or descending, controlled by the <code class="docutils literal notranslate"><span class="pre">reverse</span></code> parameter. The key metric is the value of the specified field, and the operator uses this to determine which samples to keep.</p>
+<p>In both sorting directions, <code class="docutils literal notranslate"><span class="pre">NaN</span></code> scores rank after other numeric scores. Tied scores retain their input order.</p>
 <p>根据指定字段的排序值选择顶部样本。</p>
 <p>该算子根据指定字段的值从数据集中选择顶部样本。字段可以是多级的，键之间用点分隔。选择基于数据集的指定比例或固定数量的顶部样本。如果同时提供了 <code class="docutils literal notranslate"><span class="pre">top_ratio</span></code> 和 <code class="docutils literal notranslate"><span class="pre">topk</span></code>，则使用导致样本数量较少的那个。排序顺序可以是升序或降序，由 <code class="docutils literal notranslate"><span class="pre">reverse</span></code> 参数控制。关键指标是指定字段的值，该算子使用此值来确定保留哪些样本。</p>
+<p>升序和降序都把 <code class="docutils literal notranslate"><span class="pre">NaN</span></code> 排在其他数值之后。分数相同的样本保留输入顺序。</p>
 <p>Type 算子类型: <strong>selector</strong></p>
 <p>Tags 标签: cpu</p>
 <section id="parameter-configuration">

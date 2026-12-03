@@ -99,6 +99,26 @@ class _UnionFind:
             self.p[rb] = ra
 
 
+def _pair_features():
+    from datasets import Sequence, Value
+
+    return {
+        "group_key": Value("string"),
+        "group_size": Value("int64"),
+        "has_pairwise_contrast": Value("bool"),
+        "best_model": Value("string"),
+        "best_version": Value("string"),
+        "best_quality": Value("float64"),
+        "my_model": Value("string"),
+        "my_version": Value("string"),
+        "my_quality": Value("float64"),
+        "peer_models": Sequence(Value("string")),
+        "delta_to_best": Value("float64"),
+        "quality_spread_in_group": Value("float64"),
+        "match_basis": Value("string"),
+    }
+
+
 def _pair_record(
     *,
     group_key: str,
@@ -425,8 +445,6 @@ class AgentCrossModelPairMapper(Mapper):
             self.apply_full_dataset_annotations(rows)
             new_ds = NestedDataset.from_list(rows)
         else:
-            from datasets import Sequence, Value
-
             key, position = self._temporary_columns(dataset.column_names)
 
             def add_group_key(row, index):
@@ -439,21 +457,7 @@ class AgentCrossModelPairMapper(Mapper):
             features = copy.deepcopy(indexed.features)
             # JSON metadata features already support dynamic keys.
             if isinstance(features[Fields.meta], dict):
-                features[Fields.meta][MetaKeys.agent_cross_model_pair] = {
-                    "group_key": Value("string"),
-                    "group_size": Value("int64"),
-                    "has_pairwise_contrast": Value("bool"),
-                    "best_model": Value("string"),
-                    "best_version": Value("string"),
-                    "best_quality": Value("float64"),
-                    "my_model": Value("string"),
-                    "my_version": Value("string"),
-                    "my_quality": Value("float64"),
-                    "peer_models": Sequence(Value("string")),
-                    "delta_to_best": Value("float64"),
-                    "quality_spread_in_group": Value("float64"),
-                    "match_basis": Value("string"),
-                }
+                features[Fields.meta][MetaKeys.agent_cross_model_pair] = _pair_features()
             annotated = NestedDataset.from_generator(
                 self._iter_cohorts, gen_kwargs={"dataset": indexed, "key": key}, features=features
             )
@@ -498,7 +502,9 @@ class AgentCrossModelPairMapper(Mapper):
 
     def run_ray(self, dataset):
         """Annotate shuffled cohorts without collecting source rows on the driver."""
+        import pyarrow as pa
         import ray
+        from datasets import Features
 
         if dataset.count() == 0:
             return dataset
@@ -507,22 +513,40 @@ class AgentCrossModelPairMapper(Mapper):
             self.apply_full_dataset_annotations(rows)
             return ray.data.from_items(rows)
         key, _ = self._temporary_columns(dataset.schema().names)
+        pair_name = MetaKeys.agent_cross_model_pair
+        pair_field = Features({pair_name: _pair_features()}).arrow_schema.field(pair_name)
 
-        def add_group_key(row):
-            group = self._cohort_key(row)
-            row[key] = json.dumps(["cohort", group] if group else ["missing", uuid.uuid4().hex])
-            return row
+        def add_group_key(table):
+            keys = []
+            for row in table.to_pylist():
+                group = self._cohort_key(row)
+                keys.append(json.dumps(["cohort", group] if group else ["missing", uuid.uuid4().hex]))
+            return table.append_column(key, pa.array(keys, type=pa.string()))
 
         def annotate_group(table):
-            import pyarrow as pa
-
+            table = table.drop([key])
             rows = table.to_pylist()
-            for row in rows:
-                row.pop(key)
             self.apply_full_dataset_annotations(rows)
-            return pa.Table.from_pylist(rows)
+            metadata = [row[Fields.meta] for row in rows]
+            meta_index = table.schema.get_field_index(Fields.meta)
+            meta_type = table.schema.field(meta_index).type if meta_index != -1 else pa.null()
+            if pa.types.is_string(meta_type) or pa.types.is_large_string(meta_type):
+                # Keep serialized metadata in the input representation.
+                metadata = [json.dumps(value, ensure_ascii=False) for value in metadata]
+            else:
+                fields = {field.name: field for field in meta_type} if pa.types.is_struct(meta_type) else {}
+                fields[pair_name] = pair_field
+                meta_type = pa.struct(list(fields.values()))
+            values = pa.array(metadata, type=meta_type)
+            if meta_index == -1:
+                return table.append_column(Fields.meta, values)
+            return table.set_column(meta_index, Fields.meta, values)
 
-        return dataset.map(add_group_key).groupby(key).map_groups(annotate_group, batch_format="pyarrow")
+        return (
+            dataset.map_batches(add_group_key, batch_format="pyarrow")
+            .groupby(key)
+            .map_groups(annotate_group, batch_format="pyarrow")
+        )
 
 
 # Export helper for recipes / tests (same naming as normalize)

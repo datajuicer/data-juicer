@@ -1,4 +1,5 @@
 import json
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -240,3 +241,66 @@ class AgentPairRayStreamingTest(unittest.TestCase):
                 self.assertTrue(rows["a-low"][Fields.meta][MetaKeys.agent_cross_model_pair]["has_pairwise_contrast"])
                 self.assertEqual(rows["a-low"]["text"], examples()[0]["text"])
                 self.assertEqual(rows["unpaired"][Fields.meta][MetaKeys.agent_cross_model_pair]["group_size"], 0)
+
+    @TEST_TAG("ray")
+    def test_nullable_scores_survive_shuffle_and_parquet_round_trip(self):
+        import pyarrow as pa
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        quality = "agent_lineage_tag_quality"
+        schema = pa.schema(
+            [
+                ("id", pa.string()),
+                ("query", pa.string()),
+                (
+                    Fields.meta,
+                    pa.struct(
+                        [
+                            ("agent_lineage_sample_id", pa.string()),
+                            ("agent_lineage_tag_model", pa.string()),
+                            (quality, pa.float64()),
+                        ]
+                    ),
+                ),
+            ]
+        )
+        rows = [
+            {
+                "id": str(i),
+                "query": cohort,
+                Fields.meta: {
+                    "agent_lineage_sample_id": cohort,
+                    "agent_lineage_tag_model": str(i),
+                    quality: score,
+                },
+            }
+            for i, (cohort, score) in enumerate(
+                [("unscored", None), ("scored", 0.2), ("unscored", None), ("scored", 0.9), ("unscored", None)]
+            )
+        ]
+        source = ray.data.from_arrow([pa.Table.from_pylist([row], schema=schema) for row in rows])
+        operator = AgentCrossModelPairMapper(num_proc=1)
+        pair_key = MetaKeys.agent_cross_model_pair
+        result = RayDataset(source).process([operator]).data
+        with tempfile.TemporaryDirectory() as output:
+            result.write_parquet(output)
+            readback = ray.data.read_parquet(output)
+            ray_meta_type = readback.schema().base_schema.field(Fields.meta).type
+            self.assertEqual(ray_meta_type.field(quality).type, pa.float64())
+            actual = {row["id"]: row for row in readback.take_all()}
+
+        standalone = operator.run(NestedDataset.from_list(rows))
+        standalone_meta_type = standalone.features.arrow_schema.field(Fields.meta).type
+        self.assertEqual(ray_meta_type.field(pair_key).type, standalone_meta_type.field(pair_key).type)
+        self.assertEqual(len(actual), len(rows))
+        for expected in standalone:
+            row = actual[expected["id"]]
+            self.assertEqual(row[Fields.meta][quality], expected[Fields.meta][quality])
+            pair = row[Fields.meta][pair_key]
+            expected_pair = expected[Fields.meta][pair_key]
+            for field in ("group_key", "group_size", "my_quality", "best_quality", "delta_to_best"):
+                self.assertEqual(pair[field], expected_pair[field])
+        self.assertEqual(actual["1"][Fields.meta][pair_key]["best_quality"], 0.9)
+        self.assertIsNone(actual["0"][Fields.meta][pair_key]["best_quality"])

@@ -189,7 +189,7 @@ class VideoRemoveWatermarkMapper(Mapper):
                         int(roi[3] * frames[0].height),
                     ]
                 )
-                for roi in self.rois
+                for roi in rois
             ]
 
         if self.detection_method == "pixel_value":

@@ -7,7 +7,6 @@
 import re
 from typing import Any, List, Optional, Sequence, Tuple
 
-from datasets import Features
 from datasets import List as FeatureList
 from datasets import Value
 
@@ -437,18 +436,19 @@ class AgentDialogNormalizeMapper(Mapper):
         self.history_max_user_chars = history_max_user_chars
         self.history_compress_head_ratio = history_compress_head_ratio
 
-    def _output_features(self, dataset):
+    def _get_output_features(self, input_features):
         # Arrow cannot infer the element type when a worker sees an empty
         # history first. Declare all columns produced by this mapper up front.
-        features = Features(dataset.features)
-        features[self.text_key] = Value("string")
-        features[self.history_key] = FeatureList(FeatureList(Value("string")))
-        features[self.query_key] = Value("string")
-        features[self.response_key] = Value("string")
+        features = {
+            self.text_key: Value("string"),
+            self.history_key: FeatureList(FeatureList(Value("string"))),
+            self.query_key: Value("string"),
+            self.response_key: Value("string"),
+        }
 
         # The base operator seeds an empty metadata struct before the map.
         # Keep its existing fields and declare the tags this mapper adds.
-        metadata = features.get(Fields.meta)
+        metadata = input_features.get(Fields.meta)
         if isinstance(metadata, dict):
             metadata = metadata.copy()
         elif metadata is None or metadata == Value("null"):
@@ -467,7 +467,7 @@ class AgentDialogNormalizeMapper(Mapper):
         if self.extract_tool_skill_tags:
             metadata[MetaKeys.agent_tool_types] = FeatureList(Value("string"))
             metadata[MetaKeys.agent_skill_types] = FeatureList(Value("string"))
-        if self.copy_request_id and any(key in features for key in self.request_id_keys):
+        if self.copy_request_id and any(key in input_features for key in self.request_id_keys):
             metadata[MetaKeys.agent_request_id] = Value("string")
         if self.copy_lineage_fields:
             for source, destination in (
@@ -475,8 +475,8 @@ class AgentDialogNormalizeMapper(Mapper):
                 ("pt", MetaKeys.agent_pt),
                 ("total_cost_time", MetaKeys.agent_total_cost_time_ms),
             ):
-                if source in features and features[source] != Value("null"):
-                    metadata[destination] = features[source]
+                if source in input_features and input_features[source] != Value("null"):
+                    metadata[destination] = input_features[source]
         features[Fields.meta] = metadata
         return features
 

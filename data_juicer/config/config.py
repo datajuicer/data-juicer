@@ -1039,7 +1039,7 @@ def init_configs(args: Optional[List[str]] = None, allow_auto: bool = False, loa
 
         # copy the config file into the work directory
         if not load_configs_only:
-            config_backup(cfg)
+            config_backup(cfg, original_args=args)
 
         # show the final config tables before the process started
         if not load_configs_only:
@@ -1507,18 +1507,15 @@ def namespace_to_arg_list(namespace, prefix="", includes=None, excludes=None, ex
     return arg_list
 
 
-def save_cli_arguments(cfg: Namespace):
+def save_cli_arguments(cfg: Namespace, original_args: Optional[List[str]] = None):
     """Save CLI arguments to cli.yaml in the work directory."""
     if not hasattr(cfg, "work_dir") or not cfg.work_dir:
         return
 
-    # Get the original CLI arguments if available
-    original_args = getattr(cfg, "_original_args", None)
-    if not original_args:
-        # Try to reconstruct from sys.argv if available
-        import sys
-
-        original_args = sys.argv[1:] if len(sys.argv) > 1 else []
+    if original_args is None:
+        original_args = getattr(cfg, "_original_args", None)
+    if original_args is None:
+        original_args = sys.argv[1:]
 
     if not original_args:
         logger.warning("No CLI arguments available to save")
@@ -1594,11 +1591,8 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
 
         # Get current CLI arguments from the original args passed to init_configs
         current_cli_args = original_args
-        if not current_cli_args:
-            # Fallback: try to get from sys.argv
-            import sys
-
-            current_cli_args = sys.argv[1:] if len(sys.argv) > 1 else []
+        if current_cli_args is None:
+            current_cli_args = sys.argv[1:]
 
         current_cli_config = _parse_cli_to_config(current_cli_args)
 
@@ -1780,8 +1774,9 @@ def _parse_value(value: str):
     return value
 
 
-def config_backup(cfg: Namespace):
-    if not cfg.get("config", None):
+def config_backup(cfg: Namespace, original_args: Optional[List[str]] = None):
+    # A resume must keep the original recipe and argument snapshot for future attempts.
+    if cfg.get("_resume_requested", False) or not cfg.get("config", None):
         return
     cfg_path = os.path.abspath(cfg.config[0])
 
@@ -1801,7 +1796,7 @@ def config_backup(cfg: Namespace):
         logger.info(f"Config file [{cfg_path}] already exists at [{target_path}]")
 
     # Also save CLI arguments
-    save_cli_arguments(cfg)
+    save_cli_arguments(cfg, original_args=original_args)
 
 
 def display_config(cfg: Namespace):

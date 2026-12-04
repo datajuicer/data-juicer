@@ -409,6 +409,7 @@ class StatsKeysConstant(object):
 
     #  === videos ===
     video_duration = "video_duration"
+    video_fps = "video_fps"
     video_aspect_ratios = "video_aspect_ratios"
     video_width = "video_width"
     video_height = "video_height"

@@ -129,41 +129,29 @@ class NlpcdaZhMapper(Mapper):
                 self.aug_pipeline.append(nlpcda.EquivalentChar(create_num=create_num))
 
     def process_batched(self, samples):
-        # no augmentation methods are opened
-        if len(self.aug_pipeline) == 0:
-            if self.keep_original_sample:
-                return samples
-            else:
-                return {key: [] for key in samples}
+        if not self.aug_pipeline:
+            return samples if self.keep_original_sample else {key: [] for key in samples}
 
-        texts_to_aug = samples[self.text_key]
-        res_samples = deepcopy(samples)
+        output = deepcopy(samples) if self.keep_original_sample else {key: [] for key in samples}
+        for row_index, text in enumerate(samples[self.text_key]):
+            variants = self._augment_text(text)
+            if not variants:
+                continue
+            output[self.text_key].extend(variants)
+            for key, values in samples.items():
+                if key != self.text_key:
+                    output[key].extend([deepcopy(values[row_index])] * len(variants))
+        return output
 
-        # get augmented texts
-        if self.sequential:
-            aug_texts = texts_to_aug
-            for aug_method in self.aug_pipeline:
-                results = []
-                for text in aug_texts:
-                    # aug and skip the original text
-                    result = aug_method.replace(text)
-                    results += result[1:] if len(result) > 1 else result
-                aug_texts = results[:]
-            if len(aug_texts) == 1 and aug_texts[0] == texts_to_aug[0]:
-                aug_texts = []
-        else:
-            # apply each aug method to generate several augmented texts
-            aug_texts = []
-            for aug_method in self.aug_pipeline:
-                aug_texts += aug_method.replace(texts_to_aug[0])[1:]
+    def _augment_text(self, text):
+        if not self.sequential:
+            return [variant for method in self.aug_pipeline for variant in method.replace(text)[1:]]
 
-        # add augmented samples to the batch with other replicate fields
-        if self.keep_original_sample:
-            res_samples[self.text_key] += aug_texts
-        else:
-            res_samples[self.text_key] = aug_texts
-        # add other replicate fields
-        for key in res_samples:
-            if key != self.text_key:
-                res_samples[key] = res_samples[key] * len(res_samples[self.text_key])
-        return res_samples
+        variants = [text]
+        for method in self.aug_pipeline:
+            results = []
+            for variant in variants:
+                replacements = method.replace(variant)
+                results.extend(replacements[1:] if len(replacements) > 1 else replacements)
+            variants = results
+        return [] if variants == [text] else variants

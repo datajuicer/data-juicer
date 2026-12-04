@@ -1,4 +1,6 @@
+from contextlib import nullcontext
 import sys
+from typing import Optional
 
 import numpy as np
 
@@ -29,6 +31,7 @@ class VideoDurationFilter(Filter):
         any_or_all: str = "any",
         video_backend: str = "ffmpeg",
         *args,
+        s3_endpoint_url: Optional[str] = None,
         **kwargs,
     ):
         """
@@ -43,6 +46,7 @@ class VideoDurationFilter(Filter):
             condition. 'all': keep this sample only if all videos meet the
             condition.
         :param video_backend: video backend, can be `ffmpeg`, `av`.
+        :param s3_endpoint_url: Optional endpoint for S3 video inputs with the `av` backend.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -54,6 +58,9 @@ class VideoDurationFilter(Filter):
         self.any = any_or_all == "any"
         self.video_backend = video_backend
         assert self.video_backend in ["ffmpeg", "av"]
+        if s3_endpoint_url is not None and self.video_backend != "av":
+            raise ValueError("s3_endpoint_url requires video_backend='av'")
+        self.s3_endpoint_url = s3_endpoint_url
 
     def compute_stats_single(self, sample, context=False):
         # check if it's computed already
@@ -70,12 +77,23 @@ class VideoDurationFilter(Filter):
 
         # VideoReader wrappers are incompatible with the PyAV container cache.
         video_durations = {}
+        s3_filesystem = None
         for video_key in dict.fromkeys(loaded_video_keys):
-            video = create_video_reader(video_key, backend=self.video_backend)
-            try:
-                video_durations[video_key] = video.metadata.duration
-            finally:
-                video.close()
+            if self.video_backend == "av" and isinstance(video_key, str) and video_key.lower().startswith("s3://"):
+                if s3_filesystem is None:
+                    from data_juicer.utils.s3_utils import create_pyarrow_s3_filesystem
+
+                    options = {"endpoint_url": self.s3_endpoint_url} if self.s3_endpoint_url else {}
+                    s3_filesystem = create_pyarrow_s3_filesystem(options)
+                source = s3_filesystem.open_input_file(video_key[5:])
+            else:
+                source = nullcontext(video_key)
+            with source as video_source:
+                video = create_video_reader(video_source, backend=self.video_backend)
+                try:
+                    video_durations[video_key] = video.metadata.duration
+                finally:
+                    video.close()
 
         # get video durations
         sample[Fields.stats][StatsKeys.video_duration] = [

@@ -3,6 +3,7 @@
 
 import unittest
 
+from data_juicer.core.data import NestedDataset
 from data_juicer.ops.mapper.agent_dialog_normalize_mapper import (
     AgentDialogNormalizeMapper,
     _choices_to_text,
@@ -23,6 +24,53 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
+
+    def test_empty_history_before_populated_history_in_worker(self):
+        rows = [
+            {"messages": [{"role": "user", "content": "First"}]},
+            {"messages": []},
+            {"messages": []},
+            {"messages": [{"role": "user", "content": "Last"}, {"role": "tool", "content": "Done"}]},
+        ]
+        options = dict(text_key="normalized.text", history_key="normalized.history", query_key="prompt")
+        dataset = NestedDataset.from_list(rows)
+        serial = AgentDialogNormalizeMapper(num_proc=1, **options).run(dataset)
+        parallel = AgentDialogNormalizeMapper(num_proc=2, **options).run(dataset)
+
+        self.assertEqual(parallel.to_list(), serial.to_list())
+        self.assertEqual(
+            list(parallel["normalized.history"]),
+            [[["First", ""]], [], [], [["Last", "[Tool result]\nDone"]]],
+        )
+
+    def test_schema_retains_existing_metadata_and_mapper_lineage(self):
+        rows = [
+            {"id": 1, "messages": [], Fields.meta: {"source": {"batch": 7}}},
+            {
+                "id": 2,
+                "messages": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}],
+                "request_model": "local-model",
+                "pt": "20261203",
+                "total_cost_time": 2.5,
+                Fields.meta: {"source": {"batch": 8}},
+            },
+        ]
+        # from_list reads the input column names from the first row.
+        rows[0].update(request_model=None, pt=None, total_cost_time=None)
+        dataset = NestedDataset.from_list(rows)
+        serial = AgentDialogNormalizeMapper(num_proc=1).run(dataset)
+        parallel = AgentDialogNormalizeMapper(num_proc=2).run(dataset)
+        self.assertEqual(parallel.to_list(), serial.to_list())
+        empty, dialogue = parallel[Fields.meta]
+        self.assertEqual(empty["source"], {"batch": 7})
+        self.assertIsNone(empty[MetaKeys.agent_last_user_msg_idx])
+        self.assertEqual(dialogue["source"], {"batch": 8})
+        self.assertEqual(dialogue[MetaKeys.agent_request_id], "2")
+        self.assertEqual(dialogue[MetaKeys.agent_request_model], "local-model")
+        self.assertEqual(dialogue[MetaKeys.agent_pt], "20261203")
+        self.assertEqual(dialogue[MetaKeys.agent_total_cost_time_ms], 2.5)
+        self.assertEqual(dialogue[MetaKeys.agent_last_user_msg_idx], 0)
+        self.assertEqual(dialogue[MetaKeys.agent_last_assistant_msg_idx], 1)
 
     def test_content_to_text_handles_multimodal_nested_and_reasoning_blocks(self):
         content = [

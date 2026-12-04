@@ -6,6 +6,48 @@ from data_juicer.core import NestedDataset as Dataset
 from data_juicer.ops.mapper.nlpcda_zh_mapper import NlpcdaZhMapper
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
+
+class AddSuffix:
+    def __init__(self, suffix):
+        self.suffix = suffix
+
+    def replace(self, text):
+        if text == 'unchanged':
+            return [text]
+        return [text, text + self.suffix]
+
+
+class NlpcdaZhMapperBatchTest(DataJuicerTestCaseBase):
+    def test_batch_expansion_preserves_source_columns(self):
+        rows = [
+            {'content': 'first', 'id': 1, 'meta': {'tags': ['one']}},
+            {'content': 'unchanged', 'id': 2, 'meta': None},
+            {'content': 'last', 'id': 3, 'meta': {'tags': []}},
+        ]
+        for batch_size in (1, 3):
+            for sequential in (False, True):
+                for keep_original in (False, True):
+                    with self.subTest(batch_size=batch_size, sequential=sequential, keep_original=keep_original):
+                        op = NlpcdaZhMapper(
+                            text_key='content', batch_size=batch_size, num_proc=1,
+                            sequential=sequential, keep_original_sample=keep_original,
+                        )
+                        op.aug_pipeline = [AddSuffix('!'), AddSuffix('?')]
+                        suffixes = ('!?',) if sequential else ('!', '?')
+
+                        def variants(row):
+                            if row['content'] == 'unchanged':
+                                return []
+                            return [dict(row, content=row['content'] + suffix) for suffix in suffixes]
+
+                        if batch_size == 1:
+                            expected = [result for row in rows
+                                        for result in ([row] if keep_original else []) + variants(row)]
+                        else:
+                            expected = (rows if keep_original else []) + [v for row in rows for v in variants(row)]
+                        self.assertEqual(op.run(Dataset.from_list(rows)).to_list(), expected)
+
+
 @unittest.skip('unknown UnicodeEncodeError')
 class NlpaugEnMapperTest(DataJuicerTestCaseBase):
 

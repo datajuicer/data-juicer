@@ -143,31 +143,13 @@ class RangeSpecifiedFieldSelector(Selector):
                 heapq.heapreplace(heap, heap_entry)
 
         # Sort heap entries by (value, idx) ascending to match nsmallest's stable order.
-        # The heap itself is not sorted - we must restore ascending value order and
-        # original row order for ties before the second-stage nlargest.
+        # The heap itself is not sorted. Once sorted it holds ranks 1..upper_bound, so
+        # the requested ranks lower_bound+1..upper_bound are its tail. Picking them by
+        # value alone would break ties toward the earliest rows, which are the excluded
+        # lower ranks.
         heap_entries = [(-neg_val, -neg_idx) for (neg_val, neg_idx) in heap]
         heap_entries.sort(key=lambda x: (x[0], x[1]))
-        select_index = [idx for (val, idx) in heap_entries]
-        sub_dataset = dataset.select(select_index)
-
-        # Second pass on sub_dataset (size upper_bound) - already small enough to materialize.
-        def get_field_value_list(cur_dataset, field_keys):
-            if len(field_keys) == 1:
-                field_value_list = list(iter_column(cur_dataset, field_keys[0]))
-            else:
-                field_value_list = []
-                for item in iter_column(cur_dataset, field_keys[0]):
-                    field_value = item
-                    for key in field_keys[1:]:
-                        assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
-                        field_value = field_value[key]
-                    field_value_list.append(field_value)
-            field_value_list = [stats_to_number(s) for s in field_value_list]
-            return field_value_list
-
-        field_value_list = get_field_value_list(sub_dataset, field_keys)
-        select_index = heapq.nlargest(
-            int(upper_bound - lower_bound), range(len(sub_dataset)), field_value_list.__getitem__
-        )
-
-        return sub_dataset.select(select_index)
+        selected = heap_entries[int(lower_bound) :]
+        # Keep the previous output order: largest value first, earlier row first on ties.
+        selected.sort(key=lambda x: (-x[0], x[1]))
+        return dataset.select([idx for (val, idx) in selected])

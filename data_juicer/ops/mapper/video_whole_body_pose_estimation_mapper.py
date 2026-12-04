@@ -2,7 +2,6 @@ import os
 
 from pydantic import PositiveInt
 
-import data_juicer
 from data_juicer.ops.load import load_ops
 from data_juicer.utils.cache_utils import DATA_JUICER_ASSETS_CACHE
 from data_juicer.utils.constant import Fields, MetaKeys
@@ -92,6 +91,7 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         self.save_visualization_dir = save_visualization_dir
 
     def process_single(self, sample=None, rank=None):
+        from data_juicer.core.data import NestedDataset
 
         metadata = sample.get(Fields.meta)
         if metadata is not None and self.tag_field_name in metadata:
@@ -104,7 +104,7 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         # Pose tags describe the first video. Use the ordered paths reported
         # by the extractor without scanning its output directory.
         video_path = sample[self.video_key][0]
-        dataset = data_juicer.core.data.NestedDataset.from_list([{"videos": [video_path]}])
+        dataset = NestedDataset.from_list([{"videos": [video_path]}])
         result = self.fused_ops[0].run(dataset)
         frames_path = result[0][MetaKeys.video_frames][0]
 

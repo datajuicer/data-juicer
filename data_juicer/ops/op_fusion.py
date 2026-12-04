@@ -1,3 +1,4 @@
+import sys
 from typing import List, Optional
 
 import numpy as np
@@ -10,7 +11,6 @@ from data_juicer.ops.fused_batch_executor import (
 )
 from data_juicer.ops.load import load_ops
 from data_juicer.utils.constant import Fields, InterVars
-from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.mm_utils import close_video
 from data_juicer.utils.registry import Registry
 
@@ -163,10 +163,6 @@ class FusedFilter(Filter):
         self.num_proc = min([op.runtime_np() for op in self.fused_filters])
 
     def compute_stats_batched(self, samples, rank=None):
-        from data_juicer.utils.video_utils import setup_av
-
-        av = LazyLoader("av", post_import=setup_av)
-
         # context for the intermediate vars
         num_samples = len(samples[Fields.stats])
         samples[Fields.context] = [{} for _ in range(num_samples)]
@@ -176,13 +172,16 @@ class FusedFilter(Filter):
                 samples = op.compute_stats_batched(samples, rank=rank, context=True)
             else:
                 samples = op.compute_stats_batched(samples, context=True)
-        # clean up the contexts after processing
-        # check if there are containers that need to be closed
-        for ctx in samples[Fields.context]:
-            for context_key in ctx:
-                if isinstance(ctx[context_key], av.container.InputContainer):
-                    close_video(ctx[context_key])
-        _ = samples.pop(Fields.context)
+        contexts = samples.pop(Fields.context)
+        # A filter must already have loaded PyAV to leave an input container.
+        # Text intermediates must not trigger an import or package installation.
+        av_container = sys.modules.get("av.container")
+        input_container = getattr(av_container, "InputContainer", None)
+        if input_container is not None:
+            for ctx in contexts:
+                for value in ctx.values():
+                    if isinstance(value, input_container):
+                        close_video(value)
         return samples
 
     def process_batched(self, samples):

@@ -61,6 +61,8 @@ class RobotEpisodeAlignmentMapper(Mapper):
     stream prefer the last input record. Missing matches have null values.
     """
 
+    _requires_shared_arrow_schema = True
+
     def __init__(self, episode_field: str = "episode", steps_field: str = "steps", max_delay_ms: float = 50, **kwargs):
         """Configure the episode-to-steps mapping.
 

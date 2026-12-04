@@ -686,6 +686,8 @@ class OP(metaclass=OPMetaClass):
 class Mapper(OP):
     # Opt-in contract: row/order preserving, slice independent and retry safe.
     _supports_adaptive_batching = False
+    # Output features may depend on types that are absent from individual Ray blocks.
+    _requires_shared_arrow_schema = False
 
     _supported_exec_modes = ("default", "ray", "ray_partitioned")
 
@@ -729,6 +731,8 @@ class Mapper(OP):
                 return process(sample, *args, **kwargs)
 
             schema = _output_schema if _output_schema is not None else self._get_arrow_output_schema(sample.schema)
+            if schema is None:
+                return process(sample, *args, **kwargs)
             if sample.num_rows == 0:
                 return schema.empty_table()
             return self._arrow_result(process(sample, *args, **kwargs), schema)
@@ -750,6 +754,8 @@ class Mapper(OP):
         from datasets import Features
 
         output_features = self._get_output_features(Features.from_arrow_schema(input_schema))
+        if not output_features:
+            return None
         fields = {field.name: field for field in input_schema}
         fields.update({field.name: field for field in Features(output_features).arrow_schema})
         return pa.schema(fields.values())
@@ -822,8 +828,10 @@ class Mapper(OP):
         map_kwargs = {}
         if self._declares_output_features():
             features = dataset.features
-            features.update(self._get_output_features(features))
-            map_kwargs["features"] = features
+            output_features = self._get_output_features(features)
+            if output_features:
+                features.update(output_features)
+                map_kwargs["features"] = features
 
         # Wrap process method with tracer for sample-level collection
         from data_juicer.core.tracer import should_trace_op
@@ -1022,6 +1030,7 @@ class Filter(OP):
 
 class Deduplicator(OP):
     _supported_exec_modes = ("default",)
+    _inline_single_cpu_hash = False
 
     def __init__(self, *args, **kwargs):
         """
@@ -1076,8 +1085,13 @@ class Deduplicator(OP):
 
     def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
         dataset = super(Deduplicator, self).run(dataset)
+        num_proc = self.runtime_np()
+        use_cuda = self.use_cuda()
+        if self._inline_single_cpu_hash and num_proc == 1 and not use_cuda and not dataset.cache_files:
+            # Avoid transferring the in-memory Arrow table to a single worker.
+            num_proc = None
         new_dataset = dataset.map(
-            self.compute_hash, num_proc=self.runtime_np(), with_rank=self.use_cuda(), desc=self._name + "_compute_hash"
+            self.compute_hash, num_proc=num_proc, with_rank=use_cuda, desc=self._name + "_compute_hash"
         )
         if reduce:
             show_num = tracer.show_num if tracer else 0

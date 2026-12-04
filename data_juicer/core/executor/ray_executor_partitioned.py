@@ -1011,9 +1011,9 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
         # Detect convergence points for global operations
         convergence_points = self._detect_convergence_points(self.cfg)
-        # Schema-declaring mappers need the input types from every partition.
+        # Mappers that derive output types across blocks need every partition's schema.
         convergence_points.extend(
-            index for index, op in enumerate(ops) if isinstance(op, Mapper) and op._declares_output_features()
+            index for index, op in enumerate(ops) if isinstance(op, Mapper) and op._requires_shared_arrow_schema
         )
 
         if convergence_points:

@@ -268,7 +268,7 @@ class RayDataset(DJDataset):
             batch_size = getattr(op, "batch_size", 1) if op.is_batched_op() else 1
             if isinstance(op, Mapper):
                 fn_kwargs = None
-                if op._declares_output_features():
+                if op._requires_shared_arrow_schema:
                     # Read the physical block schemas. Dataset.schema() can report
                     # the first block's types even after materialization.
                     self.data = self.data.materialize()

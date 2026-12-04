@@ -7,10 +7,9 @@ from data_juicer.ops.load import load_ops
 from data_juicer.utils.cache_utils import DATA_JUICER_ASSETS_CACHE
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import SpecialTokens
 from data_juicer.utils.model_utils import get_model, prepare_model
 
-from ..base_op import OPERATORS, Mapper
+from ..base_op import OPERATORS, TAGGING_OPS, Mapper
 from ..op_fusion import LOADED_VIDEOS
 
 OP_NAME = "video_whole_body_pose_estimation_mapper"
@@ -18,6 +17,7 @@ OP_NAME = "video_whole_body_pose_estimation_mapper"
 cv2 = LazyLoader("cv2", "opencv-contrib-python")
 
 
+@TAGGING_OPS.register_module(OP_NAME)
 @OPERATORS.register_module(OP_NAME)
 @LOADED_VIDEOS.register_module(OP_NAME)
 class VideoWholeBodyPoseEstimationMapper(Mapper):
@@ -73,7 +73,8 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
             "frame_num": frame_num,
             "duration": duration,
             "frame_dir": frame_dir,
-            "frame_key": MetaKeys.video_frames,
+            "frame_field": MetaKeys.video_frames,
+            "legacy_split_by_text_token": False,
             "num_proc": None,  # Disable multiprocessing to avoid nested process pool issue
             "auto_op_parallelism": False,  # Disable auto parallelism to avoid nested process pool issue
         }
@@ -92,25 +93,22 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
 
     def process_single(self, sample=None, rank=None):
 
-        # check if it's generated already
-        if self.tag_field_name in sample[Fields.meta]:
+        metadata = sample.get(Fields.meta)
+        if metadata is not None and self.tag_field_name in metadata:
             return sample
 
         # there is no video in this sample
         if self.video_key not in sample or not sample[self.video_key]:
             return []
 
-        # load videos
-        ds_list = [{"text": SpecialTokens.video, "videos": sample[self.video_key]}]
-
-        dataset = data_juicer.core.data.NestedDataset.from_list(ds_list)
-        dataset = self.fused_ops[0].run(dataset)
+        # Pose tags describe the first video. Use the ordered paths reported
+        # by the extractor without scanning its output directory.
+        video_path = sample[self.video_key][0]
+        dataset = data_juicer.core.data.NestedDataset.from_list([{"videos": [video_path]}])
+        result = self.fused_ops[0].run(dataset)
+        frames_path = result[0][MetaKeys.video_frames][0]
 
         dwpose_model = get_model(self.model_key, rank, self.use_cuda())
-
-        frames_root = os.path.join(self.frame_dir, os.path.splitext(os.path.basename(sample[self.video_key][0]))[0])
-        frame_names = os.listdir(frames_root)
-        frames_path = sorted([os.path.join(frames_root, frame_name) for frame_name in frame_names])
 
         body_keypoints = []
         foot_keypoints = []
@@ -118,14 +116,10 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         hands_keypoints = []
         bbox_results_list = []
 
-        if self.if_save_visualization:
-            if not os.path.exists(self.save_visualization_dir):
-                os.makedirs(self.save_visualization_dir, exist_ok=True)
-            frame_dir_for_temp_video = os.path.join(
-                self.save_visualization_dir, os.path.basename(frames_root) + "_pose_output"
-            )
-            if not os.path.exists(frame_dir_for_temp_video):
-                os.makedirs(frame_dir_for_temp_video, exist_ok=True)
+        if self.if_save_visualization and frames_path:
+            frame_dir_name = os.path.basename(os.path.dirname(frames_path[0]))
+            frame_dir_for_temp_video = os.path.join(self.save_visualization_dir, frame_dir_name + "_pose_output")
+            os.makedirs(frame_dir_for_temp_video, exist_ok=True)
 
         for temp_frame_id, temp_frame in enumerate(frames_path):
             oriImg = cv2.imread(temp_frame)
@@ -142,11 +136,15 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
                     os.path.join(frame_dir_for_temp_video, f"temp_frame_pose_{str(temp_frame_id)}.jpg"), draw_pose
                 )
 
-        sample[Fields.meta][self.tag_field_name] = {}
-        sample[Fields.meta][self.tag_field_name]["body_keypoints"] = body_keypoints
-        sample[Fields.meta][self.tag_field_name]["foot_keypoints"] = foot_keypoints
-        sample[Fields.meta][self.tag_field_name]["faces_keypoints"] = faces_keypoints
-        sample[Fields.meta][self.tag_field_name]["hands_keypoints"] = hands_keypoints
-        sample[Fields.meta][self.tag_field_name]["bbox_results_list"] = bbox_results_list
+        if metadata is None:
+            metadata = {}
+            sample[Fields.meta] = metadata
+        metadata[self.tag_field_name] = {
+            "body_keypoints": body_keypoints,
+            "foot_keypoints": foot_keypoints,
+            "faces_keypoints": faces_keypoints,
+            "hands_keypoints": hands_keypoints,
+            "bbox_results_list": bbox_results_list,
+        }
 
         return sample

@@ -1,5 +1,8 @@
 import os
+import tempfile
 import unittest
+from unittest.mock import patch
+
 import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -92,6 +95,57 @@ class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):
             self.assertEqual(list(np.array(sample[Fields.meta][MetaKeys.pose_estimation_tags]["hands_keypoints"][2]).shape), target["hands_keypoints_shape"])
             self.assertEqual(len(sample[Fields.meta][MetaKeys.pose_estimation_tags]["bbox_results_list"]), target["bbox_results_list_length"])
             self.assertEqual(list(np.array(sample[Fields.meta][MetaKeys.pose_estimation_tags]["bbox_results_list"][2]).shape), target["bbox_shape"])
+
+    def test_run_reads_frames_from_the_extractor_with_no_metadata(self):
+        with self._stub_pose_model(), tempfile.TemporaryDirectory() as frame_dir:
+            op = VideoWholeBodyPoseEstimationMapper(
+                frame_num=1,
+                frame_dir=frame_dir,
+                num_proc=1,
+                auto_op_parallelism=False,
+            )
+            dataset = Dataset.from_list([{"videos": [self.vid4_path]}])
+            self.assertNotIn(Fields.meta, dataset.features)
+            result = op.run(dataset).to_list()
+
+        tags = result[0][Fields.meta][MetaKeys.pose_estimation_tags]
+        self.assertEqual(np.asarray(tags["body_keypoints"]).shape, (1, 1, 18, 2))
+
+    def test_run_preserves_existing_metadata_and_handles_null_metadata(self):
+        with self._stub_pose_model(), tempfile.TemporaryDirectory() as frame_dir:
+            op = VideoWholeBodyPoseEstimationMapper(
+                frame_num=1,
+                frame_dir=frame_dir,
+                num_proc=1,
+                auto_op_parallelism=False,
+            )
+            dataset = Dataset.from_list(
+                [
+                    {"videos": [self.vid3_path], Fields.meta: {"source": "keep-me"}},
+                    {"videos": [self.vid4_path], Fields.meta: None},
+                ]
+            )
+            result = op.run(dataset).to_list()
+
+        self.assertEqual(result[0][Fields.meta]["source"], "keep-me")
+        self.assertIsNone(result[1][Fields.meta]["source"])
+        for row in result:
+            self.assertEqual(len(row[Fields.meta][MetaKeys.pose_estimation_tags]["body_keypoints"]), 1)
+
+    def _stub_pose_model(self):
+        def predict(image):
+            if image is None or not image.size:
+                raise ValueError("expected a decoded frame")
+            shapes = ((1, 18, 2), (1, 6, 2), (1, 68, 2), (2, 21, 2), (1, 4))
+            return (*(np.zeros(shape) for shape in shapes), None)
+
+        def load_pose_stub(*, device):
+            return predict
+
+        return patch(
+            "data_juicer.ops.mapper.video_whole_body_pose_estimation_mapper.prepare_model",
+            return_value=load_pose_stub,
+        )
 
 
 if __name__ == '__main__':

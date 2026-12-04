@@ -1,12 +1,14 @@
 import os
 import shutil
 import unittest
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.mapper.video_remove_watermark_mapper import \
     VideoRemoveWatermarkMapper
 from data_juicer.utils.constant import Fields
+from data_juicer.utils.mm_utils import load_video
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -90,6 +92,23 @@ class VideoRemoveWatermarkMapperTest(DataJuicerTestCaseBase):
         op = VideoRemoveWatermarkMapper(roi_type='pixel',
                                         roi_key='roi_strings')
         self._run_video_remove_watermask_mapper(dataset, op, 'test_roi_key')
+
+    def test_sample_ratio_rois_are_scaled_to_frame_size(self):
+        op = VideoRemoveWatermarkMapper(roi_type='ratio', roi_key='roi_strings',
+                                        frame_num=3, min_frame_threshold=1)
+        cases = [
+            ('0.1,0.1,0.5,0.5', [(64, 36, 320, 180)]),
+            (['0,0,0.1,0.2', 'none', '0.5,0.5,1,1'],
+             [(0, 0, 64, 72), (320, 180, 640, 360)]),
+        ]
+        for roi_strings, expected in cases:
+            with self.subTest(roi_strings=roi_strings):
+                with load_video(self.vid1_path) as video, patch.object(
+                    op, '_detect_watermark_via_pixel_value',
+                    wraps=op._detect_watermark_via_pixel_value,
+                ) as detect:
+                    op._generate_watermark_mask(video, {'roi_strings': roi_strings})
+                self.assertEqual(detect.call_args.args[1], expected)
 
     def test_detection_method(self):
         ds_list = [{'videos': [self.vid1_path]}]

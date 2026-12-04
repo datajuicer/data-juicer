@@ -109,6 +109,34 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         self.assertEqual(result, remote_path)
 
     @TEST_TAG("ray")
+    def test_remote_manifest_media_paths(self):
+        import pyarrow as pa
+        import ray
+        from jsonargparse import Namespace
+
+        samples = [
+            {"videos": ["videos/clip.mp4", "s3://other/copy.mp4"], "audio": "tracks/clip.wav"},
+            {"videos": [], "audio": None},
+        ]
+        cfg = Namespace(audio_key="audio")
+        for manifest, base in (
+            ("s3://bucket/shards/manifest.parquet", "s3://bucket/shards"),
+            ("s3://bucket/manifest.parquet", "s3://bucket"),
+            ("s3://bucket", "s3://bucket"),
+            ("hdfs://namenode:8020/shards/manifest.parquet", "hdfs://namenode:8020/shards"),
+        ):
+            with self.subTest(manifest=manifest):
+                dataset = ray.data.from_arrow(pa.Table.from_pylist(samples))
+                actual = self.set_dataset_to_absolute_path(dataset, manifest, cfg).take_all()
+                self.assertEqual(
+                    actual,
+                    [
+                        {"videos": [f"{base}/videos/clip.mp4", "s3://other/copy.mp4"], "audio": f"{base}/tracks/clip.wav"},
+                        samples[1],
+                    ],
+                )
+
+    @TEST_TAG("ray")
     def test_convert_to_absolute_paths(self):
         """Test convert_to_absolute_paths function"""
         import pyarrow as pa
@@ -137,13 +165,13 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         result_dict = result_table.to_pydict()
 
         # Check that images were converted to absolute paths
-        self.assertTrue(result_dict["images"][0][0].startswith("/"))
-        self.assertTrue(result_dict["images"][0][1].startswith("/"))
-        self.assertTrue(result_dict["images"][1][0].startswith("/"))
+        self.assertTrue(os.path.isabs(result_dict["images"][0][0]))
+        self.assertTrue(os.path.isabs(result_dict["images"][0][1]))
+        self.assertTrue(os.path.isabs(result_dict["images"][1][0]))
 
         # Check that videos were converted to absolute paths
-        self.assertTrue(result_dict["videos"][0][0].startswith("/"))
-        self.assertTrue(result_dict["videos"][1][0].startswith("/"))
+        self.assertTrue(os.path.isabs(result_dict["videos"][0][0]))
+        self.assertTrue(os.path.isabs(result_dict["videos"][1][0]))
 
     @TEST_TAG("ray")
     def test_get_abs_path_with_nonexistent_local_path(self):

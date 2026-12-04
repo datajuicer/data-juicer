@@ -8,12 +8,17 @@ import subprocess
 import sys
 from contextlib import redirect_stderr
 from functools import partial
+from http.client import HTTPException
 from pickle import UnpicklingError
+from tempfile import TemporaryDirectory
 from typing import List, Optional, Union
+from urllib.parse import quote
+from urllib.request import urlretrieve
 
 import httpx
 import multiprocess as mp
 import wget
+from datasets.utils.filelock import FileLock
 from loguru import logger
 
 from data_juicer.utils.common_utils import nested_access
@@ -121,37 +126,39 @@ def check_model(model_name, force=False):
             if os.path.exists(model_path):
                 return model_path
 
-    if not os.path.exists(DJMC):
-        os.makedirs(DJMC)
-
-    # check if the specified model exists. If it does not exist, download it
     cached_model_path = os.path.join(DJMC, model_name)
-    if force:
-        if os.path.exists(cached_model_path):
-            os.remove(cached_model_path)
-            logger.info(f"Model [{cached_model_path}] is invalid. Forcing download...")
-        else:
-            logger.info(f"Model [{cached_model_path}] is not found. Downloading...")
+    if not force and os.path.exists(cached_model_path):
+        return cached_model_path
 
-        model_link = os.path.join(MODEL_LINKS, model_name)
-        try:
-            wget.download(model_link, cached_model_path)
-        except:  # noqa: E722
-            backup_model_link = get_backup_model_link(model_name)
-            if backup_model_link is not None:
-                backup_model_link = os.path.join(backup_model_link, model_name)
-            try:
-                wget.download(backup_model_link, cached_model_path)
-            except:  # noqa: E722
-                import traceback
+    os.makedirs(DJMC, exist_ok=True)
+    with FileLock(cached_model_path + ".lock"):
+        # Another worker may have populated the cache while this one waited.
+        if not force and os.path.exists(cached_model_path):
+            return cached_model_path
 
-                traceback.print_exc()
-                raise RuntimeError(
-                    f"Downloading model [{model_name}] error. "
-                    f"Please retry later or download it into {DJMC} "
-                    f"manually from {model_link} or {backup_model_link} "
-                )
-    return cached_model_path
+        logger.info(f"Downloading model to [{cached_model_path}]")
+        filename = quote(model_name)
+        links = [MODEL_LINKS + filename]
+        backup = get_backup_model_link(model_name)
+        if backup:
+            links.append(backup + filename if backup.endswith("/") else backup)
+
+        # Stage on the destination filesystem so publication is atomic, even on refresh.
+        with TemporaryDirectory(dir=os.path.dirname(cached_model_path)) as staging_dir:
+            staged_model = os.path.join(staging_dir, "model")
+            for link in links:
+                try:
+                    urlretrieve(link, staged_model)
+                except (OSError, HTTPException, ValueError) as error:
+                    download_error = error
+                    continue
+                os.replace(staged_model, cached_model_path)
+                return cached_model_path
+
+        raise RuntimeError(
+            f"Downloading model [{model_name}] failed. "
+            f"Retry later or download it into {DJMC} manually from {', '.join(links)}."
+        ) from download_error
 
 
 def check_model_home(model_name):

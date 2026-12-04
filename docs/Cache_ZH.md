@@ -75,6 +75,10 @@ export DATA_JUICER_MODELS_CACHE=/models/dj-models
 dj-process --config config.yaml
 ```
 
+离线运行时，将配方所需的模型文件复制到 worker 可以访问的目录，并将 `DATA_JUICER_EXTERNAL_MODELS_HOME`
+设为该目录。例如，`language_id_score_filter` 会先在这里查找 `lid.176.bin`，再检查可写的下载缓存。
+直接加载 Hugging Face 仓库的算子可能还需要配置本地模型路径，或预先填充 Hugging Face 缓存。
+
 ## 缓存压缩
 
 对于大规模数据集（数十 GB 或更大），缓存文件可能占用大量磁盘空间。缓存压缩通过在每个算子完成后压缩中间缓存文件来减少存储需求。

@@ -79,6 +79,48 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertIn("[Tool result]", r)
         self.assertIn("not found", r)
 
+    def test_messages_to_history_preserves_long_response_and_turn_boundaries(self):
+        messages = [{"role": "tool", "content": "no open turn"}, {"role": "user", "content": ""}]
+        response_parts = []
+        for index in range(256):
+            assistant = f"检查 {index}"
+            result = f"结果 {index}"
+            messages.extend(
+                [
+                    {"role": "assistant", "content": assistant},
+                    {"role": "assistant", "content": ""},
+                    {"role": "tool", "content": result},
+                ]
+            )
+            response_parts.append(f"{assistant}\n[Tool result]\n{result}")
+        messages.extend([{"role": "user", "content": "Next"}, {"role": "tool", "content": "Done"}])
+
+        self.assertEqual(
+            _messages_to_history(messages),
+            [("", "\n\n".join(response_parts)), ("Next", "[Tool result]\nDone")],
+        )
+
+    def test_messages_to_history_caps_each_fragment_before_the_next_append(self):
+        cap = 768
+        first, second, third = "a" * 900, "b" * 500, "c" * 120
+        before_tool = _compress_head_tail(first, cap)
+        before_assistant = _compress_head_tail(before_tool + "\n[Tool result]\n" + second, cap)
+        expected = _compress_head_tail(before_assistant + "\n\n" + third, cap)
+        flag = [False]
+
+        history = _messages_to_history(
+            [
+                {"role": "assistant", "content": first},
+                {"role": "tool", "content": second},
+                {"role": "assistant", "content": third},
+            ],
+            history_max_assistant_trace_chars=cap,
+            compressed_ref=flag,
+        )
+
+        self.assertEqual(history, [("", expected)])
+        self.assertTrue(flag[0])
+
     def test_messages_to_history_system_lone_assistant_tool_and_caps(self):
         flag = [False]
         history = _messages_to_history(

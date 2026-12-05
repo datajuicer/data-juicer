@@ -14,6 +14,7 @@ from ..base_op import OPERATORS, UNFORKABLE, Filter
 cv2 = LazyLoader("cv2", "opencv-contrib-python")
 
 OP_NAME = "video_motion_score_filter"
+_MAX_FORWARD_GRABS = 32
 
 
 @contextmanager
@@ -23,6 +24,21 @@ def VideoCapture(*args, **kwargs):
         yield cap
     finally:
         cap.release()
+
+
+def _position_video_capture(cap, target, ffmpeg, prefer_sequential_decode):
+    if ffmpeg and prefer_sequential_decode:
+        position = cap.get(cv2.CAP_PROP_POS_FRAMES)
+        distance = target - position
+        if distance == 0:
+            return True
+        if 0 < distance <= _MAX_FORWARD_GRABS and distance.is_integer():
+            if all(cap.grab() for _ in range(int(distance))):
+                return True
+    seeked = cap.set(cv2.CAP_PROP_POS_FRAMES, target)
+    # FFmpeg can report a successful seek clamped to the end. Reading again
+    # after repeated clamped seeks can return the same last frame indefinitely.
+    return not ffmpeg or (seeked and cap.get(cv2.CAP_PROP_POS_FRAMES) == target)
 
 
 @UNFORKABLE.register_module(OP_NAME)
@@ -61,6 +77,7 @@ class VideoMotionScoreFilter(Filter):
         any_or_all: str = "any",
         if_output_optical_flow: bool = False,
         optical_flow_key: str = MetaKeys.video_optical_flow,
+        prefer_sequential_decode: bool = False,
         *args,
         **kwargs,
     ):
@@ -100,6 +117,10 @@ class VideoMotionScoreFilter(Filter):
             video will be stored in the shape of (num_frame, H, W, 2)
         :param optical_flow_key: The field name to store the optical flows. It's
             "video_optical_flow" in default.
+        :param prefer_sequential_decode: Decode through short forward gaps on
+            OpenCV's FFmpeg backend. Intended for constant-frame-rate files.
+            On variable-frame-rate files, seeking and sequential decoding can
+            select different frames. Leave disabled to preserve seek sampling.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -131,6 +152,7 @@ class VideoMotionScoreFilter(Filter):
 
         self.if_output_optical_flow = if_output_optical_flow
         self.optical_flow_key = optical_flow_key
+        self.prefer_sequential_decode = prefer_sequential_decode
 
         # setup model
         self.model = None
@@ -248,6 +270,7 @@ class VideoMotionScoreFilter(Filter):
         optical_flows = []
         with VideoCapture(video_key) as cap:
             if cap.isOpened():
+                ffmpeg = cap.getBackendName() == "FFMPEG"
                 fps = cap.get(cv2.CAP_PROP_FPS)
                 sampling_fps = min(self.sampling_fps, fps)
                 sampling_step = round(fps / sampling_fps)
@@ -282,9 +305,10 @@ class VideoMotionScoreFilter(Filter):
                     frame_motion_score /= np.hypot(*frame.shape[:2])
                 video_motion_scores.append(float(frame_motion_score))
 
-                # quickly skip frames
+                # Keep the sampling positions while avoiding short FFmpeg seeks.
                 frame_count += sampling_step
-                cap.set(cv2.CAP_PROP_POS_FRAMES, frame_count)
+                if not _position_video_capture(cap, frame_count, ffmpeg, self.prefer_sequential_decode):
+                    break
 
         res_optical_flow = np.stack(optical_flows).tolist() if optical_flows else []
 

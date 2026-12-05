@@ -1,4 +1,5 @@
 import random
+import unittest
 from unittest import mock
 
 import pytest
@@ -207,3 +208,27 @@ def test_randomized_counts_match_eager_reference():
             assert [text for batch_texts, _kwargs in new_calls for text in batch_texts] == [
                 text for index, text in enumerate(texts) if index not in cached_indices
             ]
+
+
+class TokenizationCharacterBudgetTest(unittest.TestCase):
+    def test_keeps_long_rows_whole_and_skips_cached_texts(self):
+        tokenizer = RecordingTokenizer()
+        op = TokenNumFilter(hf_tokenizer="unused")
+        texts = ["abc", "界" * 60, "😀" * 5, "longer than the budget", "", "", "a" * 8, "end"]
+        stats = [{}, {StatsKeys.num_token: 73}, {}, {}, {}, {}, {}, {}]
+        samples = {"text": texts, Fields.stats: stats}
+
+        with (
+            mock.patch.object(token_num_module, "_TOKENIZATION_BATCH_CHARACTERS", 8, create=True),
+            mock.patch.object(token_num_module, "get_model", return_value=tokenizer),
+        ):
+            op.compute_stats_batched(samples)
+
+        self.assertEqual(
+            [batch for batch, _ in tokenizer.calls],
+            [[texts[0], texts[2]], [texts[3]], ["", "", texts[6]], [texts[7]]],
+        )
+        self.assertEqual(
+            [stat[StatsKeys.num_token] for stat in stats],
+            [73 if index == 1 else len(_token_ids(text)) for index, text in enumerate(texts)],
+        )

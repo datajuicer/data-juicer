@@ -67,6 +67,15 @@ class VideoSplitBySceneMapperTest(DataJuicerTestCaseBase):
                                      min_scene_len=15)
         self._run_helper(op, ds_list, tgt_list)
 
+    def test_ffmpeg_failure_does_not_return_missing_clips(self):
+        with tempfile.TemporaryDirectory() as clips:
+            op = VideoSplitBySceneMapper(
+                save_dir=clips,
+                ffmpeg_extra_args="-c:v data_juicer_nonexistent_encoder",
+            )
+            with self.assertRaisesRegex(RuntimeError, r"FFmpeg failed to split .*video1\.mp4.*exit code -?[1-9]\d*"):
+                op.process_single({"videos": [self.vid1_path], "text": SpecialTokens.video})
+
     def test_AdaptiveDetector(self):
         ds_list = [
             {

@@ -37,6 +37,12 @@ FUSION_STRATEGIES = {"greedy", "probe"}
 MAPPER_FUSION_SAFE_ATTR = "_fused_sequential_batch_op_safe"
 
 
+def _minimum_runtime_concurrency(ops):
+    # None leaves concurrency to the executor and places no cap on the group.
+    counts = (op.runtime_np() for op in ops)
+    return min((count for count in counts if count is not None), default=None)
+
+
 def fuse_operators(ops, probe_res=None, mapper_fusion=True, mapper_fusion_vram_limit=0.9):
     """
     Fuse the input ops list and return the fused ops list.
@@ -160,7 +166,9 @@ class FusedFilter(Filter):
             self.accelerator = "cuda"
 
         # update num_proc with the min num_proc of all fusible filters
-        self.num_proc = min([op.runtime_np() for op in self.fused_filters])
+        self.num_proc = _minimum_runtime_concurrency(self.fused_filters)
+        if self.num_proc is None:
+            self.auto_op_parallelism = False
 
     def compute_stats_batched(self, samples, rank=None):
         from data_juicer.utils.video_utils import setup_av
@@ -234,7 +242,9 @@ class GeneralFusedOP(Mapper):
             self.accelerator = "cuda"
 
         # update num_proc with the min num_proc of all fusible filters
-        self.num_proc = min([op.runtime_np() for op in self.fused_ops]) if self.fused_ops else 1
+        self.num_proc = _minimum_runtime_concurrency(self.fused_ops) if self.fused_ops else 1
+        if self.num_proc is None:
+            self.auto_op_parallelism = False
 
     def process_batched(self, samples, rank=None):
         return execute_sequential_batch(
@@ -369,7 +379,7 @@ def fuse_mapper_group(mapper_group: list, vram_limit: float = 0.9) -> list:
         return list(mapper_group)
 
     group_name = "fused:" + ",".join(op._name for op in mapper_group)
-    num_proc = min(op.runtime_np() for op in mapper_group)
+    num_proc = _minimum_runtime_concurrency(mapper_group)
     batch_size = min(getattr(op, "batch_size", 1) or 1 for op in mapper_group)
     num_cpus_values = [getattr(op, "num_cpus", None) for op in mapper_group]
     num_cpus_values = [value for value in num_cpus_values if value is not None]

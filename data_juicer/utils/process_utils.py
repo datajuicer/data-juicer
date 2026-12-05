@@ -395,10 +395,16 @@ def calculate_ray_np(operators, *, reserve_streaming_task_cpu=False):
 
     fixed_min_cpu = fixed_max_cpu = fixed_min_gpu = fixed_max_gpu = 0
     fixed_actor_min_cpu = fixed_actor_max_cpu = fixed_actor_min_gpu = fixed_actor_max_gpu = 0
+    # The sizing fractions can include memory demand or a fallback for
+    # resource-free operators. Neither reserves a Ray logical CPU.
+    actor_min_reserved_cpus = 0
     auto_resource_frac_map = {}
     for op_name, cfg in resource_configs.items():
+        cpu_per_actor = 1 if cfg["cpu_required"] is None else cfg["cpu_required"]
         if cfg["auto_proc"]:
             auto_resource_frac_map[op_name] = (cfg["cpu_required_frac"], cfg["gpu_required_frac"], cfg["is_actor"])
+            if cfg["is_actor"]:
+                actor_min_reserved_cpus += cpu_per_actor
         else:
             num_proc = cfg["num_proc"]
             if cfg["is_actor"]:
@@ -414,6 +420,7 @@ def calculate_ray_np(operators, *, reserve_streaming_task_cpu=False):
             _max_gpu = cfg["gpu_required_frac"] * max_proc
 
             if cfg["is_actor"]:
+                actor_min_reserved_cpus += cpu_per_actor * min_proc
                 fixed_actor_min_cpu += _min_cpu
                 fixed_actor_min_gpu += _min_gpu
                 fixed_actor_max_cpu += _max_cpu
@@ -459,10 +466,9 @@ def calculate_ray_np(operators, *, reserve_streaming_task_cpu=False):
     if error_str:
         raise ValueError(error_str)
 
-    actor_min_cpu = fixed_actor_min_cpu + total_auto_base_cpu_actor
-    if task_cpu_frac and actor_min_cpu + task_cpu_frac > 1 + 1e-12:
+    if task_cpu_frac and actor_min_reserved_cpus + 1 > total_cpu + 1e-12:
         raise ValueError(
-            f"Ray actor pools need at least {actor_min_cpu * total_cpu:g} CPUs, "
+            f"Ray actor pools need at least {actor_min_reserved_cpus:g} CPUs, "
             f"leaving fewer than 1 CPU for streaming tasks on a {total_cpu:g}-CPU cluster. "
             "Reduce actor CPU requirements or minimum concurrency, or add CPU capacity."
         )

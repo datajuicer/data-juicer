@@ -40,3 +40,12 @@ class RayStreamingActorHeadroomTest(DataJuicerTestCaseBase):
         self.allocate([op], cpus=1)
         self.assertEqual(op.num_proc, 1)
         self.assertEqual(op.num_cpus, 0)
+
+    def test_fixed_zero_cpu_actor_leaves_the_requested_task_cpu_available(self):
+        mapper = WhitespaceNormalizationMapper(ray_execution_mode="actor", num_cpus=2)
+        filter_op = TextLengthFilter(ray_execution_mode="actor", num_cpus=0, num_proc=1)
+
+        self.allocate([mapper, filter_op], cpus=3)
+
+        self.assertEqual((mapper.num_cpus, mapper.num_proc), (2, 1))
+        self.assertEqual((filter_op.num_cpus, filter_op.num_proc), (0, 1))

@@ -233,7 +233,7 @@ def _find_optimal_concurrency(resource_ratios, total_resource):
     )
 
 
-def calculate_ray_np(operators):
+def calculate_ray_np(operators, *, reserve_streaming_task_cpu=False):
     """
     Automatically calculates optimal concurrency for Ray Data operator.
     This function handles both task and actor based operators, considering
@@ -427,7 +427,14 @@ def calculate_ray_np(operators):
     # Validate resource availability
     total_auto_base_cpu = sum([i[0] for i in auto_resource_frac_map.values()])
     total_auto_base_gpu = sum([i[1] for i in auto_resource_frac_map.values()])
-    total_required_min_cpu = fixed_min_cpu + total_auto_base_cpu
+    # The streaming plan also launches ordinary Ray tasks for reading,
+    # intermediate columns, filtering and writing. Those tasks do not
+    # appear as configured actor operators in this allocation.
+    has_auto_actor = any(
+        cfg["auto_proc"] and cfg["is_actor"] and cfg["cpu_required"] != 0 for cfg in resource_configs.values()
+    )
+    task_cpu_frac = 1 / total_cpu if reserve_streaming_task_cpu and has_auto_actor else 0
+    total_required_min_cpu = fixed_min_cpu + total_auto_base_cpu + task_cpu_frac
     total_required_min_gpu = fixed_min_gpu + total_auto_base_gpu
     total_auto_base_cpu_actor = sum([i[0] for i in auto_resource_frac_map.values() if i[2]])
     total_auto_base_gpu_actor = sum([i[1] for i in auto_resource_frac_map.values() if i[2]])
@@ -452,6 +459,14 @@ def calculate_ray_np(operators):
     if error_str:
         raise ValueError(error_str)
 
+    actor_min_cpu = fixed_actor_min_cpu + total_auto_base_cpu_actor
+    if task_cpu_frac and actor_min_cpu + task_cpu_frac > 1 + 1e-12:
+        raise ValueError(
+            f"Ray actor pools need at least {actor_min_cpu * total_cpu:g} CPUs, "
+            f"leaving fewer than 1 CPU for streaming tasks on a {total_cpu:g}-CPU cluster. "
+            "Reduce actor CPU requirements or minimum concurrency, or add CPU capacity."
+        )
+
     if total_required_min_cpu > 1 or total_required_min_gpu > 1:
         # back to batch processing
         fixed_min_cpu = fixed_actor_min_cpu
@@ -460,8 +475,8 @@ def calculate_ray_np(operators):
         fixed_max_gpu = fixed_actor_max_gpu
 
     if len(auto_resource_frac_map) > 0:
-        remaining_min_frac_cpu = 1 - fixed_max_cpu
-        remaining_max_frac_cpu = 1 - fixed_min_cpu
+        remaining_min_frac_cpu = 1 - fixed_max_cpu - task_cpu_frac
+        remaining_max_frac_cpu = 1 - fixed_min_cpu - task_cpu_frac
         remaining_min_frac_gpu = 1 - fixed_max_gpu
         remaining_max_frac_gpu = 1 - fixed_min_gpu
 

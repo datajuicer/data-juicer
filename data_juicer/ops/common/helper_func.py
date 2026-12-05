@@ -5,7 +5,11 @@ from typing import Dict
 
 import regex as re
 
+from .special_characters import SPECIAL_CHARACTERS
+
 _MAX_NATIVE_SPLIT_NORMALIZATION_CHARS = 1 << 20
+_WORD_LIST_CHUNK_CHARS = 64 * 1024
+_WORD_LIST_SEPARATOR = re.compile(r"[ \n\t]")
 
 
 class UnionFind:
@@ -188,6 +192,27 @@ def words_refinement(
         augmentation = [word for augm in augmentation for word in augm]
         words = words + augmentation
     return words
+
+
+def word_list_ratio(document, word_lists, lang):
+    """Count matching refined words without keeping the whole document's word lists."""
+    total = matched = 0
+    start = 0
+    size = len(document)
+    while start < size:
+        end = min(start + _WORD_LIST_CHUNK_CHARS, size)
+        if end < size:
+            # Split only on separators recognized by get_words_from_document.
+            separator = _WORD_LIST_SEPARATOR.search(document, end)
+            end = separator.start() if separator is not None else size
+        words = words_refinement(
+            get_words_from_document(document[start:end]), lower_case=True, strip_chars=SPECIAL_CHARACTERS
+        )
+        if words:
+            total += len(words)
+            matched += sum(map(word_lists[lang].__contains__, words))
+        start = end
+    return matched / total if total else 0.0
 
 
 def get_sentences_from_document(document, model_func=None):

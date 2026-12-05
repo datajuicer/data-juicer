@@ -1,10 +1,10 @@
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
-
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
+    optimal_param,
 )
 from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
@@ -1122,6 +1122,25 @@ class DocumentMinhashDeduplicatorEmptyInputTest(DataJuicerTestCaseBase):
 
 
 class DocumentMinhashDeduplicatorBandParamTest(DataJuicerTestCaseBase):
+    def test_automatic_layout_matches_reference(self):
+        for permutations, threshold, layout in (
+            (16, 0.2, (7, 1)),
+            (128, 0.7, (14, 9)),
+            (256, 0.95, (5, 51)),
+            (1024, 0.7, (73, 14)),
+        ):
+            with self.subTest(permutations=permutations, threshold=threshold):
+                self.assertEqual(optimal_param(threshold, permutations), layout)
+
+    def test_automatic_layout_preserves_tie_order(self):
+        for threshold, layout in (
+            (0.5 - 1e-10, (2, 1)),
+            (0.5, (1, 1)),
+            (0.5 + 1e-10, (1, 2)),
+        ):
+            with self.subTest(threshold=threshold):
+                self.assertEqual(optimal_param(threshold, 2), layout)
+
 
     def test_bands_exceeding_permutations_rejected(self):
         # 30 bands x 10 rows needs 300 permutations: the bands past 256 are

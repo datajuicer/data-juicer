@@ -1,5 +1,6 @@
 import random
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
@@ -101,6 +102,29 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         ]
         self._assert_matches_reference(self._make_op("punctuation"), texts)
 
+    def test_word_shingles_preserve_semantics_across_token_blocks(self):
+        module = DocumentMinhashDeduplicator.__module__
+        texts = (
+            "  alpha\tbeta  gamma\n delta\u00a0epsilon " + "长" * 160 + " tail  ",
+            "，a！b，，c... d e ?\n tail！！！",
+            " " * 144,
+            "x" * 144,
+        )
+        with patch(module + "._WORD_SPLIT_BLOCK_CHARS", 16), patch(module + "._WORD_SHINGLE_BLOCK_TOKENS", 5):
+            for mode in ("space", "punctuation"):
+                for window in (1, 3, 17):
+                    op = self._make_op(mode, window_size=window)
+                    for text in texts:
+                        with self.subTest(mode=mode, window=window, prefix=text[:20]):
+                            parts = (
+                                op.punctuation_pattern.split(text) if mode == "punctuation" else split_on_whitespace(text)
+                            )
+                            expected = [
+                                " ".join(parts[i : i + window]).encode() for i in range(len(parts) - window + 1)
+                            ]
+                            self.assertEqual(list(op._iter_shingles(text)), expected)
+                    self._assert_matches_reference(op, texts)
+
     def test_lowercase_and_ignore_pattern_match_reference(self):
         op = self._make_op("space", lowercase=True, ignore_pattern=r"<[^>]+>")
         self._assert_matches_reference(
@@ -119,8 +143,6 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
         self.assertEqual(unique[HashKeys.minhash], repeated[HashKeys.minhash])
 
     def test_repeated_shingles_across_blocks_and_partial_tail(self):
-        from unittest.mock import patch
-
         op = self._make_op("character", window_size=1)
         # Two full blocks share hashes. The short final block contributes a new hash.
         text = "aabb" + "abba" + "cc"

@@ -203,7 +203,7 @@ class VideoMotionScoreFilter(Filter):
 
     def _compute_motion_scores_from_frames(self, frames):
         video_motion_scores = []
-        optical_flows = []
+        optical_flows = [] if self.if_output_optical_flow else None
         prev_frame = None
 
         # compute sampling step if original_fps is provided
@@ -232,7 +232,8 @@ class VideoMotionScoreFilter(Filter):
             flow, prev_frame = self.compute_flow(prev_frame, frame)
             if flow is None:
                 continue
-            optical_flows.append(flow)
+            if optical_flows is not None:
+                optical_flows.append(flow)
             mag, _ = cv2.cartToPolar(flow[..., 0], flow[..., 1])
             frame_motion_score = np.mean(mag)
             if self.relative:
@@ -245,7 +246,7 @@ class VideoMotionScoreFilter(Filter):
 
     def _compute_motion_scores_from_video(self, video_key):
         video_motion_scores = []
-        optical_flows = []
+        optical_flows = [] if self.if_output_optical_flow else None
         with VideoCapture(video_key) as cap:
             if cap.isOpened():
                 fps = cap.get(cv2.CAP_PROP_FPS)
@@ -275,7 +276,8 @@ class VideoMotionScoreFilter(Filter):
                 flow, prev_frame = self.compute_flow(prev_frame, frame)
                 if flow is None:
                     continue
-                optical_flows.append(flow)
+                if optical_flows is not None:
+                    optical_flows.append(flow)
                 mag, _ = cv2.cartToPolar(flow[..., 0], flow[..., 1])
                 frame_motion_score = np.mean(mag)
                 if self.relative:

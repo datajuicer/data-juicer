@@ -16,6 +16,7 @@ import tempfile
 import time
 import unittest
 
+import multiprocess
 import yaml
 from jsonargparse import Namespace
 
@@ -78,6 +79,7 @@ class LoadCustomOperatorsTest(DataJuicerTestCaseBase):
     def setUp(self):
         super().setUp()
         self.tmp_dir = tempfile.mkdtemp()
+        self.addCleanup(sys.path.__setitem__, slice(None), sys.path.copy())
 
     def tearDown(self):
         # Clean up any modules we loaded
@@ -137,6 +139,53 @@ class LoadCustomOperatorsTest(DataJuicerTestCaseBase):
         with self.assertRaises(RuntimeError) as ctx:
             load_custom_operators([op_file])
         self.assertIn("Error loading", str(ctx.exception))
+        self.assertNotIn("_test_custom_op_bad", sys.modules)
+        self.assertNotIn(self.tmp_dir, sys.path)
+
+    def test_spawn_resolves_external_file_and_package(self):
+        source = "def send_result(connection):\n    connection.send(42)\n"
+        file_path = os.path.join(self.tmp_dir, "_test_custom_op_spawn_file.py")
+        with open(file_path, "w") as handle:
+            handle.write(source)
+        package_path = os.path.join(self.tmp_dir, "packages", "_test_custom_op_spawn_package")
+        os.makedirs(package_path)
+        with open(os.path.join(package_path, "__init__.py"), "w") as handle:
+            handle.write("from .worker import send_result\n")
+        with open(os.path.join(package_path, "worker.py"), "w") as handle:
+            handle.write(source)
+
+        load_custom_operators([file_path, package_path])
+        spawn = multiprocess.get_context("spawn")
+        for name in ("_test_custom_op_spawn_file", "_test_custom_op_spawn_package"):
+            with self.subTest(name=name):
+                receive, send = spawn.Pipe(duplex=False)
+                child = spawn.Process(target=sys.modules[name].send_result, args=(send,))
+                try:
+                    child.start()
+                    send.close()
+                    child.join(timeout=15)
+                    self.assertEqual(child.exitcode, 0)
+                    self.assertTrue(receive.poll())
+                    self.assertEqual(receive.recv(), 42)
+                finally:
+                    if child.is_alive():
+                        child.terminate()
+                        child.join(timeout=5)
+                    receive.close()
+                    send.close()
+
+    def test_rejects_an_import_with_a_different_origin(self):
+        first_root = os.path.join(self.tmp_dir, "existing")
+        os.makedirs(first_root)
+        filename = "_test_custom_op_shadowed.py"
+        for root in (first_root, self.tmp_dir):
+            with open(os.path.join(root, filename), "w") as handle:
+                handle.write("LOADED = True\n")
+        sys.path.insert(0, first_root)
+        with self.assertRaisesRegex(RuntimeError, "Cannot import custom operator"):
+            load_custom_operators([os.path.join(self.tmp_dir, filename)])
+        self.assertNotIn("_test_custom_op_shadowed", sys.modules)
+        self.assertNotIn(self.tmp_dir, sys.path)
 
 
 class SortOpByTypesAndNamesTest(DataJuicerTestCaseBase):

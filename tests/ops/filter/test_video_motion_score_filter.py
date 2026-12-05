@@ -1,3 +1,4 @@
+import json
 import os
 import unittest
 
@@ -5,7 +6,7 @@ from datasets import Dataset
 
 from data_juicer.ops.filter.video_motion_score_filter import \
     VideoMotionScoreFilter
-from data_juicer.utils.constant import Fields, MetaKeys
+from data_juicer.utils.constant import Fields, MetaKeys, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -318,6 +319,54 @@ class VideoMotionScoreFilterTest(DataJuicerTestCaseBase):
             frame_field='frames', sampling_fps=2, original_fps=2,
         )
         self._run_helper(op, ds_list, tgt_list, select_field=['frames'])
+
+    def test_optical_flow_output_creates_metadata_when_needed(self):
+        sources = [
+            ({'videos': [self.vid1_path]}, {}),
+            ({'frames': [[self.img1_path, self.img1_path]]}, {'frame_field': 'frames'}),
+        ]
+        for source, config in sources:
+            op = VideoMotionScoreFilter(size=(16, 16), if_output_optical_flow=True, **config)
+            reference = op.compute_stats_single({**source, Fields.stats: {}, Fields.meta: {}})
+            for metadata in ({}, {Fields.meta: None}, {Fields.meta: {'source': 'keep'}}):
+                with self.subTest(source=next(iter(source)), metadata=metadata):
+                    expected = {
+                        **(metadata.get(Fields.meta) or {}),
+                        MetaKeys.video_optical_flow: reference[Fields.meta][MetaKeys.video_optical_flow],
+                    }
+                    result = op.compute_stats_single({**source, Fields.stats: {}, **metadata})
+                    self.assertEqual(result[Fields.stats], reference[Fields.stats])
+                    self.assertEqual(result[Fields.meta], expected)
+
+    def test_empty_media_has_empty_optical_flow_only_when_requested(self):
+        for output_flow in (False, True):
+            with self.subTest(output_flow=output_flow):
+                op = VideoMotionScoreFilter(if_output_optical_flow=output_flow)
+                result = op.compute_stats_single({'videos': [], Fields.stats: {}})
+                self.assertEqual(len(result[Fields.stats][StatsKeys.video_motion_score]), 0)
+                if output_flow:
+                    self.assertEqual(result[Fields.meta][MetaKeys.video_optical_flow], [])
+                else:
+                    self.assertNotIn(Fields.meta, result)
+
+    def test_optical_flow_schema_accepts_an_empty_first_row(self):
+        dataset = Dataset.from_list([
+            {'videos': [], Fields.meta: None},
+            {'videos': [self.vid1_path], Fields.meta: {'source': 'fixture'}},
+        ])
+        op = VideoMotionScoreFilter(
+            min_score=-1, size=(16, 16), num_proc=1,
+            if_output_optical_flow=True, optical_flow_key='flow',
+        )
+        records = op.run(dataset).to_list()
+        self.assertEqual(len(records), 2)
+        self.assertEqual(records[0][Fields.meta]['flow'], [])
+        stats = records[0][Fields.stats]
+        if isinstance(stats, str):
+            stats = json.loads(stats)
+        self.assertEqual(stats[StatsKeys.video_motion_score], [])
+        self.assertEqual(records[1][Fields.meta]['source'], 'fixture')
+        self.assertTrue(records[1][Fields.meta]['flow'][0])
 
 
 if __name__ == '__main__':

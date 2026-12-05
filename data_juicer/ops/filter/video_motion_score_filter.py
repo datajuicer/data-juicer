@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from typing import Optional, Tuple, Union
 
 import numpy as np
+from datasets import List, Value
 from pydantic import PositiveFloat, PositiveInt
 
 from data_juicer.utils.constant import Fields, MetaKeys, StatsKeys
@@ -97,7 +98,8 @@ class VideoMotionScoreFilter(Filter):
             condition.
         :param if_output_optical_flow: Determines whether to output
             the computed optical flows into the metas. The optical flows for each
-            video will be stored in the shape of (num_frame, H, W, 2)
+            video will be stored in the shape of (num_frame, H, W, 2).
+            Metadata is created when missing, and samples without media get an empty list.
         :param optical_flow_key: The field name to store the optical flows. It's
             "video_optical_flow" in default.
         :param args: extra args
@@ -131,12 +133,33 @@ class VideoMotionScoreFilter(Filter):
 
         self.if_output_optical_flow = if_output_optical_flow
         self.optical_flow_key = optical_flow_key
+        if self.if_output_optical_flow:
+            self.compute_stats = self._preserve_arrow_schema(self.compute_stats, self._get_stats_output_features)
 
         # setup model
         self.model = None
 
     def setup_model(self, rank=None):
         self.model = cv2.calcOpticalFlowFarneback
+
+    def _get_stats_output_features(self, input_features):
+        if not self.if_output_optical_flow:
+            return {}
+
+        flow = Value("float64")
+        for _ in range(5):  # video, frame pair, height, width, vector component
+            flow = List(flow)
+        outputs = {}
+        for column, key, feature in (
+            (Fields.meta, self.optical_flow_key, flow),
+            (Fields.stats, StatsKeys.video_motion_score, List(Value("float64"))),
+        ):
+            prior = input_features.get(column)
+            if prior is None or (isinstance(prior, Value) and prior.dtype == "null"):
+                prior = {}
+            if isinstance(prior, dict):
+                outputs[column] = {**prior, key: feature}
+        return outputs
 
     def compute_flow(self, prev_frame, curr_frame):
         curr_frame = cv2.cvtColor(curr_frame, cv2.COLOR_BGR2GRAY)
@@ -153,11 +176,16 @@ class VideoMotionScoreFilter(Filter):
         if StatsKeys.video_motion_score in sample[Fields.stats]:
             return sample
 
+        if self.if_output_optical_flow and sample.get(Fields.meta) is None:
+            sample[Fields.meta] = {}
+
         # there is no video or frames in this sample
         if (self.video_key not in sample or not sample[self.video_key]) and (
             not self.frame_field or self.frame_field not in sample
         ):
             sample[Fields.stats][StatsKeys.video_motion_score] = np.array([], dtype=np.float64)
+            if self.if_output_optical_flow:
+                sample[Fields.meta][self.optical_flow_key] = []
             return sample
 
         self.setup_model(rank)

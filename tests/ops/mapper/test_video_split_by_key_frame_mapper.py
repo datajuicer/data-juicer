@@ -115,6 +115,27 @@ class VideoSplitByKeyFrameMapperTest(DataJuicerTestCaseBase):
         op = VideoSplitByKeyFrameMapper(keep_original_sample=False, save_dir=self.tmp_dir)
         self._run_video_split_by_key_frame_mapper(op, ds_list, tgt_list)
 
+    def test_keep_original_sample_preserves_save_field(self):
+        dataset = Dataset.from_list([
+            {'text': 'no video', 'videos': []},
+            {'text': SpecialTokens.video, 'videos': [self.vid1_path]},
+        ])
+        for batch_size in (1, 2):
+            with self.subTest(batch_size=batch_size):
+                with tempfile.TemporaryDirectory() as output_dir:
+                    op = VideoSplitByKeyFrameMapper(
+                        save_dir=output_dir, save_field='clips', keep_original_sample=True,
+                        batch_size=batch_size, num_proc=1, skip_op_error=False,
+                    )
+                    missing, original, generated = op.run(dataset).to_list()
+
+                    self.assertIsNone(missing['clips'])
+                    self.assertIsNone(original['clips'])
+                    self.assertEqual(original['videos'], [self.vid1_path])
+                    self.assertEqual(generated['videos'], [self.vid1_path])
+                    self.assertEqual(len(generated['clips']), 3)
+                    self.assertTrue(all(os.path.isfile(clip) for clip in generated['clips']))
+
     @TEST_TAG("standalone", "ray")
     def test_keep_ori_sample(self):
         ds_list = [{
@@ -421,6 +442,21 @@ class VideoSplitByKeyFrameMapperTest(DataJuicerTestCaseBase):
             self.assertEqual(res['text'], tgt['text'])
             self.assertEqual(len(res[save_field]), tgt['split_frames_num'])
             self.assertTrue(all(isinstance(v, bytes) for v in res[save_field]))
+
+    def test_batch_without_videos(self):
+        # with keep_original_sample=False a sample without videos yields no
+        # sample, also when no sample of the batch has a video
+        op = VideoSplitByKeyFrameMapper(keep_original_sample=False, save_dir=self.tmp_dir)
+        samples = {'text': ['no video', 'no video either'], 'videos': [[], []]}
+        self.assertEqual(op.process_batched(samples), {'text': [], 'videos': []})
+
+        ds = Dataset.from_dict({
+            'text': ['no video', f'{SpecialTokens.video} one video'],
+            'videos': [[], [self.vid1_path]],
+        })
+        res = ds.map(op.process, batched=True, batch_size=1)
+        self.assertEqual(len(res), 1)
+        self.assertTrue(res[0]['videos'])
 
 
 if __name__ == '__main__':

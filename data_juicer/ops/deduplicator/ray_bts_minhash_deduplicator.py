@@ -21,6 +21,7 @@ from ..common.helper_func import split_on_whitespace
 from .document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,
+    _minhash_block_minima,
     check_band_params,
     optimal_param,
     sha1_hash32,
@@ -55,8 +56,7 @@ def _minhash_values_from_tokens(tokens, perm_a, perm_b, num_permutation, block_b
     hash_values = None
     for start in range(0, len(hv), tokens_per_block):
         block = hv[start : start + tokens_per_block]
-        phv = ((block[:, None] * perm_a[None, :] + perm_b) % MERSENNE_PRIME).astype(np.uint32)
-        block_min = phv.min(axis=0)
+        block_min = _minhash_block_minima(block, perm_a, perm_b)
         if hash_values is None:
             hash_values = block_min
         else:

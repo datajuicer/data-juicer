@@ -4,10 +4,15 @@ import re
 import uuid
 
 import numpy as np
+from datasets import List, Value
 from loguru import logger
 
 from data_juicer.utils.constant import Fields
-from data_juicer.utils.file_utils import add_suffix_to_filename, transfer_filename
+from data_juicer.utils.file_utils import (
+    add_suffix_to_filename,
+    transfer_data_dir,
+    transfer_filename,
+)
 from data_juicer.utils.mm_utils import SpecialTokens
 from data_juicer.utils.video_utils import create_video_reader
 
@@ -78,8 +83,8 @@ class VideoSplitByDurationMapper(Mapper):
             final datasets and the original sample will be removed. It's True
             in default.
         :param save_dir: The directory where generated video files will be stored.
-            If not specified, outputs will be saved in the same directory as their corresponding input files.
-            This path can alternatively be defined by setting the `DJ_PRODUCED_DATA_DIR` environment variable.
+            If unset, use `DJ_PRODUCED_DATA_DIR` or a produced-data directory.
+            That directory is based on the input path for file inputs and the work directory for byte inputs.
         :param video_backend: video backend, can be `ffmpeg`, `av`.
         :param ffmpeg_extra_args: Extra ffmpeg args for splitting video, only valid when `video_backend` is `ffmpeg`.
         :param output_format: The output format of the videos.
@@ -129,12 +134,22 @@ class VideoSplitByDurationMapper(Mapper):
                 'and use the "videos" or "frames" field directly.'
             )
 
+    def _get_output_features(self, input_features):
+        if not self.save_field:
+            return {}
+        return {
+            Fields.source_file: List(Value("string")),
+            self.save_field: List(Value("binary" if self.output_format == "bytes" else "string")),
+        }
+
     def split_videos_by_duration(self, container, video_key: str = None):
         video_duration = container.metadata.duration
-        if video_duration <= self.split_duration:
+        fits_one_clip = video_duration <= self.split_duration
+        if fits_one_clip:
             if video_key:
                 return [video_key]
-            return []
+            if self.output_format == "bytes" and isinstance(container.video_source, bytes):
+                return [container.video_source]
 
         # Step size: split_duration - overlap_duration
         # e.g. split=20, overlap=5 → step=15 → starts=[0, 15, 30, ...]
@@ -147,7 +162,14 @@ class VideoSplitByDurationMapper(Mapper):
         if video_key:
             unique_video_key = transfer_filename(video_key, OP_NAME, self.save_dir, **self._init_parameters)
         else:
-            unique_video_key = os.path.join(self.save_dir, f"{uuid.uuid4().hex}.mp4")
+            output_dir = self.save_dir
+            if not output_dir:
+                if produced_data_dir := os.environ.get("DJ_PRODUCED_DATA_DIR"):
+                    output_dir = os.path.join(os.path.abspath(produced_data_dir), OP_NAME)
+                else:
+                    output_dir = transfer_data_dir(self.work_dir or ".", OP_NAME)
+            os.makedirs(output_dir, exist_ok=True)
+            unique_video_key = os.path.join(output_dir, f"{uuid.uuid4().hex}.mp4")
 
         if self.video_backend == "ffmpeg" and self.ffmpeg_extra_args:
             kwargs = {"ffmpeg_extra_args": self.ffmpeg_extra_args}
@@ -160,7 +182,7 @@ class VideoSplitByDurationMapper(Mapper):
             if end >= video_duration:
                 # Last segment: check minimum duration
                 remaining = video_duration - start
-                if remaining >= self.min_last_split_duration:
+                if fits_one_clip or remaining >= self.min_last_split_duration:
                     split_video_key = add_suffix_to_filename(unique_video_key, f"_{count}")
                     if container.extract_clip(start, None, split_video_key, **kwargs):
                         split_video_keys.append(split_video_key)
@@ -219,7 +241,9 @@ class VideoSplitByDurationMapper(Mapper):
                             split_sample[Fields.source_file].extend([video_path] * len(new_video_keys))
                         else:
                             new_video_keys = self.split_videos_by_duration(video, None)
-                            split_sample[Fields.source_file].extend(new_video_keys)
+                            split_sample[Fields.source_file].extend(
+                                key for key in new_video_keys if isinstance(key, str)
+                            )
                         video.close()
                         split_video_keys.extend(new_video_keys)
                         place_holders.append(SpecialTokens.video * len(new_video_keys))
@@ -238,14 +262,14 @@ class VideoSplitByDurationMapper(Mapper):
                     split_sample[Fields.source_file].extend([video_path] * len(new_video_keys))
                 else:
                     new_video_keys = self.split_videos_by_duration(video, None)
-                    split_sample[Fields.source_file].extend(new_video_keys)
+                    split_sample[Fields.source_file].extend(key for key in new_video_keys if isinstance(key, str))
                 video.close()
                 split_video_keys.extend(new_video_keys)
 
         if self.output_format == "bytes":
             from data_juicer.utils.mm_utils import load_file_byte
 
-            split_videos = [load_file_byte(f) for f in split_video_keys]
+            split_videos = [load_file_byte(key) if isinstance(key, str) else key for key in split_video_keys]
         else:
             split_videos = split_video_keys
 
@@ -268,9 +292,16 @@ class VideoSplitByDurationMapper(Mapper):
             generated_samples = self._process_single_sample(ori_sample)
             if len(generated_samples) != 0:
                 samples_after_split.extend(generated_samples)
+        # a batch whose samples have no videos to split yields no samples
+        if not samples_after_split:
+            return {key: [] for key in samples}
         # reconstruct samples from "list of dicts" to "dict of lists"
         keys = samples_after_split[0].keys()
         res_samples = {}
         for key in keys:
             res_samples[key] = [s[key] for s in samples_after_split]
+        if self.save_field:
+            for key in (self.save_field, Fields.source_file):
+                if key not in res_samples:
+                    res_samples[key] = [sample.get(key) for sample in samples_after_split]
         return res_samples

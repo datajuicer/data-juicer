@@ -1,11 +1,15 @@
+import json
 import os
 import unittest
+from types import SimpleNamespace
 import datasets
 from datasets import load_dataset
+from jsonargparse import Namespace
 from loguru import logger
 from unittest.mock import patch
 from data_juicer.core import Adapter, NestedDataset
 from data_juicer.config import get_init_configs
+from data_juicer.utils.constant import Fields
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 from data_juicer.ops.mapper import FixUnicodeMapper
 from data_juicer.ops.filter import PerplexityFilter
@@ -265,6 +269,32 @@ class AdapterTest(DataJuicerTestCaseBase):
         self.assertTrue(os.path.exists(os.path.join(simple_cfg.work_dir, 'insight_mining', '0_original', '0_original_stats.jsonl')))
         self.assertTrue(os.path.exists(os.path.join(simple_cfg.work_dir, 'insight_mining', '1_op', '1_op_stats.jsonl')))
         self.assertTrue(os.path.exists(os.path.join(simple_cfg.work_dir, 'insight_mining', 'insight_mining.json')))
+
+    def test_insight_mining_compares_ops_in_index_order(self):
+        # analyze_small_batch names the result dirs "{op_idx}_{op_name}". With
+        # 10+ OPs a plain string sort puts "10_op" before "1_op", so each OP
+        # must still be compared with the one right before it.
+        work_dir = os.path.join(self.tmp_dir, 'test_insight_mining_order')
+        states = ['0_original'] + [f'{idx}_op' for idx in range(1, 12)]
+        for idx, state in enumerate(states):
+            state_dir = os.path.join(work_dir, 'insight_mining', state)
+            os.makedirs(state_dir)
+            datasets.Dataset.from_dict({Fields.stats: [{'idx': idx}] * 2}).to_json(
+                os.path.join(state_dir, f'{state}_stats.jsonl'))
+
+        compared = []
+
+        def fake_ttest(prev, curr):
+            compared.append((prev[0], curr[0]))
+            return SimpleNamespace(statistic=0.0, pvalue=1.0)
+
+        adapter = Adapter(Namespace(work_dir=work_dir, open_insight_mining=True))
+        with patch('data_juicer.core.adapter.RelatedTTestMeasure', return_value=fake_ttest):
+            adapter.insight_mining()
+
+        self.assertEqual(compared, [(idx - 1, idx) for idx in range(1, 12)])
+        with open(os.path.join(work_dir, 'insight_mining', 'insight_mining.json')) as fin:
+            self.assertEqual(list(json.load(fin)), states[1:])
 
 
 if __name__ == '__main__':

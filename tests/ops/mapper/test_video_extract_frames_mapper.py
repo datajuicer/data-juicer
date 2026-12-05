@@ -4,11 +4,13 @@ import re
 import unittest
 import tempfile
 import shutil
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.video_extract_frames_mapper import \
     VideoExtractFramesMapper
 from data_juicer.utils.constant import Fields, MetaKeys
+from data_juicer.utils.file_utils import dict_to_hash
 from data_juicer.utils.mm_utils import SpecialTokens
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -37,16 +39,58 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
         return default_frame_dir_prefix
 
     def _get_frames_list(self, filepath, frame_dir, frame_num):
-        frames_dir = osp.join(frame_dir, osp.splitext(osp.basename(filepath))[0])
+        frames_dir = self._get_frames_dir(filepath, frame_dir)
         frames_list = [osp.join(frames_dir, f'frame_{i}.jpg') for i in range(frame_num)]
         return frames_list
 
     def _get_frames_dir(self, filepath, frame_dir):
-        frames_dir = osp.join(frame_dir, osp.splitext(osp.basename(filepath))[0])
+        frames_dir = osp.join(frame_dir, dict_to_hash({'source_path': osp.realpath(filepath)}))
         return frames_dir
 
     def _sort_files(self, file_list):
         return sorted(file_list, key=lambda x: int(re.search(r'(\d+)', x).group()))
+
+    def test_repeated_video_reference_reuses_frames_in_each_position(self):
+        text = SpecialTokens.video + SpecialTokens.eoc + SpecialTokens.video
+        for legacy in (False, True):
+            with self.subTest(legacy=legacy):
+                op = VideoExtractFramesMapper(output_format='bytes', legacy_split_by_text_token=legacy)
+                sample = {'videos': [self.vid1_path, self.vid1_path], 'text': text}
+                if legacy:
+                    sample['videos'].append(self.vid2_path)
+                with patch.object(op, '_process_video', wraps=op._process_video) as extract:
+                    frames = op.process_single(sample)[MetaKeys.video_frames]
+
+                self.assertTrue(frames[0])
+                self.assertEqual(frames[0], frames[1])
+                self.assertIsNot(frames[0], frames[1])
+                self.assertEqual(frames[2:], [[]] if legacy else [])
+                extract.assert_called_once()
+
+    def test_same_named_videos_keep_their_own_frames(self):
+        with tempfile.TemporaryDirectory() as root:
+            first_source = osp.join(root, 'first', 'camera.mp4')
+            second_source = osp.join(root, 'second', 'camera.mp4')
+            for original, target in ((self.vid1_path, first_source), (self.vid2_path, second_source)):
+                os.makedirs(osp.dirname(target))
+                shutil.copyfile(original, target)
+
+            sources = [first_source, second_source]
+            extractor = VideoExtractFramesMapper(frame_dir=osp.join(root, 'frames'), legacy_split_by_text_token=False)
+            bytes_extractor = VideoExtractFramesMapper(output_format='bytes', legacy_split_by_text_token=False)
+
+            frame_paths = extractor.process_single({'videos': sources})[MetaKeys.video_frames]
+            expected = bytes_extractor.process_single({'videos': sources})[MetaKeys.video_frames]
+            self.assertNotEqual(expected[0][0], expected[1][0])
+            self.assertNotEqual(osp.dirname(frame_paths[0][0]), osp.dirname(frame_paths[1][0]))
+            for paths, frames in zip(frame_paths, expected):
+                self.assertEqual(len(paths), len(frames))
+                for path, frame in zip(paths, frames):
+                    with open(path, 'rb') as saved_frame:
+                        self.assertEqual(saved_frame.read(), frame)
+
+            reversed_paths = extractor.process_single({'videos': sources[::-1]})[MetaKeys.video_frames]
+            self.assertEqual(reversed_paths, frame_paths[::-1])
 
     def test_duration(self):
         ds_list = [{

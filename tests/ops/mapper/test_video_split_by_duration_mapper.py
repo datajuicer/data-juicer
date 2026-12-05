@@ -106,6 +106,27 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
                                         keep_original_sample=False)
         self._run_video_split_by_duration_mapper(op, ds_list, tgt_list)
 
+    def test_keep_original_sample_preserves_save_field(self):
+        dataset = Dataset.from_list([
+            {'text': 'no video', 'videos': []},
+            {'text': SpecialTokens.video, 'videos': [self.vid1_path]},
+        ])
+        for batch_size in (1, 2):
+            with self.subTest(batch_size=batch_size):
+                with tempfile.TemporaryDirectory() as output_dir:
+                    op = VideoSplitByDurationMapper(
+                        split_duration=6, save_dir=output_dir, save_field='clips',
+                        keep_original_sample=True, batch_size=batch_size, num_proc=1, skip_op_error=False,
+                    )
+                    missing, original, generated = op.run(dataset).to_list()
+
+                    self.assertIsNone(missing['clips'])
+                    self.assertIsNone(original['clips'])
+                    self.assertEqual(original['videos'], [self.vid1_path])
+                    self.assertEqual(generated['videos'], [self.vid1_path])
+                    self.assertEqual(len(generated['clips']), 2)
+                    self.assertTrue(all(os.path.isfile(clip) for clip in generated['clips']))
+
     def test_keep_ori_sample(self):
         ds_list = [{
             'text': f'{SpecialTokens.video} 白色的小羊站在一旁讲话。旁边还有两只灰色猫咪和一只拉着灰狼的猫咪。',
@@ -343,6 +364,50 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
             self.assertTrue(all(isinstance(v, bytes) for v in res[save_field]))
 
 
+    def test_short_video_bytes_output_preserves_original_data(self):
+        original = load_file_byte(self.vid1_path)
+        for backend in ('av', 'ffmpeg'):
+            for legacy in (False, True):
+                op = VideoSplitByDurationMapper(
+                    split_duration=20,
+                    min_last_split_duration=15,
+                    keep_original_sample=False,
+                    output_format='bytes',
+                    legacy_split_by_text_token=legacy,
+                    video_backend=backend,
+                )
+                for source in (self.vid1_path, original):
+                    with self.subTest(backend=backend, legacy=legacy, input_type=type(source)):
+                        result = op.process({'text': [SpecialTokens.video], 'videos': [[source]]})
+                        self.assertEqual(len(result['videos'][0]), 1)
+                        self.assertTrue(result['videos'][0][0] == original)
+                        expected_sources = [self.vid1_path] if isinstance(source, str) else []
+                        self.assertEqual(result[Fields.source_file], [expected_sources])
+                        if legacy:
+                            self.assertEqual(result['text'], [SpecialTokens.video + SpecialTokens.eoc])
+
+    def test_short_byte_video_path_output_is_readable(self):
+        with tempfile.TemporaryDirectory() as root:
+            output_dir = os.path.join(root, 'clips')
+            op = VideoSplitByDurationMapper(
+                split_duration=20,
+                min_last_split_duration=15,
+                keep_original_sample=False,
+                save_dir=output_dir,
+                legacy_split_by_text_token=False,
+            )
+            result = op.process({'text': ['clip'], 'videos': [[load_file_byte(self.vid1_path)]]})
+            [clip_path] = result['videos'][0]
+            self.assertEqual(os.path.dirname(clip_path), output_dir)
+            self.assertEqual(result[Fields.source_file], [[clip_path]])
+            from data_juicer.utils.video_utils import create_video_reader
+
+            reader = create_video_reader(clip_path, backend='ffmpeg')
+            try:
+                self.assertAlmostEqual(reader.metadata.duration, 11.76, delta=0.15)
+            finally:
+                reader.close()
+
     # ─── overlap_duration tests ───────────────────────────────────
 
     def test_overlap_basic(self):
@@ -563,6 +628,21 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
             overlap_duration=5,
             keep_original_sample=False)
         self._run_video_split_by_duration_mapper(op, ds_list, tgt_list)
+
+    def test_batch_without_videos(self):
+        # with keep_original_sample=False a sample without videos yields no
+        # sample, also when no sample of the batch has a video
+        op = VideoSplitByDurationMapper(keep_original_sample=False, save_dir=self.tmp_dir)
+        samples = {'text': ['no video', 'no video either'], 'videos': [[], []]}
+        self.assertEqual(op.process_batched(samples), {'text': [], 'videos': []})
+
+        ds = Dataset.from_dict({
+            'text': ['no video', f'{SpecialTokens.video} one video'],
+            'videos': [[], [self.vid1_path]],
+        })
+        res = ds.map(op.process, batched=True, batch_size=1)
+        self.assertEqual(len(res), 1)
+        self.assertTrue(res[0]['videos'])
 
 
 if __name__ == '__main__':

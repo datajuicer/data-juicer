@@ -155,16 +155,8 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         :param skip_return: skip return for API called.
         :return: processed dataset.
         """
-        started = time.monotonic()
-        try:
+        with self._record_job_failures() as started:
             result = self._run_pipeline(load_data_np, skip_export, skip_return)
-        except Exception as error:
-            if self.event_logger is not None:
-                try:
-                    self.log_job_failed(error, time.monotonic() - started)
-                except Exception:
-                    logger.exception("Unable to record the Ray job failure")
-            raise
 
         self.log_job_complete(time.monotonic() - started, None if skip_export else self.cfg.export_path)
         return result

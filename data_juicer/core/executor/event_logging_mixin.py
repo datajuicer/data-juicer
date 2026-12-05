@@ -21,6 +21,7 @@ import re
 import threading
 import time
 from collections import defaultdict, deque
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from enum import Enum
@@ -543,6 +544,20 @@ class EventLoggingMixin:
             metadata=metadata,
         )
         self._update_job_summary("failed", error_message=error_message)
+
+    @contextmanager
+    def _record_job_failures(self):
+        """Record a pipeline failure without replacing the exception from the job."""
+        started = time.monotonic()
+        try:
+            yield started
+        except Exception as error:
+            if self.event_logger is not None:
+                try:
+                    self.log_job_failed(error, time.monotonic() - started)
+                except Exception:
+                    logger.exception("Unable to record the Ray job failure")
+            raise
 
     def log_partition_start(self, partition_id, partition_meta):
         """Log partition start with detailed metadata."""

@@ -229,6 +229,22 @@ def _messages_to_history(
     history = []
     pending_system = []
     ratio = history_compress_head_ratio
+    query = None
+    response_parts = []
+    response_length = 0
+
+    def append_response(fragment):
+        nonlocal response_length
+        if fragment:
+            response_parts.append(fragment)
+            response_length += len(fragment)
+        if 0 < history_max_assistant_trace_chars < response_length:
+            # Preserve compression after each update, including its omission marker.
+            response = _apply_char_cap(
+                "".join(response_parts), history_max_assistant_trace_chars, ratio, compressed_ref
+            )
+            response_parts[:] = [response]
+            response_length = len(response)
 
     for m in messages:
         role = (m.get("role") or "").lower()
@@ -240,39 +256,24 @@ def _messages_to_history(
                 pending_system.append(content)
             continue
         if role == "user":
+            if query is not None:
+                history.append((query, "".join(response_parts)))
+                response_parts.clear()
+                response_length = 0
             if pending_system:
                 content = "\n\n".join(pending_system + [content]).strip()
                 pending_system = []
-            content = _apply_char_cap(content, history_max_user_chars, ratio, compressed_ref)
-            history.append((content, ""))
+            query = _apply_char_cap(content, history_max_user_chars, ratio, compressed_ref)
             continue
         if role == "assistant":
             if not content and tool_calls:
                 content = _tool_calls_summary(tool_calls)
-            piece = content or ""
-            if history:
-                prev_q, prev_r = history[-1]
-                if prev_r and piece:
-                    new_r = prev_r + "\n\n" + piece
-                elif piece:
-                    new_r = piece
-                else:
-                    new_r = prev_r
-                new_r = _apply_char_cap(
-                    new_r,
-                    history_max_assistant_trace_chars,
-                    ratio,
-                    compressed_ref,
-                )
-                history[-1] = (prev_q, new_r)
-            else:
-                piece_capped = _apply_char_cap(
-                    piece,
-                    history_max_assistant_trace_chars,
-                    ratio,
-                    compressed_ref,
-                )
-                history.append(("", piece_capped))
+            if query is None:
+                query = ""
+            if response_length and content:
+                response_parts.append("\n\n")
+                response_length += 2
+            append_response(content)
             continue
         if role == "tool":
             body = _apply_char_cap(
@@ -281,26 +282,11 @@ def _messages_to_history(
                 ratio,
                 compressed_ref,
             )
-            # Append tool result to last assistant response for context
-            if history and history[-1][1]:
-                new_r = history[-1][1] + "\n[Tool result]\n" + body
-                new_r = _apply_char_cap(
-                    new_r,
-                    history_max_assistant_trace_chars,
-                    ratio,
-                    compressed_ref,
-                )
-                history[-1] = (history[-1][0], new_r)
-            elif history:
-                lone = "[Tool result]\n" + body
-                lone = _apply_char_cap(
-                    lone,
-                    history_max_assistant_trace_chars,
-                    ratio,
-                    compressed_ref,
-                )
-                history[-1] = (history[-1][0], lone)
-            continue
+            if query is not None:
+                separator = "\n[Tool result]\n" if response_length else "[Tool result]\n"
+                append_response(separator + body)
+    if query is not None:
+        history.append((query, "".join(response_parts)))
     return history
 
 

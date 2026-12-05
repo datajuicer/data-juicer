@@ -118,9 +118,7 @@ class WordRepetitionFilter(Filter):
                 words = samples[Fields.context][idx][words_key]
             else:
                 tokenizer = get_model(self.model_key)
-                words = get_words_from_document(
-                    text, token_func=tokenizer.encode_as_pieces if tokenizer else None
-                )
+                words = get_words_from_document(text, token_func=tokenizer.encode_as_pieces if tokenizer else None)
                 if context:
                     samples[Fields.context][idx][words_key] = words
 

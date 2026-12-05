@@ -80,6 +80,59 @@ def _parent_to_arrays(parent):
     return uids, parents
 
 
+def _group_contiguous_uid_ranges(uids, parallel_num):
+    """Group a consecutive integer UID column into partition-local row ranges."""
+    size = len(uids)
+    if not size:
+        return {}
+    if not pa.types.is_integer(uids.type) or uids.null_count:
+        return None
+
+    first = uids[0].as_py()
+    # Python integer arithmetic also covers the boundaries of int64 and uint64.
+    if uids[-1].as_py() - first != size - 1:
+        return None
+    offset = 0
+    for chunk in uids.chunks:
+        if not len(chunk):
+            continue
+        values = chunk.to_numpy(zero_copy_only=True)
+        if int(values[0]) != first + offset or np.any(np.diff(values) != 1):
+            return None
+        offset += len(values)
+
+    queries = {}
+    offset = 0
+    while offset < size:
+        uid = first + offset
+        block, position = divmod(uid, BATCH_SIZE)
+        length = min(size - offset, BATCH_SIZE - position)
+        queries.setdefault(block % parallel_num, []).append((uid, offset, length))
+        offset += length
+    return queries
+
+
+def _group_uid_columns(uids, parallel_num):
+    """Pack non-consecutive integer UIDs and input row offsets by actor."""
+    if not pa.types.is_integer(uids.type) or uids.null_count:
+        return None
+
+    values = uids.to_numpy(zero_copy_only=False)
+    # Widen narrow integers for division and preserve the full unsigned domain.
+    routing_values = values.astype(np.uint64 if pa.types.is_unsigned_integer(uids.type) else np.int64, copy=False)
+    destinations = ((routing_values // BATCH_SIZE) % parallel_num).astype(np.intp, copy=False)
+    order = np.argsort(destinations, kind="stable")
+    offsets = np.empty(parallel_num + 1, dtype=np.intp)
+    offsets[0] = 0
+    np.cumsum(np.bincount(destinations, minlength=parallel_num), out=offsets[1:])
+    queries = {}
+    for owner, (start, end) in enumerate(zip(offsets[:-1], offsets[1:])):
+        if start != end:
+            rows = order[start:end]
+            queries[owner] = (values[rows], rows)
+    return queries
+
+
 def _group_edges_by_destination(uids, parents, parallel_num):
     """Pack edges into one array grouped by their destination actor.
 
@@ -532,6 +585,21 @@ class BTSUnionFind:
     def dup_idx(self, queries):
         return [idx for uid, idx in queries if uid in self.parent]
 
+    def dup_idx_ranges(self, ranges):
+        parent = self.parent
+        return [
+            row_start + offset
+            for uid_start, row_start, length in ranges
+            for offset, uid in enumerate(range(uid_start, uid_start + length))
+            if uid in parent
+        ]
+
+    def dup_idx_columns(self, query):
+        uids, rows = query
+        parent = self.parent
+        duplicates = np.fromiter((uid in parent for uid in uids.tolist()), dtype=np.bool_, count=len(uids))
+        return rows[duplicates]
+
 
 def get_remote_classes(actor_memory: Optional[int] = None):
     """Get remote versions of classes with Ray decorators applied at runtime.
@@ -948,13 +1016,21 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         self.merge_op_batch([union_find.squeeze.remote() for union_find in self.union_find_list])
 
     def filter_with_union_find(self, samples: pa.Table) -> pa.Table:
-        query_dict = {}
-        for idx, uid in enumerate(samples[HashKeys.uid]):
-            uid = uid.as_py()
-            hash_id = uid // BATCH_SIZE % self.union_find_parallel_num
-            if hash_id not in query_dict:
-                query_dict[hash_id] = []
-            query_dict[hash_id].append((uid, idx))
+        uids = samples[HashKeys.uid]
+        query_dict = _group_contiguous_uid_ranges(uids, self.union_find_parallel_num)
+        query_method = "dup_idx_ranges"
+        if query_dict is None:
+            query_method = "dup_idx_columns"
+            query_dict = _group_uid_columns(uids, self.union_find_parallel_num)
+        if query_dict is None:
+            query_method = "dup_idx"
+            query_dict = {}
+            for idx, uid in enumerate(uids):
+                uid = uid.as_py()
+                hash_id = uid // BATCH_SIZE % self.union_find_parallel_num
+                if hash_id not in query_dict:
+                    query_dict[hash_id] = []
+                query_dict[hash_id].append((uid, idx))
         mask = np.ones(len(samples), dtype=np.bool_)
         result_refs = []
         for hash_id, query in query_dict.items():
@@ -964,7 +1040,7 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 for result in results:
                     mask[result] = False
                 del ready_refs
-            result_refs.append(self.union_find_list[hash_id].dup_idx.remote(query))
+            result_refs.append(getattr(self.union_find_list[hash_id], query_method).remote(query))
         results = ray.get(result_refs)
         for result in results:
             mask[result] = False

@@ -1,11 +1,12 @@
 import os
 import unittest
+from unittest.mock import patch
 
 from datasets import Dataset
 
 from data_juicer.ops.filter.video_motion_score_filter import \
     VideoMotionScoreFilter
-from data_juicer.utils.constant import Fields, MetaKeys
+from data_juicer.utils.constant import Fields, MetaKeys, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -212,6 +213,28 @@ class VideoMotionScoreFilterTest(DataJuicerTestCaseBase):
         dataset = dataset.select_columns(column_names=[op.video_key])
         res_list = dataset.to_list()
         self.assertEqual(res_list, tgt_list)
+
+    def test_score_only_avoids_materializing_flows_for_video_and_frames(self):
+        sources = [
+            ({'videos': [self.vid1_path, self.vid1_path]}, {}),
+            ({'frames': [[self.img1_path, self.img1_path], [self.img1_path]]},
+             {'frame_field': 'frames'}),
+        ]
+        for source, config in sources:
+            with self.subTest(source=next(iter(source))):
+                with_flow = VideoMotionScoreFilter(
+                    size=(32, 32), if_output_optical_flow=True, **config)
+                reference = with_flow.compute_stats_single(
+                    {**source, Fields.stats: {}, Fields.meta: {}})
+                self.assertTrue(reference[Fields.meta][MetaKeys.video_optical_flow][0])
+
+                score_only = VideoMotionScoreFilter(size=(32, 32), **config)
+                with patch('numpy.stack', side_effect=AssertionError('unused optical flow')):
+                    score = score_only.compute_stats_single(
+                        {**source, Fields.stats: {}, Fields.meta: {}})
+                self.assertEqual(score[Fields.stats][StatsKeys.video_motion_score],
+                                 reference[Fields.stats][StatsKeys.video_motion_score])
+                self.assertNotIn(MetaKeys.video_optical_flow, score[Fields.meta])
 
     def test_frame_field(self):
         ds_list = [{

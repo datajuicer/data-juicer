@@ -195,7 +195,7 @@ class RayDataset(DJDataset):
         from data_juicer.utils.process_utils import calculate_ray_np
 
         if self._auto_proc:
-            calculate_ray_np(operators)
+            calculate_ray_np(operators, reserve_streaming_task_cpu=True)
 
         # Cache columns once at start to avoid breaking pipeline with repeated columns() calls
         # Ray's columns() internally does limit(1) which forces execution and breaks streaming

@@ -258,9 +258,20 @@ def parse_cli_datapath(dataset_path) -> Tuple[List[str], List[float]]:
     if not dataset_path or not dataset_path.strip():
         return [], []
 
+    # A single existing local path is already resolved by the CLI. Preserve
+    # spaces and Windows separators before tokenizing weighted path lists.
+    if os.path.exists(dataset_path):
+        return [dataset_path], [1.0]
+
     # Use shlex to properly handle quoted strings
     try:
-        tokens = shlex.split(dataset_path)
+        lexer = shlex.shlex(dataset_path, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        if os.name == "nt":
+            # On Windows a backslash is a path separator, even in weighted lists.
+            lexer.escape = ""
+        tokens = list(lexer)
     except ValueError as e:
         raise ValueError(f"Invalid dataset path format: {e}")
 

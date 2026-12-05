@@ -388,6 +388,31 @@ class ValidateConfigForResumptionTest(DataJuicerTestCaseBase):
         self.assertTrue(result)
         self.assertTrue(cfg._same_yaml_config)
 
+    def test_saved_cli_selects_json_backup(self):
+        work = Path(self.work_dir)
+        backup = work / "recipe.json"
+        config = Path(self.tmp_dir) / "renamed.json"
+        content = '{"dataset_path":"./data"}\n'
+        backup.write_text(content)
+        config.write_text(content)
+        (work / "other.yaml").write_text("dataset_path: ./other\n")
+        for args in (["--config", "/original/recipe.json"], ["--config=/original/recipe.json"]):
+            with self.subTest(args=args):
+                (work / "cli.yaml").write_text(yaml.safe_dump({"arguments": args}))
+                cfg = Namespace(config=[str(config)])
+                self.assertTrue(validate_config_for_resumption(cfg, self.work_dir, original_args=["--config", str(config)]))
+                self.assertTrue(cfg._same_yaml_config)
+
+    def test_missing_named_backup_rejects_even_matching_unrelated_recipe(self):
+        work = Path(self.work_dir)
+        config = Path(self.tmp_dir) / "new.yaml"
+        content = "dataset_path: ./data\n"
+        config.write_text(content)
+        (work / "other.yaml").write_text(content)
+        (work / "cli.yaml").write_text(yaml.safe_dump({"arguments": ["--config", "/original/recipe.json"]}))
+        cfg = Namespace(config=[str(config)])
+        self.assertFalse(validate_config_for_resumption(cfg, self.work_dir, original_args=["--config", str(config)]))
+
     def test_mismatched_configs_returns_false(self):
         orig_cfg = os.path.join(self.work_dir, "config.yaml")
         with open(orig_cfg, "w") as f:

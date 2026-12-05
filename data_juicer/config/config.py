@@ -1540,7 +1540,7 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
     """Validate that the current config matches the job's saved config for safe resumption.
 
     Does verbatim comparison between:
-    1. Original config.yaml + cli.yaml (saved during job creation)
+    1. The original recipe and cli.yaml saved during job creation
     2. Current config (from current command)
 
     Sets cfg._same_yaml_config = True/False for the executor to use.
@@ -1548,21 +1548,28 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
     try:
         from pathlib import Path
 
-        # Find the original config file in the work directory
-        config_files = list(Path(work_dir).glob("*.yaml")) + list(Path(work_dir).glob("*.yml"))
-        if not config_files:
-            logger.warning(f"No config file found in work directory: {work_dir}")
-            cfg._same_yaml_config = False
-            return False
+        job_dir = Path(work_dir)
+        cli_file = job_dir / "cli.yaml"
+        saved_args = []
+        if cli_file.is_file():
+            with cli_file.open() as f:
+                saved_args = yaml.safe_load(f).get("arguments", [])
 
-        # Find the original config.yaml (not cli.yaml)
+        # The backup keeps the original recipe's basename, including its suffix.
         original_config_file = None
-        for config_file in config_files:
-            if config_file.name != "cli.yaml":
-                original_config_file = config_file
+        for index, arg in enumerate(saved_args):
+            option, separator, value = arg.partition("=")
+            if option == "--config":
+                if not separator:
+                    value = saved_args[index + 1]
+                original_config_file = job_dir / Path(value).name
                 break
+        else:
+            # Older jobs may have CLI overrides without a recorded recipe path.
+            candidates = list(job_dir.glob("*.yaml")) + list(job_dir.glob("*.yml"))
+            original_config_file = next((path for path in candidates if path.name != "cli.yaml"), None)
 
-        if not original_config_file:
+        if original_config_file is None or original_config_file == cli_file or not original_config_file.is_file():
             logger.warning(f"No original config file found in work directory: {work_dir}")
             cfg._same_yaml_config = False
             return False
@@ -1582,12 +1589,7 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
         config_match = original_config_content.strip() == current_config_content.strip()
 
         # 2. Per-key comparison for CLI arguments
-        cli_file = Path(work_dir) / "cli.yaml"
-        cli_config = {}
-        if cli_file.exists():
-            with open(cli_file, "r") as f:
-                cli_data = yaml.safe_load(f)
-                cli_config = _parse_cli_to_config(cli_data.get("arguments", []))
+        cli_config = _parse_cli_to_config(saved_args)
 
         # Get current CLI arguments from the original args passed to init_configs
         current_cli_args = original_args

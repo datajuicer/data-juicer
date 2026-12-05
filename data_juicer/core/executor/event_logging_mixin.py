@@ -530,6 +530,8 @@ class EventLoggingMixin:
             "failure_time": time.time(),
             "error_type": type(error_message).__name__ if error_message else "Unknown",
         }
+        if isinstance(error_message, BaseException):
+            error_message = str(error_message)
         event_id = f"job_failed_{int(time.time())}"
         self._log_event(
             EventType.JOB_FAILED,

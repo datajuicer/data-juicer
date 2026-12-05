@@ -155,6 +155,21 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         :param skip_return: skip return for API called.
         :return: processed dataset.
         """
+        started = time.monotonic()
+        try:
+            result = self._run_pipeline(load_data_np, skip_export, skip_return)
+        except Exception as error:
+            if self.event_logger is not None:
+                try:
+                    self.log_job_failed(error, time.monotonic() - started)
+                except Exception:
+                    logger.exception("Unable to record the Ray job failure")
+            raise
+
+        self.log_job_complete(time.monotonic() - started, None if skip_export else self.cfg.export_path)
+        return result
+
+    def _run_pipeline(self, load_data_np, skip_export, skip_return):
         # Preflight stage 1: validate config before instantiation
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
@@ -264,10 +279,6 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
                 self.exporter.export(dataset.data, columns=columns)
             tend = time.time()
             logger.info(f"All Ops are done in {tend - tstart:.3f}s.")
-
-        # Log job completion with DAG context
-        job_duration = time.time() - tstart
-        self.log_job_complete(job_duration, self.cfg.export_path)
 
         # 5. finalize the tracer results
         # Finalize sample-level traces after all operators have finished

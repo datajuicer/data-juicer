@@ -82,7 +82,7 @@ def load_custom_operators(paths):
         spec = PathFinder.find_spec(module_name, search_path)
         if spec is None or spec.origin is None or os.path.realpath(spec.origin) != os.path.realpath(source_file):
             origin = spec.origin if spec else None
-            raise RuntimeError(f"Cannot import custom operator '{abs_path}' as '{module_name}' (resolved to {origin!r})")
+            raise RuntimeError(f"Cannot import custom operator '{abs_path}' as '{module_name}': resolved to {origin!r}")
 
         if root_added:
             sys.path.append(import_root)

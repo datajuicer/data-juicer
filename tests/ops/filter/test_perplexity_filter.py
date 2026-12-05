@@ -1,9 +1,10 @@
 import unittest
+from unittest.mock import Mock, patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.filter.perplexity_filter import PerplexityFilter
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -70,6 +71,42 @@ class PerplexityFilterTest(DataJuicerTestCaseBase):
 
     def test_en_case_context(self):
         self._test_en_case(context=True)
+
+    def test_recompute_missing_and_null_scores_when_reusing_stats(self):
+        tokenizer = Mock()
+        tokenizer.encode_as_pieces.return_value = ["example"]
+        model = Mock()
+        model.score.return_value = -2.0
+        module = "data_juicer.ops.filter.perplexity_filter"
+        score = StatsKeys.perplexity
+        cases = [
+            (
+                [{score: 0.0, "text_len": 7}, {"text_len": 7}, {score: None, "text_len": 7}, None],
+                [{score: 0.0, "text_len": 7}, {score: 10.0, "text_len": 7},
+                 {score: 10.0, "text_len": 7}, {score: 10.0, "text_len": None}],
+                3,
+            ),
+            (
+                [{score: None, "text_len": 7}, None],
+                [{score: 10.0, "text_len": 7}, {score: 10.0, "text_len": None}],
+                2,
+            ),
+        ]
+        for stats, expected, uncached_rows in cases:
+            with self.subTest(stats=stats):
+                tokenizer.reset_mock()
+                model.reset_mock()
+                dataset = Dataset.from_dict({"text": ["example"] * len(stats), Fields.stats: stats})
+                with (
+                    patch(f"{module}.prepare_model", side_effect=["tokenizer", "kenlm"]),
+                    patch(f"{module}.get_model", side_effect={"tokenizer": tokenizer, "kenlm": model}.__getitem__),
+                ):
+                    op = PerplexityFilter(max_ppl=20, batch_size=1)
+                    result = dataset.map(op.compute_stats, batched=True, batch_size=op.batch_size)
+                    result = result.filter(op.process, batched=True, batch_size=op.batch_size)
+                self.assertEqual(list(result[Fields.stats]), expected)
+                self.assertEqual(model.score.call_count, uncached_rows)
+                self.assertEqual(tokenizer.encode_as_pieces.call_count, uncached_rows)
 
 
 if __name__ == '__main__':

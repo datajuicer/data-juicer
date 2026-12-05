@@ -124,11 +124,13 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         for temp_frame_id, temp_frame in enumerate(frames_path):
             oriImg = cv2.imread(temp_frame)
             body, foot, faces, hands, bbox_results, draw_pose = dwpose_model(oriImg)
-            body_keypoints.append(body)
-            foot_keypoints.append(foot)
-            faces_keypoints.append(faces)
-            hands_keypoints.append(hands)
-            bbox_results_list.append(bbox_results)
+            # Ray can store ragged, nested lists in an Arrow struct. Nested
+            # multidimensional ndarrays instead force a Python object column.
+            body_keypoints.append(body.tolist())
+            foot_keypoints.append(foot.tolist())
+            faces_keypoints.append(faces.tolist())
+            hands_keypoints.append(hands.tolist())
+            bbox_results_list.append(bbox_results.tolist() if bbox_results is not None else None)
 
             if self.if_save_visualization:
                 plt = LazyLoader("matplotlib.pyplot")

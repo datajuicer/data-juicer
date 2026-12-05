@@ -154,6 +154,7 @@ class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):
 
     @TEST_TAG('ray')
     def test_ray_task_preserves_pose_metadata_in_parquet(self):
+        import pyarrow as pa
         import pyarrow.parquet as pq
         import ray
 
@@ -190,7 +191,9 @@ class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):
                         dataset = RayDataset(ray.data.from_items(samples), auto_op_parallelism=False)
                         output_path = str(work_dir / name)
                         dataset.process([op]).data.write_parquet(output_path)
-                        output = sorted(pq.read_table(output_path).to_pylist(), key=lambda row: row['id'])
+                        table = pq.read_table(output_path)
+                        self.assertTrue(pa.types.is_struct(table.schema.field(Fields.meta).type), table.schema)
+                        output = sorted(table.to_pylist(), key=lambda row: row['id'])
                         self.assertEqual([row['id'] for row in output], [0, 1])
                         metadata = [row[Fields.meta] for row in output]
                         self.assertEqual([value.get('source') for value in metadata], expected_sources)

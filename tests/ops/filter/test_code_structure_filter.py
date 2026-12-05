@@ -100,6 +100,54 @@ class CodeStructureFilterTest(DataJuicerTestCaseBase):
         self.assertAlmostEqual(stats[StatsKeys.code_avg_function_length], 3.0)
         self.assertAlmostEqual(stats[StatsKeys.code_docstring_ratio], 1.0)
 
+    def test_partial_cached_stats_are_recomputed(self):
+        """A partially cached stats dict must not leave the other keys missing."""
+        sample = {
+            "text": CODE_WITH_DOCS,
+            Fields.stats: {StatsKeys.code_parse_ok: True},
+        }
+        op = CodeStructureFilter()
+        op.compute_stats_single(sample)
+
+        stats = sample[Fields.stats]
+        self.assertAlmostEqual(stats[StatsKeys.code_comment_ratio], 0.25)
+        self.assertAlmostEqual(stats[StatsKeys.code_avg_function_length], 3.0)
+        self.assertAlmostEqual(stats[StatsKeys.code_docstring_ratio], 1.0)
+        self.assertTrue(op.process_single(sample))
+
+    def test_none_stats_are_initialized(self):
+        """A null stats field must be replaced instead of raising a TypeError."""
+        sample = {"text": CODE_WITH_DOCS, Fields.stats: None}
+        op = CodeStructureFilter()
+        op.compute_stats_single(sample)
+
+        stats = sample[Fields.stats]
+        self.assertIsInstance(stats, dict)
+        self.assertIs(stats[StatsKeys.code_parse_ok], True)
+        self.assertTrue(op.process_single(sample))
+
+    def test_mixed_cached_stats_in_dataset(self):
+        """One row with cached stats must not shrink a mapped dataset."""
+        ds_list = [{"text": CODE_WITH_DOCS}, {"text": CODE_NO_DOCS}]
+        dataset = Dataset.from_list(ds_list)
+        dataset = dataset.add_column(
+            name=Fields.stats,
+            column=[{StatsKeys.code_parse_ok: True}, {}],
+        )
+        op = CodeStructureFilter()
+        dataset = dataset.map(op.compute_stats)
+        dataset = dataset.filter(op.process)
+
+        res_list = dataset.select_columns(column_names=["text"]).to_list()
+        self.assertEqual(res_list, ds_list)
+
+    def test_process_without_stats_is_safe(self):
+        """process_single must not raise when no stats were computed."""
+        op = CodeStructureFilter()
+        self.assertFalse(op.process_single({"text": CODE_WITH_DOCS, Fields.stats: {}}))
+        lax_op = CodeStructureFilter(require_parse=False)
+        self.assertTrue(lax_op.process_single({"text": CODE_WITH_DOCS, Fields.stats: {}}))
+
 
 if __name__ == "__main__":
     unittest.main()

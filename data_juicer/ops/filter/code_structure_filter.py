@@ -9,6 +9,13 @@ OP_NAME = "code_structure_filter"
 
 SUPPORTED_LANGUAGES = ("python",)
 
+_STATS_KEYS = (
+    StatsKeys.code_parse_ok,
+    StatsKeys.code_comment_ratio,
+    StatsKeys.code_avg_function_length,
+    StatsKeys.code_docstring_ratio,
+)
+
 
 def _compute_code_stats(text: str) -> Tuple[bool, float, float, float]:
     """Compute the structural statistics of one code sample.
@@ -117,8 +124,14 @@ class CodeStructureFilter(Filter):
         self.require_parse = require_parse
 
     def compute_stats_single(self, sample, context=False):
-        stats = sample.setdefault(Fields.stats, {})
-        if StatsKeys.code_parse_ok in stats:
+        stats = sample.get(Fields.stats)
+        if not isinstance(stats, dict):
+            stats = {}
+            sample[Fields.stats] = stats
+        # A sample can arrive with a partially cached stats dict (for example
+        # code_parse_ok from an earlier op); recompute unless all four values
+        # are present, otherwise process_single would read missing keys.
+        if all(key in stats for key in _STATS_KEYS):
             return sample
 
         text = sample.get(self.text_key, "")
@@ -132,20 +145,22 @@ class CodeStructureFilter(Filter):
         return sample
 
     def process_single(self, sample) -> bool:
-        stats = sample.get(Fields.stats, {})
+        stats = sample.get(Fields.stats)
+        if not isinstance(stats, dict):
+            stats = {}
         if self.require_parse and not stats.get(StatsKeys.code_parse_ok, False):
             return False
         if not stats.get(StatsKeys.code_parse_ok, False):
             # Without a parse the structural stats are not meaningful; keep the
             # sample because the user explicitly disabled the parse requirement.
             return True
-        if stats[StatsKeys.code_comment_ratio] < self.min_comment_ratio:
+        if stats.get(StatsKeys.code_comment_ratio, 0.0) < self.min_comment_ratio:
             return False
         if (
             self.max_avg_function_length is not None
-            and stats[StatsKeys.code_avg_function_length] > self.max_avg_function_length
+            and stats.get(StatsKeys.code_avg_function_length, 0.0) > self.max_avg_function_length
         ):
             return False
-        if stats[StatsKeys.code_docstring_ratio] < self.min_docstring_ratio:
+        if stats.get(StatsKeys.code_docstring_ratio, 0.0) < self.min_docstring_ratio:
             return False
         return True

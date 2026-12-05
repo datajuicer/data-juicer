@@ -1449,6 +1449,22 @@ class PartitionTargetSizeConfigTest(DataJuicerTestCaseBase):
             with self.assertRaises(SystemExit):
                 self._load(['--partition.size', '0'])
 
+    def test_manual_partition_max_rows(self):
+        cfg = self._load(['--partition.mode', 'manual', '--partition.max_rows', '500'])
+        self.assertEqual(cfg.partition.max_rows, 500)
+        self.assertIsNone(cfg.partition.num_of_partitions)
+        with self.assertRaisesRegex(ValueError, 'requires partition.mode'):
+            self._load(['--partition.max_rows', '500'])
+        for option, value in (
+            ('--partition.size', '500'),
+            ('--partition_size', '500'),
+            ('--partition.num_of_partitions', '2'),
+            ('--partition.num_of_partitions', 'auto'),
+        ):
+            with self.subTest(option=option, value=value):
+                with self.assertRaisesRegex(ValueError, 'cannot be combined'):
+                    self._load(['--partition.mode', 'manual', '--partition.max_rows', '500', option, value])
+
     def test_config_all_allows_manual_size_cli_override(self):
         default_cfg = self._load_config_all_partition()
         self.assertEqual(default_cfg.partition.num_of_partitions, 4)

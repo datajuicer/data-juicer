@@ -77,6 +77,23 @@ larger than the row count therefore fails the job before any actor starts,
 rather than being lowered silently: the count is what a resume is validated
 against, so it must be the one that was asked for.
 
+To limit the input rows per logical partition without counting the source in
+advance, set `partition.max_rows` in manual mode. For example:
+
+```yaml
+executor_type: ray_partitioned
+partition:
+  mode: manual
+  max_rows: 10000
+  max_concurrent_partitions: 1
+```
+
+The executor uses the smallest partition count that satisfies the bound and
+balances rows across that count. Configure one of `max_rows`, the existing
+`size` target or `num_of_partitions`. The bound applies to input rows per
+logical partition. Object-store use, operator output expansion and memory
+footprint depend on the data and operators. Resume reuses saved row boundaries.
+
 Logical partitions and GPU execution concurrency are independent. Logical
 partitions define checkpoint/recovery granularity and the per-partition data
 bound. Preflight throughput and cluster resources determine GPU actor counts.

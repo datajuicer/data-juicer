@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 
 from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
@@ -77,6 +78,57 @@ class PartitionedRayExecutorTest(DataJuicerTestCaseBase):
         self.assertEqual(
             [partition['row_count'] for partition in partitioning_info['partitions']],
             [11],
+        )
+
+    @TEST_TAG('ray')
+    def test_end2end_manual_partition_max_rows(self):
+        import pyarrow.parquet as pq
+
+        input_path = os.path.join(self.tmp_dir, 'input.jsonl')
+        with open(input_path, 'w', encoding='utf-8') as file:
+            for row_id in range(11):
+                file.write(json.dumps({'row_id': row_id, 'text': f' sample {row_id} '}) + '\n')
+        recipe_path = os.path.join(self.tmp_dir, 'recipe.yaml')
+        with open(recipe_path, 'w', encoding='utf-8') as file:
+            json.dump({
+                'executor_type': 'ray_partitioned',
+                'dataset': {'configs': [{'type': 'local', 'path': input_path}]},
+                'work_dir': self.tmp_dir,
+                'job_id': 'bounded',
+                'export_path': os.path.join(self.tmp_dir, 'bounded', 'res.parquet'),
+                'export_type': 'parquet',
+                'export_shard_size': 0,
+                'override_num_blocks': 1,
+                'use_cache': False,
+                'auto_op_parallelism': False,
+                'partition': {'mode': 'manual', 'max_rows': 5, 'max_concurrent_partitions': 1},
+                'checkpoint': {'enabled': True, 'strategy': 'every_op'},
+                'process': [{'whitespace_normalization_mapper': {'num_proc': 1}}],
+            }, file)
+        recipe_args = ['dj-process', '--config', recipe_path]
+        with patch('sys.argv', recipe_args):
+            cfg = init_configs()
+        executor = PartitionedRayExecutor(cfg)
+        with patch.object(executor.exporter, 'export', side_effect=RuntimeError('interrupted before export')):
+            with self.assertRaisesRegex(RuntimeError, 'interrupted before export'):
+                executor.run()
+
+        self.assertEqual(executor.num_partitions, 3)
+        with open(os.path.join(cfg.checkpoint_dir, 'partitioning_info.json')) as file:
+            partitioning_info = json.load(file)
+        self.assertEqual(
+            [partition['row_count'] for partition in partitioning_info['partitions']],
+            [4, 4, 3],
+        )
+        with patch('sys.argv', recipe_args + ['--resume', 'bounded']):
+            resumed = PartitionedRayExecutor(init_configs())
+        with patch.object(
+            resumed, '_partition_count_from_size', side_effect=AssertionError('resume should use saved boundaries')
+        ):
+            resumed.run()
+        self.assertEqual(
+            pq.read_table(cfg.export_path, columns=['row_id', 'text']).to_pylist(),
+            [{'row_id': row_id, 'text': f'sample {row_id}'} for row_id in range(11)],
         )
 
     @TEST_TAG('ray')

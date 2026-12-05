@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
@@ -8,6 +9,25 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class WordRepetitionFilterTest(DataJuicerTestCaseBase):
+    def test_plain_long_text_matches_full_document(self):
+        texts = [
+            '', '...\n!!!\t...? 🙂',
+            'ALPHA\tbeta\n!! ALPHA BETA alpha\rphrase beta alpha\xa0phrase beta',
+            ('LONGö🙂word' * 7 + '\n') * 3 + 'END',
+            'alpha\tbeta\n🙂 alpha BETA ... alpha beta',
+        ]
+        for rep_len in (1, 2, 4, 128):
+            with self.subTest(rep_len=rep_len):
+                op = WordRepetitionFilter(rep_len=rep_len)
+                samples = {'text': texts, Fields.stats: [{} for _ in texts]}
+                expected = op.compute_stats_batched(samples)[Fields.stats]
+                samples = {'text': texts, Fields.stats: [{} for _ in texts]}
+                with patch.multiple(
+                    'data_juicer.ops.filter.word_repetition_filter',
+                    _STREAM_PLAIN_TEXT_AT=1, _PLAIN_WORD_CHUNK_CHARS=7,
+                ):
+                    self.assertEqual(op.compute_stats_batched(samples)[Fields.stats], expected)
+
 
     def _run_word_repetition_filter(self, dataset: Dataset, target_list, op):
         if Fields.stats not in dataset.features:

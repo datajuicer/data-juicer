@@ -79,9 +79,11 @@ def quality_weighted_rows(
 
 def quality_weighted_indices(values, alpha: float, seed: int) -> List[int]:
     """Rank row indices using only the quality values."""
-    if alpha < 0:
-        raise ValueError("quality_weight must be >= 0")
+    if not math.isfinite(alpha) or alpha < 0:
+        raise ValueError("quality_weight must be finite and >= 0")
     rng = random.Random(seed)
+    scale = max(1.0, alpha)
+    log_weight_scale = alpha / scale
     keyed = []
     for index, value in enumerate(values):
         try:
@@ -90,11 +92,15 @@ def quality_weighted_indices(values, alpha: float, seed: int) -> List[int]:
             quality = 0.0
         if not math.isfinite(quality) or quality <= 0:
             quality = 0.0
-        weight = (1.0 + quality) ** alpha
-        key = rng.random() ** (1.0 / weight)
-        keyed.append((key, index))
-    keyed.sort(key=lambda item: item[0], reverse=True)
-    return [index for _, index in keyed]
+        sample = rng.random()
+        # Sort by the negative log of the exponential race time, scaled to
+        # keep both the weight and the sampling term within float range.
+        key = log_weight_scale * math.log1p(quality) - math.log(-math.log(sample)) / scale if sample else -math.inf
+        # Large weights can round equal-quality keys together. Retain the
+        # original random draws as the tie-breaker for those rows.
+        keyed.append((key, sample, -index))
+    keyed.sort(reverse=True)
+    return [-index for _, _, index in keyed]
 
 
 def _token_shard_rows(counted_rows, budget):

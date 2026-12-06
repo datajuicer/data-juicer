@@ -1,4 +1,5 @@
 import argparse
+import math
 import random
 import shlex
 from itertools import repeat
@@ -93,7 +94,7 @@ def parse_args():
     parser.add_argument(
         "--quality_field",
         default=None,
-        help="Optional numeric field; rows are weighted by quality ** --quality_weight.",
+        help="Optional numeric field; rows are ordered with weights (1 + quality) ** --quality_weight.",
     )
     parser.add_argument(
         "--quality_weight",
@@ -111,8 +112,8 @@ def parse_args():
         parser.error("--publish_manifest requires --shard_by_tokens and a .jsonl export path")
     if args.shard_by_tokens and Path(args.export_path).suffix.lower() != ".jsonl":
         parser.error("--shard_by_tokens requires a .jsonl export path")
-    if args.quality_weight < 0:
-        parser.error("--quality_weight must be >= 0")
+    if not math.isfinite(args.quality_weight) or args.quality_weight < 0:
+        parser.error("--quality_weight must be finite and >= 0")
 
     return args
 

@@ -3,6 +3,7 @@ import importlib.util
 import io
 import json
 import os
+import random
 import subprocess
 import sys
 import tempfile
@@ -183,6 +184,27 @@ class DataMixtureTest(DataJuicerTestCaseBase):
         ordered = quality_weighted_rows(rows, "q", alpha=2.0, seed=7)
         high_in_top50 = sum(1 for row in ordered[:50] if row["q"] == 1.0)
         self.assertGreater(high_in_top50, 35)
+
+    def test_quality_weighted_rows_handles_large_weights(self):
+        rows = [{"quality": quality, "id": index} for index, quality in enumerate([1e300, 0, 1e300, 0, 1e300, 0])]
+        rng = random.Random(17)
+        expected = sorted(rows, key=lambda row: (row["quality"], rng.random()), reverse=True)
+        self.assertEqual(quality_weighted_rows(rows, "quality", alpha=1e308, seed=17), expected)
+
+    def test_nonfinite_quality_weights_are_rejected(self):
+        for value in ("nan", "inf", "-inf"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "finite"):
+                    quality_weighted_rows([{"quality": 1}], "quality", alpha=float(value))
+                argv = ["data_mixture.py", "--data_path", "input.jsonl", "--export_path", "out.jsonl"]
+                with (
+                    patch.object(sys, "argv", [*argv, f"--quality_weight={value}"]),
+                    redirect_stderr(io.StringIO()) as error,
+                ):
+                    with self.assertRaises(SystemExit) as exc:
+                        self.mixture.parse_args()
+                    self.assertEqual(exc.exception.code, 2)
+                    self.assertIn("quality_weight must be finite", error.getvalue())
 
     def test_write_jsonl_shards_names(self):
         with tempfile.TemporaryDirectory() as directory:

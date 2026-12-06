@@ -3,6 +3,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 import uuid
 
 from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
@@ -77,6 +78,104 @@ class PartitionedRayExecutorTest(DataJuicerTestCaseBase):
         self.assertEqual(
             [partition['row_count'] for partition in partitioning_info['partitions']],
             [11],
+        )
+
+    @TEST_TAG('ray')
+    def test_end2end_manual_partition_max_rows(self):
+        import pyarrow.parquet as pq
+
+        input_path = os.path.join(self.tmp_dir, 'input.jsonl')
+        with open(input_path, 'w', encoding='utf-8') as file:
+            for row_id in range(11):
+                file.write(json.dumps({'row_id': row_id, 'text': f' sample {row_id} '}) + '\n')
+        recipe_path = os.path.join(self.tmp_dir, 'recipe.yaml')
+        with open(recipe_path, 'w', encoding='utf-8') as file:
+            json.dump({
+                'executor_type': 'ray_partitioned',
+                'dataset': {'configs': [{'type': 'local', 'path': input_path}]},
+                'work_dir': self.tmp_dir,
+                'job_id': 'bounded',
+                'export_path': os.path.join(self.tmp_dir, 'bounded', 'res.parquet'),
+                'export_type': 'parquet',
+                'export_shard_size': 0,
+                'override_num_blocks': 1,
+                'use_cache': False,
+                'auto_op_parallelism': False,
+                'partition': {'mode': 'manual', 'max_rows': 5, 'max_concurrent_partitions': 1},
+                'checkpoint': {'enabled': True, 'strategy': 'every_op'},
+                'process': [{'whitespace_normalization_mapper': {'num_proc': 1}}],
+            }, file)
+        recipe_args = ['dj-process', '--config', recipe_path]
+        # Keep resume archives without leaving log file handles open at teardown.
+        with patch('sys.argv', recipe_args), patch('data_juicer.config.config.setup_logger'):
+            cfg = init_configs()
+        executor = PartitionedRayExecutor(cfg)
+        with patch.object(executor.exporter, 'export', side_effect=RuntimeError('interrupted before export')):
+            with self.assertRaisesRegex(RuntimeError, 'interrupted before export'):
+                executor.run()
+
+        self.assertEqual(executor.num_partitions, 3)
+        with open(os.path.join(cfg.checkpoint_dir, 'partitioning_info.json')) as file:
+            partitioning_info = json.load(file)
+        self.assertEqual(
+            [partition['row_count'] for partition in partitioning_info['partitions']],
+            [4, 4, 3],
+        )
+        with patch('sys.argv', recipe_args + ['--resume', 'bounded']), patch('data_juicer.config.config.setup_logger'):
+            resumed = PartitionedRayExecutor(init_configs())
+        with patch.object(
+            resumed, '_partition_count_from_size', side_effect=AssertionError('resume should use saved boundaries')
+        ):
+            resumed.run()
+        self.assertEqual(
+            pq.read_table(cfg.export_path, columns=['row_id', 'text']).to_pylist(),
+            [{'row_id': row_id, 'text': f'sample {row_id}'} for row_id in range(11)],
+        )
+
+    @TEST_TAG('ray')
+    def test_manual_row_cap_preserves_global_document_deduplication(self):
+        import pyarrow.parquet as pq
+
+        source = os.path.join(self.tmp_dir, 'dedup.jsonl')
+        documents = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'alpha', 'beta', 'zeta']
+        with open(source, 'w', encoding='utf-8') as file:
+            for row_id, text in enumerate(documents):
+                file.write(json.dumps({'row_id': row_id, 'text': f' {text} '}) + '\n')
+
+        output = os.path.join(self.tmp_dir, 'dedup', 'result.parquet')
+        recipe = os.path.join(self.tmp_dir, 'dedup.json')
+        with open(recipe, 'w', encoding='utf-8') as file:
+            json.dump({
+                'executor_type': 'ray_partitioned',
+                'dataset': {'configs': [{'type': 'local', 'path': source}]},
+                'work_dir': self.tmp_dir,
+                'job_id': 'dedup',
+                'export_path': output,
+                'export_type': 'parquet',
+                'export_shard_size': 0,
+                'override_num_blocks': 2,
+                'use_cache': False,
+                'op_fusion': False,
+                'auto_op_parallelism': False,
+                'partition': {'mode': 'manual', 'max_rows': 3, 'max_concurrent_partitions': 1},
+                'checkpoint': {'enabled': False},
+                'process': [
+                    {'whitespace_normalization_mapper': {'num_proc': 1}},
+                    {'ray_document_deduplicator': {'num_proc': 1, 'dedup_set_num': 1, 'ray_execution_mode': 'task'}},
+                ],
+            }, file)
+        with patch('sys.argv', ['dj-process', '--config', recipe]), patch('data_juicer.config.config.setup_logger'):
+            cfg = init_configs()
+
+        executor = PartitionedRayExecutor(cfg)
+        executor.run()
+        self.assertEqual(executor.num_partitions, 3)
+        with open(os.path.join(cfg.checkpoint_dir, 'partitioning_info.json')) as file:
+            partitioning_info = json.load(file)
+        self.assertEqual([part['row_count'] for part in partitioning_info['partitions']], [3, 3, 2])
+        self.assertEqual(
+            pq.read_table(output, columns=['row_id', 'text']).to_pylist(),
+            [{'row_id': row_id, 'text': documents[row_id]} for row_id in (0, 1, 2, 3, 4, 7)],
         )
 
     @TEST_TAG('ray')

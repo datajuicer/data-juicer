@@ -416,6 +416,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             _DEFAULT_MAX_INITIALIZATION_OVERHEAD_RATIO,
         )
         partition_size = ConfigAccessor.get(partition_cfg, "size", None)
+        partition_max_rows = ConfigAccessor.get(partition_cfg, "max_rows", None)
         max_size_mb = ConfigAccessor.get(partition_cfg, "max_size_mb", 64)
 
         # Fallback to legacy configuration if partition config is not available
@@ -584,10 +585,13 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             )
             self.max_initialization_overhead_ratio = _DEFAULT_MAX_INITIALIZATION_OVERHEAD_RATIO
         self.partition_size_cfg = partition_size
+        self.partition_max_rows = partition_max_rows
         self.max_size_mb = max_size_mb
 
         if mode == "manual":
-            if self.partition_size_cfg is None:
+            if self.partition_max_rows is not None:
+                logger.info(f"Manual partition mode: at most {self.partition_max_rows} input rows per partition")
+            elif self.partition_size_cfg is None:
                 logger.info(f"Manual partition mode: using {self.num_partitions} partitions")
             else:
                 logger.info(
@@ -600,8 +604,10 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                 logger.info(f"Optimizer fallback: targeting {self.partition_size_cfg} samples per partition")
 
     @staticmethod
-    def _partition_count_from_size(dataset, partition_size: int, total_samples: Optional[int] = None) -> int:
-        """Derive the nearest partition count for a samples-per-partition target.
+    def _partition_count_from_size(
+        dataset, partition_size: int, total_samples: Optional[int] = None, *, upper_bound: bool = False
+    ) -> int:
+        """Derive a partition count for a sample target or a hard row limit.
 
         ``total_samples`` lets callers reuse a row count they already paid for
         instead of triggering a second Ray ``count()`` over the same dataset.
@@ -623,6 +629,9 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                 "Cannot determine dataset size for sample-based partitioning; "
                 "use partition.num_of_partitions instead."
             )
+        if upper_bound:
+            quotient, remainder = divmod(int(total_samples), partition_size)
+            return max(1, quotient + bool(remainder))
         if isinstance(total_samples, int) and isinstance(partition_size, int):
             quotient, remainder = divmod(total_samples, partition_size)
             return max(1, quotient + int(2 * remainder >= partition_size))
@@ -974,15 +983,17 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         # per-worker requests used by the cluster-aware bounds.
         if not resume_requested and self.partition_mode == "auto":
             self._configure_auto_partitioning(dataset, ops)
-        elif self.partition_size_cfg is not None:
+        elif not resume_requested and (self.partition_size_cfg is not None or self.partition_max_rows is not None):
             # split_at_indices() materializes the input too. Retaining that
             # materialization here lets counting and splitting share one stable
             # snapshot instead of executing the lazy input plan repeatedly.
             dataset.data = dataset.data.materialize()
-            self.num_partitions = self._partition_count_from_size(dataset, self.partition_size_cfg)
+            upper_bound = self.partition_max_rows is not None
+            size = self.partition_max_rows if upper_bound else self.partition_size_cfg
+            self.num_partitions = self._partition_count_from_size(dataset, size, upper_bound=upper_bound)
             logger.info(
                 f"Manual sample-based partitioning: {self.num_partitions} partitions "
-                f"for a target of {self.partition_size_cfg} samples each"
+                f"for {'a maximum' if upper_bound else 'a target'} of {size} samples each"
             )
 
         # Initialize DAG execution planning with final partition count
@@ -1002,7 +1013,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             **dataset_info,
             "work_dir": self.work_dir,
             "executor_type": self.executor_type,
-            "partition": {"size": self.partition_size_cfg},
+            "partition": {"size": self.partition_size_cfg, "max_rows": self.partition_max_rows},
             "dag_node_count": len(self.pipeline_dag.nodes) if self.pipeline_dag else 0,
             "dag_edge_count": len(self.pipeline_dag.edges) if self.pipeline_dag else 0,
             "parallel_groups_count": len(self.pipeline_dag.parallel_groups) if self.pipeline_dag else 0,

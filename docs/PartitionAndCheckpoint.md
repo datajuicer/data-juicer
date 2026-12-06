@@ -91,8 +91,11 @@ partition:
 The executor uses the smallest partition count that satisfies the bound and
 balances rows across that count. Configure one of `max_rows`, the existing
 `size` target or `num_of_partitions`. The bound applies to input rows per
-logical partition. Object-store use, operator output expansion and memory
-footprint depend on the data and operators. Resume reuses saved row boundaries.
+logical partition. When the pipeline reaches a global operation such as
+document deduplication, the executor merges the preceding partition outputs.
+That operation and subsequent operators receive the merged stream. Object-store
+use, operator output expansion and memory footprint depend on the data and
+operators. Resume reuses saved row boundaries.
 
 Logical partitions and GPU execution concurrency are independent. Logical
 partitions define checkpoint/recovery granularity and the per-partition data

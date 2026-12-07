@@ -807,6 +807,13 @@ process:
       force_original_aspect_ratio: 'increase'                 # Enable decreasing or increasing output video width or height if necessary to keep the original aspect ratio
       force_divisible_by: 4                                   # Ensures that both the output dimensions, width and height, are divisible by the given integer when used together with force_original_aspect_ratio
       save_dir: null                                          # The directory where generated files will be stored. If not specified, outputs will be saved in the same directory as their corresponding input files. This path can alternatively be defined by setting the `DJ_PRODUCED_DATA_DIR` environment variable.
+  - video_prediction_window_mapper:                         # Build history and future frame references for video prediction.
+      history_length: 4                                      # Number of conditioning frames.
+      prediction_length: 4                                   # Number of future target frames.
+      frame_step: 1                                          # Distance in decoded frames between selected frames.
+      stride: 4                                              # Distance in decoded frames between window starts.
+      max_gap_seconds: null                                  # Optional maximum elapsed time between selected frames.
+      output_field: "video_prediction_windows"                # Top-level output field.
   - video_split_by_duration_mapper:                         # Mapper to split video by duration.
       split_duration: 10                                      # duration of each video split in seconds.
       min_last_split_duration: 0.1                            # the minimum allowable duration in seconds for the last video split. If the duration of the last split is less than this value, it will be discarded.

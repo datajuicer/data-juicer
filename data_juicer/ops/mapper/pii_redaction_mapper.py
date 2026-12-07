@@ -5,6 +5,7 @@
 # agent channel identifiers (飞书/钉钉/企业微信/邮箱等). Configurable and
 # extensible for multi-platform and custom patterns.
 
+import json
 import re
 from typing import Any, List, Optional, Tuple
 
@@ -325,29 +326,67 @@ class PiiRedactionMapper(Mapper):
                 return self.secret_replacement
             if self.mask_ids and self._names_secret_or_id(self._id_kv, key):
                 return self.id_replacement
+        if key == "arguments":
+            return self._redact_json_text(value)
         return self._redact_text(value)
 
-    def _redact_value(self, val: Any, redact_strings: bool = False) -> None:
+    def _redact_number(self, key: Any, number: Any) -> Any:
+        """Redact a JSON number like the text it is written as."""
+        text = json.dumps(number)
+        redacted = self._redact_entry(key, text)
+        return number if redacted == text else redacted
+
+    def _redact_json_text(self, text: str) -> str:
+        r"""Redact a string that may hold JSON, such as tool call arguments.
+
+        In JSON text an escape such as ``\n`` or ``\u624b`` sits right before
+        the next token, so a pattern misses the token (``\n13800138000``) or
+        matches from inside the escape and breaks the JSON (``\nbob@x.com``
+        becomes ``\[EMAIL_REDACTED]``). A JSON object or array is decoded,
+        redacted like dict arguments and encoded again if anything changed.
+        Numbers are redacted too, since the result is text again. Other strings
+        are redacted as plain text.
+        """
+        if text.lstrip()[:1] not in ("{", "["):
+            return self._redact_text(text)
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return self._redact_text(text)
+        options = {"ensure_ascii": text.isascii()}
+        if json.dumps(data, separators=(",", ":"), **options) == text:
+            options["separators"] = (",", ":")
+        before = json.dumps(data, **options)
+        self._redact_value(data, redact_strings=True, redact_numbers=True)
+        after = json.dumps(data, **options)
+        return text if after == before else after
+
+    def _redact_value(self, val: Any, redact_strings: bool = False, redact_numbers: bool = False) -> None:
         """Recursively redact PII in dict/list; in-place. For str, use _redact_text.
 
         Strings in lists and dicts are redacted when they are anywhere below a
         PII_VALUE_KEYS key (such as tool call ``arguments``) or ``redact_strings``
         is set. Other strings, such as media paths in ``images``, are left alone.
+        ``redact_numbers`` also replaces numbers, e.g. ``{"user_id": 42}``.
         """
         if isinstance(val, dict):
             for k, v in list(val.items()):
                 if isinstance(v, str):
                     if redact_strings or k in PII_VALUE_KEYS:
                         val[k] = self._redact_entry(k, v)
+                elif redact_numbers and type(v) in (int, float):
+                    val[k] = self._redact_number(k, v)
                 else:
-                    self._redact_value(v, redact_strings or k in PII_VALUE_KEYS)
+                    self._redact_value(v, redact_strings or k in PII_VALUE_KEYS, redact_numbers)
         elif isinstance(val, list):
             for i, item in enumerate(val):
                 if isinstance(item, str):
                     if redact_strings:
                         val[i] = self._redact_text(item)
+                elif redact_numbers and type(item) in (int, float):
+                    val[i] = self._redact_number(None, item)
                 else:
-                    self._redact_value(item, redact_strings)
+                    self._redact_value(item, redact_strings, redact_numbers)
 
     def _redact_content_blocks(self, blocks: list) -> None:
         """In-place redact a list of content blocks.
@@ -364,7 +403,7 @@ class PiiRedactionMapper(Mapper):
                     self._redact_content_blocks(block["content"])
                 tool_input = block.get("input")
                 if isinstance(tool_input, str):
-                    block["input"] = self._redact_text(tool_input)
+                    block["input"] = self._redact_json_text(tool_input)
                 elif isinstance(tool_input, (dict, list)):
                     self._redact_value(tool_input, redact_strings=True)
             elif isinstance(block, str):
@@ -395,13 +434,13 @@ class PiiRedactionMapper(Mapper):
                     if isinstance(fn, dict):
                         args = fn.get("arguments")
                         if isinstance(args, str):
-                            fn["arguments"] = self._redact_text(args)
+                            fn["arguments"] = self._redact_json_text(args)
                         elif isinstance(args, dict):
                             self._redact_value(args, redact_strings=True)
                     # Some formats put arguments at top level of call
                     args = call.get("arguments")
                     if isinstance(args, str):
-                        call["arguments"] = self._redact_text(args)
+                        call["arguments"] = self._redact_json_text(args)
                     elif isinstance(args, dict):
                         self._redact_value(args, redact_strings=True)
 

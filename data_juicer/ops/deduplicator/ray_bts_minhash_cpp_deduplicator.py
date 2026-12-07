@@ -21,6 +21,7 @@ from .document_minhash_deduplicator import MAX_HASH, check_band_params, optimal_
 ray = LazyLoader("ray")
 
 BATCH_SIZE = 2048
+SHINGLE_BATCH_TARGET_BYTES = 8 << 20
 MAX_DATA_NUM = 2**63
 
 
@@ -360,17 +361,40 @@ class MinhashCalculator:
         from .minhash import calc_minhash_batch_c
         from .tokenize import n_grams
 
-        tokens = [n_grams(self.tokenization_func(text.as_py()), self.window_size) for text in text_list]
-        pairs = calc_minhash_batch_c(
-            tokens,
-            uid_begin,
-            self.perm_a,
-            self.perm_b,
-            self.empty_hash_value,
-            self.hash_ranges,
-            self.union_find_parallel_num,
-            thread_num,
-        )
+        pairs = []
+        tokens = []
+        first_uid = uid_begin
+        pending_bytes = 0
+
+        def flush_shingles():
+            pairs.extend(
+                calc_minhash_batch_c(
+                    tokens,
+                    first_uid,
+                    self.perm_a,
+                    self.perm_b,
+                    self.empty_hash_value,
+                    self.hash_ranges,
+                    self.union_find_parallel_num,
+                    thread_num,
+                )
+            )
+            tokens.clear()
+
+        for uid, text in enumerate(text_list, uid_begin):
+            shingles = n_grams(self.tokenization_func(text.as_py()), self.window_size)
+            # Include an allowance for Python token objects and native string entries.
+            # A single document can exceed the target and is hashed in full.
+            size = sum(map(len, shingles)) + 64 * len(shingles)
+            if tokens and pending_bytes + size > SHINGLE_BATCH_TARGET_BYTES:
+                flush_shingles()
+                first_uid = uid
+                pending_bytes = 0
+            tokens.append(shingles)
+            pending_bytes += size
+            del shingles
+        if tokens:
+            flush_shingles()
         idx = np.random.randint(len(self.hash_aggregators))
         ray.get(self.hash_aggregators[idx].set_hash_pairs.remote(pairs))
 

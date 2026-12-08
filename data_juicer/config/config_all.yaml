@@ -275,7 +275,7 @@ process:
       query_entities: ["孙悟空", "猪八戒"]                      # Entity list to be queried.
       query_attributes: ["人物性格"]                            # Attribute list to be queried.
       entity_key: 'entity'                                    # The key name in the meta field to store the given main entity for attribute extraction.
-      entity_attribute_key: 'attribute'                       # The key name in the meta field to store the given attribute to be extracted.
+      attribute_key: 'attribute'                              # The key name in the meta field to store the given attribute to be extracted.
       attribute_desc_key: 'attribute_description'             # The key name in the meta field to store the extracted attribute description.
       support_text_key: 'support_text'                        # The key name in the meta field to store the attribute support text extracted from the raw text.
       api_endpoint: null                                      # URL endpoint for the API.
@@ -479,7 +479,8 @@ process:
       swap_random_char: false                                 # whether to open the augmentation method of swapping random contiguous characters in the original texts. e.g. "这里一共有5种不同的数据增强方法" --> "这里一共有5种不同的数据强增方法"
       replace_equivalent_num: false                           # whether to open the augmentation method of replacing random numbers with their equivalent representations in the original texts. **Notice**: Only for numbers for now. e.g. "这里一共有5种不同的数据增强方法" --> "这里一共有伍种不同的数据增强方法"
   - optimize_qa_mapper:                                     # optimize question-answer pairs.
-      hf_model: 'Qwen/Qwen2.5-7B-Instruct'                    # model name on huggingface.
+      api_or_hf_model: 'Qwen/Qwen2.5-7B-Instruct'             # API or huggingface model name.
+      is_hf_model: true                                       # If true, use huggingface model. Otherwise, use API.
       system_prompt: null                                     # System prompt for guiding the optimization task.
       input_template: null                                    # Template for building the input for the model.
       qa_pair_template: null                                  # Template for formatting the question and answer pair.
@@ -919,8 +920,8 @@ process:
       nmf_iter_num: 500                                       # the max number of iterations to run NMF. It's 500 in default.
       any_or_all: any                                         # keep this sample when any/all audios meet the filter condition
   - audio_size_filter:                                      # keep data samples whose audios' sizes are within a specified range.
-      min_duration: "0"                                       # the min audio size of filter range
-      max_duration: "1TB"                                     # the max audio size of filter range
+      min_size: "0"                                           # the min audio size of filter range
+      max_size: "1TB"                                         # the max audio size of filter range
       any_or_all: any                                         # keep this sample when any/all audios meet the filter condition
   - average_line_length_filter:                             # filter text with the average length of lines out of specific range.
       min_len: 10                                             # the min length of filter range
@@ -1326,7 +1327,6 @@ process:
       max_pending_filter_tasks: 20                            # max number of pending filter ray tasks.
       num_filter_task_returns: 10                             # number of filter tasks for `ray.wait` to return.
       merge_batch_size: 1000                                  # batch size for BTS operations.
-      tmp_file_name: './outputs/ray-dedup-tmp/'               # the temporary folder name for deduplication.
 
   # Selector ops
   - frequency_specified_field_selector:                     # selector to select samples based on the sorted frequency of specified field value

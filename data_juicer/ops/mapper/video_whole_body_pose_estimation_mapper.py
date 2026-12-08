@@ -14,7 +14,7 @@ from data_juicer.utils.video_perception_utils import (
     nested_video_feature,
 )
 
-from ..base_op import OPERATORS, Mapper
+from ..base_op import OPERATORS, TAGGING_OPS, Mapper
 from ..op_fusion import LOADED_VIDEOS
 
 OP_NAME = "video_whole_body_pose_estimation_mapper"
@@ -22,6 +22,7 @@ OP_NAME = "video_whole_body_pose_estimation_mapper"
 cv2 = LazyLoader("cv2", "opencv-contrib-python")
 
 
+@TAGGING_OPS.register_module(OP_NAME)
 @OPERATORS.register_module(OP_NAME)
 @LOADED_VIDEOS.register_module(OP_NAME)
 class VideoWholeBodyPoseEstimationMapper(Mapper):
@@ -112,8 +113,11 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         return get_video_output_features(input_features, self.tag_field_name, fields)
 
     def process_single(self, sample=None, rank=None):
-        meta = sample.setdefault(Fields.meta, {})
-        if self.tag_field_name in meta:
+        meta = sample.get(Fields.meta)
+        if meta is None:
+            meta = {}
+            sample[Fields.meta] = meta
+        if meta.get(self.tag_field_name) is not None:
             return sample
         groups = get_video_frame_groups(sample, self.frame_field, self.video_key, self.fused_ops[0])
         names = ["body_keypoints", "foot_keypoints", "faces_keypoints", "hands_keypoints", "bbox_results_list"]

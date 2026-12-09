@@ -168,7 +168,7 @@ class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):
             {**rows[0], Fields.meta: {'source': 'keep-me'}},
             {**rows[1], Fields.meta: None},
         ]
-        with tempfile.TemporaryDirectory() as directory:
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
             work_dir = Path(directory)
             started_ray = not ray.is_initialized()
             if started_ray:

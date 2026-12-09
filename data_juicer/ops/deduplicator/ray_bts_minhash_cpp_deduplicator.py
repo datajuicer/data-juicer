@@ -21,6 +21,7 @@ from .document_minhash_deduplicator import MAX_HASH, check_band_params, optimal_
 ray = LazyLoader("ray")
 
 BATCH_SIZE = 2048
+UID_BITMAP_BYTES = BATCH_SIZE // 8
 MAX_DATA_NUM = 2**63
 
 
@@ -240,31 +241,22 @@ def define_bts_union_find():
                 self.parent[x] = new_px_dict[key]
 
         def squeeze(self):
-            self.dup_uids = {}
-            for x in self.parent:
-                x_div = x // BATCH_SIZE
-                if x_div % self.parallel_num != self.parallel_id:
+            masks = {}
+            for uid in self.parent:
+                bucket, slot = divmod(uid, BATCH_SIZE)
+                if bucket % self.parallel_num != self.parallel_id:
                     continue
-                if x_div not in self.dup_uids:
-                    self.dup_uids[x_div] = np.ones(BATCH_SIZE, dtype=np.bool_)
-                self.dup_uids[x_div][x % BATCH_SIZE] = 0
+                mask = masks.get(bucket)
+                if mask is None:
+                    mask = masks[bucket] = bytearray(UID_BITMAP_BYTES)
+                mask[slot // 8] |= 1 << (slot % 8)
+            self.duplicate_masks = {bucket: bytes(mask) for bucket, mask in masks.items()}
             self.parent.clear()
             self.old_parent.clear()
             self.edge_buffer.clear()
 
-        def remain_mask(self, uid_div, cmp_uid_mods):
-            from bitarray import bitarray
-
-            if uid_div in self.dup_uids:
-                mask = self.dup_uids[uid_div][np.array(cmp_uid_mods.tolist(), dtype=np.bool_)]
-                cmp_mask = bitarray()
-                cmp_mask.extend(mask.tolist())
-                return cmp_mask
-            else:
-                # return np.ones(uid_mods.sum(), dtype=np.bool_)
-                cmp_mask = bitarray()
-                cmp_mask.extend([1] * cmp_uid_mods.count(1))
-                return cmp_mask
+        def get_duplicate_masks(self, buckets):
+            return {bucket: self.duplicate_masks[bucket] for bucket in buckets if bucket in self.duplicate_masks}
 
     return BTSUnionFind
 
@@ -394,28 +386,47 @@ class MinhashFilter:
         self.max_pending_filter_tasks = max_pending_filter_tasks
         self.num_filter_task_returns = num_filter_task_returns
 
-    def __call__(self, samples: pa.Table) -> pa.Table:
-        from bitarray import bitarray
+    def _query_duplicate_masks(self, buckets):
+        by_partition = {}
+        for bucket in buckets:
+            partition = bucket % len(self.union_find_list)
+            by_partition.setdefault(partition, []).append(bucket)
 
-        uids = samples[HashKeys.uid].to_numpy()
-        uids_div, uids_mod = np.divmod(uids, BATCH_SIZE)
-        diff_idx = np.where(uids_div[1:] != uids_div[:-1])[0] + 1
-        len_diff_idx = len(diff_idx)
-        result_refs = []
-        for i in range(len_diff_idx + 1):
-            start = diff_idx[i - 1] if i > 0 else 0
-            end = diff_idx[i] if i < len_diff_idx else len(uids)
-            uid_mask = np.zeros(BATCH_SIZE, dtype=np.bool_)
-            uid_mask[uids_mod[start:end]] = True
-            compressed_uid_mask = bitarray()
-            compressed_uid_mask.extend(uid_mask.tolist())
-            uid_div = uids_div[start]
-            hash_id = uid_div % len(self.union_find_list)
-            union_find = self.union_find_list[hash_id]
-            result_refs.append(union_find.remain_mask.remote(uid_div, compressed_uid_mask))
-        mask = np.concatenate([np.array(cmp_mask.tolist(), dtype=np.bool_) for cmp_mask in ray.get(result_refs)])
-        columns_to_keep = [name for name in samples.column_names if name != HashKeys.uid]
-        return samples.select(columns_to_keep).filter(mask)
+        pending = []
+        for partition, query in by_partition.items():
+            if 0 < (self.max_pending_filter_tasks or 0) <= len(pending):
+                ready, pending = ray.wait(
+                    pending, num_returns=max(1, min(self.num_filter_task_returns or 1, len(pending)))
+                )
+                yield from ray.get(ready)
+            union_find = self.union_find_list[partition]
+            pending.append(union_find.get_duplicate_masks.remote(query))
+        yield from ray.get(pending)
+
+    def __call__(self, samples: pa.Table) -> pa.Table:
+        rows = samples.drop_columns([HashKeys.uid])
+        if len(samples) == 0:
+            return rows
+
+        uid_buckets, uid_slots = np.divmod(samples[HashKeys.uid].to_numpy(), BATCH_SIZE)
+        unique_buckets, row_bucket_index = np.unique(uid_buckets, return_inverse=True)
+        buckets = unique_buckets.tolist()
+        bucket_positions = {bucket: i for i, bucket in enumerate(buckets)}
+        # Index zero stands for a bucket with no duplicate UIDs.
+        bitmap_indices = np.zeros(len(buckets), dtype=np.intp)
+        masks = [bytes(UID_BITMAP_BYTES)]
+        for response in self._query_duplicate_masks(buckets):
+            for bucket, mask in response.items():
+                bitmap_indices[bucket_positions[bucket]] = len(masks)
+                masks.append(mask)
+
+        if len(masks) == 1:
+            return rows
+
+        packed = np.frombuffer(b"".join(masks), dtype=np.uint8).reshape(-1, UID_BITMAP_BYTES)
+        bytes_for_rows = packed[bitmap_indices[row_bucket_index], uid_slots // 8]
+        is_duplicate = (bytes_for_rows >> (uid_slots % 8).astype(np.uint8)) & 1
+        return rows.filter(is_duplicate == 0)
 
 
 OP_NAME = "ray_bts_minhash_cpp_deduplicator"

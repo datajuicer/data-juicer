@@ -2104,6 +2104,27 @@ class GeneralFusedOPTest(DataJuicerTestCaseBase):
             fused_op.process_batched(dataset2.to_dict())
 
 
+class FusionConcurrencyTest(DataJuicerTestCaseBase):
+    def test_unset_and_explicit_filter_concurrency(self):
+        for limits, expected in [((None, None), None), ((None, 2), 2), ((3, 2), 2)]:
+            with self.subTest(limits=limits):
+                ops = load_ops([
+                    {name: {"auto_op_parallelism": False, "num_proc": limit}}
+                    for name, limit in zip(("maximum_line_length_filter", "average_line_length_filter"), limits)
+                ])
+                fused, = fuse_operators(ops)
+                self.assertEqual(fused.num_proc, expected)
+                if expected is None:
+                    self.assertIsNone(fused.runtime_np())
+
+    def test_general_fused_op_keeps_unset_concurrency(self):
+        fused = GeneralFusedOP(fused_op_list=[
+            {"whitespace_normalization_mapper": {"auto_op_parallelism": False}},
+            {"text_length_filter": {"auto_op_parallelism": False}},
+        ])
+        self.assertIsNone(fused.runtime_np())
+
+
 class FusedFilterFingerprintTest(DataJuicerTestCaseBase):
     """Tests that FusedFilter fingerprints exclude child OP work_dirs."""
 

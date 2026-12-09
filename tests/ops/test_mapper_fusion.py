@@ -218,6 +218,17 @@ class TestAreOpsIndependent(DataJuicerTestCaseBase):
 
 class TestFuseMapperGroup(DataJuicerTestCaseBase):
 
+    def test_mix_of_unset_and_explicit_concurrency(self):
+        for limits, expected in [((None, None), None), ((None, 2), 2)]:
+            with self.subTest(limits=limits):
+                ops = [
+                    _MockGPUMapper(name=f"op{index}", num_proc=limit)
+                    for index, limit in enumerate(limits)
+                ]
+                fused, = fuse_mapper_group(ops)
+                self.assertIsInstance(fused, FusedSequentialBatchOp)
+                self.assertEqual(fused.runtime_np(), expected)
+
     def test_empty_group(self):
         self.assertEqual(fuse_mapper_group([]), [])
 

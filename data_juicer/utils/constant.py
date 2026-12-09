@@ -189,6 +189,7 @@ class MetaKeys(object):
     agent_last_assistant_msg_idx = "agent_last_assistant_msg_idx"
     # # True if dialog_history / text / query / response were shrunk via head+tail cap
     agent_dialog_history_compressed = "agent_dialog_history_compressed"
+    agent_turn_source_indices = "agent_turn_source_indices"
     # # from agent_bad_case_signal_mapper — structured, conservatively triaged
     agent_bad_case_signals = "agent_bad_case_signals"
     agent_bad_case_tier = "agent_bad_case_tier"

@@ -7,6 +7,21 @@ from ..base_op import OPERATORS, Filter
 
 OP_NAME = "token_num_filter"
 _TOKENIZATION_BATCH_SIZE = 128
+_TOKENIZATION_BATCH_CHARACTERS = 2 * 1024 * 1024
+
+
+def _tokenization_batches(texts):
+    start = characters = 0
+    for index, text in enumerate(texts):
+        size = len(text) if isinstance(text, str) else 0
+        if index > start and (
+            index - start == _TOKENIZATION_BATCH_SIZE or characters + size > _TOKENIZATION_BATCH_CHARACTERS
+        ):
+            yield texts[start:index]
+            start, characters = index, 0
+        characters += size
+    if start < len(texts):
+        yield texts[start:]
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -65,8 +80,8 @@ class TokenNumFilter(Filter):
         if texts:
             tokenizer = get_model(self.model_key)
             token_counts = []
-            for start in range(0, len(texts), _TOKENIZATION_BATCH_SIZE):
-                text_batch = texts[start : start + _TOKENIZATION_BATCH_SIZE]
+            # Keep long rows intact while bounding the size of each tokenizer call.
+            for text_batch in _tokenization_batches(texts):
                 encoded = tokenizer(text_batch, add_special_tokens=False)
                 input_ids = encoded["input_ids"]
                 for index in range(len(text_batch)):

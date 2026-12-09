@@ -400,18 +400,26 @@ class MinhashFilter:
         diff_idx = np.where(uids_div[1:] != uids_div[:-1])[0] + 1
         len_diff_idx = len(diff_idx)
         result_refs = []
+        mask_indices = []
         for i in range(len_diff_idx + 1):
             start = diff_idx[i - 1] if i > 0 else 0
             end = diff_idx[i] if i < len_diff_idx else len(uids)
             uid_mask = np.zeros(BATCH_SIZE, dtype=np.bool_)
             uid_mask[uids_mod[start:end]] = True
+            # Bitmap responses are UID-sorted, not in input-row order.
+            mask_indices.append(np.searchsorted(np.flatnonzero(uid_mask), uids_mod[start:end]))
             compressed_uid_mask = bitarray()
             compressed_uid_mask.extend(uid_mask.tolist())
             uid_div = uids_div[start]
             hash_id = uid_div % self.union_find_parallel_num
             union_find = ray.get_actor(f"union_find_{hash_id}")
             result_refs.append(union_find.remain_mask.remote(uid_div, compressed_uid_mask))
-        mask = np.concatenate([np.array(cmp_mask.tolist(), dtype=np.bool_) for cmp_mask in ray.get(result_refs)])
+        mask = np.concatenate(
+            [
+                np.array(cmp_mask.tolist(), dtype=np.bool_)[indices]
+                for cmp_mask, indices in zip(ray.get(result_refs), mask_indices)
+            ]
+        )
         columns_to_keep = [name for name in samples.column_names if name != HashKeys.uid]
         return samples.select(columns_to_keep).filter(mask)
 
@@ -609,7 +617,6 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         self.tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
         os.makedirs(self.tmp_dir)
         logger.info("init finished!")
-        ray.data._internal.execution.operators.actor_pool_map_operator.DEFAULT_MAX_TASKS_IN_FLIGHT = 2
 
     def merge_op_batch(self, object_refs):
         results = []
@@ -644,7 +651,7 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
             MinhashCalculator,
             batch_format="pyarrow",
             zero_copy_batch=True,
-            concurrency=self.min_hash_concurrency,
+            compute=ray.data.ActorPoolStrategy(size=self.min_hash_concurrency, max_tasks_in_flight_per_actor=2),
             fn_constructor_kwargs={
                 "num_hash_aggregators_per_node": self.num_hash_aggregators_per_node,
                 "num_permutation": self.num_permutation,
@@ -671,7 +678,7 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
             MinhashFilter,
             batch_format="pyarrow",
             zero_copy_batch=True,
-            concurrency=self.filter_concurrency,
+            compute=ray.data.ActorPoolStrategy(size=self.filter_concurrency, max_tasks_in_flight_per_actor=2),
             fn_constructor_kwargs={
                 "num_nodes": self.num_nodes,
                 "union_find_parallel_num": self.union_find_parallel_num,

@@ -153,6 +153,7 @@ dev = [
     "pytest-cov",  # coverage reporting
     "yacs>=0.1.8",  # configuration nodes used by HaWoR CPU tests
     "build",  # package building
+    "hatchling",
     "black>=25.1.0",
     "flake8-black",
     "docstring-parser>=0.16",
@@ -224,7 +225,20 @@ include = [
     "/README.md",
     "/README_ZH.md",
     "/LICENSE",
+    "/tests/ops/deduplicator/test_ray_bts_minhash_cpp_deduplicator.py",
 ]
+
+[tool.cibuildwheel]
+build = "cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64 cp313-manylinux_x86_64"
+archs = ["x86_64"]
+build-frontend = "build"
+environment = { CC = "gcc", CXX = "g++" }
+test-requires = ["ray[default]>=2.51.0", "pandas<3", "bitarray"]
+test-command = "python -I {project}/tests/ops/deduplicator/test_ray_bts_minhash_cpp_deduplicator.py && dj-process --help"
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+environment-pass = ["RELEASE_TAG"]
 
 [tool.hatch.build]
 include = ["uv.lock", "pyproject.toml"]

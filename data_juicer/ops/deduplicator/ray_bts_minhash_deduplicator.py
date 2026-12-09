@@ -1,4 +1,5 @@
 import os
+import shutil
 import time
 from copy import copy
 from typing import List, Optional, Union
@@ -18,6 +19,10 @@ from data_juicer.utils.ray_utils import ray_available_gpu_memories, ray_gpu_coun
 
 from ..base_op import OPERATORS, Deduplicator
 from ..common.helper_func import split_on_whitespace
+from ..common.ray_minhash_checkpoint import (
+    empty_checkpoint_result,
+    write_uid_checkpoint,
+)
 from .document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,
@@ -980,6 +985,20 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         return execution._run(dataset)
 
     def _run(self, dataset):
+        # Each invocation owns its checkpoint until the lazy result is consumed.
+        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
+        try:
+            return self._run_with_checkpoint(dataset, tmp_dir)
+        except BaseException:
+            try:
+                shutil.rmtree(tmp_dir)
+            except FileNotFoundError:
+                pass
+            except OSError as error:
+                logger.warning("Could not remove failed MinHash checkpoint {} ({})", tmp_dir, error)
+            raise
+
+    def _run_with_checkpoint(self, dataset, tmp_dir):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()
@@ -989,27 +1008,20 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         remote_classes = get_remote_classes()
         id_generator = remote_classes["IdGenerator"].remote()
 
-        def band_with_uid(table: pa.Table) -> pa.Table:
-            num_rows = len(table)
-            min_id, max_id = ray.get(id_generator.get_next_id.remote(num_rows))
-            uid_list = range(min_id, max_id)
-            self.band_minhash(table["_minhash"], uid_list)
-            new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
-            new_table = new_table.drop_columns(["_minhash"])
-            return new_table
+        def assign_uid(table: pa.Table) -> pa.Table:
+            min_id, max_id = ray.get(id_generator.get_next_id.remote(len(table)))
+            return table.append_column(HashKeys.uid, pa.array(range(min_id, max_id), type=pa.int64()))
 
-        def minhash_with_uid(table: pa.Table) -> pa.Table:
-            num_rows = len(table)
-            min_id, max_id = ray.get(id_generator.get_next_id.remote(num_rows))
-            uid_list = range(min_id, max_id)
-            self.calc_minhash(table[self.text_key], uid_list)
-            new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
-            return new_table
+        def add_gpu_bands(table: pa.Table) -> pa.Table:
+            self.band_minhash(table["_minhash"], table[HashKeys.uid].to_pylist())
+            return table.select([HashKeys.uid])
 
-        # Parquet writes append by default. Keep each run's generated UIDs and
-        # input rows in its own directory until the executor finishes exporting.
-        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
-        if self.use_cuda():
+        def add_cpu_bands(table: pa.Table) -> pa.Table:
+            self.calc_minhash(table[self.text_key], table[HashKeys.uid].to_pylist())
+            return table.select([HashKeys.uid])
+
+        use_cuda = self.use_cuda()
+        if use_cuda:
             logger.info("Using GPU for MinHash computation")
             # Get available GPU count and set concurrency
             gpu_count = ray_gpu_count()
@@ -1042,28 +1054,51 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 batch_size = self.minhash_batch_size
                 logger.info(f"Using default batch size of {batch_size}")
 
-            dataset = dataset.map_batches(
+        map_args = self._get_map_batches_kwargs()
+        error_budget = dataset.context.max_errored_blocks
+        if error_budget != 0:
+            # Complete upstream work under the caller's input policy first.
+            dataset = dataset.materialize()
+        checkpoint = dataset.map_batches(assign_uid, **map_args)
+        if error_budget != 0:
+            checkpoint = ray.data.Dataset.copy(checkpoint, _deep_copy=True)
+            checkpoint.context.max_errored_blocks = 0
+        parquet_options = None if use_cuda else {"row_group_size": 1024}
+        committed_count = write_uid_checkpoint(checkpoint, tmp_dir, parquet_options=parquet_options)
+        if committed_count == 0:
+            return empty_checkpoint_result(dataset, error_budget)
+        del checkpoint, dataset
+        new_dataset = ray.data.read_parquet(tmp_dir, file_extensions=["parquet"])
+        new_dataset.context.max_errored_blocks = 0
+        hash_input = new_dataset.select_columns([self.text_key, HashKeys.uid])
+        if use_cuda:
+            hash_input = hash_input.map_batches(
                 GPUMinHashActor,
                 batch_format="pyarrow",
                 zero_copy_batch=True,
                 num_gpus=1,
                 compute=ray.data.ActorPoolStrategy(size=concurrency),
                 batch_size=batch_size,
+                fn_kwargs={"text_key": self.text_key},
             )
-            dataset.map_batches(band_with_uid, **self._get_map_batches_kwargs()).write_parquet(tmp_dir)
-            del dataset
+            add_bands = add_gpu_bands
         else:
             logger.info("Using CPU for MinHash computation")
-            dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).write_parquet(tmp_dir)
+            add_bands = add_cpu_bands
+        hashed_count = hash_input.map_batches(add_bands, **map_args).count()
+        if hashed_count != committed_count:
+            raise RuntimeError(f"Ray MinHash hashed {hashed_count} of {committed_count} committed rows")
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
-        new_dataset = ray.data.read_parquet(tmp_dir)
         start_time = time.time()
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
         start_time = time.time()
-        result = new_dataset.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
+        result = new_dataset.map_batches(self.filter_with_union_find, **map_args)
+        if error_budget != 0:
+            result = result.materialize()
+            result.context.max_errored_blocks = error_budget
         end_time = time.time()
         logger.info(f"filter time = {end_time - start_time}")
         return result

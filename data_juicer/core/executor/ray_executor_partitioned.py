@@ -861,8 +861,6 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         """
         Internal implementation of the run method.
         """
-        job_start_time = time.time()
-
         # Check if user provided a job_id (indicating resumption attempt)
         user_provided_job_id = getattr(self.cfg, "_user_provided_job_id", False)
         resume_requested = getattr(self.cfg, "_resume_requested", False)
@@ -895,6 +893,27 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                     f"Rerun the original command with --resume {self.job_id} to resume this job."
                 )
 
+        # Resume validation can reject a request against a historical job.
+        # Only record failures once this attempt has entered processing.
+        with self._record_job_failures() as started:
+            final_dataset = self._process_job(load_data_np, is_resuming, user_provided_job_id, resume_requested)
+
+        job_duration = time.monotonic() - started
+        logger.info(f"✅ Job completed successfully in {job_duration:.2f}s")
+        logger.info(f"📁 Output saved to: {self.cfg.export_path}")
+
+        self.log_job_complete(job_duration, self.cfg.export_path)
+        if skip_return:
+            return None
+        return final_dataset
+
+    def _process_job(
+        self,
+        load_data_np: Optional[PositiveInt],
+        is_resuming: bool,
+        user_provided_job_id: bool,
+        resume_requested: bool,
+    ):
         self._is_resuming = is_resuming
 
         if not is_resuming:
@@ -1022,16 +1041,6 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         # Export final dataset
         logger.info("Exporting final dataset...")
         self.exporter.export(final_dataset.data, columns=columns)
-
-        job_duration = time.time() - job_start_time
-        logger.info(f"✅ Job completed successfully in {job_duration:.2f}s")
-        logger.info(f"📁 Output saved to: {self.cfg.export_path}")
-
-        # Log job completion with DAG context
-        self.log_job_complete(job_duration, self.cfg.export_path)
-
-        if skip_return:
-            return None
 
         return final_dataset
 

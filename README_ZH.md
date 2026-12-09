@@ -87,6 +87,17 @@ for s in res_ds:
 
 ## 📰 动态
 
+<details open>
+<summary>[2026-12-10] Release v1.6.4: <b>机器人与视频感知算子；分布式图像 MinHash 去重；文本与去重路径提速</b></summary>
+
+* 🤖 机器人片段感知 — 新增 6 个 DROID 片段算子，把原始机器人 episode 转成可直接用于训练的感知信号：`robot_object_tracking_mapper` 与 `robot_gripper_tracking_mapper`（SAM3 视频跟踪）、`robot_gripper_anchor_mapper`、`robot_interaction_geometry_mapper`、`robot_depth_estimation_mapper`（Depth Anything 3 度量深度）以及 `robot_destination_grounding_mapper`（VLM 指令定位）。每条样本提供 `raw_dir`、`metadata_path`、`state_path` 和 `episode_index`，episode 产物写入 `output_dir`；SAM3、Depth Anything 3 与 VLM 服务通过 `SAM3_MODEL`、`DA3_MODEL` 和 `VLM_MODEL`/`VLM_URL`/`VLM_API_KEY` 配置，这些依赖不在包的 extras 中，需要单独安装。
+* 🎬 视频感知算子 — `video_normal_map_mapper`（Metric3D ONNX）、`video_optical_flow_mapper`（torchvision RAFT）、`video_universal_segmentation_mapper`（OneFormer 语义/实例/全景分割）和 `video_human_3d_pose_mapper`（Human3R 三维人体姿态与相机轨迹）将逐帧标签写入样本 metadata。支持视频路径或已抽取的帧，通过 `frame_num`、`duration`、`frame_dir` 配置，并可保存可视化结果。
+* 🧮 Ray 上的分布式图像去重 — `ray_bts_image_minhash_deduplicator` 采用 BEiT 嵌入与 MinHash LSH，在 BTS Union-Find 设计下实现大规模图像去重，要求每条样本只含一张图像。安装 NVIDIA DALI 时（`vision` extra，Linux x86_64/aarch64）使用 GPU 解码，否则自动回退到 Pillow/torch 解码。`key_value_grouper` 现也支持 Ray 执行器，分组顺序可能与默认执行器不同。
+* ⚡ 文本、去重与导出提速 — 清洗类 mapper 跳过不可能匹配的正则并使用原生字符串操作（LaTeX 头部与注释移除提速 5.5-35.8 倍，空白归一化最高 245 倍）；精确去重按计数排序重复分组而不再构建行 ID 集合，SimHash 聚类改用并查集取代邻接表，单进程内存数据集的哈希计算内联执行，CPU MinHash 复用同一置换工作区；`unify_format` 用 Arrow 有效性位图过滤空文本，导出器对 struct 元数据跳过旧版 stats 还原。以上改动均在数千组差分输入上验证输出逐字节一致。
+* 🔧 媒体与缓存正确性 — 抽帧目录按「源路径 + 采样配置」生成键，不同目录下的同名视频、同一样本中重复引用的视频不再共用过期帧（旧版本生成的缓存会重新抽取一次）；按字节加载的图片会应用 EXIF 方向；视频缩放保留音轨；时长切分不再丢弃较短的字节视频并保留 `save_field`；`video_duration_filter` 不再与融合模式下的 PyAV 缓存冲突。
+* 🛡️ 脱敏、选择器与过滤器修复 — `pii_redaction_mapper` 会先解析 JSON 格式的工具调用参数再脱敏，并支持对象形式的工具调用字段；`clean_ip_mapper` 不再从 `3.10.12.1000` 这类较长数字中截出 IPv4 片段；`range_specified_field_selector` 在初始化时校验边界；top-k 选择中 NaN 分数排在最后；`top_ratio: 0` 在单行数据集上也不再返回全部数据；敏感词与停用词表统一转小写，使大写词条生效；Ray MinHash 各阶段不再共享 checkpoint 与 actor 状态。
+</details>
+
 - [2026-11-24] 🚀 团队推出 **Piccolo**，一个通过**数据驱动的递归自我改进（RSI）** 迭代训练的高性能 System-1 决策模型系列，其 27B 模型在 [Decision Index 多模态榜单](https://huggingface.co/spaces/multimodalart/jev-decision-index)的 Private 评分中***排名第一***（截至 2026 年 11 月 24 日），并在团队自建的、面向数据处理决策的评测基准 [DataJevBench](https://github.com/datajuicer/DataJevBench) 上表现出色。欢迎阅读[技术报告](https://arxiv.org/abs/2611.24651v1)、[体验演示](https://decisionplayground.agentscope.io/blog.html)、使用[开源模型](https://huggingface.co/collections/agentscope-ai/piccolo)，并访问 [GitHub 仓库](https://github.com/agentscope-ai/Piccolo)！
 
 <details open>
@@ -109,7 +120,7 @@ for s in res_ds:
 * 🔧 媒体、加载与作业修复 — 图像算子将结果回写为 PNG 字节，后续图像算子可正常读取；视频逐帧处理保留音轨；宽松 JSONL 保留带 BOM 的首条记录，并支持大写或大小写混合后缀的 `.jsonl.gz`/`.jsonl.zst` 分片；行内 LaTeX 注释不再吞掉前一个字符；`expand_macro_mapper` 可展开文本末尾或紧邻另一个宏的宏；作业进度从完成事件的 metadata 读取指标；`nltk` 升级至 3.10.4，GitPython 升级至 3.2.1。
 </details>
 
-<details open>
+<details>
 <summary>[2026-10-19] Release v1.6.1: <b>吞吐感知的 GPU Actor 规划；自适应 GPU 微批；更省内存的 Ray MinHash 去重</b></summary>
 
 * 🎛️ 吞吐感知的 GPU Actor 规划 — `ray_partitioned` 在正式执行前进行 GPU 预检，测量各 GPU 算子的显存、稳态吞吐和输出比例，并独立于分区数规划 actor 数量；同一执行组内的分区共用 actor pool，避免重复加载模型。默认开启，设置 `partition.gpu_preflight_enabled: false` 可沿用显式配置的 GPU 资源。

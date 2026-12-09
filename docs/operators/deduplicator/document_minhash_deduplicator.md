@@ -5,14 +5,14 @@ Deduplicates samples at the document level using MinHash LSH.
 This operator computes MinHash values for each sample and uses Locality-Sensitive Hashing (LSH) to identify and remove near-duplicate documents. The Jaccard similarity threshold determines when two documents are considered duplicates. The tokenization method can be customized, and a Hugging Face tokenizer can be used for 'sentencepiece' tokenization. The minhash values are stored as bytes and are not kept in the final dataset. The number of bands and rows per band in LSH can be set manually or determined by an optimal parameter computation algorithm. Important notes:
 - If using 'punctuation' tokenization with an ignore pattern, ensure the pattern does not include punctuations.
 - For 'sentencepiece' tokenization, a tokenizer model path is required.
-- The deduplication process involves clustering and filtering, and only unique samples or the first sample in a cluster are retained.
+- The deduplication process involves clustering and filtering, and keeps unique samples and one representative per cluster. By default it keeps the first sample in a cluster.
 
 使用MinHash LSH在文档级别去重样本。
 
 该算子为每个样本计算MinHash值，并使用局部敏感哈希（LSH）来识别和删除近似重复的文档。Jaccard相似度阈值决定了两个文档何时被视为重复。可以自定义分词方法，并且可以使用Hugging Face的分词器进行'sentencepiece'分词。MinHash值以字节形式存储，不会保留在最终数据集中。可以在LSH中手动设置或通过最优参数计算算法确定区段数和每区段行数。重要提示：
 - 如果使用带有忽略模式的'punctuation'分词，请确保该模式不包括标点符号。
 - 对于'sentencepiece'分词，需要提供一个分词器模型路径。
-- 去重过程涉及聚类和过滤，仅保留唯一样本或每个聚类中的第一个样本。
+- 去重过程涉及聚类和过滤，保留唯一样本和每个聚类中的一条代表记录，默认保留首条。
 
 Type 算子类型: **deduplicator**
 
@@ -31,7 +31,21 @@ Tags 标签: cpu, text
 | `num_rows_per_band` | typing.Optional[typing.Annotated[int, Gt(gt=0)]] | `None` | number of rows in each band in LSH. Default it's None, and it will be determined by an optimal params computation algorithm |
 | `tokenizer_model` | typing.Optional[str] | `None` | path for the sentencepiece model, used for sentencepiece tokenization. |
 | `args` |  | `''` |  |
+| `representative_score_key` | typing.Optional[str] | `None` | Optional numeric field or dot-separated struct path used to rank representatives in each cluster. |
+| `representative_score_order` | `"max"` or `"min"` | `"max"` | Use `min` when a smaller metric is preferred, such as the word repetition ratio. |
 | `kwargs` |  | `''` |  |
+
+## Quality-based representative 按质量选择代表
+
+To keep the highest-scoring record in a duplicate cluster, set a numeric field such as `quality.score`. Null, NaN, and infinite scores rank below finite scores. Ties favor the earliest record. The selected rows remain in input order. Set `representative_score_order: min` for smaller-is-better metrics such as `__dj__stats__.word_rep_ratio`.
+
+设置数值字段（例如 `quality.score`）后，每个重复簇保留有限分数最高的记录。空值、NaN 和无穷值排在有限值之后。同分时保留最早出现的记录。输出保持输入顺序。若使用词片段重复率等数值越低越好的指标，设置 `representative_score_order: min`。
+
+```yaml
+process:
+  - document_minhash_deduplicator:
+      representative_score_key: quality.score
+```
 
 ## 📊 Effect demonstration 效果演示
 ### test_english_deduplication

@@ -61,6 +61,49 @@ jobs:
           path: dist/*.tar.gz
           if-no-files-found: error
 
+  build-pure-wheel:
+    needs: build-sdist
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-sdist
+          path: dist
+      - name: Build a pure Python fallback from the sdist
+        env:
+          HATCH_BUILD_NO_HOOKS: '1'
+        run: |
+          mkdir source
+          tar -xzf dist/*.tar.gz -C source --strip-components=1
+          uv build source --wheel --out-dir wheelhouse --python "$(command -v python)"
+      - name: Verify and install the pure Python fallback
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheels = list(Path('wheelhouse').glob('*-py3-none-any.whl'))
+          assert len(wheels) == 1, wheels
+          with ZipFile(wheels[0]) as archive:
+              assert not any(name.endswith(('.so', '.pyd')) for name in archive.namelist())
+              metadata = archive.read(next(name for name in archive.namelist() if name.endswith('.dist-info/WHEEL'))).decode()
+              assert 'Root-Is-Purelib: true' in metadata, metadata
+          PY
+          uvx twine check --strict wheelhouse/*.whl
+          uv venv smoke
+          uv pip install --python smoke/bin/python wheelhouse/*.whl
+          smoke/bin/python -I -c "import data_juicer; print(data_juicer.__version__)"
+          smoke/bin/dj-process --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-wheels-pure
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
   build-wheels:
     needs: build-sdist
     runs-on: ubuntu-24.04
@@ -88,6 +131,7 @@ jobs:
       - name: Build and test portable native wheels from the sdist
         env:
           CIBW_BUILD: ${{ matrix.python }}-manylinux_x86_64
+          CIBW_TEST_REQUIRES: ray[default]>=2.51.0 bitarray
           CIBW_TEST_COMMAND: python -I {package}/.wheel-smoke.py && dj-process --help
         run: uvx --from cibuildwheel==3.4.1 cibuildwheel source --config-file pyproject.toml --output-dir wheelhouse --platform linux
       - name: Verify native wheel contents and metadata
@@ -117,7 +161,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [build-sdist, build-wheels]
+    needs: [build-sdist, build-pure-wheel, build-wheels]
     if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish)
     runs-on: ubuntu-24.04
     steps:

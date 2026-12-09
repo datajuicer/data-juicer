@@ -1,10 +1,12 @@
 import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
 
+import tomli
 from hatchling.builders.wheel import WheelBuilder
 
 spec = importlib.util.spec_from_file_location(
@@ -15,6 +17,35 @@ spec.loader.exec_module(module)
 
 
 class NativeWheelBuildTest(unittest.TestCase):
+    def setUp(self):
+        project = tomli.loads((Path(__file__).resolve().parents[2] / "pyproject.toml").read_text())
+        self.wheel_config = project["tool"]["hatch"]["build"]["targets"]["wheel"]
+
+    def test_pure_wheel_skips_hooks_and_excludes_native_outputs(self):
+        with tempfile.TemporaryDirectory() as root:
+            package = Path(root) / "data_juicer/ops/deduplicator"
+            package.mkdir(parents=True)
+            (Path(root) / "data_juicer/__init__.py").write_text("")
+            for name in ("minhash.current.so", "tokenize.current.so", "minhash.current.pyd"):
+                (package / name).write_bytes(b"native-test-fixture")
+            target = {key: self.wheel_config[key] for key in ("packages", "exclude", "hooks")}
+            builder = WheelBuilder(
+                root,
+                config={
+                    "project": {"name": "native-test", "version": "1.0", "requires-python": ">=3.10"},
+                    "tool": {"hatch": {"build": {"targets": {"wheel": target}}}},
+                },
+            )
+            with patch.dict(os.environ, {"HATCH_BUILD_NO_HOOKS": "1"}):
+                self.assertEqual(builder.get_build_hooks("dist"), {})
+                wheel = next(builder.build())
+            self.assertTrue(wheel.endswith("-py3-none-any.whl"))
+            with ZipFile(wheel) as archive:
+                self.assertFalse(any(name.endswith((".so", ".pyd")) for name in archive.namelist()))
+                self.assertIn("data_juicer/__init__.py", archive.namelist())
+                metadata = archive.read("native_test-1.0.dist-info/WHEEL").decode()
+                self.assertIn("Root-Is-Purelib: true", metadata)
+
     def test_wheel_includes_only_current_extension_outputs_and_infers_tag(self):
         with tempfile.TemporaryDirectory() as root:
             extensions = [
@@ -41,7 +72,7 @@ class NativeWheelBuildTest(unittest.TestCase):
             package = Path(root) / "data_juicer/ops/deduplicator"
             package.mkdir(parents=True)
             (Path(root) / "data_juicer/__init__.py").write_text("")
-            (Path(root) / ".gitignore").write_text("*.so\n")
+            (Path(root) / ".gitignore").write_text("minhash*.so\n")
             extensions = [package / "minhash.current.so", package / "tokenize.current.so"]
             for path in (*extensions, package / "minhash.stale.so"):
                 path.write_bytes(b"native-test-fixture")
@@ -49,7 +80,15 @@ class NativeWheelBuildTest(unittest.TestCase):
                 root,
                 config={
                     "project": {"name": "native-test", "version": "1.0"},
-                    "tool": {"hatch": {"build": {"targets": {"wheel": {"packages": ["data_juicer"]}}}}},
+                    "tool": {
+                        "hatch": {
+                            "build": {
+                                "targets": {
+                                    "wheel": {"packages": ["data_juicer"], "exclude": self.wheel_config["exclude"]}
+                                }
+                            }
+                        }
+                    },
                 },
             )
             hook = module.CustomBuildHook(root, {}, builder.config, builder.metadata, "dist", "wheel")

@@ -212,6 +212,7 @@ path = "data_juicer/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["data_juicer", "tools"]
 include = ["uv.lock", "pyproject.toml"]
+exclude = ["**/*.so", "**/*.pyd"]
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 path = "hatch_build.py"
@@ -226,7 +227,6 @@ include = [
     "/README.md",
     "/README_ZH.md",
     "/LICENSE",
-    "/tests/ops/deduplicator/test_ray_bts_minhash_cpp_deduplicator.py",
 ]
 
 [tool.cibuildwheel]
@@ -234,8 +234,6 @@ build = "cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64 cp
 archs = ["x86_64"]
 build-frontend = "build"
 environment = { CC = "gcc", CXX = "g++" }
-test-requires = ["ray[default]>=2.51.0", "pandas<3", "bitarray"]
-test-command = "python -I {project}/tests/ops/deduplicator/test_ray_bts_minhash_cpp_deduplicator.py && dj-process --help"
 
 [tool.cibuildwheel.linux]
 manylinux-x86_64-image = "manylinux_2_28"

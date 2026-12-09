@@ -1,5 +1,6 @@
 import importlib.machinery
 import os
+import subprocess
 import sys
 import sysconfig
 import tempfile
@@ -111,13 +112,38 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                     result = cpp.MinhashFilter([union_find], 4, 1)(table)
                 self.assertEqual(result.to_pylist(), [{"text": str(uid)} for uid in uids if uid not in (1, 2049)])
 
+    def test_installed_smoke_runs_in_a_subprocess(self):
+        with patch.object(subprocess, "run") as run:
+            self.test_installed_cpp_deduplication()
+        command = run.call_args.args[0]
+        self.assertEqual(command[0], sys.executable)
+        self.assertEqual(command[-1], "--native-wheel-smoke")
+        self.assertEqual("-I" in command, bool(sys.flags.isolated))
+        self.assertTrue(run.call_args.kwargs["check"])
+        self.assertFalse(Path(run.call_args.kwargs["cwd"]).is_relative_to(Path(__file__).resolve().parents[3]))
+
     @TEST_TAG("ray")
     def test_installed_cpp_deduplication(self):
+        import data_juicer
+
+        command = [sys.executable]
+        if sys.flags.isolated:
+            command.append("-I")
+        command.extend([str(Path(__file__).resolve()), "--native-wheel-smoke"])
+        env = os.environ.copy()
+        package_root = str(Path(data_juicer.__file__).resolve().parent.parent)
+        env["PYTHONPATH"] = os.pathsep.join([package_root, *(str(Path(path).resolve()) for path in sys.path if path)])
+        with tempfile.TemporaryDirectory(dir="/tmp" if os.name == "posix" else None) as work:
+            subprocess.run(command, check=True, cwd=work, env=env)
+
+    def _check_installed_cpp_deduplication(self):
         import ray
         import ray.data
 
         from data_juicer.core.data.ray_dataset import RayDataset
-        from data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator import RayBTSMinhashCppDeduplicator
+        from data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator import (
+            RayBTSMinhashCppDeduplicator,
+        )
 
         for mode, duplicate, distinct in (
             ("space", "Today is Sunday and a happy day", "Scientists study distant planets with powerful telescopes"),
@@ -200,4 +226,7 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    if sys.argv[1:] == ["--native-wheel-smoke"]:
+        RayBTSMinhashCppDeduplicatorTest()._check_installed_cpp_deduplication()
+    else:
+        unittest.main()

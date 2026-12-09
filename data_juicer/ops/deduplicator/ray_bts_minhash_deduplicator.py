@@ -1,6 +1,7 @@
 import os
 import time
 from copy import copy
+from sys import getsizeof
 from typing import List, Optional, Union
 from uuid import uuid4
 
@@ -38,6 +39,7 @@ HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
 
 # Keep in sync with document_minhash_deduplicator._MINHASH_PERMUTATION_BLOCK_BYTES.
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_MINHASH_SIGNATURE_CACHE_BYTES = 4 * 1024 * 1024
 
 
 def _minhash_values_from_tokens(tokens, perm_a, perm_b, num_permutation, block_bytes=_MINHASH_PERMUTATION_BLOCK_BYTES):
@@ -899,11 +901,12 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             result_refs.append(self.union_find_list[i].add_key_value_pairs.remote(p))
         ray.get(result_refs)
 
-    def calc_minhash(self, text_list: pa.Array, uid_list: List) -> pa.Table:
-        """
-        Logic for computing minhash values for each text in the input table
-        """
+    def _minhash_band_pairs(self, text_list, uid_list):
+        """Build the routed bands and release the batch's signature cache before sending them."""
         pairs = {}
+        signatures = {}
+        cache_bytes_left = _MINHASH_SIGNATURE_CACHE_BYTES
+        missing = object()
         for text, uid in zip(text_list, uid_list):
             text = text.as_py()
             if self.lowercase:
@@ -911,9 +914,23 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             if self.ignore_pattern:
                 text = self.ignore_pattern.sub("", text)
 
-            tokens = self.tokenization_func(text)
-            if len(tokens) > 0:
-                hash_values = _minhash_values_from_tokens(tokens, self.perm_a, self.perm_b, self.num_permutation)
+            hash_values = signatures.get(text, missing)
+            if hash_values is missing:
+                tokens = self.tokenization_func(text)
+                hash_values = (
+                    _minhash_values_from_tokens(tokens, self.perm_a, self.perm_b, self.num_permutation)
+                    if len(tokens) > 0
+                    else None
+                )
+                # A long document's shingles can exceed the entire signature cache.
+                del tokens
+                # Count the retained text and signature, including NumPy's owned buffer.
+                size = getsizeof(text) + getsizeof(hash_values)
+                if size <= cache_bytes_left:
+                    signatures[text] = hash_values
+                    cache_bytes_left -= size
+
+            if hash_values is not None:
                 for i, (start, end) in enumerate(self.hash_ranges):
                     hash_value = i.to_bytes(4, "big") + hash_values[start:end].tobytes()
                     hash_table_id = hash_values[start] % self.union_find_parallel_num
@@ -924,6 +941,11 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 if self.empty_hash_table_id not in pairs:
                     pairs[self.empty_hash_table_id] = []
                 pairs[self.empty_hash_table_id].append((self.empty_hash_value, uid))
+        return pairs
+
+    def calc_minhash(self, text_list: pa.Array, uid_list: List) -> pa.Table:
+        """Compute MinHash bands and submit each destination's pairs to its actor."""
+        pairs = self._minhash_band_pairs(text_list, uid_list)
         result_refs = []
         for i, p in pairs.items():
             if len(result_refs) > self.max_pending_filter_tasks:

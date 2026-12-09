@@ -24,7 +24,7 @@ Data-Juicer (DJ) 将原始数据转化为 AI 就绪的智能。它将数据处�
 
 无论您是在去重网络规模的预训练语料库、整理智能体交互轨迹，还是准备特定领域的 RAG 索引，DJ 都可以从您的笔记本电脑无缝扩展到数千节点的集群——无需编写胶水代码。
 
-> **Piccolo** 是面向多模态数据处理的开源 System-1 决策模型系列，通过数据驱动的递归自我改进（RSI）迭代训练。欢迎使用[开源模型](https://huggingface.co/collections/agentscope-ai/piccolo)、[体验演示](https://decisionplayground.agentscope.io/blog.html)，或查阅 [GitHub 仓库](https://github.com/agentscope-ai/Piccolo)和[技术报告](https://arxiv.org/abs/2611.24651v1)。
+> 团队推出了 **Piccolo**，一系列具有强大多模态决策能力的开源 System-1 模型。Piccolo 通过数据驱动的递归自我改进（RSI）迭代训练，在数据处理任务中同样表现出色。欢迎使用[开源模型](https://huggingface.co/agentscope-ai/models)、[体验演示](https://decisionplayground.agentscope.io/blog.html)，或查阅 [GitHub 仓库](https://github.com/agentscope-ai/Piccolo)和[技术报告](https://arxiv.org/abs/2611.24651v1)。
 
 ---
 

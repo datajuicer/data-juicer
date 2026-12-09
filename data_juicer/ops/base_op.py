@@ -637,6 +637,31 @@ class OP(metaclass=OPMetaClass):
         related_parameters.update(extra_param_dict)
         return related_parameters
 
+    def _preserve_arrow_schema(self, process, get_output_features):
+        @wraps(process)
+        def wrapped(sample, *args, **kwargs):
+            if not isinstance(sample, pa.Table):
+                return process(sample, *args, **kwargs)
+
+            from datasets import Features
+
+            # Ray feeds Arrow tables directly. Keep the input types and declare
+            # the output types even for all-null or empty worker batches.
+            output_features = get_output_features(Features.from_arrow_schema(sample.schema))
+            if not output_features:
+                return process(sample, *args, **kwargs)
+            fields = {field.name: field for field in sample.schema}
+            fields.update({field.name: field for field in Features(output_features).arrow_schema})
+            schema = pa.schema(fields.values())
+            if sample.num_rows == 0:
+                return schema.empty_table()
+            result = process(sample, *args, **kwargs)
+            if not len(next(iter(result.values()), [])):
+                return schema.empty_table()
+            return pa.Table.from_pydict(result, schema=schema)
+
+        return wrapped
+
     def run(self, dataset):
         from data_juicer.core.data import NestedDataset
 
@@ -720,32 +745,7 @@ class Mapper(OP):
                 self.process_single, skip_op_error=self.skip_op_error, op_name=self._name
             )
         if type(self)._get_output_features is not Mapper._get_output_features:
-            self.process = self._preserve_arrow_schema(self.process)
-
-    def _preserve_arrow_schema(self, process):
-        @wraps(process)
-        def wrapped(sample, *args, **kwargs):
-            if not isinstance(sample, pa.Table):
-                return process(sample, *args, **kwargs)
-
-            from datasets import Features
-
-            # Ray feeds Arrow tables directly to the mapper. Keep their input
-            # types and declare output types even for all-null worker batches.
-            output_features = self._get_output_features(Features.from_arrow_schema(sample.schema))
-            if not output_features:
-                return process(sample, *args, **kwargs)
-            fields = {field.name: field for field in sample.schema}
-            fields.update({field.name: field for field in Features(output_features).arrow_schema})
-            schema = pa.schema(fields.values())
-            if sample.num_rows == 0:
-                return schema.empty_table()
-            result = process(sample, *args, **kwargs)
-            if not len(next(iter(result.values()), [])):
-                return schema.empty_table()
-            return pa.Table.from_pydict(result, schema=schema)
-
-        return wrapped
+            self.process = self._preserve_arrow_schema(self.process, self._get_output_features)
 
     # set the process method is not allowed to be overridden
     @classmethod
@@ -980,14 +980,25 @@ class Filter(OP):
         """
         raise NotImplementedError
 
+    def _get_stats_output_features(self, input_features):
+        """Return features for columns added or replaced by compute_stats."""
+        return {}
+
     def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
         dataset = super(Filter, self).run(dataset)
+        features = dataset.features
+        output_features = self._get_stats_output_features(features)
+        map_kwargs = {}
+        if output_features:
+            features.update(output_features)
+            map_kwargs["features"] = features
         new_dataset = dataset.map(
             self.compute_stats,
             num_proc=self.runtime_np(),
             with_rank=self.use_cuda(),
             batch_size=self.batch_size,
             desc=self._name + "_compute_stats",
+            **map_kwargs,
         )
         if exporter and self.stats_export_path is not None:
             exporter.export_compute_stats(new_dataset, self.stats_export_path)

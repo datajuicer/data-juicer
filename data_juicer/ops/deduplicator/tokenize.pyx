@@ -8,17 +8,27 @@ cdef extern from "Python.h":
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
-def n_grams(list tokens, int n):
-    cdef int n_tokens = len(tokens)
+def n_grams(list tokens, Py_ssize_t n, bytes separator=b""):
+    cdef Py_ssize_t i
     cdef set result = set()
-    cdef int i
-    cdef bytes window
-    cdef list window_tokens
 
-    for i in range(n_tokens - n):
-        window_tokens = tokens[i:i + n]
-        window = b''.join(window_tokens)
-        result.add(window)
+    if n <= 0:
+        raise ValueError("the shingle width must be positive")
+    for i in range(len(tokens) - n + 1):
+        result.add(separator.join(tokens[i:i + n]))
+    return list(result)
+
+
+@cython.boundscheck(False)
+@cython.wraparound(False)
+def character_n_grams(str text, Py_ssize_t n):
+    cdef Py_ssize_t i
+    cdef set result = set()
+
+    if n <= 0:
+        raise ValueError("the shingle width must be positive")
+    for i in range(len(text) - n + 1):
+        result.add(text[i:i + n].encode("utf-8"))
     return list(result)
 
 @cython.boundscheck(False)

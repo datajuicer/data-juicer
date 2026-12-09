@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 from datasets import Dataset
@@ -284,7 +285,9 @@ class AgentPairRayStreamingTest(unittest.TestCase):
         operator = AgentCrossModelPairMapper(num_proc=1)
         pair_key = MetaKeys.agent_cross_model_pair
         result = RayDataset(source).process([operator]).data
-        with tempfile.TemporaryDirectory() as output:
+        # Ray workers share the checkout in CI, but each container has its own /tmp.
+        checkout = Path(__file__).resolve().parents[3]
+        with tempfile.TemporaryDirectory(dir=checkout) as output:
             result.write_parquet(output)
             readback = ray.data.read_parquet(output)
             ray_meta_type = readback.schema().base_schema.field(Fields.meta).type

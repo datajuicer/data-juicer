@@ -23,8 +23,28 @@ Tags 标签: cpu, video
 | `max_duration` | <class 'float'> | `9223372036854775807` | The max video duration to keep samples in seconds. It's sys.maxsize by default. |
 | `any_or_all` | <class 'str'> | `'any'` | keep this sample with 'any' or 'all' strategy of all videos. 'any': keep this sample if any videos meet the condition. 'all': keep this sample only if all videos meet the condition. |
 | `video_backend` | <class 'str'> | `'ffmpeg'` | video backend, can be `ffmpeg`, `av`. |
+| `s3_endpoint_url` | `str` or `None` | `None` | Optional endpoint for S3 video inputs with the `av` backend. |
 | `args` |  | `''` | extra args |
 | `kwargs` |  | `''` | extra args |
+
+### S3 video references
+
+Set `video_backend: av` to inspect a `s3://bucket/path/video.mp4` reference
+through a seekable S3 stream. PyAV reads the byte ranges it needs for the
+duration check. The exported sample retains its original S3 reference.
+The worker uses the AWS credential chain. Set `s3_endpoint_url` on the
+operator when the video objects live on a custom S3-compatible endpoint.
+
+对于 `s3://bucket/path/video.mp4` 视频，可使用 `av` 后端通过范围请求读取时长。
+输出样本保留原始 S3 地址。工作进程使用 AWS 凭证链，S3 兼容服务可在算子中设置 `s3_endpoint_url`。
+
+```yaml
+process:
+  - video_duration_filter:
+      video_backend: av
+      min_duration: 10
+      s3_endpoint_url: https://s3.example.com
+```
 
 ## 📊 Effect demonstration 效果演示
 ### test_filter_videos_within_range

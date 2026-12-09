@@ -120,7 +120,10 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
         self.assertEqual(command[-1], "--native-wheel-smoke")
         self.assertEqual("-I" in command, bool(sys.flags.isolated))
         self.assertTrue(run.call_args.kwargs["check"])
-        self.assertFalse(Path(run.call_args.kwargs["cwd"]).is_relative_to(Path(__file__).resolve().parents[3]))
+        work = Path(run.call_args.kwargs["cwd"]).resolve()
+        self.assertNotEqual(work, Path(__file__).resolve().parent)
+        package_root = Path(run.call_args.kwargs["env"]["PYTHONPATH"].split(os.pathsep)[0])
+        self.assertFalse(work.is_relative_to(package_root))
 
     @TEST_TAG("ray")
     def test_installed_cpp_deduplication(self):

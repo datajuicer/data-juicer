@@ -5,6 +5,7 @@ Splits videos into segments based on a specified duration.
 This operator splits each video in the dataset into smaller segments, each with a fixed duration. The last segment is discarded if its duration is less than the specified minimum last split duration. The original sample can be kept or removed based on the `keep_original_sample` parameter. The generated video files are saved in the specified directory or, if not provided, in the same directory as the input files. The key metric for this operation is the duration of each segment, which is character-based (seconds).
 
 - Splits videos into segments of a specified duration.
+- A video at or below `split_duration` yields one clip. With bytes input and bytes output, the original encoded data is returned directly.
 - Discards the last segment if it is shorter than the minimum allowed duration.
 - Keeps or removes the original sample based on the `keep_original_sample` parameter.
 - Saves the generated video files in the specified directory or the input file's directory.
@@ -15,10 +16,15 @@ This operator splits each video in the dataset into smaller segments, each with 
 此算子将数据集中的每个视频分割成较小的片段，每个片段具有固定的持续时间。如果最后一个片段的持续时间小于指定的最小最后分割持续时间，则丢弃该片段。根据 `keep_original_sample` 参数，可以选择保留或删除原始样本。生成的视频文件保存在指定目录中，如果没有提供目录，则保存在与输入文件相同的目录中。此操作的关键指标是每个片段的持续时间，以秒为单位。
 
 - 将视频分割成指定持续时间的片段。
+- 时长不超过 `split_duration` 的视频保留为一段。输入和输出均为 bytes 时，直接保留原始编码数据。
 - 如果最后一个片段的持续时间短于允许的最小持续时间，则丢弃该片段。
 - 根据 `keep_original_sample` 参数保留或删除原始样本。
 - 将生成的视频文件保存在指定目录或输入文件的目录中。
 - 使用秒数来确定片段的边界。
+
+When `keep_original_sample` and `save_field` are both set, generated rows store their clips in `save_field`. Preserved rows retain any existing value and have a null value when the field was absent.
+
+同时设置 `keep_original_sample` 和 `save_field` 时，切分结果写入指定字段。保留的原始样本保留该字段原有值，缺少该字段时填 null。
 
 Type 算子类型: **mapper**
 
@@ -30,7 +36,7 @@ Tags 标签: cpu, multimodal
 | `split_duration` | <class 'float'> | `10` | duration of each video split in seconds. |
 | `min_last_split_duration` | <class 'float'> | `0` | The minimum allowable duration in seconds for the last video split. If the duration of the last split is less than this value, it will be discarded. |
 | `keep_original_sample` | <class 'bool'> | `True` | whether to keep the original sample. If it's set to False, there will be only cut sample in the final datasets and the original sample will be removed. It's True in default. |
-| `save_dir` | <class 'str'> | `None` | The directory where generated video files will be stored. If not specified, outputs will be saved in the same directory as their corresponding input files. This path can alternatively be defined by setting the `DJ_PRODUCED_DATA_DIR` environment variable. |
+| `save_dir` | <class 'str'> | `None` | Directory for generated video files. When unset, use `DJ_PRODUCED_DATA_DIR` or a produced-data directory based on the input path for file inputs and the work directory for byte inputs. |
 | `video_backend` | <class 'str'> | `'ffmpeg'` | video backend, can be `ffmpeg`, `av`. |
 | `ffmpeg_extra_args` | <class 'str'> | `''` | Extra ffmpeg args for splitting video, only valid when `video_backend` is `ffmpeg`. |
 | `args` |  | `''` | extra args |

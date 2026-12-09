@@ -5,6 +5,7 @@ import sys
 from pydantic import PositiveInt
 
 from data_juicer.utils.constant import Fields
+from data_juicer.utils.ffmpeg_utils import run_ffmpeg
 from data_juicer.utils.file_utils import transfer_filename
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.logger_utils import HiddenPrints
@@ -111,6 +112,7 @@ class VideoResizeResolutionMapper(Mapper):
             width = video.codec_context.width
             height = video.codec_context.height
             origin_ratio = width / height
+            audio_stream_count = len(container.streams.audio)
             close_video(container)
 
             if (
@@ -168,11 +170,23 @@ class VideoResizeResolutionMapper(Mapper):
             # resize
             resized_video_key = transfer_filename(video_key, OP_NAME, self.save_dir, **self._init_parameters)
             if not os.path.exists(resized_video_key) or resized_video_key not in loaded_video_keys:
-                args = ["-nostdin", "-v", "quiet", "-y"]  # close the ffmpeg log
-                stream = ffmpeg.input(video_key)
-                stream = stream.filter("scale", width=width, height=height)
-                stream = stream.output(resized_video_key).global_args(*args)
-                stream.run()
+                args = ["-nostdin", "-v", "error", "-y"]  # only errors, captured for the message
+                inp = ffmpeg.input(video_key)
+                video_stream = inp.video.filter("scale", width=width, height=height)
+                # Keep audio streams in the output graph. Filtering only the
+                # video stream and passing that alone to output() drops audio.
+                if audio_stream_count > 0:
+                    audio_streams = [inp[f"a:{i}"] for i in range(audio_stream_count)]
+                    stream = ffmpeg.output(
+                        video_stream,
+                        *audio_streams,
+                        resized_video_key,
+                        acodec="copy",
+                    )
+                else:
+                    stream = ffmpeg.output(video_stream, resized_video_key)
+                stream = stream.global_args(*args)
+                run_ffmpeg(stream, capture_stderr=True)
 
             loaded_video_keys[index] = resized_video_key
 

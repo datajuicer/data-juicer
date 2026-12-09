@@ -6,6 +6,7 @@ import tempfile
 import unittest
 import uuid
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import MagicMock, patch
 
 from data_juicer.utils.unittest_utils import TEST_TAG
@@ -62,10 +63,21 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                 with self.subTest(tokenization=mode, threads=threads):
                     fake_ray = MagicMock()
                     fake_ray.get.side_effect = lambda value: value
+                    hash_aggregator = MagicMock()
                     with patch.object(cpp, "ray", fake_ray):
-                        calculator = cpp.MinhashCalculator(1, 32, 4, 8, 1, "text", tokenization=mode, window_size=2)
+                        calculator = cpp.MinhashCalculator(
+                            {"node": MagicMock()},
+                            {"node": [hash_aggregator]},
+                            32,
+                            4,
+                            8,
+                            1,
+                            "text",
+                            tokenization=mode,
+                            window_size=2,
+                        )
                         calculator.calc_minhash(pa.array([duplicate, duplicate, distinct, ""]), 10, thread_num=threads)
-                    pairs = fake_ray.get_actor.return_value.set_hash_pairs.remote.call_args.args[0]
+                    pairs = hash_aggregator.set_hash_pairs.remote.call_args.args[0]
                     signatures = {
                         uid: {(partition, signature) for partition, signature, row_uid in pairs if row_uid == uid}
                         for uid in range(10, 14)
@@ -92,10 +104,11 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                     mods = np.flatnonzero(membership.tolist())
                     return bitarray([uid_div * cpp.BATCH_SIZE + int(mod) not in (1, 2049) for mod in mods])
 
-                fake_ray.get_actor.return_value.remain_mask.remote.side_effect = remain_mask
+                union_find = MagicMock()
+                union_find.remain_mask.remote.side_effect = remain_mask
                 table = pa.table({"text": [str(uid) for uid in uids], HashKeys.uid: uids})
                 with patch.object(cpp, "ray", fake_ray):
-                    result = cpp.MinhashFilter(1, 1, 4, 1)(table)
+                    result = cpp.MinhashFilter([union_find], 4, 1)(table)
                 self.assertEqual(result.to_pylist(), [{"text": str(uid)} for uid in uids if uid not in (1, 2049)])
 
     @TEST_TAG("ray")
@@ -132,8 +145,6 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                         union_find_parallel_num=1,
                         work_dir=work,
                     )
-                    op.min_hash_concurrency = 1
-                    op.filter_concurrency = 1
                     dataset = RayDataset(
                         ray.data.from_items([{"text": text} for text in (duplicate, duplicate, distinct)])
                     )
@@ -143,6 +154,49 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                     self.assertTrue(all(set(row) == {"text"} for row in rows))
                 finally:
                     ray.shutdown()
+
+    @TEST_TAG("ray")
+    def test_run_isolation_with_overlapping_uids_and_lazy_results(self):
+        import ray
+
+        from data_juicer.ops.deduplicator.ray_bts_minhash_cpp_deduplicator import (
+            RayBTSMinhashCppDeduplicator,
+        )
+
+        started = not ray.is_initialized()
+        if started:
+            ray.init(ignore_reinit_error=True)
+        try:
+            first = [{"body": word, "payload": i} for i, word in enumerate(("a" * 16, "b" * 16, "c" * 16))]
+            second = [{"body": word, "payload": i} for i, word in enumerate(("d" * 16, "e" * 16, "f" * 16))]
+            source_a = ray.data.from_items([first[0], *first], override_num_blocks=1)
+            source_b = ray.data.from_items([*second[:2], second[1], second[2]], override_num_blocks=1)
+
+            with TemporaryDirectory(dir=Path(__file__).resolve().parent) as work_dir:
+                options = {
+                    "work_dir": work_dir,
+                    "text_key": "body",
+                    "tokenization": "character",
+                    "window_size": 3,
+                    "num_permutations": 16,
+                    "num_bands": 4,
+                    "num_rows_per_band": 4,
+                    "union_find_parallel_num": 2,
+                }
+                first_op = RayBTSMinhashCppDeduplicator(**options)
+                second_op = RayBTSMinhashCppDeduplicator(**options)
+                first_result = first_op.run(source_a)
+                second_result = first_op.run(source_b)
+                chained_result = second_op.run(second_result)
+
+                self.assertCountEqual(chained_result.take_all(), second)
+                self.assertCountEqual(first_result.take_all(), first)
+                self.assertCountEqual(second_result.take_all(), second)
+                tmp = Path(work_dir) / ".tmp" / ray.get_runtime_context().get_job_id()
+                self.assertEqual(len(list(tmp.iterdir())), 3)
+        finally:
+            if started:
+                ray.shutdown()
 
 
 if __name__ == "__main__":

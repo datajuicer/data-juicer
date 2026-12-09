@@ -152,5 +152,21 @@ class VideoCaptioningFromAudioMapperTest(DataJuicerTestCaseBase):
         self._run_op(dataset, len(dataset) * 2, op, np=2)
 
 
+class VideoCaptioningFromAudioMapperNoVideoTest(unittest.TestCase):
+
+    def test_batch_without_videos(self):
+        from unittest.mock import patch
+
+        from data_juicer.ops.mapper import video_captioning_from_audio_mapper
+        from data_juicer.utils.lazy_loader import LazyLoader
+
+        # samples without videos are never captioned, so no model is needed
+        with patch.object(LazyLoader, 'check_packages'), \
+                patch.object(video_captioning_from_audio_mapper, 'prepare_model', return_value='offline-model'):
+            op = VideoCaptioningFromAudioMapper(keep_original_sample=False)
+        samples = {'text': ['no video', 'no video either'], 'videos': [[], []]}
+        self.assertEqual(op.process_batched(samples), {'text': [], 'videos': []})
+
+
 if __name__ == '__main__':
     unittest.main()

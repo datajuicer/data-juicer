@@ -9,6 +9,50 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
 
+    def test_topk_above_sys_maxsize_keeps_all_unique_groups(self):
+        import sys
+
+        dataset = Dataset.from_list([{"group": "b"}, {"group": "a"}])
+        for reverse in (True, False):
+            with self.subTest(reverse=reverse):
+                op = FrequencySpecifiedFieldSelector(field_key="group", topk=sys.maxsize + 1, reverse=reverse)
+                self.assertEqual(op.process(dataset).to_list(), dataset.to_list())
+
+    def test_stable_topk_matches_frequency_group_reference(self):
+        import math
+        from collections import Counter
+
+        def normalize(value):
+            return ("nan",) if isinstance(value, float) and math.isnan(value) else value
+
+        cases = [
+            ["a", "b", "a", "c", "b", "d", None, None],
+            [1.0, float("nan"), 2.0, float("nan"), None, 1.0, 3.0],
+            ["z", "y", "x", "w"],
+            [f"group-{i}" for i in range(40) for _ in range(i % 5 + 1)],
+        ]
+        options = [{"topk": 1}, {"topk": 3}, {"topk": 100}, {"top_ratio": 0},
+                   {"top_ratio": 0.5}, {"top_ratio": 1}, {"top_ratio": 0.5, "topk": 1}]
+        for values in cases:
+            keys = [normalize(v) for v in values]
+            counts = Counter(keys)
+            for reverse in (True, False):
+                for option in options:
+                    count = len(counts)
+                    if option.get("top_ratio") is not None:
+                        count = int(option["top_ratio"] * len(counts))
+                    if option.get("topk") is not None:
+                        count = min(count, option["topk"])
+                    selected = sorted(counts, key=counts.get, reverse=reverse)[:count]
+                    expected = [i for key in selected for i, value in enumerate(keys) if value == key]
+                    for nested in (True, False):
+                        rows = [{"id": i, "field": {"group": value} if nested else value}
+                                for i, value in enumerate(values)]
+                        data = Dataset.from_list(rows)
+                        op = FrequencySpecifiedFieldSelector(
+                            field_key="field.group" if nested else "field", reverse=reverse, **option)
+                        self.assertEqual(list(op.process(data)["id"]), expected)
+
     def _run_frequency_selector(self, dataset: Dataset, target_list, op):
         dataset = op.process(dataset)
         res_list = dataset.to_list()
@@ -569,12 +613,21 @@ class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 self.assertEqual(len(result), expected_rows)
                 self.assertEqual(result.features, dataset.features)
 
+    def test_explicit_zero_ratio_drops_a_single_row(self):
+        dataset = Dataset.from_list([{'lang': 1}])
+        for options in ({}, {'topk': 1}):
+            with self.subTest(**options):
+                op = FrequencySpecifiedFieldSelector(field_key='lang', top_ratio=0.0, **options)
+                result = op.run(dataset)
+                self.assertEqual(len(result), 0)
+                self.assertEqual(result.features, dataset.features)
+
     def test_single_row_and_empty_datasets_are_returned_unchanged(self):
         # Like the other selectors, datasets with at most one row skip selection.
         single = Dataset.from_list([{'text': 'a', 'lang': 'en'}])
         empty = Dataset.from_dict({'text': [], 'lang': []})
         for dataset in [single, empty]:
-            for kwargs in [{'top_ratio': 0.0}, {'top_ratio': 0.0, 'topk': 1}, {'topk': 1}]:
+            for kwargs in [{}, {'top_ratio': 0.5}, {'topk': 1}]:
                 with self.subTest(rows=len(dataset), **kwargs):
                     op = FrequencySpecifiedFieldSelector(field_key='lang', **kwargs)
                     result = op.process(dataset)

@@ -14,6 +14,25 @@ class TopkSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_nan_scores_follow_ordered_scores_in_both_directions(self):
+        dataset = Dataset.from_dict({
+            'id': ['nan-first', 'low', 'nan-second', 'high'],
+            'score': [float('nan'), float('-inf'), float('nan'), float('inf')],
+        })
+        for reverse, ordered in ((True, ['high', 'low']), (False, ['low', 'high'])):
+            for topk in (1, 3, 4):
+                with self.subTest(reverse=reverse, topk=topk):
+                    op = TopkSpecifiedFieldSelector(field_key='score', topk=topk, reverse=reverse)
+                    result = op.run(dataset).to_list()
+                    self.assertEqual([row['id'] for row in result], (ordered + ['nan-first', 'nan-second'])[:topk])
+
+    def test_nan_scores_from_string_conversion_are_ranked_last(self):
+        dataset = Dataset.from_dict({'score': ['nan', '0.1', '0.9']})
+        for reverse, expected in ((True, '0.9'), (False, '0.1')):
+            with self.subTest(reverse=reverse):
+                op = TopkSpecifiedFieldSelector(field_key='score', topk=1, reverse=reverse)
+                self._run_topk_selector(dataset, [{'score': expected}], op)
+
     def test_topratio_select(self):
         ds_list = [{
             'text': 'Today is Sun',
@@ -771,12 +790,21 @@ class TopkSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 self.assertEqual(len(result), expected_rows)
                 self.assertEqual(result.features, dataset.features)
 
+    def test_explicit_zero_ratio_drops_a_single_row(self):
+        dataset = Dataset.from_list([{'score': 1}])
+        for options in ({}, {'topk': 1}):
+            with self.subTest(**options):
+                op = TopkSpecifiedFieldSelector(field_key='score', top_ratio=0.0, **options)
+                result = op.run(dataset)
+                self.assertEqual(len(result), 0)
+                self.assertEqual(result.features, dataset.features)
+
     def test_single_row_and_empty_datasets_are_returned_unchanged(self):
         # Like the other selectors, datasets with at most one row skip selection.
         single = Dataset.from_list([{'text': 'a', 'score': 1}])
         empty = Dataset.from_dict({'text': [], 'score': []})
         for dataset in [single, empty]:
-            for kwargs in [{'top_ratio': 0.0}, {'top_ratio': 0.0, 'topk': 1}, {'topk': 1}]:
+            for kwargs in [{}, {'top_ratio': 0.5}, {'topk': 1}]:
                 with self.subTest(rows=len(dataset), **kwargs):
                     op = TopkSpecifiedFieldSelector(field_key='score', **kwargs)
                     result = op.process(dataset)

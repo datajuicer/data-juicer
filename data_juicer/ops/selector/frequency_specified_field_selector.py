@@ -1,4 +1,6 @@
+import heapq
 import numbers
+from itertools import islice
 from typing import Optional
 
 from pydantic import Field, PositiveInt
@@ -75,6 +77,8 @@ class FrequencySpecifiedFieldSelector(Selector):
 
     def process(self, dataset):
         if len(dataset) <= 1 or not self.field_key:
+            if self.field_key and self.top_ratio == 0:
+                return dataset.select([])
             return dataset
 
         field_keys = self.field_key.split(".")
@@ -108,7 +112,16 @@ class FrequencySpecifiedFieldSelector(Selector):
         # Pick the top select_num values by frequency.
         # reverse=True  → most frequent first
         # reverse=False → least frequent first
-        sorted_values = sorted(value_counts.items(), key=lambda x: x[1], reverse=self.reverse)
+        count = min(int(select_num), len(value_counts))
+        if len(value_counts) == len(dataset):
+            # Every frequency is one, so stable ranking is encounter order.
+            sorted_values = list(islice(value_counts.items(), count))
+        elif count * 10 >= len(value_counts):
+            # Full sorting avoids heap overhead when selecting a large fraction.
+            sorted_values = sorted(value_counts.items(), key=lambda x: x[1], reverse=self.reverse)[:count]
+        else:
+            select_groups = heapq.nlargest if self.reverse else heapq.nsmallest
+            sorted_values = select_groups(count, value_counts.items(), key=lambda x: x[1])
         selected_values = set(v for v, count in sorted_values[: int(select_num)])
 
         # Second pass: collect indices grouped by value (O(selected) memory).

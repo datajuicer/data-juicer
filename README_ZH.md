@@ -86,14 +86,13 @@ for s in res_ds:
 ## 📰 动态
 
 <details open>
-<summary>[2026-12-10] Release v1.6.4: <b>机器人与视频感知算子；分布式图像 MinHash 去重；文本与去重路径提速</b></summary>
+<summary>[2026-12-10] Release v1.6.4: <b>机器人与视频算子；Ray 图像去重；MinHash 原生 wheel</b></summary>
 
-* 🤖 机器人片段感知 — 新增 6 个 DROID 片段算子，把原始机器人 episode 转成可直接用于训练的感知信号：`robot_object_tracking_mapper` 与 `robot_gripper_tracking_mapper`（SAM3 视频跟踪）、`robot_gripper_anchor_mapper`、`robot_interaction_geometry_mapper`、`robot_depth_estimation_mapper`（Depth Anything 3 度量深度）以及 `robot_destination_grounding_mapper`（VLM 指令定位）。每条样本提供 `raw_dir`、`metadata_path`、`state_path` 和 `episode_index`，episode 产物写入 `output_dir`；SAM3、Depth Anything 3 与 VLM 服务通过 `SAM3_MODEL`、`DA3_MODEL` 和 `VLM_MODEL`/`VLM_URL`/`VLM_API_KEY` 配置，这些依赖不在包的 extras 中，需要单独安装。
-* 🎬 视频感知算子 — `video_normal_map_mapper`（Metric3D ONNX）、`video_optical_flow_mapper`（torchvision RAFT）、`video_universal_segmentation_mapper`（OneFormer 语义/实例/全景分割）和 `video_human_3d_pose_mapper`（Human3R 三维人体姿态与相机轨迹）将逐帧标签写入样本 metadata。支持视频路径或已抽取的帧，通过 `frame_num`、`duration`、`frame_dir` 配置，并可保存可视化结果。
-* 🧮 Ray 上的分布式图像去重 — `ray_bts_image_minhash_deduplicator` 采用 BEiT 嵌入与 MinHash LSH，在 BTS Union-Find 设计下实现大规模图像去重，要求每条样本只含一张图像。安装 NVIDIA DALI 时（`vision` extra，Linux x86_64/aarch64）使用 GPU 解码，否则自动回退到 Pillow/torch 解码。`key_value_grouper` 现也支持 Ray 执行器，分组顺序可能与默认执行器不同。
-* ⚡ 文本、去重与导出提速 — 清洗类 mapper 跳过不可能匹配的正则并使用原生字符串操作（LaTeX 头部与注释移除提速 5.5-35.8 倍，空白归一化最高 245 倍）；精确去重按计数排序重复分组而不再构建行 ID 集合，SimHash 聚类改用并查集取代邻接表，单进程内存数据集的哈希计算内联执行，CPU MinHash 复用同一置换工作区；`unify_format` 用 Arrow 有效性位图过滤空文本，导出器对 struct 元数据跳过旧版 stats 还原。以上改动均在数千组差分输入上验证输出逐字节一致。
-* 🔧 媒体与缓存正确性 — 抽帧目录按「源路径 + 采样配置」生成键，不同目录下的同名视频、同一样本中重复引用的视频不再共用过期帧（旧版本生成的缓存会重新抽取一次）；按字节加载的图片会应用 EXIF 方向；视频缩放保留音轨；时长切分不再丢弃较短的字节视频并保留 `save_field`；`video_duration_filter` 不再与融合模式下的 PyAV 缓存冲突。
-* 🛡️ 脱敏、选择器与过滤器修复 — `pii_redaction_mapper` 会先解析 JSON 格式的工具调用参数再脱敏，并支持对象形式的工具调用字段；`clean_ip_mapper` 不再从 `3.10.12.1000` 这类较长数字中截出 IPv4 片段；`range_specified_field_selector` 在初始化时校验边界；top-k 选择中 NaN 分数排在最后；`top_ratio: 0` 在单行数据集上也不再返回全部数据；敏感词与停用词表统一转小写，使大写词条生效；Ray MinHash 各阶段不再共享 checkpoint 与 actor 状态。
+* **机器人与视频算子** — 新增 6 个 DROID 算子，支持跟踪、深度估计和交互几何；新增 4 个视频算子，支持法向图、光流、分割和三维人体姿态。
+* **Ray 支持** — 新增图像 MinHash 去重和 `key_value_grouper` 支持，修复多次 MinHash 运行之间的状态共享。
+* **处理优化** — 减少文本清洗、去重、选择器、加载和导出中的中间内存分配与重复扫描。
+* **算子修复** — 修正抽帧缓存、图像方向、音轨保留、工具调用 PII 脱敏及选择器与过滤器的边界处理。旧抽帧缓存会重新生成。
+* **原生 wheel** — 为 Linux x86_64 的 Python 3.10–3.13 提供 MinHash 扩展，其他平台保留纯 Python wheel。
 </details>
 
 <details open>

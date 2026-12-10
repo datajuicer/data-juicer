@@ -23,8 +23,6 @@ Data-Juicer (DJ) transforms raw data chaos into AI-ready intelligence. It treats
 
 Whether you're deduplicating web-scale pre-training corpora, curating agent interaction traces, or preparing domain-specific RAG indices, DJ scales seamlessly from your laptop to thousand-node clusters—no glue code required.
 
-> The team has released **Piccolo**, a family of open-source System-1 models with strong multimodal decision-making capabilities. Trained through data-driven recursive self-improvement (RSI), Piccolo also excels at data-processing tasks. Explore the [open-source models](https://huggingface.co/agentscope-ai/models) and [demos](https://decisionplayground.agentscope.io/blog.html), or visit the [GitHub repository](https://github.com/agentscope-ai/Piccolo) and read the [technical report](https://arxiv.org/abs/2611.24651v1).
-
 ---
 
 ## 🚀 Quick Start
@@ -209,6 +207,7 @@ Data-Juicer plugs into your existing stack and evolves with community contributi
 - **[data-juicer-agents](https://github.com/datajuicer/data-juicer-agents)** — DJ Copilot and agentic workflows
 - **[data-juicer-hub](https://github.com/datajuicer/data-juicer-hub)** — Community recipes and best practices
 - **[data-juicer-sandbox](https://github.com/datajuicer/data-juicer-sandbox)** — Data-model co-development with feedback loops
+- **[piccolo-models](https://github.com/agentscope-ai/Piccolo)** — Open-source System-1 models for multimodal and data-processing decisions, trained via data-driven recursive self-improvement (RSI); see the [models](https://huggingface.co/agentscope-ai/models), [demos](https://decisionplayground.agentscope.io/blog.html) and [technical report](https://arxiv.org/abs/2611.24651v1)
 
 
 ### Frameworks & Platforms

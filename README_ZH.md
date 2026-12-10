@@ -24,8 +24,6 @@ Data-Juicer (DJ) 将原始数据转化为 AI 就绪的智能。它将数据处�
 
 无论您是在去重网络规模的预训练语料库、整理智能体交互轨迹，还是准备特定领域的 RAG 索引，DJ 都可以从您的笔记本电脑无缝扩展到数千节点的集群——无需编写胶水代码。
 
-> 团队推出了 **Piccolo**，一系列具有强大多模态决策能力的开源 System-1 模型。Piccolo 通过数据驱动的递归自我改进（RSI）迭代训练，在数据处理任务中同样表现出色。欢迎使用[开源模型](https://huggingface.co/agentscope-ai/models)、[体验演示](https://decisionplayground.agentscope.io/blog.html)，或查阅 [GitHub 仓库](https://github.com/agentscope-ai/Piccolo)和[技术报告](https://arxiv.org/abs/2611.24651v1)。
-
 ---
 
 ## 🚀 快速开始
@@ -208,6 +206,7 @@ Data-Juicer 可无缝集成到您现有的技术栈，并随着社区贡献而�
 - **[data-juicer-agents](https://github.com/datajuicer/data-juicer-agents)** — DJ Copilot 和智能体工作流
 - **[data-juicer-hub](https://github.com/datajuicer/data-juicer-hub)** — 社区配方和最佳实践
 - **[data-juicer-sandbox](https://github.com/datajuicer/data-juicer-sandbox)** — 带反馈循环的数据-模型协同开发
+- **[piccolo-models](https://github.com/agentscope-ai/Piccolo)** — 面向多模态与数据处理决策的开源 System-1 模型，通过数据驱动的递归自我改进（RSI）训练；另见[开源模型](https://huggingface.co/agentscope-ai/models)、[体验演示](https://decisionplayground.agentscope.io/blog.html)与[技术报告](https://arxiv.org/abs/2611.24651v1)
 
 ### 框架与平台
 [阿里云 PAI](https://www.alibabacloud.com/zh/product/machine-learning?_p_lc=1) · [Delta Lake](https://delta.io/)[AgentScope](https://github.com/agentscope-ai/agentscope) · [Apache Arrow](https://github.com/apache/arrow) · [Apache HDFS](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsUserGuide.html) · [Apache Hudi](https://hudi.apache.org/) · [Apache Iceberg](https://iceberg.apache.org/) · [Apache Paimon](https://paimon.apache.org/) · [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio) · [EasyAnimate](https://github.com/aigc-apps/EasyAnimate) · [Eval-Scope](https://github.com/modelscope/evalscope) · [华为昇腾](https://www.huawei.com/en/products/cloud-computing-dc/atlas/ascend) · [Hugging Face](https://huggingface.co/) · [LanceDB](https://lancedb.github.io/lance/) · [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) · [ModelScope](https://modelscope.cn/) · [ModelScope Swift](https://github.com/modelscope/ms-swift) · [NVIDIA NeMo](https://github.com/NVIDIA/NeMo) · [Ray](https://docs.ray.io/) · [RM-Gallery](https://github.com/modelscope/RM-Gallery) · [Trinity-RFT](https://github.com/modelscope/Trinity-RFT) · [火山引擎](https://www.volcengine.com/)

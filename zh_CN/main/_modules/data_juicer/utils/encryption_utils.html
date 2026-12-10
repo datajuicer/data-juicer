@@ -477,8 +477,17 @@
 <div class="viewcode-block" id="load_fernet_key">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.encryption_utils.html#data_juicer.utils.encryption_utils.load_fernet_key">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">load_fernet_key</span><span class="p">(</span><span class="n">key_path</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">cryptography.fernet</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fernet</span>
+
+    <span class="k">return</span> <span class="n">Fernet</span><span class="p">(</span><span class="n">load_fernet_key_bytes</span><span class="p">(</span><span class="n">key_path</span><span class="p">))</span></div>
+
+
+
+<div class="viewcode-block" id="load_fernet_key_bytes">
+<a class="viewcode-back" href="../../../api/data_juicer.utils.encryption_utils.html#data_juicer.utils.encryption_utils.load_fernet_key_bytes">[文档]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">load_fernet_key_bytes</span><span class="p">(</span><span class="n">key_path</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Load a Fernet key from a file or environment variable.</span>
+<span class="sd">    Load validated Base64 Fernet key bytes from a file or environment variable.</span>
 
 <span class="sd">    Priority order:</span>
 <span class="sd">    1. ``key_path`` file (if provided and exists)</span>
@@ -487,8 +496,7 @@
 <span class="sd">    :param key_path: path to a file containing the Fernet key as a</span>
 <span class="sd">        base64 url-safe string.  Pass ``None`` to fall back to the</span>
 <span class="sd">        environment variable.</span>
-<span class="sd">    :return: a :class:`cryptography.fernet.Fernet` instance ready for</span>
-<span class="sd">        encryption / decryption.</span>
+<span class="sd">    :return: the validated Base64-encoded key bytes.</span>
 <span class="sd">    :raises ValueError: if no key can be found or the key is invalid.</span>
 <span class="sd">    """</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">cryptography.fernet</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fernet</span>
@@ -514,9 +522,10 @@
         <span class="p">)</span>
 
     <span class="k">try</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">Fernet</span><span class="p">(</span><span class="n">raw_key</span><span class="p">)</span>
+        <span class="n">Fernet</span><span class="p">(</span><span class="n">raw_key</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid Fernet key: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span></div>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid Fernet key: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+    <span class="k">return</span> <span class="n">raw_key</span></div>
 
 
 

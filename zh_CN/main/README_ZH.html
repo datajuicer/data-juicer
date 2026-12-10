@@ -487,12 +487,6 @@
 </p>
 <p>Data-Juicer (DJ) 将原始数据转化为 AI 就绪的智能。它将数据处理视为<em>可组合的基础设施</em>——提供模块化构建块，在整个 AI 生命周期中清洗、合成和分析数据，释放每份数据的潜在价值。</p>
 <p>无论您是在去重网络规模的预训练语料库、整理智能体交互轨迹，还是准备特定领域的 RAG 索引，DJ 都可以从您的笔记本电脑无缝扩展到数千节点的集群——无需编写胶水代码。</p>
-<blockquote>
-<div><p><strong>阿里云 PAI</strong> 已深度集成 Data-Juicer 到其数据处理产品中。请参阅 <strong><a class="reference external" href="https://www.alibabacloud.com/help/zh/pai/user-guide/quickly-submit-a-datajuicer-task">快速提交 DataJuicer 任务</a></strong>。</p>
-</div></blockquote>
-<blockquote>
-<div><p>🧃 <strong>Juicer</strong> 是我们的自然语言数据精炼模型，可将清洗指令、过滤规则和语义标注需求转化为结构化输出。欢迎在 <a class="reference external" href="https://huggingface.co/datajuicer/Juicer-35B-A3B">HuggingFace</a> 或 <a class="reference external" href="https://www.modelscope.cn/models/Data-Juicer/Juicer-35B-A3B">ModelScope</a> 上试用，或查阅 <strong><a class="reference internal" href="docs/Juicer_ZH.html"><span class="std std-doc">Juicer 文档</span></a></strong>。</p>
-</div></blockquote>
 <hr class="docutils" />
 <section id="id1">
 <h2>🚀 快速开始<a class="headerlink" href="#id1" title="链接到此标题。">¶</a></h2>
@@ -560,9 +554,20 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <hr class="docutils" />
 <section id="id6">
 <h2>📰 动态<a class="headerlink" href="#id6" title="链接到此标题。">¶</a></h2>
+<details open>
+<summary>[2026-12-10] Release v1.6.4: <b>机器人与视频算子；Ray 图像去重；MinHash 原生 wheel</b></summary>
 <ul class="simple">
-<li><p>[2026-11-24] 🚀 团队推出 <strong>Piccolo</strong>，一个通过<strong>数据驱动的递归自我改进（RSI）</strong> 迭代训练的高性能 System-1 决策模型系列，其 27B 模型在 <a class="reference external" href="https://huggingface.co/spaces/multimodalart/jev-decision-index">Decision Index 多模态榜单</a>的 Private 评分中<em><strong>排名第一</strong></em>（截至 2026 年 11 月 24 日），并在团队自建的、面向数据处理决策的评测基准 <a class="reference external" href="https://github.com/datajuicer/DataJevBench">DataJevBench</a> 上表现出色。欢迎阅读<a class="reference external" href="https://arxiv.org/abs/2611.24651v1">技术报告</a>、<a class="reference external" href="https://decisionplayground.agentscope.io/blog.html">体验演示</a>、使用<a class="reference external" href="https://huggingface.co/collections/agentscope-ai/piccolo">开源模型</a>，并访问 <a class="reference external" href="https://github.com/agentscope-ai/Piccolo">GitHub 仓库</a>！</p></li>
+<li><p><strong>机器人与视频算子</strong> — 新增 6 个 DROID 算子，支持跟踪、深度估计和交互几何；新增 4 个视频算子，支持法向图、光流、分割和三维人体姿态。</p></li>
+<li><p><strong>Ray 支持</strong> — 新增图像 MinHash 去重和 <code class="docutils literal notranslate"><span class="pre">key_value_grouper</span></code> 支持，修复多次 MinHash 运行之间的状态共享。</p></li>
+<li><p><strong>处理优化</strong> — 减少文本清洗、去重、选择器、加载和导出中的中间内存分配与重复扫描。</p></li>
+<li><p><strong>算子修复</strong> — 修正抽帧缓存、图像方向、音轨保留、工具调用 PII 脱敏及选择器与过滤器的边界处理。旧抽帧缓存会重新生成。</p></li>
+<li><p><strong>原生 wheel</strong> — 为 Linux x86_64 的 Python 3.10–3.13 提供 MinHash 扩展，其他平台保留纯 Python wheel。</p></li>
 </ul>
+</details>
+<details open>
+<summary>[2026-11-24] Piccolo 模型发布：<b>多模态数据决策；数据驱动的递归自我改进</b></summary>
+<p>团队推出 <strong>Piccolo</strong>，一个通过<strong>数据驱动的递归自我改进（RSI）</strong> 迭代训练的高性能 System-1 决策模型系列，其 27B 模型在 <a class="reference external" href="https://huggingface.co/spaces/multimodalart/jev-decision-index">Decision Index 多模态榜单</a>的 Private 评分中<em><strong>排名第一</strong></em>（截至 2026 年 11 月 24 日），并在团队自建的、面向数据处理决策的评测基准 <a class="reference external" href="https://github.com/datajuicer/DataJevBench">DataJevBench</a> 上表现出色。欢迎阅读<a class="reference external" href="https://arxiv.org/abs/2611.24651v1">技术报告</a>、<a class="reference external" href="https://decisionplayground.agentscope.io/blog.html">体验演示</a>、使用<a class="reference external" href="https://huggingface.co/collections/agentscope-ai/piccolo">开源模型</a>，并访问 <a class="reference external" href="https://github.com/agentscope-ai/Piccolo">GitHub 仓库</a>！</p>
+</details>
 <details open>
 <summary>[2026-11-24] Release v1.6.3: <b>基准污染过滤器；降低处理内存开销；导出与算子修复</b></summary>
 <ul class="simple">
@@ -574,7 +579,7 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <li><p>🔧 去重、视频与诊断 — 无效的 MinHash 分带配置和 SimHash 分块、距离配置会提前报错。Ray 图像与视频去重保留无媒体样本。视频描述算子按后端传入生成参数，并正确返回生成批次。Mapper 改变批次行数时，Tracer 跳过按位置配对；日志摘要可统计当前格式的算子错误。MinHash 扩展以 C++17 和 GCC/MSVC 对应的 OpenMP 参数构建。</p></li>
 </ul>
 </details>
-<details open>
+<details>
 <summary>[2026-11-03] Release v1.6.2: <b>选择器与过滤器边界修复；PII 脱敏覆盖更全；去重与字段选择器提速</b></summary>
 <ul class="simple">
 <li><p>🎯 选择器与过滤器边界修复 — 显式设置 <code class="docutils literal notranslate"><span class="pre">top_ratio:</span> <span class="pre">0</span></code> 和随机选择得到零行时，现在保留零条样本；<code class="docutils literal notranslate"><span class="pre">range_specified_field_selector</span></code> 只设置单侧边界时按该边界生效，不再返回整个数据集；<code class="docutils literal notranslate"><span class="pre">topk_specified_field_selector</span></code> 对顶层数值字符串按数值排序，并可容忍 <code class="docutils literal notranslate"><span class="pre">None</span></code>；<code class="docutils literal notranslate"><span class="pre">specified_numeric_field_filter</span></code> 保留 <code class="docutils literal notranslate"><span class="pre">0</span></code> 和 <code class="docutils literal notranslate"><span class="pre">0.0</span></code>；<code class="docutils literal notranslate"><span class="pre">suffix_filter</span></code> 统一归一化 <code class="docutils literal notranslate"><span class="pre">txt</span></code>、<code class="docutils literal notranslate"><span class="pre">.TXT</span></code> 与 <code class="docutils literal notranslate"><span class="pre">.txt</span></code>。</p></li>
@@ -583,7 +588,7 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <li><p>🔧 媒体、加载与作业修复 — 图像算子将结果回写为 PNG 字节，后续图像算子可正常读取；视频逐帧处理保留音轨；宽松 JSONL 保留带 BOM 的首条记录，并支持大写或大小写混合后缀的 <code class="docutils literal notranslate"><span class="pre">.jsonl.gz</span></code>/<code class="docutils literal notranslate"><span class="pre">.jsonl.zst</span></code> 分片；行内 LaTeX 注释不再吞掉前一个字符；<code class="docutils literal notranslate"><span class="pre">expand_macro_mapper</span></code> 可展开文本末尾或紧邻另一个宏的宏；作业进度从完成事件的 metadata 读取指标；<code class="docutils literal notranslate"><span class="pre">nltk</span></code> 升级至 3.10.4，GitPython 升级至 3.2.1。</p></li>
 </ul>
 </details>
-<details open>
+<details>
 <summary>[2026-10-19] Release v1.6.1: <b>吞吐感知的 GPU Actor 规划；自适应 GPU 微批；更省内存的 Ray MinHash 去重</b></summary>
 <ul class="simple">
 <li><p>🎛️ 吞吐感知的 GPU Actor 规划 — <code class="docutils literal notranslate"><span class="pre">ray_partitioned</span></code> 在正式执行前进行 GPU 预检，测量各 GPU 算子的显存、稳态吞吐和输出比例，并独立于分区数规划 actor 数量；同一执行组内的分区共用 actor pool，避免重复加载模型。默认开启，设置 <code class="docutils literal notranslate"><span class="pre">partition.gpu_preflight_enabled:</span> <span class="pre">false</span></code> 可沿用显式配置的 GPU 资源。</p></li>
@@ -655,37 +660,6 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <li><p>🧠 新增语义化 LLM 算子：引入 llm_extract_mapper、llm_condition_filter 和 llm_structured_ops，统一 llm_* 命名规范，并支持可配置的推理策略（join/agg/top-k 等能力规划中）。</p></li>
 </ul>
 </details>
-<details>
-<summary>[2026-03-17] Release v1.5.1: <b>LaTeX 算子上线；压缩格式支持；算子健壮性修复</b></summary>
-<ul class="simple">
-<li><p>📄 新增两个面向 LaTeX 的 Mapper 算子，将 data-juicer 的文档处理能力延伸至 .tex 压缩包和图片上下文的提取与处理。</p></li>
-<li><p>🗜️ 支持压缩数据集格式：现在可以直接加载 json[l].gz 文件，Ray 数据集也同步支持读取压缩 JSON 文件。</p></li>
-<li><p>📚 新增文档，覆盖缓存、导出和执行追踪等工作流，帮助用户更好地理解和调试数据处理流水线。</p></li>
-<li><p>🤖 对 data-juicer-agents 的重大重构与升级已经完成：项目架构及 CLI/会话能力经过全面重新设计，以提升可维护性与可扩展性。详情请参阅 <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents">date-juicer-agents</a>.</p></li>
-</ul>
-</details>
-<details>
-<summary>[2026-02-12] Release v1.5.0: <b>分区Ray执行器，OP级环境隔离，以及更多具身算子</b></summary>
-<ul class="simple">
-<li><p>🚀 <em>分布式执行框架升级</em> — 新增分区Ray执行器与OP级隔离环境，强化容错性、可扩展性及依赖冲突管理。</p></li>
-<li><p>🤖 <em>具身AI视频处理能力扩展</em> — 集成相机校准、视频去畸变、手部重建、位姿估计等专用操作符，提升多视角视频处理能力。</p></li>
-<li><p>💪🏻 <em>系统性能与开发体验优化</em> — 支持批处理推理、内存/日志精简、关键逻辑重构，并更新文档与问题模板。</p></li>
-<li><p>🐳 <em>关键问题修复与稳定性提升</em> — 修复重复项追踪、参数冲突、首页渲染等缺陷，增强系统可靠性。</p></li>
-</ul>
-</details>
-<details>
-<summary>[2026-02-02] Release v1.4.6: <b>Copilot、视频字节 I/O 与 Ray 追踪</b></summary>
-<ul class="simple">
-<li><p>🤖 <em>Q&amp;A Copilot</em> — 现已上线我们的<a class="reference external" href="https://datajuicer.github.io/data-juicer/zh_CN/main/index_ZH.html">文档站点</a> | <a class="reference external" href="https://qr.dingtalk.com/action/joingroup?code=v1,k1,QPUAIQ6cNI07gJP5aMC95EtT1/pmbvYSIgTzX+gf52g=&amp;_dt_no_comment=1&amp;origin=11">钉钉</a> | <a class="reference external" href="https://discord.gg/ngQbB9hEVK">Discord</a>。欢迎询问任何与 Data-Juicer 生态系统相关的问题！</p>
-<ul>
-<li><p>查看 🤖 <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main">Data-Juicer Agents</a> | 📃 <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot">部署就绪代码</a> | 🎬<a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot/DEMO.md">更多演示</a> 了解更多详情。</p></li>
-</ul>
-</li>
-<li><p>🎬 <em>视频字节 I/O</em> — 视频管道的直接字节处理</p></li>
-<li><p>🫆 <em>Ray 模式追踪器</em> — 在分布式处理中追踪变更的样本</p></li>
-<li><p>🐳 <em>增强与修复</em> — 刷新 Docker 镜像、小幅性能提升、GitHub Insights 流量工作流、Ray 兼容性更新以及 Bug/文档修复。</p></li>
-</ul>
-</details>
 <p>查看 <a class="reference external" href="https://github.com/datajuicer/data-juicer/releases">所有发布</a> 和 <a class="reference internal" href="docs/news_zh.html"><span class="std std-doc">动态归档</span></a></p>
 </section>
 <hr class="docutils" />
@@ -702,6 +676,7 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <li><p><strong><a class="reference external" href="https://github.com/datajuicer/data-juicer-agents">data-juicer-agents</a></strong> — DJ Copilot 和智能体工作流</p></li>
 <li><p><strong><a class="reference external" href="https://github.com/datajuicer/data-juicer-hub">data-juicer-hub</a></strong> — 社区配方和最佳实践</p></li>
 <li><p><strong><a class="reference external" href="https://github.com/datajuicer/data-juicer-sandbox">data-juicer-sandbox</a></strong> — 带反馈循环的数据-模型协同开发</p></li>
+<li><p><strong><a class="reference external" href="https://github.com/agentscope-ai/Piccolo">piccolo-models</a></strong> — 面向多模态与数据处理决策的开源 System-1 模型，通过数据驱动的递归自我改进（RSI）训练；另见<a class="reference external" href="https://huggingface.co/agentscope-ai/models">开源模型</a>、<a class="reference external" href="https://decisionplayground.agentscope.io/blog.html">体验演示</a>与<a class="reference external" href="https://arxiv.org/abs/2611.24651v1">技术报告</a></p></li>
 </ul>
 </section>
 <section id="id9">

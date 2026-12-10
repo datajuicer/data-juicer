@@ -457,7 +457,38 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <ul class="simple">
+  <details>
+<summary>[2026-03-17] Release v1.5.1: <b>LaTeX OPs; Compressed Format Support; Operator Robustness Fixes</b></summary>
+<ul class="simple">
+<li><p>📄 Two new LaTeX-focused mapper OPs shipped, extending data-juicer’s document processing capabilities to handle <code class="docutils literal notranslate"><span class="pre">.tex</span></code> archives and figure contexts.</p></li>
+<li><p>🗜️ Compressed dataset format support: <code class="docutils literal notranslate"><span class="pre">json[l].gz</span></code> files can now be loaded directly, and Ray datasets gain proper support for reading compressed JSON files.</p></li>
+<li><p>📚 New documentation added covering cache, export, and tracing workflows to help users better understand and debug data processing pipelines.</p></li>
+<li><p>🤖 Major refactor and upgrade of data-juicer-agents completed: The project architecture and CLI/session capabilities were comprehensively redesigned for better maintainability and extensibility. See <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents">date-juicer-agents</a> for more details.</p></li>
+</ul>
+</details>
+<details>
+<summary>[2026-02-12] Release v1.5.0: <b>Partitioned Ray Executor, OP-level Env Management, and More Embodied-AI OPs</b></summary>
+<ul class="simple">
+<li><p>🚀 <em>Enhanced Distributed Execution Framework</em> – Introduced partitioned Ray executor and OP-level isolated environments to improve fault tolerance, scalability, and dependency conflict resolution.</p></li>
+<li><p>🤖 <em>Expanded Embodied AI Video Processing</em> – Added specialized operators for camera calibration, video undistortion, hand reconstruction, and pose estimation to strengthen multi-view video handling.</p></li>
+<li><p>💪🏻 <em>System Performance &amp; Developer Experience Optimizations</em> – Enabled batch inference, memory/log reduction, core logic refactoring, and updated documentation/templates.</p></li>
+<li><p>🐳 <em>Critical Bug Fixes &amp; Stability Improvements</em> – Resolved duplicate tracking, parameter conflicts, homepage rendering issues, and outdated docs for higher reliability.</p></li>
+</ul>
+</details>
+<details>
+<summary>[2026-02-02] Release v1.4.6: <b>Copilot, Video Bytes I/O & Ray Tracing </b></summary>
+<ul class="simple">
+<li><p>🤖 <em>Q&amp;A Copilot</em> —  Now live on our <a class="reference external" href="https://datajuicer.github.io/data-juicer/en/main/index.html">Doc Site</a> | <a class="reference external" href="https://qr.dingtalk.com/action/joingroup?code=v1,k1,QPUAIQ6cNI07gJP5aMC95EtT1/pmbvYSIgTzX+gf52g=&amp;_dt_no_comment=1&amp;origin=11">DingTalk</a> | <a class="reference external" href="https://discord.gg/ngQbB9hEVK">Discord</a>. Feel free to ask anything related to Data-Juicer ecosystem!</p>
+<ul>
+<li><p>Check 🤖 <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main">Data-Juicer Agents</a> | 📃 <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot">Deploy-ready codes</a> | 🎬<a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot/DEMO.md"> More demos</a> for more details.</p></li>
+</ul>
+</li>
+<li><p>🎬 <em>Video Bytes I/O</em> — Direct bytes processing for video pipelines</p></li>
+<li><p>🫆 <em>Ray Mode Tracer</em> — Track changed samples in distributed processing</p></li>
+<li><p>🐳 <em>Enhancements &amp; fixes</em> — refreshed Docker image, small perf boosts, GitHub Insights traffic workflow, Ray compatibility updates, and bug/doc fixes.</p></li>
+</ul>
+</details>
+<ul class="simple">
 <li><p>🛠️ [2026-01-15] Release <a class="reference external" href="https://github.com/datajuicer/data-juicer/releases/tag/v1.4.5">v1.4.5</a>: 20+ new OPs (embodied-AI video captioning, object segmentation, depth estimation, human pose, image tagging, 3D body mesh); new Pipeline OP with Ray + vLLM; Sphinx docs upgrade; Docker base updated to CUDA 12.6.3 + Ubuntu 24.04 + Py3.11.</p></li>
 <li><p>🛠️ [2025-12-01] Release <a class="reference external" href="https://github.com/datajuicer/data-juicer/releases/tag/v1.4.4">v1.4.4</a>: NeurIPS’25 Spotlight for DJ 2.0; repo split (sandbox/recipes/agents to standalone repos); S3 I/O for loader/exporter; 6 new video &amp; multimodal OPs (character detection, VGGT, whole-body pose, hand reconstruction).</p></li>
 <li><p>🎉 [2025-09-19] Our work of <a class="reference external" href="https://arxiv.org/abs/2501.14755">Data-Juicer 2.0: Cloud-Scale Adaptive Data Processing for and with Foundation Models</a> has been accepted as a <strong>NeurIPS’25 Spotlight</strong> (top 3.1% of all submissions)!</p></li>

@@ -462,7 +462,12 @@
 <dl class="py function">
 <dt class="sig sig-object py" id="data_juicer.utils.encryption_utils.load_fernet_key">
 <span class="sig-prename descclassname"><span class="pre">data_juicer.utils.encryption_utils.</span></span><span class="sig-name descname"><span class="pre">load_fernet_key</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/encryption_utils.html#load_fernet_key"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.encryption_utils.load_fernet_key" title="Link to this definition">¶</a></dt>
-<dd><p>Load a Fernet key from a file or environment variable.</p>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.encryption_utils.load_fernet_key_bytes">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.encryption_utils.</span></span><span class="sig-name descname"><span class="pre">load_fernet_key_bytes</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/encryption_utils.html#load_fernet_key_bytes"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.encryption_utils.load_fernet_key_bytes" title="Link to this definition">¶</a></dt>
+<dd><p>Load validated Base64 Fernet key bytes from a file or environment variable.</p>
 <p>Priority order:
 1. <code class="docutils literal notranslate"><span class="pre">key_path</span></code> file (if provided and exists)
 2. Environment variable <code class="docutils literal notranslate"><span class="pre">DJ_ENCRYPTION_KEY</span></code></p>
@@ -473,8 +478,7 @@ base64 url-safe string.  Pass <code class="docutils literal notranslate"><span c
 environment variable.</p>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>a <code class="xref py py-class docutils literal notranslate"><span class="pre">cryptography.fernet.Fernet</span></code> instance ready for
-encryption / decryption.</p>
+<dd class="field-even"><p>the validated Base64-encoded key bytes.</p>
 </dd>
 <dt class="field-odd">Raises<span class="colon">:</span></dt>
 <dd class="field-odd"><p><strong>ValueError</strong> – if no key can be found or the key is invalid.</p>
@@ -571,6 +575,7 @@ to HuggingFace <code class="docutils literal notranslate"><span class="pre">load
             <ul>
 <li><a class="reference internal" href="#">data_juicer.utils.encryption_utils module</a><ul>
 <li><a class="reference internal" href="#data_juicer.utils.encryption_utils.load_fernet_key"><code class="docutils literal notranslate"><span class="pre">load_fernet_key()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.encryption_utils.load_fernet_key_bytes"><code class="docutils literal notranslate"><span class="pre">load_fernet_key_bytes()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.encryption_utils.encrypt_file"><code class="docutils literal notranslate"><span class="pre">encrypt_file()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.encryption_utils.decrypt_file_to_bytes"><code class="docutils literal notranslate"><span class="pre">decrypt_file_to_bytes()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.encryption_utils.get_secure_tmpdir"><code class="docutils literal notranslate"><span class="pre">get_secure_tmpdir()</span></code></a></li>

@@ -479,12 +479,6 @@
 </p>
 <p>Data-Juicer (DJ) transforms raw data chaos into AI-ready intelligence. It treats data processing as <em>composable infrastructure</em>—providing modular building blocks to clean, synthesize, and analyze data across the entire AI lifecycle, unlocking latent value in every byte.</p>
 <p>Whether you’re deduplicating web-scale pre-training corpora, curating agent interaction traces, or preparing domain-specific RAG indices, DJ scales seamlessly from your laptop to thousand-node clusters—no glue code required.</p>
-<blockquote>
-<div><p><strong>Alibaba Cloud PAI</strong> has deeply integrated Data-Juicer into its data processing products.  See <strong><a class="reference external" href="https://www.alibabacloud.com/help/en/pai/user-guide/quickly-submit-a-datajuicer-task">Quickly submit a DataJuicer job</a></strong>.</p>
-</div></blockquote>
-<blockquote>
-<div><p>🧃 <strong>Juicer</strong>, our natural-language data-refinement model, turns cleaning instructions, filtering rules, and semantic-tagging requirements into structured outputs. Try it on <a class="reference external" href="https://huggingface.co/datajuicer/Juicer-35B-A3B">HuggingFace</a> or <a class="reference external" href="https://www.modelscope.cn/models/Data-Juicer/Juicer-35B-A3B">ModelScope</a>, or see the <strong><a class="reference internal" href="docs/Juicer.html"><span class="std std-doc">Juicer docs</span></a></strong>.</p>
-</div></blockquote>
 <hr class="docutils" />
 <section id="quick-start">
 <h2>🚀 Quick Start<a class="headerlink" href="#quick-start" title="Link to this heading">¶</a></h2>
@@ -552,9 +546,20 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <hr class="docutils" />
 <section id="news">
 <h2>📰 News<a class="headerlink" href="#news" title="Link to this heading">¶</a></h2>
+<details open>
+<summary>[2026-12-10] Release v1.6.4: <b>Robot & Video Operators; Ray Image Deduplication; Native MinHash Wheels</b></summary>
 <ul class="simple">
-<li><p>[2026-11-24] 🚀 The team has released <strong>Piccolo</strong>, a family of powerful System-1 decision models developed through <strong>data-driven recursive self-improvement (RSI)</strong>: Piccolo-27B <em><strong>ranks first</strong></em> by Private score on <a class="reference external" href="https://huggingface.co/spaces/multimodalart/jev-decision-index">Decision Index Vision</a> (as of November 24, 2026), with strong results on <a class="reference external" href="https://github.com/datajuicer/DataJevBench">DataJevBench</a>, a benchmark developed by us for data-processing decisions. Read the <a class="reference external" href="https://arxiv.org/abs/2611.24651v1">technical report</a>, explore the <a class="reference external" href="https://decisionplayground.agentscope.io/blog.html">demos</a>, try the <a class="reference external" href="https://huggingface.co/collections/agentscope-ai/piccolo">open models</a>, and visit the <a class="reference external" href="https://github.com/agentscope-ai/Piccolo">repository</a>!</p></li>
+<li><p><strong>Robot &amp; video operators</strong> — Six new DROID operators cover tracking, depth and interaction geometry; four video operators add normal maps, optical flow, segmentation and 3D human pose.</p></li>
+<li><p><strong>Ray support</strong> — Adds image MinHash deduplication and <code class="docutils literal notranslate"><span class="pre">key_value_grouper</span></code> support; fixes state sharing between MinHash runs.</p></li>
+<li><p><strong>Processing improvements</strong> — Reduces intermediate allocations and repeated scans in text cleaning, deduplication, selectors, loading and export.</p></li>
+<li><p><strong>Operator fixes</strong> — Corrects video frame caching, image orientation, audio retention, tool-call PII redaction and selector/filter boundaries. Existing frame caches will be regenerated.</p></li>
+<li><p><strong>Native wheels</strong> — Ships MinHash extensions for Linux x86_64 on Python 3.10–3.13, with a pure Python fallback for other platforms.</p></li>
 </ul>
+</details>
+<details open>
+<summary>[2026-11-24] Piccolo Model Release: <b>Multimodal Data Decisions; Data-Driven Recursive Self-Improvement</b></summary>
+<p>The team has released <strong>Piccolo</strong>, a family of powerful System-1 decision models developed through <strong>data-driven recursive self-improvement (RSI)</strong>: Piccolo-27B <em><strong>ranks first</strong></em> by Private score on <a class="reference external" href="https://huggingface.co/spaces/multimodalart/jev-decision-index">Decision Index Vision</a> (as of November 24, 2026), with strong results on <a class="reference external" href="https://github.com/datajuicer/DataJevBench">DataJevBench</a>, a benchmark developed by us for data-processing decisions. Read the <a class="reference external" href="https://arxiv.org/abs/2611.24651v1">technical report</a>, explore the <a class="reference external" href="https://decisionplayground.agentscope.io/blog.html">demos</a>, try the <a class="reference external" href="https://huggingface.co/collections/agentscope-ai/piccolo">open models</a>, and visit the <a class="reference external" href="https://github.com/agentscope-ai/Piccolo">repository</a>!</p>
+</details>
 <details open>
 <summary>[2026-11-24] Release v1.6.3: <b>Benchmark Contamination Filter; Lower-Memory Processing; Export & Operator Fixes</b></summary>
 <ul class="simple">
@@ -566,7 +571,7 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <li><p>🔧 <em>Deduplication, Video &amp; Diagnostics</em> — Invalid MinHash band settings and SimHash block/distance settings fail early. Ray image/video deduplication keeps samples without media. Video captioning forwards backend-specific generation settings and returns generated batches. Tracing skips positional pairing when a mapper changes the batch row count, and the log summary counts current OP error messages. The MinHash extension build uses C++17 and compiler-specific OpenMP flags for GCC/MSVC.</p></li>
 </ul>
 </details>
-<details open>
+<details>
 <summary>[2026-11-03] Release v1.6.2: <b>Selector & Filter Boundary Fixes; Broader PII Redaction; Faster Dedup & Field Selectors</b></summary>
 <ul class="simple">
 <li><p>🎯 <em>Boundary-Correct Selectors &amp; Filters</em> — explicit <code class="docutils literal notranslate"><span class="pre">top_ratio:</span> <span class="pre">0</span></code> and zero-row random selections now keep zero rows; single-sided <code class="docutils literal notranslate"><span class="pre">range_specified_field_selector</span></code> bounds apply instead of returning the whole dataset; <code class="docutils literal notranslate"><span class="pre">topk_specified_field_selector</span></code> ranks top-level numeric strings numerically and tolerates <code class="docutils literal notranslate"><span class="pre">None</span></code>; <code class="docutils literal notranslate"><span class="pre">specified_numeric_field_filter</span></code> keeps <code class="docutils literal notranslate"><span class="pre">0</span></code> and <code class="docutils literal notranslate"><span class="pre">0.0</span></code>; <code class="docutils literal notranslate"><span class="pre">suffix_filter</span></code> normalizes <code class="docutils literal notranslate"><span class="pre">txt</span></code>, <code class="docutils literal notranslate"><span class="pre">.TXT</span></code> and <code class="docutils literal notranslate"><span class="pre">.txt</span></code> alike.</p></li>
@@ -575,7 +580,7 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <li><p>🔧 <em>Media, Loading &amp; Job Fixes</em> — image OPs write results back as PNG bytes so chained image OPs can read them; video frame processing keeps the audio track; lenient JSONL keeps the BOM-prefixed first record and loads <code class="docutils literal notranslate"><span class="pre">.jsonl.gz</span></code>/<code class="docutils literal notranslate"><span class="pre">.jsonl.zst</span></code> shards whose suffixes are uppercase or mixed-case; inline LaTeX comments no longer consume the preceding character; <code class="docutils literal notranslate"><span class="pre">expand_macro_mapper</span></code> expands macros at the end of the text or directly followed by another macro; job progress reads metrics from completion-event metadata; <code class="docutils literal notranslate"><span class="pre">nltk</span></code> upgraded to 3.10.4 and GitPython to 3.2.1.</p></li>
 </ul>
 </details>
-<details open>
+<details>
 <summary>[2026-10-19] Release v1.6.1: <b>Throughput-Aware GPU Actor Planning; Adaptive GPU Microbatching; Leaner Ray MinHash Dedup</b></summary>
 <ul class="simple">
 <li><p>🎛️ <em>Throughput-Aware GPU Actor Planning</em> — <code class="docutils literal notranslate"><span class="pre">ray_partitioned</span></code> runs a GPU preflight that measures each GPU operator’s memory, steady-state throughput, and output ratio, then plans actor counts independently of the partition count. Partitions in one execution group share an actor pool to avoid repeated model loading. Enabled by default; set <code class="docutils literal notranslate"><span class="pre">partition.gpu_preflight_enabled:</span> <span class="pre">false</span></code> to keep explicitly configured GPU resources.</p></li>
@@ -647,37 +652,6 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 <li><p>🧠 <em>Semantic LLM Operators</em> — Introduced <code class="docutils literal notranslate"><span class="pre">llm_extract_mapper</span></code>, <code class="docutils literal notranslate"><span class="pre">llm_condition_filter</span></code>, and <code class="docutils literal notranslate"><span class="pre">llm_structured_ops</span></code> with unified <code class="docutils literal notranslate"><span class="pre">llm_*</span></code> naming and configurable inference strategies (join/agg/top-k planned).</p></li>
 </ul>
 </details>
-<details>
-<summary>[2026-03-17] Release v1.5.1: <b>LaTeX OPs; Compressed Format Support; Operator Robustness Fixes</b></summary>
-<ul class="simple">
-<li><p>📄 Two new LaTeX-focused mapper OPs shipped, extending data-juicer’s document processing capabilities to handle <code class="docutils literal notranslate"><span class="pre">.tex</span></code> archives and figure contexts.</p></li>
-<li><p>🗜️ Compressed dataset format support: <code class="docutils literal notranslate"><span class="pre">json[l].gz</span></code> files can now be loaded directly, and Ray datasets gain proper support for reading compressed JSON files.</p></li>
-<li><p>📚 New documentation added covering cache, export, and tracing workflows to help users better understand and debug data processing pipelines.</p></li>
-<li><p>🤖 Major refactor and upgrade of data-juicer-agents completed: The project architecture and CLI/session capabilities were comprehensively redesigned for better maintainability and extensibility. See <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents">date-juicer-agents</a> for more details.</p></li>
-</ul>
-</details>
-<details>
-<summary>[2026-02-12] Release v1.5.0: <b>Partitioned Ray Executor, OP-level Env Management, and More Embodied-AI OPs</b></summary>
-<ul class="simple">
-<li><p>🚀 <em>Enhanced Distributed Execution Framework</em> – Introduced partitioned Ray executor and OP-level isolated environments to improve fault tolerance, scalability, and dependency conflict resolution.</p></li>
-<li><p>🤖 <em>Expanded Embodied AI Video Processing</em> – Added specialized operators for camera calibration, video undistortion, hand reconstruction, and pose estimation to strengthen multi-view video handling.</p></li>
-<li><p>💪🏻 <em>System Performance &amp; Developer Experience Optimizations</em> – Enabled batch inference, memory/log reduction, core logic refactoring, and updated documentation/templates.</p></li>
-<li><p>🐳 <em>Critical Bug Fixes &amp; Stability Improvements</em> – Resolved duplicate tracking, parameter conflicts, homepage rendering issues, and outdated docs for higher reliability.</p></li>
-</ul>
-</details>
-<details>
-<summary>[2026-02-02] Release v1.4.6: <b>Copilot, Video Bytes I/O & Ray Tracing </b></summary>
-<ul class="simple">
-<li><p>🤖 <em>Q&amp;A Copilot</em> —  Now live on our <a class="reference external" href="https://datajuicer.github.io/data-juicer/en/main/index.html">Doc Site</a> | <a class="reference external" href="https://qr.dingtalk.com/action/joingroup?code=v1,k1,QPUAIQ6cNI07gJP5aMC95EtT1/pmbvYSIgTzX+gf52g=&amp;_dt_no_comment=1&amp;origin=11">DingTalk</a> | <a class="reference external" href="https://discord.gg/ngQbB9hEVK">Discord</a>. Feel free to ask anything related to Data-Juicer ecosystem!</p>
-<ul>
-<li><p>Check 🤖 <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main">Data-Juicer Agents</a> | 📃 <a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot">Deploy-ready codes</a> | 🎬<a class="reference external" href="https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot/DEMO.md"> More demos</a> for more details.</p></li>
-</ul>
-</li>
-<li><p>🎬 <em>Video Bytes I/O</em> — Direct bytes processing for video pipelines</p></li>
-<li><p>🫆 <em>Ray Mode Tracer</em> — Track changed samples in distributed processing</p></li>
-<li><p>🐳 <em>Enhancements &amp; fixes</em> — refreshed Docker image, small perf boosts, GitHub Insights traffic workflow, Ray compatibility updates, and bug/doc fixes.</p></li>
-</ul>
-</details>
 <p>View <a class="reference external" href="https://github.com/datajuicer/data-juicer/releases">All Release</a> and <a class="reference internal" href="docs/news.html"><span class="std std-doc">News Archive</span></a></p>
 </section>
 <hr class="docutils" />
@@ -694,6 +668,7 @@ Missing your project / name? Feel free to <a class="reference external" href="ht
 <li><p><strong><a class="reference external" href="https://github.com/datajuicer/data-juicer-agents">data-juicer-agents</a></strong> — DJ Copilot and agentic workflows</p></li>
 <li><p><strong><a class="reference external" href="https://github.com/datajuicer/data-juicer-hub">data-juicer-hub</a></strong> — Community recipes and best practices</p></li>
 <li><p><strong><a class="reference external" href="https://github.com/datajuicer/data-juicer-sandbox">data-juicer-sandbox</a></strong> — Data-model co-development with feedback loops</p></li>
+<li><p><strong><a class="reference external" href="https://github.com/agentscope-ai/Piccolo">piccolo-models</a></strong> — Open-source System-1 models for multimodal and data-processing decisions, trained via data-driven recursive self-improvement (RSI); see the <a class="reference external" href="https://huggingface.co/agentscope-ai/models">models</a>, <a class="reference external" href="https://decisionplayground.agentscope.io/blog.html">demos</a> and <a class="reference external" href="https://arxiv.org/abs/2611.24651v1">technical report</a></p></li>
 </ul>
 </section>
 <section id="frameworks-platforms">

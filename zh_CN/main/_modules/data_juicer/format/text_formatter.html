@@ -488,11 +488,7 @@
 <span class="sd">    be dispatched to a :class:`multiprocessing.Pool`.</span>
 
 <span class="sd">    :param data_file: path to the encrypted source file.</span>
-<span class="sd">    :param fernet_key_bytes: the raw Fernet key as :class:`bytes` (obtained</span>
-<span class="sd">        from ``fernet._signing_key`` + ``fernet._encryption_key`` is NOT</span>
-<span class="sd">        used here; instead we pass the original base-64 key bytes so that the</span>
-<span class="sd">        child process can reconstruct the :class:`~cryptography.fernet.Fernet`</span>
-<span class="sd">        instance independently).</span>
+<span class="sd">    :param fernet_key_bytes: the original Base64-encoded Fernet key bytes.</span>
 <span class="sd">    :param extracted_filetype_path: directory where the extracted .txt file</span>
 <span class="sd">        will be written.</span>
 <span class="sd">    :param file_type: ``".docx"`` or ``".pdf"``.</span>
@@ -697,9 +693,12 @@
         <span class="n">decrypt</span> <span class="o">=</span> <span class="n">global_cfg</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">global_cfg</span><span class="p">,</span> <span class="s2">"decrypt_after_reading"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
         <span class="n">fernet</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">decrypt</span><span class="p">:</span>
-            <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.encryption_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_fernet_key</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">cryptography.fernet</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fernet</span>
 
-            <span class="n">fernet</span> <span class="o">=</span> <span class="n">load_fernet_key</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">global_cfg</span><span class="p">,</span> <span class="s2">"encryption_key_path"</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.encryption_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_fernet_key_bytes</span>
+
+            <span class="n">fernet_key_bytes</span> <span class="o">=</span> <span class="n">load_fernet_key_bytes</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">global_cfg</span><span class="p">,</span> <span class="s2">"encryption_key_path"</span><span class="p">,</span> <span class="kc">None</span><span class="p">))</span>
+            <span class="n">fernet</span> <span class="o">=</span> <span class="n">Fernet</span><span class="p">(</span><span class="n">fernet_key_bytes</span><span class="p">)</span>
 
         <span class="c1"># Resolve num_proc early so Pool() calls below use the correct value.</span>
         <span class="n">_num_proc</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"num_proc"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
@@ -720,7 +719,6 @@
                     <span class="c1"># BytesIO objects are not picklable, so we pass the raw</span>
                     <span class="c1"># Fernet key bytes to each worker; the worker reconstructs</span>
                     <span class="c1"># its own Fernet instance and decrypts independently.</span>
-                    <span class="n">fernet_key_bytes</span> <span class="o">=</span> <span class="n">fernet</span><span class="o">.</span><span class="n">_signing_key</span> <span class="o">+</span> <span class="n">fernet</span><span class="o">.</span><span class="n">_encryption_key</span>
                     <span class="n">pool</span> <span class="o">=</span> <span class="n">Pool</span><span class="p">(</span><span class="n">num_proc</span><span class="p">)</span>
                     <span class="k">for</span> <span class="n">data_file</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_files</span><span class="p">[</span><span class="n">file_type</span><span class="p">]:</span>
                         <span class="n">pool</span><span class="o">.</span><span class="n">apply_async</span><span class="p">(</span>
@@ -768,8 +766,10 @@
             <span class="n">tmp_paths</span> <span class="o">=</span> <span class="p">[]</span>
             <span class="n">tmp_dir</span> <span class="o">=</span> <span class="n">get_secure_tmpdir</span><span class="p">()</span>
             <span class="k">for</span> <span class="n">ext</span><span class="p">,</span> <span class="n">paths</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_files</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                <span class="c1"># PDF/DOCX files have already been extracted to .txt above;</span>
-                <span class="c1"># the remaining types need decryption here.</span>
+                <span class="c1"># PDF/DOCX paths now point to plaintext extracted above.</span>
+                <span class="k">if</span> <span class="n">ext</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">".docx"</span><span class="p">,</span> <span class="s2">".pdf"</span><span class="p">):</span>
+                    <span class="n">decrypted_data_files</span><span class="p">[</span><span class="n">ext</span><span class="o">.</span><span class="n">strip</span><span class="p">(</span><span class="s2">"."</span><span class="p">)]</span> <span class="o">=</span> <span class="n">paths</span>
+                    <span class="k">continue</span>
                 <span class="n">tmp_file_paths</span> <span class="o">=</span> <span class="p">[]</span>
                 <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">paths</span><span class="p">:</span>
                     <span class="n">data</span> <span class="o">=</span> <span class="n">decrypt_file_to_bytes</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">fernet</span><span class="p">)</span>

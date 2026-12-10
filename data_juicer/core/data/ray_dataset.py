@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 from functools import partial
+from pathlib import Path
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import pyarrow
@@ -18,6 +21,7 @@ from data_juicer.ops.base_op import DEFAULT_BATCH_SIZE, TAGGING_OPS
 from data_juicer.ops.grouper.key_value_grouper import KeyValueGrouper
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.file_utils import is_remote_path
+from data_juicer.utils.scored_shard_manifest import write_shard_manifest
 from data_juicer.utils.webdataset_utils import _custom_default_decoder
 
 
@@ -40,8 +44,22 @@ def get_abs_path(path, dataset_dir):
     full_path = os.path.abspath(path)
     if os.path.exists(full_path):
         return full_path
-    else:
-        return path
+    return path
+
+
+def _write_scored_parquet_with_manifest(data, path):
+    root = Path(path.removeprefix("local://")).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    generation = Path(tempfile.mkdtemp(prefix="scored-", dir=root))
+    discard = partial(shutil.rmtree, generation, ignore_errors=True)
+    try:
+        # Ray pins writes with the local:// scheme to the driver's node.
+        data.write_parquet(f"local://{generation.as_posix()}")
+        shards = sorted(generation.glob("*.parquet"))
+    except BaseException:
+        discard()
+        raise
+    write_shard_manifest(shards, root / "manifest.json", discard_unpublished=discard)
 
 
 def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):
@@ -343,18 +361,24 @@ class RayDataset(DJDataset):
                     if tracer and should_trace_op(tracer, op._name) and original_process:
                         op.process = original_process
             elif isinstance(op, Filter):
+                stats_path = os.fspath(op.stats_export_path) if op.stats_export_path is not None else None
+                if op.stats_export_manifest:
+                    local_path = stats_path.removeprefix("local://")
+                    if "://" in local_path or not local_path.rstrip("/\\").lower().endswith(".parquet"):
+                        raise ValueError("stats_export_manifest requires a local .parquet stats_export_path")
+                scored_data = self.data
                 # Use cached_columns instead of self.data.columns() to avoid breaking pipeline
-                if Fields.stats not in cached_columns:
+                add_stats_column = Fields.stats not in cached_columns
+                if add_stats_column:
 
                     def process_batch_arrow(table: pyarrow.Table):
                         new_column_data = [{} for _ in range(len(table))]
                         new_talbe = table.append_column(Fields.stats, [new_column_data])
                         return new_talbe
 
-                    self.data = self.data.map_batches(
+                    scored_data = scored_data.map_batches(
                         process_batch_arrow, batch_format="pyarrow", batch_size=DEFAULT_BATCH_SIZE
                     )
-                    cached_columns.add(Fields.stats)
                 prepare_for_ray_map_batches = getattr(op, "_prepare_for_ray_map_batches", None)
                 use_instance_for_ray_tasks = bool(prepare_for_ray_map_batches and prepare_for_ray_map_batches())
                 if use_instance_for_ray_tasks and op.use_ray_actor():
@@ -364,7 +388,7 @@ class RayDataset(DJDataset):
                     )
                 if op.use_ray_actor() and not use_instance_for_ray_tasks:
                     compute = _build_actor_pool_strategy(op.num_proc)
-                    self.data = self.data.map_batches(
+                    scored_data = scored_data.map_batches(
                         op.__class__,
                         fn_args=None,
                         fn_kwargs=None,
@@ -379,7 +403,7 @@ class RayDataset(DJDataset):
                     )
                 else:
                     compute = TaskPoolStrategy(size=op.num_proc)
-                    self.data = self.data.map_batches(
+                    scored_data = scored_data.map_batches(
                         op.compute_stats,
                         batch_size=batch_size,
                         batch_format="pyarrow",
@@ -388,10 +412,15 @@ class RayDataset(DJDataset):
                         compute=compute,
                         runtime_env=op.runtime_env,
                     )
-                    if use_instance_for_ray_tasks:
-                        self.data = self.data.materialize()
-                if op.stats_export_path is not None:
-                    self.data.write_json(op.stats_export_path, force_ascii=False)
+                if use_instance_for_ray_tasks or (stats_path is not None and op.stats_export_reuse_scored):
+                    scored_data = scored_data.materialize()
+                if stats_path is not None:
+                    if op.stats_export_manifest:
+                        _write_scored_parquet_with_manifest(scored_data, stats_path)
+                    elif os.path.splitext(stats_path.rstrip("/\\"))[1].lower() == ".parquet":
+                        scored_data.write_parquet(stats_path)
+                    else:
+                        scored_data.write_json(stats_path, force_ascii=False)
                 if not stats_only:
                     # Wrap process method with tracer for sample-level collection
                     original_process = None
@@ -406,7 +435,7 @@ class RayDataset(DJDataset):
                             # The core computation have been done in compute_stats,
                             # and the filter process only performs simple filtering.
                             # cpu and parallelism are not set here
-                            self.data = self.data.map_batches(
+                            scored_data = scored_data.map_batches(
                                 partial(filter_batch, filter_func=op.process),
                                 batch_format="pyarrow",
                                 zero_copy_batch=True,
@@ -414,7 +443,7 @@ class RayDataset(DJDataset):
                                 runtime_env=op.runtime_env,
                             )
                         else:
-                            self.data = self.data.filter(
+                            scored_data = scored_data.filter(
                                 op.process,
                                 runtime_env=op.runtime_env,
                             )
@@ -422,6 +451,9 @@ class RayDataset(DJDataset):
                         # Restore original process method
                         if tracer and should_trace_op(tracer, op._name) and original_process:
                             op.process = original_process
+                self.data = scored_data
+                if add_stats_column:
+                    cached_columns.add(Fields.stats)
             elif isinstance(op, KeyValueGrouper):
                 self.data = op.run_ray(self.data)
             elif isinstance(op, (Deduplicator, Pipeline)):

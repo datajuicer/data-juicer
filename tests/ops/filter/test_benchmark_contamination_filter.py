@@ -1,9 +1,14 @@
 import gzip
+import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
+
+import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.filter.benchmark_contamination_filter import (
@@ -126,6 +131,53 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             {"text": UNRELATED_EN},
         ]
         self.assertEqual(self._run_filter(ds_list, op), [{"text": UNRELATED_EN}])
+
+    def test_ngram_hashes_match_existing_index_format(self):
+        text = "  Ａ中\t🔬 Cafe\u0301\r\n\u3000x  " * 4
+        module = BenchmarkContaminationFilter.__module__
+        for tokenization, separator in [("char", ""), ("word", " ")]:
+            for size in (1, 2, 13):
+                with self.subTest(tokenization=tokenization, size=size):
+                    op = BenchmarkContaminationFilter(tokenization=tokenization, ngram_size=size)
+                    normalized = op._normalize(text)
+                    tokens = list(normalized) if tokenization == "char" else normalized.split()
+                    grams = (separator.join(tokens[i : i + size]) for i in range(len(tokens) - size + 1))
+                    expected = np.fromiter(
+                        (
+                            int.from_bytes(hashlib.blake2b(gram.encode("utf-8"), digest_size=8).digest(), "big")
+                            for gram in grams
+                        ),
+                        dtype=np.uint64,
+                    )
+                    np.testing.assert_array_equal(op._ngram_hashes(normalized), expected, strict=True)
+                    np.testing.assert_array_equal(op._ngram_hashes(""), expected[:0], strict=True)
+                    with patch(f"{module}.NGRAM_HASH_BLOCK_SIZE", 5):
+                        np.testing.assert_array_equal(op._ngram_hashes(normalized), expected, strict=True)
+
+    def test_reference_reuses_normalized_text_within_cache_limits(self):
+        records = ["  ＣＡＴ  ", "cat", "elephant", "ＥＬＥＰＨＡＮＴ", "cactus"]
+        with open(self.bench_path, "w", encoding="utf-8") as stream:
+            for text in records:
+                stream.write(json.dumps({"text": text}, ensure_ascii=False) + "\n")
+        operator_name = BenchmarkContaminationFilter.__module__
+        ngram_hashes = BenchmarkContaminationFilter._ngram_hashes
+        expected = BenchmarkContaminationFilter(benchmark_path=self.bench_path, ngram_size=3)
+        limits = [("INDEX_SEEN_TEXTS", 1), ("INDEX_SEEN_TEXT_BYTES", sys.getsizeof("cat"))]
+        for setting, limit in limits:
+            with (
+                self.subTest(setting=setting),
+                patch(f"{operator_name}.{setting}", limit),
+                patch.object(
+                    BenchmarkContaminationFilter, "_ngram_hashes", autospec=True, side_effect=ngram_hashes
+                ) as hashes,
+            ):
+                op = BenchmarkContaminationFilter(
+                    benchmark_path=self.bench_path, ngram_size=3, deduplicate_reference_texts=True
+                )
+                self.assertEqual(
+                    [call.args[1] for call in hashes.call_args_list], ["cat", "elephant", "elephant", "cactus"]
+                )
+                np.testing.assert_array_equal(op._index, expected._index)
 
     def test_benchmark_text_key(self):
         bench_path = os.path.join(self.tmp_dir, "bench_qa.jsonl")

@@ -8,6 +8,10 @@ This operator selects samples based on the frequency of values in a specified fi
 
 该算子根据指定字段的值频率选择样本。字段可以是多级的，键之间用点分隔。它支持按顶部比例或固定数量（topk）的最频繁值进行筛选。如果同时提供了 top_ratio 和 topk，则使用导致样本较少的那个。可以通过 reverse 参数控制排序顺序。该算子处理数据集并返回仅包含所选样本的新数据集。
 
+With a configured field, `top_ratio: 0` returns zero rows while preserving the schema, including for a single-row dataset.
+
+指定字段后，`top_ratio: 0` 返回零行并保留原有字段结构，对单行数据同样适用。
+
 Type 算子类型: **selector**
 
 Tags 标签: cpu

@@ -23,11 +23,7 @@ def _decrypt_and_extract(data_file, fernet_key_bytes, extracted_filetype_path, f
     be dispatched to a :class:`multiprocessing.Pool`.
 
     :param data_file: path to the encrypted source file.
-    :param fernet_key_bytes: the raw Fernet key as :class:`bytes` (obtained
-        from ``fernet._signing_key`` + ``fernet._encryption_key`` is NOT
-        used here; instead we pass the original base-64 key bytes so that the
-        child process can reconstruct the :class:`~cryptography.fernet.Fernet`
-        instance independently).
+    :param fernet_key_bytes: the original Base64-encoded Fernet key bytes.
     :param extracted_filetype_path: directory where the extracted .txt file
         will be written.
     :param file_type: ``".docx"`` or ``".pdf"``.
@@ -219,9 +215,12 @@ class TextFormatter(LocalFormatter):
         decrypt = global_cfg is not None and getattr(global_cfg, "decrypt_after_reading", False)
         fernet = None
         if decrypt:
-            from data_juicer.utils.encryption_utils import load_fernet_key
+            from cryptography.fernet import Fernet
 
-            fernet = load_fernet_key(getattr(global_cfg, "encryption_key_path", None))
+            from data_juicer.utils.encryption_utils import load_fernet_key_bytes
+
+            fernet_key_bytes = load_fernet_key_bytes(getattr(global_cfg, "encryption_key_path", None))
+            fernet = Fernet(fernet_key_bytes)
 
         # Resolve num_proc early so Pool() calls below use the correct value.
         _num_proc = self.kwargs.pop("num_proc", 1)
@@ -250,7 +249,6 @@ class TextFormatter(LocalFormatter):
                     # BytesIO objects are not picklable, so we pass the raw
                     # Fernet key bytes to each worker; the worker reconstructs
                     # its own Fernet instance and decrypts independently.
-                    fernet_key_bytes = fernet._signing_key + fernet._encryption_key
                     pool = Pool(num_proc)
                     for idx, data_file in enumerate(self.data_files[file_type]):
                         file_out_dir = os.path.join(extracted_filetype_path, str(idx))
@@ -300,8 +298,10 @@ class TextFormatter(LocalFormatter):
             tmp_paths = []
             tmp_dir = get_secure_tmpdir()
             for ext, paths in self.data_files.items():
-                # PDF/DOCX files have already been extracted to .txt above;
-                # the remaining types need decryption here.
+                # PDF/DOCX paths now point to plaintext extracted above.
+                if ext in (".docx", ".pdf"):
+                    decrypted_data_files[ext.strip(".")] = paths
+                    continue
                 tmp_file_paths = []
                 for p in paths:
                     data = decrypt_file_to_bytes(p, fernet)

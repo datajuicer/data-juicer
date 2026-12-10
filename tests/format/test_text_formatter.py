@@ -337,18 +337,16 @@ class TextFormatterDecryptTest(DataJuicerTestCaseBase):
             formatter = TextFormatter(enc_dir, suffixes=[".docx"])
             global_cfg = _make_global_cfg(key_path)
 
-            # Verify Pool is actually called (parallel execution)
-            with patch("data_juicer.format.text_formatter.Pool") as mock_pool_cls:
-                mock_pool = mock_pool_cls.return_value.__enter__ = mock_pool_cls.return_value
-                mock_pool.apply_async = unittest.mock.MagicMock()
-                mock_pool.close = unittest.mock.MagicMock()
-                mock_pool.join = unittest.mock.MagicMock()
-                # We only verify Pool is instantiated; actual extraction tested separately
-                try:
-                    formatter.load_dataset(num_proc=2, global_cfg=global_cfg)
-                except Exception:
-                    pass  # May fail due to mock; we care Pool was created
-                mock_pool_cls.assert_called_once_with(2)
+            from multiprocessing import Pool
+
+            with (
+                patch("data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")),
+                patch("data_juicer.format.text_formatter.Pool", wraps=Pool) as pool_cls,
+            ):
+                dataset = formatter.load_dataset(num_proc=2, global_cfg=global_cfg)
+                pool_cls.assert_called_once_with(2)
+            self.assertEqual(len(dataset), len(expected_texts))
+            self.assertCountEqual([row["text"].strip() for row in dataset], expected_texts)
 
 
 if __name__ == "__main__":

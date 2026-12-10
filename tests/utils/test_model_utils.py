@@ -3,6 +3,7 @@ from functools import partial
 from unittest.mock import patch, MagicMock
 import json
 import os
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -30,6 +31,7 @@ from data_juicer.utils.model_utils import (
     prepare_fastsam_model,
     prepare_sdxl_prompt2prompt,
     prepare_deepcalib_model,
+    prepare_face_keypoints_ldeq_model,
     prepare_opencv_classifier,
     prepare_model,
     get_model,
@@ -669,6 +671,37 @@ class ModelUtilsTest(DataJuicerTestCaseBase):
     def test_prepare_deepcalib_rejects_cpu_before_external_setup(self):
         with self.assertRaisesRegex(ValueError, "CUDA device must be specified"):
             prepare_deepcalib_model("weights.h5", device="cpu")
+
+    def test_prepare_face_keypoints_repairs_invalid_insightface_cache(self):
+        class InvalidProtobuf(Exception):
+            pass
+
+        detector = MagicMock()
+        face_analysis = MagicMock(side_effect=[InvalidProtobuf(), detector, detector])
+        storage = MagicMock()
+        modules = {
+            "insightface.app": MagicMock(FaceAnalysis=face_analysis),
+            "insightface.utils.storage": storage,
+            "onnxruntime.capi.onnxruntime_pybind11_state": MagicMock(InvalidProtobuf=InvalidProtobuf),
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"HOME": directory}),
+            patch.dict(sys.modules, modules),
+            patch("data_juicer.utils.model_utils.torch") as torch,
+            patch("data_juicer.ops.common.ldeq_face_keypoints_func.LDEQ"),
+        ):
+            torch.load.return_value = {"args": None, "state_dict": {}}
+            checkpoint = os.path.join(directory, "checkpoint.pt")
+            with open(checkpoint, "wb"):
+                pass
+            for _ in range(2):
+                _, loaded_detector, _ = prepare_face_keypoints_ldeq_model(checkpoint)
+                self.assertIs(loaded_detector, detector)
+
+            root = os.path.join(directory, ".insightface")
+            storage.download.assert_called_once_with("models", "buffalo_l", force=True, root=root)
+            self.assertEqual(face_analysis.call_count, 3)
 
     def test_prepare_opencv_classifier_uses_local_cascade_path(self):
         from data_juicer.utils.model_utils import cv2

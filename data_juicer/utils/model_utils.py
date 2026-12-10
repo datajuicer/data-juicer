@@ -890,9 +890,22 @@ def prepare_face_keypoints_ldeq_model(model_path, **model_params):
     ldeq_model.load_state_dict(ckpt["state_dict"], strict=False)
     ldeq_model.eval()
 
+    from filelock import FileLock
     from insightface.app import FaceAnalysis
+    from insightface.utils.storage import download
+    from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf
 
-    detector = FaceAnalysis(name="buffalo_l", allowed_modules=["detection"])
+    detector_root = os.path.expanduser("~/.insightface")
+    os.makedirs(detector_root, exist_ok=True)
+    detector_kwargs = {"name": "buffalo_l", "root": detector_root, "allowed_modules": ["detection"]}
+    # Workers can otherwise read the model package while another worker extracts it.
+    with FileLock(os.path.join(detector_root, "buffalo_l.lock")):
+        try:
+            detector = FaceAnalysis(**detector_kwargs)
+        except InvalidProtobuf:
+            logger.warning("Invalid ONNX model in the InsightFace buffalo_l cache. Downloading it again.")
+            download("models", "buffalo_l", force=True, root=detector_root)
+            detector = FaceAnalysis(**detector_kwargs)
     detector.prepare(ctx_id=0, det_size=(1280, 1280))
 
     return ldeq_model, detector, train_args

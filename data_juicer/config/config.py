@@ -5,7 +5,6 @@ import json
 import os
 import shutil
 import sys
-import tempfile
 import time
 import uuid
 from argparse import ArgumentError
@@ -25,6 +24,7 @@ from loguru import logger
 
 from data_juicer.config import option_sources
 from data_juicer.config.operator_parameters import add_operator_arguments
+from data_juicer.config.recipe_snapshot import mapping_backups, record_mapping_recipe
 from data_juicer.ops.base_op import OPERATORS
 from data_juicer.ops.op_fusion import FUSION_STRATEGIES
 from data_juicer.utils.constant import RAY_JOB_ENV_VAR
@@ -984,7 +984,7 @@ def _static_recipe_fields(parser, document, destinations, issues):
     return fields
 
 
-def resolve_recipe_config(parser, document, *, args=None, issues=None):
+def resolve_recipe_config(parser, document, *, args=None, issues=None, env=False):
     """Parse a recipe and apply global rules before initializing a job.
 
     CLI invocations use the parser's normal config/env/argument precedence.
@@ -1006,7 +1006,7 @@ def resolve_recipe_config(parser, document, *, args=None, issues=None):
         cfg = parser.parse_args(args=args)
     else:
         try:
-            cfg = parser.parse_object(deepcopy(document), env=False)
+            cfg = parser.parse_object(deepcopy(document), env=env)
         except (TypeError, ValueError, ArgumentError) as exc:
             if issues is None:
                 raise
@@ -1114,6 +1114,10 @@ def init_configs(
             allow_auto = isinstance(which_entry, Analyzer)
     if kwargs:
         raise TypeError(f"init_configs() got unexpected keyword arguments: " f"{list(kwargs.keys())}")
+    return _init_configs(sys.argv[1:] if args is None else args, allow_auto, load_configs_only, exit_on_error)
+
+
+def _init_configs(args, allow_auto, load_configs_only, exit_on_error, *, mapping=None):
     # Optional: stdlib json for HF datasets JSONL (avoids ujson "Value is too big!")
     from data_juicer.utils.datasets_json_compat import (
         apply_stdlib_json_patch_for_datasets,
@@ -1121,24 +1125,26 @@ def init_configs(
 
     apply_stdlib_json_patch_for_datasets()
 
-    if args is None:
-        args = sys.argv[1:]
     with timing_context("Total config initialization time"):
         with timing_context("Initializing parser"):
             parser = build_base_parser()
             parser.exit_on_error = exit_on_error
-            selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
-            config_action = next(action for action in parser._actions if action.dest == "config")
-            selector.add_argument("--config", default=os.environ.get(get_env_var(parser, config_action)))
-            selected, _ = selector.parse_known_args(args)
-            document = {}
-            if selected.config and os.path.isfile(selected.config):
-                try:
-                    with open(selected.config, encoding="utf-8") as stream:
-                        document = yaml.safe_load(stream)
-                except yaml.YAMLError as exc:
-                    parser.error(str(exc))
-            cfg = resolve_recipe_config(parser, document, args=args)
+            if mapping is None:
+                selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+                config_action = next(action for action in parser._actions if action.dest == "config")
+                selector.add_argument("--config", default=os.environ.get(get_env_var(parser, config_action)))
+                selected, _ = selector.parse_known_args(args)
+                document = {}
+                if selected.config and os.path.isfile(selected.config):
+                    try:
+                        with open(selected.config, encoding="utf-8") as stream:
+                            document = yaml.safe_load(stream)
+                    except yaml.YAMLError as exc:
+                        parser.error(str(exc))
+                cfg = resolve_recipe_config(parser, document, args=args)
+            else:
+                document = mapping
+                cfg = resolve_recipe_config(parser, document, env=parser.default_env)
 
         if cfg.auto and not allow_auto:
             raise NotImplementedError("--auto argument can only be used for analyzer!")
@@ -1153,22 +1159,9 @@ def init_configs(
         with timing_context("Updating operator process"):
             cfg = update_op_process(cfg, parser)
 
-        # Validate config for resumption if job_id is provided
-        if not load_configs_only and hasattr(cfg, "job_id") and cfg.job_id:
-            # Check if this is a resumption attempt by looking for existing job directory
-            if cfg.work_dir and os.path.exists(cfg.work_dir):
-                logger.info(f"🔍 Checking for job resumption: {cfg.job_id}")
-                cfg._same_yaml_config = validate_config_for_resumption(cfg, cfg.work_dir, args)
-            else:
-                # New job, set flag to True
-                cfg._same_yaml_config = True
 
-        # copy the config file into the work directory
         if not load_configs_only:
-            config_backup(cfg, original_args=args)
-
-        # show the final config tables before the process started
-        if not load_configs_only:
+            _record_job_recipe(cfg, document, args, from_mapping=mapping is not None)
             display_config(cfg)
 
         global global_cfg, global_parser
@@ -1490,7 +1483,7 @@ def sort_op_by_types_and_names(op_name_classes):
 def update_op_process(cfg, parser, used_ops=None):
     """Apply operator defaults and CLI overrides independently to each recipe step."""
     cli_fields = {}
-    for arg in parser.args:
+    for arg in getattr(parser, "args", ()):
         option = arg.split("=", 1)[0]
         if option.startswith("--") and "." in option:
             name, key = option[2:].split(".", 1)
@@ -1545,7 +1538,28 @@ def namespace_to_arg_list(namespace, prefix="", includes=None, excludes=None, ex
     return arg_list
 
 
+def _record_job_recipe(cfg, document, args, *, from_mapping):
+    """Keep the original source of a job authoritative across retries."""
+    backups = mapping_backups(cfg)
+    if from_mapping or (backups and cfg.executor_type == "ray_partitioned" and cfg._user_provided_job_id):
+        # A mapping has no CLI overrides. A file replay of its snapshot may
+        # supply job selection flags, as in the ordinary CLI resume command.
+        if not from_mapping and _parse_cli_to_config(args).keys() - {"config", "resume", "job_id", "work_dir"}:
+            raise ValueError("Cannot resume a mapping recipe with additional CLI overrides.")
+        backup, cfg._same_yaml_config = record_mapping_recipe(document, cfg, backups)
+        cfg.backed_up_config_path = str(backup)
+        if from_mapping:
+            cfg.config = [str(backup)]
+        return
+
+    if cfg.job_id:
+        cfg._same_yaml_config = validate_config_for_resumption(cfg, cfg.work_dir, args)
+    if not cfg._resume_requested:
+        config_backup(cfg, original_args=args)
+
+
 def save_cli_arguments(cfg: Namespace, original_args: Optional[List[str]] = None):
+
     """Save CLI arguments to cli.yaml in the work directory."""
     if not hasattr(cfg, "work_dir") or not cfg.work_dir:
         return
@@ -1996,6 +2010,7 @@ def get_init_configs(cfg: Union[Namespace, Dict], load_configs_only: bool = True
     """
     if isinstance(cfg, Namespace):
         cfg = namespace_to_dict(cfg)
+        cfg.pop("config", None)
 
     # Remove internal attributes that are not part of the configuration schema
     # to avoid validation errors when re-initializing the config
@@ -2020,18 +2035,9 @@ def get_init_configs(cfg: Union[Namespace, Dict], load_configs_only: bool = True
 
 def init_recipe_mapping(cfg, *, load_configs_only=False, allow_auto=False, exit_on_error=False):
     """Initialize a raw recipe dictionary with the same parser and setup as a recipe file."""
-    # Use a unique temporary file per call to avoid race conditions when
-    # multiple requests are processed concurrently (e.g. in API service mode).
-    # The file is automatically deleted after the with-block exits.
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", prefix="job_dj_config_", delete=True) as temp_f:
-        json.dump(cfg, temp_f)
-        temp_f.flush()
-        return init_configs(
-            ["--config", temp_f.name],
-            load_configs_only=load_configs_only,
-            allow_auto=allow_auto,
-            exit_on_error=exit_on_error,
-        )
+    # Keep the JSON recipe data model (e.g. tuples become lists) without a temporary file.
+    document = json.loads(json.dumps(cfg))
+    return _init_configs([], allow_auto, load_configs_only, exit_on_error, mapping=document)
 
 
 def get_default_cfg():
@@ -2062,7 +2068,7 @@ def get_default_cfg():
 
 def prepare_cfgs_for_export(cfg):
     # 1. convert Path to str
-    if "config" in cfg:
+    if cfg.get("config"):
         cfg["config"] = [str(p) for p in cfg["config"]]
     # 2. remove level-1 op cfgs outside the process list
     for op in OPERATORS.modules.keys():

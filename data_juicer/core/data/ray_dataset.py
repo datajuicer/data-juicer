@@ -101,6 +101,10 @@ def filter_batch(batch, filter_func):
     return batch.filter(mask)
 
 
+def _serialize_block_schema(batch):
+    return {"schema": [batch.schema.serialize().to_pybytes()]}
+
+
 class RayDataset(DJDataset):
     def __init__(
         self,
@@ -263,6 +267,24 @@ class RayDataset(DJDataset):
         try:
             batch_size = getattr(op, "batch_size", 1) if op.is_batched_op() else 1
             if isinstance(op, Mapper):
+                fn_kwargs = None
+                if op._requires_shared_arrow_schema:
+                    # Read the physical block schemas. Dataset.schema() can report
+                    # the first block's types even after materialization.
+                    self.data = self.data.materialize()
+                    block_schemas = self.data.map_batches(
+                        _serialize_block_schema, batch_format="pyarrow", zero_copy_batch=True
+                    )
+                    serialized = dict.fromkeys(row["schema"] for row in block_schemas.iter_rows())
+                    if not serialized:
+                        return cached_columns
+                    input_schema = pyarrow.unify_schemas(
+                        [pyarrow.ipc.read_schema(pyarrow.BufferReader(data)) for data in serialized],
+                        promote_options="permissive",
+                    )
+                    output_schema = op._get_arrow_output_schema(input_schema)
+                    fn_kwargs = {"_output_schema": output_schema}
+
                 # Wrap process method with tracer for sample-level collection
                 original_process = None
                 if tracer and should_trace_op(tracer, op._name):
@@ -294,7 +316,7 @@ class RayDataset(DJDataset):
                         self.data = self.data.map_batches(
                             actor_class,
                             fn_args=None,
-                            fn_kwargs=None,
+                            fn_kwargs=fn_kwargs,
                             fn_constructor_args=actor_args,
                             fn_constructor_kwargs=actor_kwargs,
                             batch_size=batch_size,
@@ -308,6 +330,7 @@ class RayDataset(DJDataset):
                         compute = TaskPoolStrategy(size=op.num_proc)
                         self.data = self.data.map_batches(
                             op.process,
+                            fn_kwargs=fn_kwargs,
                             batch_size=batch_size,
                             batch_format="pyarrow",
                             num_cpus=op.num_cpus,

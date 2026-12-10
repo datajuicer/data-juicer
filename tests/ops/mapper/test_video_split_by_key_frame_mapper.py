@@ -115,6 +115,19 @@ class VideoSplitByKeyFrameMapperTest(DataJuicerTestCaseBase):
         op = VideoSplitByKeyFrameMapper(keep_original_sample=False, save_dir=self.tmp_dir)
         self._run_video_split_by_key_frame_mapper(op, ds_list, tgt_list)
 
+    def test_split_videos_without_text_column(self):
+        dataset = Dataset.from_list([{'videos': []}, {'videos': [self.vid1_path]}])
+        with tempfile.TemporaryDirectory() as save_dir:
+            op = VideoSplitByKeyFrameMapper(
+                save_dir=save_dir, save_field='clips', legacy_split_by_text_token=False,
+                keep_original_sample=False, batch_size=1, num_proc=1, skip_op_error=False,
+            )
+            [result] = op.run(dataset).to_list()
+            self.assertNotIn('text', result)
+            self.assertEqual(result['videos'], [self.vid1_path])
+            self.assertTrue(result['clips'])
+            self.assertTrue(all(os.path.isfile(path) for path in result['clips']))
+
     def test_keep_original_sample_preserves_save_field(self):
         dataset = Dataset.from_list([
             {'text': 'no video', 'videos': []},

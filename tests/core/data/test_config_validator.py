@@ -35,6 +35,12 @@ class TestConfigValidator(DataJuicerTestCaseBase):
         self.assertIn("Validation failed", str(ctx.exception))
         validator.CONFIG_VALIDATION_RULES["custom_validators"] = {}
 
+    def test_false_predicate_reports_the_field(self):
+        rules = {"required_fields": [], "field_types": {}, "custom_validators": {"count": lambda n: n > 0}}
+        with self.assertRaises(ConfigValidationError) as error:
+            ConfigValidator.validate_rules({"count": 0}, rules)
+        self.assertEqual(error.exception.field, "count")
+
 
 if __name__ == '__main__':
     unittest.main()

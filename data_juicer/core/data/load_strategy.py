@@ -500,7 +500,7 @@ class DefaultS3DataLoadStrategy(DefaultDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("s3://"),
+            "path": validate_s3_path,
         },
     }
 
@@ -623,7 +623,7 @@ class DefaultHdfsDataLoadStrategy(DefaultDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("hdfs://"),
+            "path": validate_hdfs_path,
         },
     }
 
@@ -728,7 +728,7 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("s3://"),
+            "path": validate_s3_path,
         },
     }
 
@@ -857,7 +857,7 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("hdfs://"),
+            "path": validate_hdfs_path,
         },
     }
 

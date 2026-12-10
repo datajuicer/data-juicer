@@ -275,3 +275,54 @@ def test_direct_dataset_builder_rejects_invalid_weights():
     with pytest.raises(ValueError) as error:
         DatasetBuilder(Namespace(dataset=dataset))
     assert str(error.value) == recipe.validate({"dataset": dataset})["issues"][0]["message"]
+
+
+@pytest.mark.parametrize("dotted", [False, True])
+def test_operator_overrides_share_parser_fields_and_step_precedence(tmp_path, monkeypatch, dotted):
+    from data_juicer.config.config import init_recipe_mapping
+    from data_juicer.core.preflight import process_issues
+
+    monkeypatch.chdir(tmp_path)
+    op = "text_length_filter"
+    defaults = {f"{op}.min_len": 20} if dotted else {op: {"min_len": 20}}
+    data = {**defaults, "process": [{op: None}, {op: {"min_len": 5}}]}
+    assert recipe.validate(data) == {"status": "valid", "issues": []}
+    steps = init_recipe_mapping(data, load_configs_only=True).process
+    assert [step[op]["min_len"] for step in steps] == [20, 5]
+    assert not process_issues(steps)
+
+
+@pytest.mark.parametrize(
+    ("backend", "fields", "path"),
+    [
+        ("ray", {"dataset_path": "example-org/review-dataset"}, "dataset_path"),
+        ("ray_partitioned", {"dataset_path": "example-org/review-dataset"}, "dataset_path"),
+        ("ray", {"dataset": {"configs": [{"type": "local", "path": x} for x in ("a", "b")]}}, "dataset.configs"),
+        ("default", {"dataset": {"configs": [{"type": "remote", "source": "s3", "path": "./a"}]}},
+         "dataset.configs[0].path"),
+        ("ray", {"dataset": {"configs": [{"type": "remote", "source": "hdfs", "path": "./a"}]}},
+         "dataset.configs[0].path"),
+    ],
+)
+def test_input_errors_match_builder_before_io(tmp_path, monkeypatch, backend, fields, path):
+    from jsonargparse import Namespace
+    from data_juicer.core.data.config_validator import ConfigValidationError
+    from data_juicer.core.data.dataset_builder import DatasetBuilder
+
+    monkeypatch.chdir(tmp_path)
+    report = recipe.validate({"executor_type": backend, **fields})
+    assert report["status"] == "invalid"
+    (issue,) = report["issues"]
+    assert issue["path"] == path
+    with pytest.raises((ValueError, ConfigValidationError)) as error:
+        DatasetBuilder(Namespace(**fields), executor_type=backend)
+    assert str(error.value) == issue["message"]
+
+
+def test_ray_checks_only_sources_allocated_samples():
+    from jsonargparse import Namespace
+    from data_juicer.core.data.dataset_builder import DatasetBuilder
+
+    dataset = {"max_sample_num": 1, "configs": [{"type": "local", "path": x} for x in ("a", "b")]}
+    assert recipe.validate({"executor_type": "ray", "dataset": dataset}) == {"status": "valid", "issues": []}
+    assert DatasetBuilder(Namespace(dataset=dataset), "ray").sample_numbers == [1, 0]

@@ -10,9 +10,18 @@ from jsonargparse import ArgumentParser
 from data_juicer.utils.parameter_description import describe_action
 
 
-def add_operator_arguments(parser, name, cls):
+def add_operator_arguments(parser, name, cls, *, step_defaults=False):
     """Declare an operator on a parser and return its parameter destinations."""
-    return parser.add_class_arguments(cls, nested_key=name, fail_untyped=False, instantiate=False)
+    keys = parser.add_class_arguments(cls, nested_key=name, fail_untyped=False, instantiate=False)
+    # 4.40 tracks required destinations on the parser; newer versions use the action.
+    # Top-level overrides are optional, even when the effective step requires the field.
+    required = getattr(parser, "required_args", set())
+    for action in parser._actions:
+        if action.dest in keys:
+            action.required = not step_defaults and (action.required or action.dest in required)
+    if step_defaults:
+        required.difference_update(keys)
+    return keys
 
 
 @lru_cache(maxsize=1)

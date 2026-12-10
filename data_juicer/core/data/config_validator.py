@@ -1,7 +1,7 @@
 from typing import Dict
 
 
-class ConfigValidationError(Exception):
+class ConfigValidationError(ValueError):
     """Custom exception for validation errors"""
 
     def __init__(self, message, field=None):
@@ -58,6 +58,8 @@ class ConfigValidator:
         for field, validator in rules["custom_validators"].items():
             if field in ds_config:
                 try:
-                    validator(ds_config[field])
+                    valid = validator(ds_config[field])
                 except Exception as e:
-                    raise ConfigValidationError(f"Validation failed for field '{field}': {str(e)}", field)
+                    raise ConfigValidationError(f"Validation failed for field '{field}': {e}", field) from e
+                if valid is False:
+                    raise ConfigValidationError(f"Validation failed for field '{field}'", field)

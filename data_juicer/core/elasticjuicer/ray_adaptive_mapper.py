@@ -248,7 +248,7 @@ class RayAdaptiveMapperActor:
                 raise AdaptiveBatchContractError(f"{self.stage_id}: mapper changed logical partition tags")
         return output
 
-    def __call__(self, batch):
+    def __call__(self, batch, *, _output_schema=None):
         self._observations = None
         request = self._prepare_profile(batch)
         self._prepare_recovery(batch)
@@ -264,14 +264,13 @@ class RayAdaptiveMapperActor:
             result = {key: [] for key in keys}
             result[Fields.stats] = []
             result[Fields.source_file] = []
-            return result
         else:
             # No partially processed/skipped/contract-invalid outer batch can
             # contribute a successful profile, even if early slices succeeded.
             self._publish_profile(batch, request)
             self._publish_recovery(batch)
-            return result
         finally:
             self._observations = None
             self._recovery_context = None
             self._recovery_successes = set()
+        return self.op._arrow_result(result, _output_schema) if _output_schema is not None else result

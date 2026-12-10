@@ -1,45 +1,177 @@
-# This workflow will upload a Python Package using Twine when a release is created
-# For more information see: https://docs.github.com/en/actions/automating-builds-and-tests/building-and-testing-python#publishing-to-package-registries
-
-# This workflow uses actions that are not certified by GitHub.
-# They are provided by a third-party and are governed by
-# separate terms of service, privacy policy, and support
-# documentation.
-
 name: Publish PyPi Package
 
 on:
+  pull_request:
+    paths:
+      - .github/workflows/publish-pypi.yml
+      - hatch_build.py
+      - pyproject.toml
+      - data_juicer/ops/deduplicator/minhash.cpp
+      - data_juicer/ops/deduplicator/tokenize.pyx
+      - data_juicer/ops/deduplicator/ray_bts_minhash_cpp_deduplicator.py
+      - tests/tools/test_native_wheel_build.py
+      - tests/ops/deduplicator/test_ray_bts_minhash_cpp_deduplicator.py
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing release tag containing the native-wheel build fix
+        type: string
+        required: true
+      publish:
+        description: Upload the verified distributions to PyPI
+        type: boolean
+        default: false
   release:
     types: [published]
 
 permissions:
   contents: read
 
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+
 jobs:
-  deploy:
-
-    runs-on: ubuntu-latest
-
+  build-sdist:
+    runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v4
-    - name: Set up Python
-      uses: actions/setup-python@v5
-      with:
-        python-version: '3.10'
-    - name: Install Hatch
-      uses: pypa/hatch@install
-    - name: Build package
-      run: hatch build
-    - name: Install Wheel and Run Tests
-      run: |
-        python -m venv venv
-        source venv/bin/activate
-        pip install dist/*.whl
-        python -c "import data_juicer; print(data_juicer.__version__)"
-        dj-process --help
-    - name: Publish package
-      uses: pypa/gh-action-pypi-publish@v1.14.2
-      with:
-        user: __token__
-        password: ${{ secrets.PYPI_API_TOKEN }}
+      - name: Validate source ref
+        id: source
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then
+            git check-ref-format "refs/tags/$RELEASE_TAG"
+            printf 'ref=refs/tags/%s\n' "$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          else
+            printf 'ref=%s\n' "$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.source.outputs.ref }}
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - uses: astral-sh/setup-uv@v7
+      - name: Build source distribution
+        run: uv build --sdist --python "$(command -v python)"
+      - name: Check source distribution
+        run: uvx twine check --strict dist/*.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-sdist
+          path: dist/*.tar.gz
+          if-no-files-found: error
+
+  build-pure-wheel:
+    needs: build-sdist
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-sdist
+          path: dist
+      - name: Build a pure Python fallback from the sdist
+        env:
+          HATCH_BUILD_NO_HOOKS: '1'
+        run: |
+          mkdir source
+          tar -xzf dist/*.tar.gz -C source --strip-components=1
+          uv build source --wheel --out-dir wheelhouse --python "$(command -v python)"
+      - name: Verify and install the pure Python fallback
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheels = list(Path('wheelhouse').glob('*-py3-none-any.whl'))
+          assert len(wheels) == 1, wheels
+          with ZipFile(wheels[0]) as archive:
+              assert not any(name.endswith(('.so', '.pyd')) for name in archive.namelist())
+              metadata = archive.read(next(name for name in archive.namelist() if name.endswith('.dist-info/WHEEL'))).decode()
+              assert 'Root-Is-Purelib: true' in metadata, metadata
+          PY
+          uvx twine check --strict wheelhouse/*.whl
+          uv venv smoke
+          uv pip install --python smoke/bin/python wheelhouse/*.whl
+          smoke/bin/python -I -c "import data_juicer; print(data_juicer.__version__)"
+          smoke/bin/dj-process --help
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-wheels-pure
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  build-wheels:
+    needs: build-sdist
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        python: [cp310, cp311, cp312, cp313]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - uses: astral-sh/setup-uv@v7
+      - uses: actions/download-artifact@v4
+        with:
+          name: pypi-sdist
+          path: dist
+      - name: Prepare tagged source with workflow-owned smoke tests
+        run: |
+          mkdir source
+          tar -xzf dist/*.tar.gz -C source --strip-components=1
+          cp tests/ops/deduplicator/test_ray_bts_minhash_cpp_deduplicator.py source/.wheel-smoke.py
+      - name: Build and test portable native wheels from the sdist
+        env:
+          CIBW_BUILD: ${{ matrix.python }}-manylinux_x86_64
+          CIBW_TEST_REQUIRES: ray[default]>=2.51.0 bitarray
+          CIBW_TEST_COMMAND: python -I {package}/.wheel-smoke.py && dj-process --help
+        run: uvx --from cibuildwheel==3.4.1 cibuildwheel source --config-file pyproject.toml --output-dir wheelhouse --platform linux
+      - name: Verify native wheel contents and metadata
+        run: |
+          python - <<'PY'
+          from pathlib import Path
+          from zipfile import ZipFile
+
+          wheels = list(Path('wheelhouse').glob('*.whl'))
+          assert len(wheels) == 1, wheels
+          for wheel in wheels:
+              assert 'manylinux' in wheel.name, wheel.name
+              with ZipFile(wheel) as archive:
+                  names = archive.namelist()
+                  for extension in ('minhash', 'tokenize'):
+                      matches = [name for name in names if name.startswith(f'data_juicer/ops/deduplicator/{extension}.') and name.endswith('.so')]
+                      assert len(matches) == 1, (extension, matches)
+                  metadata = archive.read(next(name for name in names if name.endswith('.dist-info/WHEEL'))).decode()
+                  assert 'Root-Is-Purelib: false' in metadata, metadata
+                  assert 'py3-none-any' not in metadata, metadata
+          PY
+          uvx twine check --strict wheelhouse/*.whl
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pypi-wheels-${{ matrix.python }}
+          path: wheelhouse/*.whl
+          if-no-files-found: error
+
+  publish:
+    needs: [build-sdist, build-pure-wheel, build-wheels]
+    if: github.event_name == 'release' || (github.event_name == 'workflow_dispatch' && inputs.publish)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: pypi-*
+          path: dist
+          merge-multiple: true
+      - name: Publish verified distributions
+        uses: pypa/gh-action-pypi-publish@v1.14.2
+        with:
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}

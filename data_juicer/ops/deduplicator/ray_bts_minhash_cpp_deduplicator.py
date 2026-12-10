@@ -402,18 +402,26 @@ class MinhashFilter:
         diff_idx = np.where(uids_div[1:] != uids_div[:-1])[0] + 1
         len_diff_idx = len(diff_idx)
         result_refs = []
+        mask_indices = []
         for i in range(len_diff_idx + 1):
             start = diff_idx[i - 1] if i > 0 else 0
             end = diff_idx[i] if i < len_diff_idx else len(uids)
             uid_mask = np.zeros(BATCH_SIZE, dtype=np.bool_)
             uid_mask[uids_mod[start:end]] = True
+            # Bitmap responses are UID-sorted, not in input-row order.
+            mask_indices.append(np.searchsorted(np.flatnonzero(uid_mask), uids_mod[start:end]))
             compressed_uid_mask = bitarray()
             compressed_uid_mask.extend(uid_mask.tolist())
             uid_div = uids_div[start]
             hash_id = uid_div % len(self.union_find_list)
             union_find = self.union_find_list[hash_id]
             result_refs.append(union_find.remain_mask.remote(uid_div, compressed_uid_mask))
-        mask = np.concatenate([np.array(cmp_mask.tolist(), dtype=np.bool_) for cmp_mask in ray.get(result_refs)])
+        mask = np.concatenate(
+            [
+                np.array(cmp_mask.tolist(), dtype=np.bool_)[indices]
+                for cmp_mask, indices in zip(ray.get(result_refs), mask_indices)
+            ]
+        )
         columns_to_keep = [name for name in samples.column_names if name != HashKeys.uid]
         return samples.select(columns_to_keep).filter(mask)
 

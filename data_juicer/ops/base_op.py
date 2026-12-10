@@ -686,6 +686,8 @@ class OP(metaclass=OPMetaClass):
 class Mapper(OP):
     # Opt-in contract: row/order preserving, slice independent and retry safe.
     _supports_adaptive_batching = False
+    # Output features may depend on types that are absent from individual Ray blocks.
+    _requires_shared_arrow_schema = False
 
     _supported_exec_modes = ("default", "ray", "ray_partitioned")
 
@@ -719,33 +721,44 @@ class Mapper(OP):
             self.process = catch_map_single_exception(
                 self.process_single, skip_op_error=self.skip_op_error, op_name=self._name
             )
-        if type(self)._get_output_features is not Mapper._get_output_features:
+        if self._declares_output_features():
             self.process = self._preserve_arrow_schema(self.process)
 
     def _preserve_arrow_schema(self, process):
         @wraps(process)
-        def wrapped(sample, *args, **kwargs):
+        def wrapped(sample, *args, _output_schema=None, **kwargs):
             if not isinstance(sample, pa.Table):
                 return process(sample, *args, **kwargs)
 
-            from datasets import Features
-
-            # Ray feeds Arrow tables directly to the mapper. Keep their input
-            # types and declare output types even for all-null worker batches.
-            output_features = self._get_output_features(Features.from_arrow_schema(sample.schema))
-            if not output_features:
+            schema = _output_schema if _output_schema is not None else self._get_arrow_output_schema(sample.schema)
+            if schema is None:
                 return process(sample, *args, **kwargs)
-            fields = {field.name: field for field in sample.schema}
-            fields.update({field.name: field for field in Features(output_features).arrow_schema})
-            schema = pa.schema(fields.values())
             if sample.num_rows == 0:
                 return schema.empty_table()
-            result = process(sample, *args, **kwargs)
-            if not len(next(iter(result.values()), [])):
-                return schema.empty_table()
-            return pa.Table.from_pydict(result, schema=schema)
+            return self._arrow_result(process(sample, *args, **kwargs), schema)
 
         return wrapped
+
+    @staticmethod
+    def _arrow_result(result, schema):
+        num_rows = len(next(iter(result.values()), []))
+        if num_rows == 0:
+            return schema.empty_table()
+        columns = {name: result[name] if name in result else pa.nulls(num_rows) for name in schema.names}
+        return pa.Table.from_pydict(columns, schema=schema)
+
+    def _declares_output_features(self):
+        return type(self)._get_output_features is not Mapper._get_output_features
+
+    def _get_arrow_output_schema(self, input_schema):
+        from datasets import Features
+
+        output_features = self._get_output_features(Features.from_arrow_schema(input_schema))
+        if not output_features:
+            return None
+        fields = {field.name: field for field in input_schema}
+        fields.update({field.name: field for field in Features(output_features).arrow_schema})
+        return pa.schema(fields.values())
 
     # set the process method is not allowed to be overridden
     @classmethod
@@ -813,7 +826,7 @@ class Mapper(OP):
         dataset = super(Mapper, self).run(dataset)
         source_features = dataset.features if getattr(self, "drop_text", False) else None
         map_kwargs = {}
-        if type(self)._get_output_features is not Mapper._get_output_features:
+        if self._declares_output_features():
             features = dataset.features
             output_features = self._get_output_features(features)
             if output_features:

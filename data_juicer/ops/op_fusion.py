@@ -1,5 +1,5 @@
 import sys
-from typing import List, Optional
+from typing import Any, List, Optional
 
 import numpy as np
 from loguru import logger
@@ -221,7 +221,7 @@ class GeneralFusedOP(Mapper):
 
     _batched_op = True
 
-    def __init__(self, batch_size: int = 1, fused_op_list: Optional[List] = None, *args, **kwargs):
+    def __init__(self, batch_size: int = 1, fused_op_list: Optional[List[Any]] = None, *args, **kwargs):
         """
         Initialization.
 

@@ -2,6 +2,7 @@
 """
 Operator Searcher - A tool for filtering and searching Data-Juicer operators
 """
+
 import inspect
 import re
 from pathlib import Path
@@ -129,7 +130,10 @@ def analyze_tag_from_cls(op_cls, op_name):
     tags = []
     op_prefix = op_name.split("_")[0]
 
-    content = inspect.getsource(op_cls)
+    try:
+        content = inspect.getsource(op_cls)
+    except (OSError, TypeError):
+        content = ""
 
     # Try to find from the inheritance chain
     resource_tags = analyze_tag_with_inheritance(op_cls, analyze_resource_tag, default_tags=["cpu"])
@@ -157,9 +161,11 @@ def extract_param_docstring(docstring):
 class OPRecord:
     """A record class for storing operator metadata"""
 
-    def __init__(self, name: str, op_cls: type, op_type: Optional[str] = None):
+    def __init__(self, name: str, op_cls: type, op_type: Optional[str] = None, include_paths: bool = True):
         self.name = name
-        self.type = op_type or op_cls.__module__.split(".")[2].lower()
+        self._op_cls = op_cls
+        module_parts = op_cls.__module__.split(".")
+        self.type = op_type or (module_parts[2].lower() if len(module_parts) > 2 else None)
         if self.type not in op_type_list:
             self.type = self._search_mro_for_type(op_cls)
         self.desc = op_cls.__doc__ or ""
@@ -168,8 +174,11 @@ class OPRecord:
         self.init_func = op_cls.__init__
         self.param_desc = extract_param_docstring(op_cls.__init__.__doc__ or "")
         self.param_desc_map = self._parse_param_desc()
-        self.source_path = str(get_source_path(op_cls))
+        self.source_path = None
         self.test_path = None
+        if not include_paths:
+            return
+        self.source_path = str(get_source_path(op_cls))
 
         test_path = f"tests/ops/{self.type}/test_{self.name}.py"
         if not (PROJECT_ROOT / test_path).exists():
@@ -201,7 +210,25 @@ class OPRecord:
         Return a dict {param_name: description}.
         """
         docstring = parse(self.param_desc)
-        return {p.arg_name: p.description.replace("\n", " ") for p in docstring.params}
+        return {p.arg_name: (p.description or "").replace("\n", " ") for p in docstring.params}
+
+    def describe(self, *, include_common=False):
+        """Return JSON-ready metadata and recipe parameters for this record on demand."""
+        from data_juicer.config.operator_parameters import describe_operator_parameters
+        from data_juicer.ops.base_op import OP
+
+        detail = {
+            "name": self.name,
+            "type": self.type,
+            "tags": self.tags.copy(),
+            "description": inspect.cleandoc(self.desc) if self.desc else inspect.getdoc(self._op_cls) or "",
+            "signature": str(self.sig),
+            "parameter_help": inspect.getdoc(self.init_func) or "",
+            "parameters": describe_operator_parameters(self.name, self._op_cls, include_common=include_common),
+        }
+        if issubclass(self._op_cls, OP):
+            detail["common_parameters"] = "catalog.operators.common_parameters()"
+        return detail
 
     def to_dict(self):
         return {
@@ -221,7 +248,14 @@ class OPRecord:
 class OPSearcher:
     """Operator search engine"""
 
-    def __init__(self, specified_op_list: Optional[List[str]] = None, include_formatter: bool = False):
+    def __init__(
+        self,
+        specified_op_list: Optional[List[str]] = None,
+        include_formatter: bool = False,
+        *,
+        include_paths: bool = True,
+    ):
+        self.include_paths = include_paths
         self.all_ops = {}
         if specified_op_list:
             self.op_records = self._scan_specified_ops(specified_op_list)
@@ -231,14 +265,14 @@ class OPSearcher:
     def _scan_specified_ops(self, specified_op_list: List[str]) -> List[OPRecord]:
         """Scan specified operators"""
         records = []
-        op_type = None
         for op_name in specified_op_list:
+            op_type = None
             if op_name in FORMATTERS.modules:
                 op_type = "formatter"
                 op_cls = FORMATTERS.modules[op_name]
             else:
                 op_cls = OPERATORS.modules[op_name]
-            record = OPRecord(name=op_name, op_cls=op_cls, op_type=op_type)
+            record = OPRecord(name=op_name, op_cls=op_cls, op_type=op_type, include_paths=self.include_paths)
             records.append(record)
             self.all_ops[op_name] = record
         return records

@@ -10,9 +10,12 @@ computation begins:
    readiness (runs after load_ops, before dataset.process)
 """
 
-import inspect
+import argparse
+from copy import deepcopy
 from difflib import get_close_matches
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+from jsonargparse import Namespace
 
 from data_juicer.ops.base_op import OP, OPERATORS
 
@@ -27,13 +30,21 @@ if TYPE_CHECKING:
 class PreflightError:
     """Single preflight error entry."""
 
-    def __init__(self, op_name: str, message: str, suggestions: Optional[List[str]] = None):
+    def __init__(self, op_name: str, message: str, suggestions=None, *, code=None, path=None):
         self.op_name = op_name
         self.message = message
         self.suggestions = suggestions or []
+        self.code = code
+        self.path = path
+
+    def as_issue(self):
+        message = self.message
+        if self.suggestions:
+            message += f" Did you mean {self.suggestions[0]!r}?"
+        return {"code": self.code, "path": self.path, "message": message}
 
     def __str__(self):
-        s = f"[{self.op_name}] {self.message}"
+        s = f"[{self.path or self.op_name}] {self.message}"
         if self.suggestions:
             s += f" (did you mean: {', '.join(self.suggestions)}?)"
         return s
@@ -70,157 +81,131 @@ class PipelineRuntimeError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def _get_valid_params(cls: Type[OP]) -> Dict[str, Any]:
-    """
-    Get the set of valid parameter names and their type annotations
-    for an OP class. Merges:
-    1. _BASE_PARAMS from each class in the MRO (OP, Filter, etc.)
-    2. Explicit __init__ signature params from each class in the MRO
-
-    Returns: {param_name: expected_type_or_None}
-    """
-    params = {}
-
-    # Walk the MRO to collect _BASE_PARAMS and __init__ signatures
-    for klass in inspect.getmro(cls):
-        if klass is object:
-            continue
-
-        # Collect _BASE_PARAMS declared on this class
-        if "_BASE_PARAMS" in klass.__dict__:
-            for param_name, (param_type, _default) in klass._BASE_PARAMS.items():
-                if param_name not in params:
-                    params[param_name] = param_type
-
-        # Collect explicit __init__ signature params
-        if "__init__" in klass.__dict__:
-            try:
-                sig = inspect.signature(klass.__init__)
-            except (ValueError, TypeError):
-                continue
-            for name, p in sig.parameters.items():
-                if name == "self":
-                    continue
-                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
-                    continue
-                annotation = p.annotation if p.annotation != inspect.Parameter.empty else None
-                if name not in params:
-                    params[name] = annotation
-
-    return params
+def iter_config_fields(mapping, names, prefix=""):
+    for name, value in mapping.items():
+        key = f"{prefix}.{name}" if prefix else str(name)
+        if key not in names and isinstance(value, dict) and any(k.startswith(key + ".") for k in names):
+            yield from iter_config_fields(value, names, key)
+        else:
+            yield key, value
 
 
-def _type_compatible(value: Any, expected_type: Any) -> bool:
-    """
-    Check if value is compatible with expected_type.
-    Lenient for numerics: int annotation accepts int; float annotation accepts int or float.
-    None type means no check.
-    """
-    if expected_type is None:
-        return True
+def has_class_reference(value):
+    if isinstance(value, dict):
+        return "class_path" in value or any(has_class_reference(v) for v in value.values())
+    if isinstance(value, list):
+        return any(has_class_reference(v) for v in value)
+    return False
+
+
+def _validate_value(parser, action, value, base_type):
+    """Keep native scalar types and use the declared parser action for composite types and ranges."""
     if value is None:
-        return True
-
-    # Handle typing module types (Optional, Union, etc.)
-    origin = getattr(expected_type, "__origin__", None)
-    if origin is not None:
-        # For complex types (Union, Optional, List, etc.), skip checking
-        return True
-
-    # Numeric leniency: int annotation accepts int only;
-    # float annotation accepts int or float
-    if expected_type is int:
-        if isinstance(value, float) and value == int(value):
-            return True
-        return isinstance(value, int) and not isinstance(value, bool)
-    if expected_type is float:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
-    if expected_type is bool:
-        return isinstance(value, bool)
-    if expected_type is str:
-        return isinstance(value, str)
-
-    # For other types, use isinstance
-    try:
-        return isinstance(value, expected_type)
-    except TypeError:
-        # If isinstance fails (e.g., with some typing constructs), skip
-        return True
-
-
-def pre_instantiation_check(process_list: List[Dict]) -> None:
-    """
-    Validate pipeline config before operator instantiation.
-
-    Checks:
-    - Operator names exist in the registry (with fuzzy match suggestions)
-    - Parameter names are valid for the operator (with fuzzy match suggestions)
-    - Parameter types match annotations
-
-    Args:
-        process_list: cfg.process - list of {op_name: args_dict} dicts
-
-    Raises:
-        PipelineConfigError: if any errors are found, with all errors collected
-    """
-    if not process_list:
         return
+    hint = getattr(action, "_typehint", None) or action.type
+    if hint in (int, str, bool, float):
+        scalar = hint
+    else:
+        scalar = base_type if base_type in (int, str, bool, float) else None
+    if scalar is int and isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if scalar is not None:
+        types = (float, int) if scalar is float else scalar
+        if not isinstance(value, types) or (scalar in (float, int) and isinstance(value, bool)):
+            raise ValueError(f"Expected {scalar.__name__}, got {type(value).__name__}.")
+        if hint is scalar or hint is Any:
+            return
+    field = Namespace()
+    field[action.dest] = deepcopy(value)
+    parser.validate(field, skip_required=True, skip_none=False)
 
-    errors: List[PreflightError] = []
-    all_op_names = list(OPERATORS.modules.keys())
 
-    for item in process_list:
-        if not isinstance(item, dict) or len(item) != 1:
-            errors.append(PreflightError("__config__", f"Malformed process entry: {item!r}"))
-            continue
-        op_name, op_args = list(item.items())[0]
+def process_issues(process, *, custom_paths=None, overrides=None, resolve_classes=False):
+    """Check one effective process list. No operators or plugins are instantiated."""
+    from data_juicer.config.operator_parameters import operator_schema
 
-        # Check 1: operator name exists
-        if op_name not in OPERATORS.modules:
-            suggestions = get_close_matches(op_name, all_op_names, n=3, cutoff=0.6)
-            errors.append(
+    if process is None:
+        return []
+    if not isinstance(process, list):
+        return [
+            PreflightError("__config__", "Expected a list of operator mappings.", code="invalid_type", path="process")
+        ]
+    issues = []
+    schemas = {}
+    for index, step in enumerate(process):
+        path = f"process[{index}]"
+        if not isinstance(step, dict) or len(step) != 1 or not isinstance(next(iter(step)), str):
+            issues.append(
                 PreflightError(
-                    op_name,
-                    f"Unknown operator '{op_name}' not found in registry",
-                    suggestions,
+                    "__config__", "Expected one operator name mapped to its parameters.", code="invalid_step", path=path
                 )
             )
             continue
-
-        # No args to check
-        if not op_args:
+        name, params = next(iter(step.items()))
+        path += "." + name
+        cls = OPERATORS.get(name)
+        if cls is None:
+            code = "unresolved_operator" if custom_paths else "unknown_operator"
+            suggestions = [] if custom_paths else get_close_matches(name, OPERATORS.modules, n=3)
+            issues.append(PreflightError(name, f"Unknown operator {name!r}.", suggestions, code=code, path=path))
             continue
-
-        cls = OPERATORS.modules[op_name]
-        valid_params = _get_valid_params(cls)
-        valid_param_names = list(valid_params.keys())
-
-        for param_name, param_value in op_args.items():
-            # Check 2: parameter name is valid
-            if param_name not in valid_params:
-                suggestions = get_close_matches(param_name, valid_param_names, n=2, cutoff=0.6)
-                errors.append(
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            issues.append(
+                PreflightError(name, "Expected an operator parameter mapping.", code="invalid_type", path=path)
+            )
+            continue
+        inherited = (overrides or {}).get(name)
+        if inherited is not None:
+            if isinstance(inherited, dict):
+                params = {**inherited, **params}
+            else:
+                issues.append(
+                    PreflightError(name, "Expected an operator parameter mapping.", code="invalid_type", path=name)
+                )
+        if name not in schemas:
+            schemas[name] = operator_schema(name, cls)
+        parser, actions = schemas[name]
+        fields = dict(iter_config_fields(params, actions))
+        for key, value in fields.items():
+            dest = f"{path}.{key}"
+            if key not in actions:
+                issues.append(
                     PreflightError(
-                        op_name,
-                        f"Unknown parameter '{param_name}'",
-                        suggestions,
+                        name,
+                        f"Unknown parameter {key!r}.",
+                        get_close_matches(key, actions, n=2),
+                        code="unknown_parameter",
+                        path=dest,
                     )
                 )
                 continue
-
-            # Check 3: parameter type matches
-            expected_type = valid_params[param_name]
-            if expected_type is not None and param_value is not None:
-                if not _type_compatible(param_value, expected_type):
-                    errors.append(
-                        PreflightError(
-                            op_name,
-                            f"Parameter '{param_name}' expects type "
-                            f"'{expected_type.__name__}', got "
-                            f"'{type(param_value).__name__}' (value: {param_value!r})",
-                        )
+            base_type = getattr(cls, "_BASE_PARAMS", {}).get(key, (None, None))[0]
+            hint = getattr(actions[key], "_typehint", None) or actions[key].type
+            scalar = any(t in (int, str, bool, float) for t in (base_type, hint))
+            if not resolve_classes and not scalar and has_class_reference(value):
+                issues.append(
+                    PreflightError(
+                        name, "Class references require runtime resolution.", code="unresolved_class", path=dest
                     )
+                )
+            else:
+                try:
+                    _validate_value(parser, actions[key], value, base_type)
+                except (TypeError, ValueError, argparse.ArgumentError) as exc:
+                    issues.append(PreflightError(name, str(exc), code="invalid_value", path=dest))
+        for key, action in actions.items():
+            if action.required and (key not in fields or fields[key] is None):
+                issues.append(
+                    PreflightError(name, "Required operator parameter.", code="missing_parameter", path=f"{path}.{key}")
+                )
+    return issues
 
+
+def pre_instantiation_check(process_list: List[Dict]) -> None:
+    """Report static process errors once before loading operators."""
+    errors = process_issues(process_list, resolve_classes=True)
     if errors:
         raise PipelineConfigError(errors)
 

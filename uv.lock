@@ -7363,6 +7363,7 @@ dependencies = [
     { name = "pillow" },
     { name = "psutil" },
     { name = "pydantic" },
+    { name = "rank-bm25" },
     { name = "regex" },
     { name = "requests" },
     { name = "streamlit" },
@@ -7437,7 +7438,6 @@ all = [
     { name = "pytest-cov" },
     { name = "python-docx" },
     { name = "qwen-vl-utils" },
-    { name = "rank-bm25" },
     { name = "ray", extra = ["default"] },
     { name = "recommonmark" },
     { name = "rembg" },
@@ -7550,7 +7550,6 @@ tools = [
     { name = "fastapi" },
     { name = "matplotlib" },
     { name = "mcp", extra = ["cli"] },
-    { name = "rank-bm25" },
     { name = "wordcloud" },
 ]
 vision = [
@@ -7704,8 +7703,7 @@ requires-dist = [
     { name = "python-docx", marker = "extra == 'nlp'" },
     { name = "qwen-vl-utils", marker = "extra == 'all'", specifier = "==0.0.14" },
     { name = "qwen-vl-utils", marker = "extra == 'vision'", specifier = "==0.0.14" },
-    { name = "rank-bm25", marker = "extra == 'all'", specifier = ">=0.2.2" },
-    { name = "rank-bm25", marker = "extra == 'tools'", specifier = ">=0.2.2" },
+    { name = "rank-bm25", specifier = ">=0.2.2" },
     { name = "ray", extras = ["default"], marker = "extra == 'all'", specifier = ">=2.51.0" },
     { name = "ray", extras = ["default"], marker = "extra == 'distributed'", specifier = ">=2.51.0" },
     { name = "recommonmark", marker = "extra == 'all'" },

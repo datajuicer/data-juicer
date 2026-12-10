@@ -1,0 +1,277 @@
+from argparse import ArgumentError
+from pathlib import Path
+
+import pytest
+
+from data_juicer import recipe
+from data_juicer.config.config import build_base_parser
+
+
+@pytest.mark.parametrize("example", ["process_simple/process.yaml", "analyze_simple/analyzer.yaml"])
+def test_repository_recipe(example):
+    path = Path(__file__).resolve().parents[2] / "demos" / example
+    assert recipe.validate_file(path) == {"status": "valid", "issues": []}
+
+
+@pytest.mark.parametrize("strategy", ["manual", "sometimes"])
+def test_choice_agrees_with_runtime_parser(strategy):
+    data = {"checkpoint": {"strategy": strategy}}
+    parser = build_base_parser()
+    parser.exit_on_error = False
+    try:
+        parser.parse_object(data, env=False)
+        expected = "valid"
+    except ArgumentError:
+        expected = "invalid"
+    assert recipe.validate(data)["status"] == expected
+
+
+def test_independent_errors_and_shorthand():
+    result = recipe.validate(
+        {
+            "process": [{"text_length_filter": None}, {"text_length_filter": {"min_lne": 3}}],
+            "dataset": {"configs": [{"type": "local"}]},
+            "np": 0,
+        }
+    )
+    assert result["status"] == "invalid"
+    assert {x["path"] for x in result["issues"]} == {
+        "np",
+        "process[1].text_length_filter.min_lne",
+        "dataset.configs[0].path",
+    }
+
+
+def test_unresolved_operator_and_invalid_precedence(tmp_path):
+    plugin = tmp_path / "plugin.py"
+    plugin.write_text("raise AssertionError('plugin executed')")
+    data = {"custom_operator_paths": [str(plugin)], "process": [{"custom_filter": None}]}
+    assert recipe.validate(data)["status"] == "incomplete"
+    assert recipe.validate({**data, "np": 0})["status"] == "invalid"
+
+
+def test_static_validation_has_no_job_side_effects(tmp_path):
+    result = recipe.validate(
+        {
+            "work_dir": str(tmp_path / "job"),
+            "dataset_path": str(tmp_path / "missing.jsonl"),
+            "process": [{"text_length_filter": None}],
+        }
+    )
+    assert result == {"status": "valid", "issues": []}
+    assert not list(tmp_path.iterdir())
+
+
+def test_yaml_error_location(tmp_path):
+    path = tmp_path / "recipe.yaml"
+    path.write_text("process: ]")
+    (issue,) = recipe.validate_file(path)["issues"]
+    assert (issue["code"], issue["line"], issue["column"]) == ("invalid_yaml", 1, 10)
+
+
+def test_reports_each_invalid_operator_parameter():
+    result = recipe.validate({"process": [{"text_length_filter": {"min_len": "oops", "max_len": "oops"}}]})
+    assert result["status"] == "invalid"
+    assert {issue["path"] for issue in result["issues"]} == {
+        "process[0].text_length_filter.min_len",
+        "process[0].text_length_filter.max_len",
+    }
+
+
+@pytest.mark.parametrize(
+    "name, params, expected",
+    [
+        ("text_length_filter", {"min_len": 3.0}, "valid"),
+        ("text_length_filter", {"min_len": "100"}, "invalid"),
+        ("text_length_filter", {"text_key": 123}, "invalid"),
+        ("image_deduplicator", {"consider_text": True, "lowercase": True}, "valid"),
+        ("video_deduplicator", {"consider_text": True, "ignore_non_character": True}, "valid"),
+        ("llm_task_relevance_filter", {"max_score": 0.8}, "invalid"),
+    ],
+)
+def test_recipe_and_execution_share_operator_contract(name, params, expected):
+    from data_juicer.core.preflight import PipelineConfigError, pre_instantiation_check
+
+    process = [{name: params}]
+    result = recipe.validate({"process": process})
+    assert result["status"] == expected
+    if expected == "valid":
+        pre_instantiation_check(process)
+    else:
+        with pytest.raises(PipelineConfigError) as exc:
+            pre_instantiation_check(process)
+        assert [issue.as_issue() for issue in exc.value.errors] == result["issues"]
+
+
+def test_run_checks_process_once_and_keeps_repeated_steps_independent(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from data_juicer.core import preflight
+    from data_juicer.core.data import NestedDataset
+
+    monkeypatch.chdir(tmp_path)
+    check = Mock(wraps=preflight.process_issues)
+    monkeypatch.setattr(preflight, "process_issues", check)
+    result = recipe.run(
+        {
+            "work_dir": str(tmp_path),
+            "np": 1,
+            "process": [{"text_length_filter": {"max_len": 100}}, {"text_length_filter": {"min_len": 3}}],
+        },
+        dataset=NestedDataset.from_dict({"text": ["short", "this is long enough"]}),
+        skip_export=True,
+    )
+    check.assert_called_once()
+    steps = check.call_args.args[0]
+    assert steps[1]["text_length_filter"]["max_len"] != 100
+    assert len(result) == 1
+
+
+@pytest.mark.parametrize("action", ["run", "analyze"])
+def test_cli_passes_initialized_configuration_to_public_action(action, monkeypatch):
+    from unittest.mock import Mock
+    from tools import analyze_data, process_data
+
+    cli = process_data if action == "run" else analyze_data
+    init = Mock(return_value=object())
+    invoke = Mock()
+    monkeypatch.setattr(cli, "init_configs", init)
+    monkeypatch.setattr(recipe, action, invoke)
+    cli.main()
+    init.assert_called_once()
+    invoke.assert_called_once_with(init.return_value)
+
+
+def test_mandatory_step_parameters_are_checked_at_the_step(tmp_path, monkeypatch):
+    from data_juicer.config.config import init_recipe_mapping
+    from data_juicer.core.preflight import process_issues
+
+    monkeypatch.chdir(tmp_path)
+    raw = {"process": [{"llm_extract_mapper": {"input_keys": ["text"], "output_schema": {"label": "topic"}}}]}
+    assert recipe.validate(raw)["status"] == "valid"
+    assert process_issues(init_recipe_mapping(raw, load_configs_only=True).process) == []
+    del raw["process"][0]["llm_extract_mapper"]["output_schema"]
+    expected = recipe.validate(raw)["issues"]
+    actual = [i.as_issue() for i in process_issues(init_recipe_mapping(raw, load_configs_only=True).process)]
+    assert actual == expected
+    assert expected[0]["path"] == "process[0].llm_extract_mapper.output_schema"
+
+
+def test_analyze_preflight_rejects_bad_step_before_loading_data(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from data_juicer.core import preflight
+    from data_juicer.core.data.dataset_builder import DatasetBuilder
+
+    monkeypatch.chdir(tmp_path)
+    check = Mock(wraps=preflight.process_issues)
+    monkeypatch.setattr(preflight, "process_issues", check)
+    load = Mock(side_effect=AssertionError("unexpected dataset load"))
+    monkeypatch.setattr(DatasetBuilder, "load_dataset", load)
+    data = {"work_dir": str(tmp_path), "process": [{"text_length_filter": {"min_lne": 7}}]}
+    with pytest.raises(preflight.PipelineConfigError) as exc:
+        recipe.analyze(data)
+    check.assert_called_once()
+    load.assert_not_called()
+    assert [i.as_issue() for i in exc.value.errors] == recipe.validate(data)["issues"]
+
+
+def test_cross_field_errors_match_execution_before_setup(tmp_path):
+    data = {
+        "op_fusion": True,
+        "fusion_strategy": "missing",
+        "work_dir": str(tmp_path / "{job_id}" / "logs"),
+    }
+    result = recipe.validate(data)
+    assert {i["path"] for i in result["issues"]} == {"fusion_strategy", "work_dir"}
+    with pytest.raises(NotImplementedError) as error:
+        recipe.run(data)
+    assert str(error.value) == next(i["message"] for i in result["issues"] if i["path"] == "fusion_strategy")
+    assert not list(tmp_path.iterdir())
+
+
+def test_global_resolution_matches_cli_overrides_and_runs_once(tmp_path, monkeypatch):
+    from unittest.mock import Mock
+
+    from data_juicer.config import config
+
+    path = tmp_path / "recipe.yaml"
+    path.write_text("op_fusion: false\nfusion_strategy: GREEDY\npartition: {mode: manual, size: 12}\n")
+    check = Mock(wraps=config._normalize_recipe_config)
+    monkeypatch.setattr(config, "_normalize_recipe_config", check)
+    monkeypatch.chdir(tmp_path)
+    cfg = config.init_configs(["--config", str(path), "--op_fusion=true"], load_configs_only=True)
+    check.assert_called_once()
+    issues = []
+    preview = config.resolve_recipe_config(
+        build_base_parser(),
+        {"op_fusion": True, "fusion_strategy": "GREEDY", "partition": {"mode": "manual", "size": 12}},
+        issues=issues,
+    )
+    assert not issues
+    assert cfg.fusion_strategy == preview.fusion_strategy == "greedy"
+    assert cfg.partition.as_dict() == preview.partition.as_dict()
+
+
+@pytest.mark.parametrize("action", [recipe.run, recipe.analyze])
+def test_python_parse_error_is_catchable_for_file_and_mapping(action, tmp_path):
+    path = tmp_path / "bad.yaml"
+    path.write_text("np: 0\n")
+    for source in (path, {"np": 0}):
+        with pytest.raises(ArgumentError, match="np"):
+            action(source)
+
+
+def test_cli_keeps_nonzero_exit_on_invalid_recipe(tmp_path, monkeypatch):
+    import sys
+    from tools import process_data
+
+    path = tmp_path / "bad.yaml"
+    path.write_text("np: 0\n")
+    monkeypatch.setattr(sys, "argv", ["dj-process", "--config", str(path)])
+    with pytest.raises(SystemExit) as error:
+        process_data.main()
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "fields, field",
+    [
+        ({"export_path": "out/{experiment}.jsonl"}, "export_path"),
+        ({"dataset": {"max_sample_num": 1, "configs": [{"type": "local", "path": "input.jsonl", "weight": 0}]}},
+         "dataset.configs"),
+    ],
+)
+def test_static_errors_precede_job_setup(fields, field, tmp_path):
+    data = {"work_dir": str(tmp_path / "job"), **fields}
+    (issue,) = recipe.validate(data)["issues"]
+    assert issue["path"] == field
+    with pytest.raises(ValueError) as error:
+        recipe.run(data)
+    assert str(error.value) == issue["message"]
+    assert not list(tmp_path.iterdir())
+
+
+def test_direct_executor_rechecks_current_process(tmp_path, monkeypatch):
+    from data_juicer.config.config import init_recipe_mapping
+    from data_juicer.core.executor.default_executor import DefaultExecutor
+    from data_juicer.core.preflight import PipelineConfigError
+
+    monkeypatch.chdir(tmp_path)
+    cfg = init_recipe_mapping({"work_dir": str(tmp_path)}, load_configs_only=True)
+    cfg.process = [{"text_length_filter": {"min_len": {"class_path": "x.Y"}}}]
+    (issue,) = recipe.validate({"process": cfg.process})["issues"]
+    assert issue["code"] == "invalid_value"
+    with pytest.raises(PipelineConfigError) as error:
+        DefaultExecutor(cfg).run()
+    assert error.value.errors[0].as_issue() == issue
+
+
+def test_direct_dataset_builder_rejects_invalid_weights():
+    from jsonargparse import Namespace
+    from data_juicer.core.data.dataset_builder import DatasetBuilder
+
+    dataset = {"max_sample_num": 1, "configs": [{"type": "local", "path": "input.jsonl", "weight": 0}]}
+    with pytest.raises(ValueError) as error:
+        DatasetBuilder(Namespace(dataset=dataset))
+    assert str(error.value) == recipe.validate({"dataset": dataset})["issues"][0]["message"]

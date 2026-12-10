@@ -317,6 +317,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/robot_episode_alignment_mapper.html">robot_episode_alignment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
@@ -480,13 +481,13 @@
 
 
 <div class="viewcode-block" id="Exporter">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter">[文档]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Exporter</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""The Exporter class is used to export a dataset to files of specific</span>
 <span class="sd">    format."""</span>
 
 <div class="viewcode-block" id="Exporter.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">export_path</span><span class="p">,</span>
@@ -865,7 +866,7 @@
                     <span class="bp">self</span><span class="o">.</span><span class="n">_encrypt_local_file</span><span class="p">(</span><span class="n">fname</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Exporter.export">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.export">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.export">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">export</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Export method for a dataset.</span>
@@ -877,7 +878,7 @@
 
 
 <div class="viewcode-block" id="Exporter.export_compute_stats">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.export_compute_stats">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.export_compute_stats">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">export_compute_stats</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Export method for saving compute status in filters</span>
@@ -933,7 +934,7 @@
                         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">row</span><span class="p">,</span> <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Exporter.to_jsonl">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.to_jsonl">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.to_jsonl">[文档]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_jsonl</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="n">num_proc</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -957,7 +958,7 @@
 
 
 <div class="viewcode-block" id="Exporter.to_json">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.to_json">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.to_json">[文档]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_json</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="n">num_proc</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -980,7 +981,7 @@
 
 
 <div class="viewcode-block" id="Exporter.to_parquet">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.to_parquet">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.to_parquet">[文档]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_parquet</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>

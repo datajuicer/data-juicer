@@ -317,6 +317,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_episode_alignment_mapper.html">robot_episode_alignment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
@@ -583,6 +584,10 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_serialize_block_schema</span><span class="p">(</span><span class="n">batch</span><span class="p">):</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"schema"</span><span class="p">:</span> <span class="p">[</span><span class="n">batch</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">serialize</span><span class="p">()</span><span class="o">.</span><span class="n">to_pybytes</span><span class="p">()]}</span>
+
+
 <div class="viewcode-block" id="RayDataset">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.RayDataset">[文档]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">RayDataset</span><span class="p">(</span><span class="n">DJDataset</span><span class="p">):</span>
@@ -762,6 +767,24 @@
         <span class="k">try</span><span class="p">:</span>
             <span class="n">batch_size</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="s2">"batch_size"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">is_batched_op</span><span class="p">()</span> <span class="k">else</span> <span class="mi">1</span>
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">Mapper</span><span class="p">):</span>
+                <span class="n">fn_kwargs</span> <span class="o">=</span> <span class="kc">None</span>
+                <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">_requires_shared_arrow_schema</span><span class="p">:</span>
+                    <span class="c1"># Read the physical block schemas. Dataset.schema() can report</span>
+                    <span class="c1"># the first block's types even after materialization.</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
+                    <span class="n">block_schemas</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
+                        <span class="n">_serialize_block_schema</span><span class="p">,</span> <span class="n">batch_format</span><span class="o">=</span><span class="s2">"pyarrow"</span><span class="p">,</span> <span class="n">zero_copy_batch</span><span class="o">=</span><span class="kc">True</span>
+                    <span class="p">)</span>
+                    <span class="n">serialized</span> <span class="o">=</span> <span class="nb">dict</span><span class="o">.</span><span class="n">fromkeys</span><span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"schema"</span><span class="p">]</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">block_schemas</span><span class="o">.</span><span class="n">iter_rows</span><span class="p">())</span>
+                    <span class="k">if</span> <span class="ow">not</span> <span class="n">serialized</span><span class="p">:</span>
+                        <span class="k">return</span> <span class="n">cached_columns</span>
+                    <span class="n">input_schema</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">unify_schemas</span><span class="p">(</span>
+                        <span class="p">[</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">ipc</span><span class="o">.</span><span class="n">read_schema</span><span class="p">(</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">BufferReader</span><span class="p">(</span><span class="n">data</span><span class="p">))</span> <span class="k">for</span> <span class="n">data</span> <span class="ow">in</span> <span class="n">serialized</span><span class="p">],</span>
+                        <span class="n">promote_options</span><span class="o">=</span><span class="s2">"permissive"</span><span class="p">,</span>
+                    <span class="p">)</span>
+                    <span class="n">output_schema</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">_get_arrow_output_schema</span><span class="p">(</span><span class="n">input_schema</span><span class="p">)</span>
+                    <span class="n">fn_kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"_output_schema"</span><span class="p">:</span> <span class="n">output_schema</span><span class="p">}</span>
+
                 <span class="c1"># Wrap process method with tracer for sample-level collection</span>
                 <span class="n">original_process</span> <span class="o">=</span> <span class="kc">None</span>
                 <span class="k">if</span> <span class="n">tracer</span> <span class="ow">and</span> <span class="n">should_trace_op</span><span class="p">(</span><span class="n">tracer</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="p">):</span>
@@ -793,7 +816,7 @@
                         <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
                             <span class="n">actor_class</span><span class="p">,</span>
                             <span class="n">fn_args</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
-                            <span class="n">fn_kwargs</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                            <span class="n">fn_kwargs</span><span class="o">=</span><span class="n">fn_kwargs</span><span class="p">,</span>
                             <span class="n">fn_constructor_args</span><span class="o">=</span><span class="n">actor_args</span><span class="p">,</span>
                             <span class="n">fn_constructor_kwargs</span><span class="o">=</span><span class="n">actor_kwargs</span><span class="p">,</span>
                             <span class="n">batch_size</span><span class="o">=</span><span class="n">batch_size</span><span class="p">,</span>
@@ -807,6 +830,7 @@
                         <span class="n">compute</span> <span class="o">=</span> <span class="n">TaskPoolStrategy</span><span class="p">(</span><span class="n">size</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">num_proc</span><span class="p">)</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
                             <span class="n">op</span><span class="o">.</span><span class="n">process</span><span class="p">,</span>
+                            <span class="n">fn_kwargs</span><span class="o">=</span><span class="n">fn_kwargs</span><span class="p">,</span>
                             <span class="n">batch_size</span><span class="o">=</span><span class="n">batch_size</span><span class="p">,</span>
                             <span class="n">batch_format</span><span class="o">=</span><span class="s2">"pyarrow"</span><span class="p">,</span>
                             <span class="n">num_cpus</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">num_cpus</span><span class="p">,</span>

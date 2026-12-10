@@ -317,6 +317,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_episode_alignment_mapper.html">robot_episode_alignment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
@@ -1511,6 +1512,10 @@
 
         <span class="c1"># Detect convergence points for global operations</span>
         <span class="n">convergence_points</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_detect_convergence_points</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span>
+        <span class="c1"># Mappers that derive output types across blocks need every partition's schema.</span>
+        <span class="n">convergence_points</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span>
+            <span class="n">index</span> <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">op</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">Mapper</span><span class="p">)</span> <span class="ow">and</span> <span class="n">op</span><span class="o">.</span><span class="n">_requires_shared_arrow_schema</span>
+        <span class="p">)</span>
 
         <span class="k">if</span> <span class="n">convergence_points</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Found convergence points at operations: </span><span class="si">{</span><span class="n">convergence_points</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>

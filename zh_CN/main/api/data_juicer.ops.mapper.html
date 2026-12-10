@@ -5350,6 +5350,54 @@ operation is batched, meaning it processes multiple samples at once.</p>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotEpisodeAlignmentMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">RobotEpisodeAlignmentMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_episode_alignment_mapper.html#RobotEpisodeAlignmentMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotEpisodeAlignmentMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Align timestamped robot observations to the actions of an episode.</p>
+<p>The input episode contains <code class="docutils literal notranslate"><span class="pre">actions</span></code> and <code class="docutils literal notranslate"><span class="pre">states</span></code> lists of records
+with <code class="docutils literal notranslate"><span class="pre">timestamp_ms</span></code> and an <code class="docutils literal notranslate"><span class="pre">action</span></code> or <code class="docutils literal notranslate"><span class="pre">state</span></code> payload, respectively.
+<code class="docutils literal notranslate"><span class="pre">cameras</span></code> is a list of streams with unique string <code class="docutils literal notranslate"><span class="pre">name</span></code> values. Each
+stream has a <code class="docutils literal notranslate"><span class="pre">frames</span></code> list with <code class="docutils literal notranslate"><span class="pre">timestamp_ms</span></code> and the original integer
+<code class="docutils literal notranslate"><span class="pre">frame_index</span></code>. All timestamps must share a time base and use milliseconds.</p>
+<p>Each output step preserves the action timestamp, payload, and input
+order. It includes a <code class="docutils literal notranslate"><span class="pre">state</span></code> match and a <code class="docutils literal notranslate"><span class="pre">cameras</span></code> list of named
+matches in input camera order. Each match contains the original payload
+or frame index, its timestamp, the delay from observation to action, and
+a <code class="docutils literal notranslate"><span class="pre">valid</span></code> mask. The latest observation at or before the action is used
+when its delay is within tolerance, inclusive. Equal timestamps within a
+stream prefer the last input record. Missing matches have null values.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotEpisodeAlignmentMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">episode_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'episode'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">steps_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'steps'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_delay_ms</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">50</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_episode_alignment_mapper.html#RobotEpisodeAlignmentMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotEpisodeAlignmentMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Configure the episode-to-steps mapping.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>episode_field</strong> -- Top-level sample field containing the timestamped episode.</p></li>
+<li><p><strong>steps_field</strong> -- Top-level sample field to receive the aligned steps.</p></li>
+<li><p><strong>max_delay_ms</strong> -- Maximum time in milliseconds from an observation to its action.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotEpisodeAlignmentMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_episode_alignment_mapper.html#RobotEpisodeAlignmentMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotEpisodeAlignmentMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotGripperAnchorMapper">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">RobotGripperAnchorMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_gripper_anchor_mapper.html#RobotGripperAnchorMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotGripperAnchorMapper" title="链接到此定义。">¶</a></dt>
 <dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
@@ -9234,6 +9282,11 @@ to generate caption</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.RobotDestinationGroundingMapper"><code class="docutils literal notranslate"><span class="pre">RobotDestinationGroundingMapper</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.RobotDestinationGroundingMapper.__init__"><code class="docutils literal notranslate"><span class="pre">RobotDestinationGroundingMapper.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.RobotDestinationGroundingMapper.process_single"><code class="docutils literal notranslate"><span class="pre">RobotDestinationGroundingMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotEpisodeAlignmentMapper"><code class="docutils literal notranslate"><span class="pre">RobotEpisodeAlignmentMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotEpisodeAlignmentMapper.__init__"><code class="docutils literal notranslate"><span class="pre">RobotEpisodeAlignmentMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotEpisodeAlignmentMapper.process_single"><code class="docutils literal notranslate"><span class="pre">RobotEpisodeAlignmentMapper.process_single()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.RobotGripperAnchorMapper"><code class="docutils literal notranslate"><span class="pre">RobotGripperAnchorMapper</span></code></a><ul>

@@ -318,6 +318,7 @@
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/replace_content_mapper.html">replace_content_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_depth_estimation_mapper.html">robot_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_destination_grounding_mapper.html">robot_destination_grounding_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_episode_alignment_mapper.html">robot_episode_alignment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_episode_workflow.html">DROID episode perception workflow / DROID episode 感知流程</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_gripper_anchor_mapper.html">robot_gripper_anchor_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
@@ -524,7 +525,7 @@ Data-Juicer 中的算子分为以下 8 种类型。</p>
 <td><p>Group samples to batched samples. 将样本分组，每一组组成一个批量样本。</p></td>
 </tr>
 <tr class="row-odd"><td><p><a class="reference internal" href="../api/data_juicer.ops.mapper.html#module-data_juicer.ops.mapper" title="data_juicer.ops.mapper"><span class="xref myst py py-mod">mapper</span></a></p></td>
-<td class="text-center"><p>148</p></td>
+<td class="text-center"><p>149</p></td>
 <td><p>Edits and transforms samples. 对数据样本进行编辑和转换。</p></td>
 </tr>
 <tr class="row-even"><td><p><a class="reference internal" href="../api/data_juicer.ops.pipeline.html#module-data_juicer.ops.pipeline" title="data_juicer.ops.pipeline"><span class="xref myst py py-mod">pipeline</span></a></p></td>
@@ -1708,349 +1709,355 @@ Data-Juicer 中的算子分为以下 8 种类型。</p>
 <td><p><a class="reference internal" href="operators/mapper/robot_destination_grounding_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>robot_gripper_anchor_mapper</p></td>
+<tr class="row-even"><td><p>robot_episode_alignment_mapper</p></td>
+<td><p>💻CPU 🟡Beta</p></td>
+<td><p>Align timestamped robot observations to the actions of an episode. 将带时间戳的机器人观测与同一轨迹中的动作对齐。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/robot_episode_alignment_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-odd"><td><p>robot_gripper_anchor_mapper</p></td>
 <td><p>💻CPU 🔴Alpha</p></td>
 <td><p>Extract an anchor on the gripper-state timeline. 在夹持器状态时间线上提取锚点。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/robot_gripper_anchor_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>robot_gripper_tracking_mapper</p></td>
+<tr class="row-even"><td><p>robot_gripper_tracking_mapper</p></td>
 <td><p>🚀GPU 🔴Alpha</p></td>
 <td><p>Segment the robot gripper and propagate its mask across all frames. 分割机器人抓手并在所有帧上传播其遮罩。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/robot_gripper_tracking_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>robot_interaction_geometry_mapper</p></td>
+<tr class="row-odd"><td><p>robot_interaction_geometry_mapper</p></td>
 <td><p>💻CPU 🔴Alpha</p></td>
 <td><p>Compose tracked geometry, state anchors and synchronized views into episode IR. 将跟踪的几何图形，状态锚和同步视图组合到情节IR中。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/robot_interaction_geometry_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>robot_object_tracking_mapper</p></td>
+<tr class="row-even"><td><p>robot_object_tracking_mapper</p></td>
 <td><p>🚀GPU 🔴Alpha</p></td>
 <td><p>Localize the instructed object with VLM/SAM3 and track the full episode. 使用VLM/SAM3定位指示的对象，并跟踪整个事件。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/robot_object_tracking_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>s3_download_file_mapper</p></td>
+<tr class="row-odd"><td><p>s3_download_file_mapper</p></td>
 <td><p>💻CPU 🟡Beta</p></td>
 <td><p>Mapper to download files from S3 to local files or load them into memory. Mapper将文件从S3下载到本地文件或将其加载到内存中。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/s3_download_file_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>s3_upload_file_mapper</p></td>
+<tr class="row-even"><td><p>s3_upload_file_mapper</p></td>
 <td><p>💻CPU 🟡Beta</p></td>
 <td><p>Mapper to upload local files to S3 and update paths to S3 URLs. Mapper将本地文件上传到S3并更新S3 url的路径。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/s3_upload_file_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>sdxl_prompt2prompt_mapper</p></td>
+<tr class="row-odd"><td><p>sdxl_prompt2prompt_mapper</p></td>
 <td><p>🔤Text 🚀GPU 🟢Stable</p></td>
 <td><p>Generates pairs of similar images using the SDXL model. 使用SDXL模型生成成对的相似图像。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/sdxl_prompt2prompt_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>sentence_augmentation_mapper</p></td>
+<tr class="row-even"><td><p>sentence_augmentation_mapper</p></td>
 <td><p>🔤Text 🚀GPU 🧩HF 🟢Stable</p></td>
 <td><p>Augments sentences by generating enhanced versions using a Hugging Face model. 通过使用拥抱面部模型生成增强版本来增强句子。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/sentence_augmentation_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>sentence_split_mapper</p></td>
+<tr class="row-odd"><td><p>sentence_split_mapper</p></td>
 <td><p>🔤Text 💻CPU 🟢Stable</p></td>
 <td><p>Splits text samples into individual sentences based on the specified language. 根据指定的语言将文本样本拆分为单个句子。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/sentence_split_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>text_chunk_mapper</p></td>
+<tr class="row-even"><td><p>text_chunk_mapper</p></td>
 <td><p>🔤Text 💻CPU 🔗API 🟢Stable</p></td>
 <td><p>Split input text into chunks based on specified criteria. 根据指定的条件将输入文本拆分为块。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/text_chunk_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>text_tagging_by_prompt_mapper</p></td>
+<tr class="row-odd"><td><p>text_tagging_by_prompt_mapper</p></td>
 <td><p>🔤Text 🚀GPU 🌊vLLM 🧩HF 🟡Beta</p></td>
 <td><p>Mapper to generate text tags using prompt with LLM. Mapper使用带有LLM的prompt生成文本标记。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/text_tagging_by_prompt_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>tool_success_tagger_mapper</p></td>
+<tr class="row-even"><td><p>tool_success_tagger_mapper</p></td>
 <td><p>💻CPU 🟡Beta</p></td>
 <td><p>Set meta tool_success_count, tool_fail_count, tool_success_ratio. 设置meta tool_success_count、tool_fail_count、tool_success_ratio。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/tool_success_tagger_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>usage_counter_mapper</p></td>
+<tr class="row-odd"><td><p>usage_counter_mapper</p></td>
 <td><p>💻CPU 🟡Beta</p></td>
 <td><p>Write token usage to meta from choices/usage (OpenAI/Anthropic-style). 从选择/用法 (OpenAI/Anthropic风格) 将令牌用法写入meta。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/usage_counter_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>vggt_mapper</p></td>
+<tr class="row-even"><td><p>vggt_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Input a video of a single scene, and use VGGT to extract information including Camera Pose, Depth Maps, Point Maps, and 3D Point Tracks. 输入单个场景的视频，并使用VGGT提取包括相机姿态、深度图、点图和3D点轨迹的信息。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/vggt_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_active_speaker_detect_mapper</p></td>
+<tr class="row-odd"><td><p>video_active_speaker_detect_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Detect active speakers in a video by analyzing visual face tracks and audio signals, including consistency checks for gender and age. 通过分析视觉面部轨迹和音频信号 (包括性别和年龄的一致性检查) 来检测视频中的活动说话者。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_active_speaker_detect_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_atomic_action_segment_mapper</p></td>
+<tr class="row-even"><td><p>video_atomic_action_segment_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Segment a unified hand trajectory into atomic action clips. 将统一的手轨迹分割成原子动作片段。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_atomic_action_segment_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2510.21571">arxiv 2510.21571</a></p></td>
 </tr>
-<tr class="row-even"><td><p>video_audio_ASR_mapper</p></td>
+<tr class="row-odd"><td><p>video_audio_ASR_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Mapper to generate video tags from audio streams extracted by video using the Audio Spectrogram Transformer. 映射器使用音频频谱图转换器从视频提取的音频流生成视频标签。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_audio_ASR_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_audio_detect_age_gender_mapper</p></td>
+<tr class="row-even"><td><p>video_audio_detect_age_gender_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Detect age and gender (male, female, child) from video audio signals using a pretrained wav2vec2 model. 使用预训练的wav2vec2模型从视频音频信号中检测年龄和性别 (男性，女性，儿童)。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_audio_detect_age_gender_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-even"><td><p>video_audio_speech_emotion_mapper</p></td>
+<tr class="row-odd"><td><p>video_audio_speech_emotion_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Mapper to generate video tags from audio streams extracted by video using the Audio Spectrogram Transformer. 映射器使用音频频谱图转换器从视频提取的音频流生成视频标签。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_audio_speech_emotion_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_camera_calibration_deepcalib_mapper</p></td>
+<tr class="row-even"><td><p>video_camera_calibration_deepcalib_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Compute the camera intrinsics and field of view (FOV) for a static camera using DeepCalib. 使用DeepCalib计算静态摄像机的摄像机内部和视场 (FOV)。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_camera_calibration_deepcalib_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_camera_calibration_droidcalib_mapper</p></td>
+<tr class="row-odd"><td><p>video_camera_calibration_droidcalib_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Extract camera intrinsics from videos using DroidCalib. 使用DroidCalib从视频中提取相机内部函数。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_camera_calibration_droidcalib_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_camera_calibration_moge_mapper</p></td>
+<tr class="row-even"><td><p>video_camera_calibration_moge_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Compute the camera intrinsics and field of view (FOV) for a static camera using Moge-2 (more accurate than DeepCalib). 使用Moge-2 (比DeepCalib更准确) 计算静态摄像机的摄像机内部函数和视场 (FOV)。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_camera_calibration_moge_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_camera_pose_megasam_mapper</p></td>
+<tr class="row-odd"><td><p>video_camera_pose_megasam_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Extract camera poses by leveraging MegaSaM and MoGe-2. 通过利用MegaSaM和MoGe-2提取相机姿势。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_camera_pose_megasam_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_captioning_face_attribute_emotion_mapper</p></td>
+<tr class="row-even"><td><p>video_captioning_face_attribute_emotion_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🧩HF 🟡Beta</p></td>
 <td><p>Generate facial attribute and emotion descriptions for each person tracked in a video using a video-to-text model. 使用视频到文本模型为视频中跟踪的每个人生成面部属性和情感描述。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_captioning_face_attribute_emotion_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-even"><td><p>video_captioning_from_audio_mapper</p></td>
+<tr class="row-odd"><td><p>video_captioning_from_audio_mapper</p></td>
 <td><p>🔮Multimodal 🚀GPU 🧩HF 🟢Stable</p></td>
 <td><p>Mapper to caption a video according to its audio streams based on Qwen-Audio model. 映射器根据基于qwen-audio模型的音频流为视频添加字幕。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_captioning_from_audio_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_captioning_from_frames_mapper</p></td>
+<tr class="row-even"><td><p>video_captioning_from_frames_mapper</p></td>
 <td><p>🔮Multimodal 🚀GPU 🧩HF 🟢Stable</p></td>
 <td><p>Generates video captions from sampled frames using an image-to-text model. 使用图像到文本模型从采样帧生成视频字幕。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_captioning_from_frames_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_captioning_from_human_tracks_mapper</p></td>
+<tr class="row-odd"><td><p>video_captioning_from_human_tracks_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🧩HF 🟡Beta</p></td>
 <td><p>Mapper to generate samples whose captions are generated based on a video-to-text model and sampled video frame. 映射器生成样本，其字幕是基于视频到文本模型和采样的视频帧生成的。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_captioning_from_human_tracks_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_captioning_from_summarizer_mapper</p></td>
+<tr class="row-even"><td><p>video_captioning_from_summarizer_mapper</p></td>
 <td><p>🔮Multimodal 🚀GPU 🧩HF 🟢Stable</p></td>
 <td><p>Mapper to generate video captions by summarizing several kinds of generated texts (captions from video/audio/frames, tags from audio/frames, ...). 映射器通过总结几种生成的文本 (来自视频/音频/帧的字幕，来自音频/帧的标签，...) 来生成视频字幕。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_captioning_from_summarizer_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_captioning_from_video_mapper</p></td>
+<tr class="row-odd"><td><p>video_captioning_from_video_mapper</p></td>
 <td><p>🔮Multimodal 🚀GPU 🧩HF 🟢Stable</p></td>
 <td><p>Generates video captions using a Hugging Face video-to-text model and sampled video frames. 使用拥抱面部视频到文本模型和采样视频帧生成视频字幕。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_captioning_from_video_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_captioning_from_vlm_mapper</p></td>
+<tr class="row-even"><td><p>video_captioning_from_vlm_mapper</p></td>
 <td><p>🔮Multimodal 🚀GPU 🌊vLLM 🧩HF 🟡Beta</p></td>
 <td><p>Generates video captions using a VLM that accepts videos as inputs. 使用接受视频作为输入的VLM生成视频字幕。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_captioning_from_vlm_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_clip_reassembly_mapper</p></td>
+<tr class="row-odd"><td><p>video_clip_reassembly_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Reassemble hand-action results from overlapping video clips. 重新组合-重叠视频剪辑的手部动作结果。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_clip_reassembly_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2510.21571">arxiv 2510.21571</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_depth_estimation_mapper</p></td>
+<tr class="row-even"><td><p>video_depth_estimation_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Perform depth estimation on the video. 对视频进行深度估计。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_depth_estimation_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_extract_frames_mapper</p></td>
+<tr class="row-odd"><td><p>video_extract_frames_mapper</p></td>
 <td><p>🔮Multimodal 💻CPU 🟢Stable</p></td>
 <td><p>Mapper to extract frames from video files according to specified methods. 映射器根据指定的方法从视频文件中提取帧。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_extract_frames_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_face_blur_mapper</p></td>
+<tr class="row-even"><td><p>video_face_blur_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Mapper to blur faces detected in videos. 映射器模糊在视频中检测到的人脸。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_face_blur_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_ffmpeg_wrapped_mapper</p></td>
+<tr class="row-odd"><td><p>video_ffmpeg_wrapped_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Wraps FFmpeg video filters for processing video files in a dataset. 包装FFmpeg视频过滤器，用于处理数据集中的视频文件。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_ffmpeg_wrapped_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_hand_action_compute_mapper</p></td>
+<tr class="row-even"><td><p>video_hand_action_compute_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Compute 7-DoF actions and 8-dim states from hand reconstruction and camera pose results. 根据手重建和相机姿态结果计算7自由度动作和8-dim状态。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_hand_action_compute_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_hand_motion_smooth_mapper</p></td>
+<tr class="row-odd"><td><p>video_hand_motion_smooth_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Apply smoothing to world-space hand motions and remove outliers. 对世界空间手部运动应用平滑并移除异常值。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_hand_motion_smooth_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2510.21571">arxiv 2510.21571</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_hand_reconstruction_hawor_mapper</p></td>
+<tr class="row-even"><td><p>video_hand_reconstruction_hawor_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Use HaWoR and MoGe-2 for hand reconstruction. 使用HaWoR和MoGe-2进行手部重建。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_hand_reconstruction_hawor_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_hand_reconstruction_mapper</p></td>
+<tr class="row-odd"><td><p>video_hand_reconstruction_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🔴Alpha</p></td>
 <td><p>Use the WiLoR model for hand localization and reconstruction. 使用WiLoR模型进行手部定位和重建。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_hand_reconstruction_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_human_3d_pose_mapper</p></td>
+<tr class="row-even"><td><p>video_human_3d_pose_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Extract 3D human pose with Human3R (SMPL-X). 使用Human3R (SMPL-X) 提取3D人体姿势。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_human_3d_pose_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_human_tracks_extraction_mapper</p></td>
+<tr class="row-odd"><td><p>video_human_tracks_extraction_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Extract face and human bounding box tracks from videos. 从视频中提取人脸和人体边界框轨迹.</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_human_tracks_extraction_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_human_tracks_face_demographic_mapper</p></td>
+<tr class="row-even"><td><p>video_human_tracks_face_demographic_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Mapper to generate samples whose captions are generated based on a video-to-text model and sampled video frame. 映射器生成样本，其字幕是基于视频到文本模型和采样的视频帧生成的。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_human_tracks_face_demographic_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2412.17574">HumanVBench</a></p></td>
 </tr>
-<tr class="row-even"><td><p>video_normal_map_mapper</p></td>
+<tr class="row-odd"><td><p>video_normal_map_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Generate normal maps for videos (with the Metric3D model). 为视频生成法线贴图 (使用Metric3D模型)。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_normal_map_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_object_segmenting_mapper</p></td>
+<tr class="row-even"><td><p>video_object_segmenting_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🧩HF 🟡Beta</p></td>
 <td><p>Text-guided semantic segmentation of valid objects throughout the video (YOLOE + SAM2). 在整个视频中对有效对象进行文本引导的语义分割 (YOLOE SAM2)。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_object_segmenting_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_optical_flow_mapper</p></td>
+<tr class="row-odd"><td><p>video_optical_flow_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Generate optical flow information for videos. 生成视频的光流信息。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_optical_flow_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_remove_watermark_mapper</p></td>
+<tr class="row-even"><td><p>video_remove_watermark_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Remove watermarks from videos based on specified regions. 根据指定区域从视频中删除水印。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_remove_watermark_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_resize_aspect_ratio_mapper</p></td>
+<tr class="row-odd"><td><p>video_resize_aspect_ratio_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Resizes videos to fit within a specified aspect ratio range. 调整视频大小以适应指定的宽高比范围。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_resize_aspect_ratio_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_resize_resolution_mapper</p></td>
+<tr class="row-even"><td><p>video_resize_resolution_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Resizes video resolution based on specified width and height constraints. 根据指定的宽度和高度限制调整视频分辨率。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_resize_resolution_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_split_by_duration_mapper</p></td>
+<tr class="row-odd"><td><p>video_split_by_duration_mapper</p></td>
 <td><p>🔮Multimodal 💻CPU 🟢Stable</p></td>
 <td><p>Splits videos into segments based on a specified duration. 根据指定的持续时间将视频拆分为多个片段。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_split_by_duration_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_split_by_key_frame_mapper</p></td>
+<tr class="row-even"><td><p>video_split_by_key_frame_mapper</p></td>
 <td><p>🔮Multimodal 💻CPU 🟢Stable</p></td>
 <td><p>Splits a video into segments based on key frames. 根据关键帧将视频分割为多个片段。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_split_by_key_frame_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_split_by_scene_mapper</p></td>
+<tr class="row-odd"><td><p>video_split_by_scene_mapper</p></td>
 <td><p>🔮Multimodal 💻CPU 🟢Stable</p></td>
 <td><p>Splits videos into scene clips based on detected scene changes. 根据检测到的场景变化将视频拆分为场景剪辑。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_split_by_scene_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_tagging_from_audio_mapper</p></td>
+<tr class="row-even"><td><p>video_tagging_from_audio_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🧩HF 🟢Stable</p></td>
 <td><p>Generates video tags from audio streams using the Audio Spectrogram Transformer. 使用音频频谱图转换器从音频流生成视频标签。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_tagging_from_audio_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_tagging_from_frames_mapper</p></td>
+<tr class="row-odd"><td><p>video_tagging_from_frames_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟢Stable</p></td>
 <td><p>Generates video tags from frames extracted from videos. 从视频中提取的帧生成视频标签。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_tagging_from_frames_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_trajectory_overlay_mapper</p></td>
+<tr class="row-even"><td><p>video_trajectory_overlay_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Prepare VLM-ready frames by sampling and overlaying hand trajectories. 通过采样和覆盖手部轨迹来准备VLM就绪帧。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_trajectory_overlay_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2510.21571">arxiv 2510.21571</a></p></td>
 </tr>
-<tr class="row-even"><td><p>video_undistort_mapper</p></td>
+<tr class="row-odd"><td><p>video_undistort_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Undistort raw videos with corresponding camera intrinsics and distortion coefficients. 使用相应的相机固有特性和失真系数对原始视频进行失真。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_undistort_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_universal_segmentation_mapper</p></td>
+<tr class="row-even"><td><p>video_universal_segmentation_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🧩HF 🟡Beta</p></td>
 <td><p>Generate semantic segmentation, instance segmentation, and panoptic segmentation information for videos (with the OneFormer model). 生成视频的语义分割、实例分割和全景分割信息 (使用OneFormer模型)。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_universal_segmentation_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_whole_body_pose_estimation_mapper</p></td>
+<tr class="row-odd"><td><p>video_whole_body_pose_estimation_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Input a video containing people, and use the DWPose model to extract the body, hand, feet, and face keypoints of the human subjects in the video, i.e., 2D Whole-body Pose Estimation. 输入包含人的视频，并使用DWPose模型来提取视频中人类主体的身体、手、脚和面部关键点，即2D全身姿态估计。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_whole_body_pose_estimation_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>whitespace_normalization_mapper</p></td>
+<tr class="row-even"><td><p>whitespace_normalization_mapper</p></td>
 <td><p>🔤Text 💻CPU 🟢Stable</p></td>
 <td><p>Normalizes various types of whitespace characters to standard spaces in text samples. 将文本样本中各种类型的空白字符规范化为标准空格。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/whitespace_normalization_mapper.html"><span class="std std-doc">info</span></a></p></td>

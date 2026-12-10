@@ -3,6 +3,8 @@ import unittest
 import numpy as np
 import shutil
 import tempfile
+from pathlib import Path
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.video_undistort_mapper import VideoUndistortMapper
@@ -67,6 +69,48 @@ class VideoUndistortMapperTest(DataJuicerTestCaseBase):
 
     def test_mul_proc(self):
         self._run_and_assert(output_video_dir=os.path.join(self.temp_dir, "output_video2"), num_proc=2)
+
+    def test_same_named_videos_keep_separate_outputs(self):
+        import av
+        import cv2
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            sources = []
+            for channel in (0, 1):
+                source = root / str(channel) / "clip.mp4"
+                source.parent.mkdir()
+                rgb = np.zeros((32, 32, 3), dtype=np.uint8)
+                rgb[:, :, channel] = 220
+                with av.open(str(source), "w") as container:
+                    stream = container.add_stream("libx264", rate=8)
+                    stream.width = stream.height = 32
+                    stream.pix_fmt = "yuv420p"
+                    for _ in range(4):
+                        container.mux(stream.encode(av.VideoFrame.from_ndarray(rgb, format="rgb24")))
+                    container.mux(stream.encode())
+                sources.append(str(source))
+
+            output_dir = root / "output"
+            with patch("importlib.metadata.version", return_value=cv2.__version__), patch("subprocess.run"):
+                op = VideoUndistortMapper(output_video_dir=str(output_dir), batch_size_each_video=2)
+            calibration = {
+                CameraCalibrationKeys.intrinsics: [[16, 0, 16], [0, 16, 16], [0, 0, 1]],
+                CameraCalibrationKeys.xi: [1],
+            }
+            paths = []
+            for source in sources:
+                row = {"videos": [source], Fields.meta: {"camera_calibration": [calibration]}}
+                [path] = op.process_single(row)[MetaKeys.undistorted_video]
+                paths.append(Path(path))
+            self.assertNotEqual(*paths)
+            self.assertCountEqual(list(output_dir.iterdir()), paths)
+            for channel, path in enumerate(paths):
+                with av.open(str(path)) as container:
+                    frames = list(container.decode(video=0))
+                self.assertEqual(len(frames), 4)
+                center = frames[0].to_ndarray(format="rgb24")[16, 16]
+                self.assertEqual(int(center.argmax()), channel)
 
 
 if __name__ == '__main__':

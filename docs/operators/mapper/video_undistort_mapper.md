@@ -4,6 +4,10 @@ Undistort raw videos with corresponding camera intrinsics and distortion coeffic
 
 使用对应的相机内参和畸变系数对原始视频进行去畸变处理。
 
+Each processed video gets a unique file in `output_video_dir`. The returned paths identify the corrected videos.
+
+每次去畸变都会在 `output_video_dir` 生成独立文件。可按算子返回的路径读取结果。
+
 Type 算子类型: **mapper**
 
 Tags 标签: cpu, video

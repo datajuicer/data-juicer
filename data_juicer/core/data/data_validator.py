@@ -8,7 +8,12 @@ class DataValidator(ABC):
     """Base class for data validation"""
 
     def __init__(self, config: Dict):
-        self.config = config
+        self.config = self.prepare_config(config)
+
+    @classmethod
+    def prepare_config(cls, config):
+        """Resolve static validator settings without loading data."""
+        return config
 
     @abstractmethod
     def validate(self, dataset: DJDataset) -> None:
@@ -47,6 +52,16 @@ class DataValidatorRegistry:
     @classmethod
     def get_validator(cls, validator_type: str) -> Optional[Type[DataValidator]]:
         return cls._validators.get(validator_type)
+
+    @classmethod
+    def resolve(cls, config):
+        if "type" not in config:
+            raise ValueError('Validator config must have a "type" key')
+        name = config["type"]
+        validator = cls.get_validator(name) if isinstance(name, str) else None
+        if validator is None:
+            raise ValueError(f"No data validator found for {name}")
+        return validator
 
 
 class BaseConversationValidator(DataValidator):
@@ -283,12 +298,19 @@ class RequiredFieldsValidator(DataValidator):
         super().__init__(config)
 
         self.required_fields = config["required_fields"]
-        self.field_types = self._normalize_field_types(config.get("field_types", {}))
+        self.field_types = self.config["field_types"]
         # Default no missing allowed
         self.allow_missing = config.get("allow_missing", 0.0)
         self.sample_size = config.get("sample_size", 100)
 
-    def _normalize_field_types(self, field_types: Dict[str, object]) -> Dict[str, type]:
+    @classmethod
+    def prepare_config(cls, config):
+        if "required_fields" not in config:
+            raise DataValidationError("Missing required_fields.")
+        return {**config, "field_types": cls._normalize_field_types(config.get("field_types", {}))}
+
+    @classmethod
+    def _normalize_field_types(cls, field_types: Dict[str, object]) -> Dict[str, type]:
         """
         Convert field type specifications to actual Python type objects.
 
@@ -308,12 +330,12 @@ class RequiredFieldsValidator(DataValidator):
                 normalized[field] = type_spec
             elif isinstance(type_spec, str):
                 type_name = type_spec.lower()
-                if type_name not in self.TYPE_NAME_MAPPING:
-                    supported_types = ", ".join(sorted(self.TYPE_NAME_MAPPING.keys()))
+                if type_name not in cls.TYPE_NAME_MAPPING:
+                    supported_types = ", ".join(sorted(cls.TYPE_NAME_MAPPING.keys()))
                     raise DataValidationError(
                         f"Unknown type name '{type_spec}' for field " f"'{field}'. Supported types: {supported_types}"
                     )
-                normalized[field] = self.TYPE_NAME_MAPPING[type_name]
+                normalized[field] = cls.TYPE_NAME_MAPPING[type_name]
             else:
                 raise DataValidationError(
                     f"Invalid type specification for field '{field}': "

@@ -1,6 +1,6 @@
 import argparse
-import copy
 import importlib.util
+import inspect
 import json
 import os
 import shutil
@@ -10,22 +10,19 @@ import time
 import uuid
 from argparse import ArgumentError
 from contextlib import contextmanager
+from copy import deepcopy
 from datetime import datetime
 from typing import Dict, List, Literal, Optional, Union
 from urllib.parse import urlparse
 
 import yaml
-from jsonargparse import (
-    ActionConfigFile,
-    ArgumentParser,
-    Namespace,
-    dict_to_namespace,
-    namespace_to_dict,
-)
-from jsonargparse._typehints import ActionTypeHint
+from jsonargparse import ActionConfigFile, ArgumentParser, Namespace, namespace_to_dict
+from jsonargparse._formatters import get_env_var
 from jsonargparse.typing import ClosedUnitInterval, NonNegativeInt, PositiveInt
 from loguru import logger
 
+from data_juicer.config import option_sources
+from data_juicer.config.operator_parameters import add_operator_arguments
 from data_juicer.ops.base_op import OPERATORS
 from data_juicer.ops.op_fusion import FUSION_STRATEGIES
 from data_juicer.utils.constant import RAY_JOB_ENV_VAR
@@ -99,6 +96,9 @@ def load_custom_operators(paths):
             raise ValueError(f"Path '{abs_path}' is neither a file nor a directory")
 
 
+RECIPE_GROUPS = ("input", "pipeline", "output", "execution", "job", "observability", "analysis")
+
+
 def build_base_parser() -> ArgumentParser:
     parser = ArgumentParser(default_env=True, default_config_files=None, usage=argparse.SUPPRESS)
 
@@ -115,17 +115,19 @@ def build_base_parser() -> ArgumentParser:
         "disabled. Only available for Analyzer.",
     )
 
-    parser.add_argument(
+    groups = {name: parser.add_argument_group(name) for name in RECIPE_GROUPS}
+
+    groups["analysis"].add_argument(
         "--auto_num",
         type=PositiveInt,
         default=1000,
         help="Maximum number of input samples analyzed in Analyzer auto mode (--auto).",
     )
 
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--hpo_config", type=str, help="Path to a configuration file when using auto-HPO tool.", required=False
     )
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--data_probe_algo",
         type=str,
         default="uniform",
@@ -133,7 +135,7 @@ def build_base_parser() -> ArgumentParser:
         "frequency_specified_field_selector, topk_specified_field_selector.",
         required=False,
     )
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--data_probe_ratio",
         type=ClosedUnitInterval,
         default=1.0,
@@ -142,7 +144,7 @@ def build_base_parser() -> ArgumentParser:
         required=False,
     )
 
-    parser.add_argument(
+    groups["input"].add_argument(
         "--load_jsonl_lenient",
         type=bool,
         default=False,
@@ -150,29 +152,31 @@ def build_base_parser() -> ArgumentParser:
         "Supports .jsonl, .jsonl.gz and .jsonl.zst; when these are present, other JSON files are skipped. "
         "DATA_JUICER_JSONL_LENIENT=1 also enables this loader.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--use_dag",
         type=Optional[bool],
         default=None,
         help="Enable execution-plan generation and DAG monitoring. None uses the executor default: "
         "enabled for ray and ray_partitioned, disabled for default.",
     )
-    parser.add_argument("--project_name", type=str, default="hello_world", help="Name of your data process project.")
-    parser.add_argument(
+    groups["job"].add_argument(
+        "--project_name", type=str, default="hello_world", help="Name of your data process project."
+    )
+    groups["execution"].add_argument(
         "--executor_type",
         type=str,
         default="default",
         choices=["default", "ray", "ray_partitioned"],
         help='Type of executor, support "default", "ray", or "ray_partitioned".',
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--strict_preflight",
         type=bool,
         default=True,
         help="Whether to run preflight validation before pipeline execution. "
         "Set to False to skip preflight checks (not recommended).",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--dataset_path",
         type=str,
         default="",
@@ -180,28 +184,36 @@ def build_base_parser() -> ArgumentParser:
         "relative weights: <w1> <path1> <w2> <path2>. Use dataset.configs with dataset.max_sample_num "
         "to configure weighted sampling.",
     )
-    parser.add_argument(
+    dataset_arg = groups["input"].add_argument(
         "--dataset",
         type=Union[List[Dict], Dict],
         default=[],
         help="Dataset configuration mapping with a configs list and optional max_sample_num sampling budget. "
         "See the DatasetCfg documentation for local and remote source fields.",
     )
-    parser.add_argument(
+    # For registry-backed options, set option_source to (path suffix, provider). The catalog appends
+    # the suffix to the field name ([] marks list items) and calls provider() for a mapping of names to details.
+    dataset_arg.option_source = (".configs[].type", option_sources.dataset_types)
+
+    generated_dataset_config_arg = groups["input"].add_argument(
         "--generated_dataset_config",
         type=Dict,
         default=None,
         help="Configuration for generating a dataset. The type field selects a registered formatter; other "
         "fields are passed to its constructor.",
     )
-    parser.add_argument(
+    generated_dataset_config_arg.option_source = (".type", option_sources.formatters)
+
+    validators_arg = groups["input"].add_argument(
         "--validators",
         type=List[Dict],
         default=[],
         help="List of validators to apply to the dataset. Each validator "  # noqa: E251
         "must have a `type` field specifying the validator type.",
     )
-    parser.add_argument(
+    validators_arg.option_source = ("[].type", option_sources.validators)
+
+    groups["input"].add_argument(
         "--load_dataset_kwargs",
         type=Dict,
         default={},
@@ -209,14 +221,14 @@ def build_base_parser() -> ArgumentParser:
         "such as columns (Parquet) or delimiter (CSV), or num_proc to load with a parallelism other than "
         "np. Explicit DatasetBuilder.load_dataset() arguments override these defaults.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--read_options",
         type=Dict,
         default={},
         help="PyArrow JSON ReadOptions for Ray JSON input, including block_size. Used by ray, ray_partitioned "
         "and RayAnalyzer.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--override_num_blocks",
         type=Optional[PositiveInt],
         default=None,
@@ -224,21 +236,21 @@ def build_base_parser() -> ArgumentParser:
         "operations. Useful for controlling parallelism when reading "
         "large datasets.",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--work_dir",
         type=str,
         default=None,
         help="Base directory for job artifacts. A job_id suffix is appended unless already present. Defaults "
         "to the local export directory, or ./outputs for S3/HDFS exports.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--export_path",
         type=str,
         default="./outputs/hello_world/hello_world.jsonl",
         help="Output dataset path. When work_dir is omitted, its local parent directory is used as the base "
         "work directory.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--export_type",
         type=str,
         default=None,
@@ -246,7 +258,7 @@ def build_base_parser() -> ArgumentParser:
         "supported types can be found in Exporter._router() for standalone mode and "
         "RayExporter._SUPPORTED_FORMATS for ray mode",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--export_shard_size",
         type=NonNegativeInt,
         default=0,
@@ -254,21 +266,21 @@ def build_base_parser() -> ArgumentParser:
         "its dataset block layout. Positive values guide shard sizing; encoded file sizes can differ from "
         "estimates.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--export_in_parallel",
         type=bool,
         default=False,
         help="Export a standalone dataset to a single file using parallel workers. Used by the default "
         "executor and Analyzer when export_shard_size is 0; worker count follows np.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--export_extra_args",
         type=Dict,
         default={},
         help="Other optional arguments for exporting in dict. For example, the key mapping info for exporting "
         "the WebDataset format.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--export_aws_credentials",
         type=Dict,
         default=None,
@@ -276,7 +288,7 @@ def build_base_parser() -> ArgumentParser:
         "and optionally aws_session_token and endpoint_url. Exporters can also use dataset credentials or "
         "the AWS default credential chain.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--decrypt_after_reading",
         type=bool,
         default=False,
@@ -286,7 +298,7 @@ def build_base_parser() -> ArgumentParser:
         "to disk. HuggingFace cache is automatically disabled to prevent "
         "plaintext Arrow files from being persisted. Default: False.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--encrypt_before_export",
         type=bool,
         default=False,
@@ -294,7 +306,7 @@ def build_base_parser() -> ArgumentParser:
         "When True, each exported file is encrypted in-place with a Fernet "
         "key immediately after being written. Default: False.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--encryption_key_path",
         type=Optional[str],
         default=None,
@@ -303,7 +315,7 @@ def build_base_parser() -> ArgumentParser:
         "environment variable DJ_ENCRYPTION_KEY. Required when either "
         "decrypt_after_reading or encrypt_before_export is True.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--keep_stats_in_res_ds",
         type=bool,
         default=False,
@@ -311,7 +323,7 @@ def build_base_parser() -> ArgumentParser:
         "it's False, the intermediate fields to store the stats "
         "computed by Filters will be removed. Default: False.",
     )
-    parser.add_argument(
+    groups["output"].add_argument(
         "--keep_hashes_in_res_ds",
         type=bool,
         default=False,
@@ -319,8 +331,10 @@ def build_base_parser() -> ArgumentParser:
         "it's False, the intermediate fields to store the hashes "
         "computed by Deduplicators will be removed. Default: False.",
     )
-    parser.add_argument("--np", type=PositiveInt, default=4, help="Number of processes to process dataset.")
-    parser.add_argument(
+    groups["execution"].add_argument(
+        "--np", type=PositiveInt, default=4, help="Number of processes to process dataset."
+    )
+    groups["input"].add_argument(
         "--text_keys",
         type=Union[str, List[str]],
         default="text",
@@ -331,19 +345,19 @@ def build_base_parser() -> ArgumentParser:
         "times.  We will only use the first key of `text_keys` when you "
         "set multiple keys. Set `text_keys: []` to skip text-column validation when loading data.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--image_key",
         type=str,
         default="images",
         help="Key name of field to store the list of sample image paths.",  # noqa: E251
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--image_bytes_key",
         type=str,
         default="image_bytes",
         help="Key name of field to store the list of sample image bytes.",  # noqa: E251
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--image_special_token",
         type=str,
         default=SpecialTokens.image,
@@ -351,13 +365,13 @@ def build_base_parser() -> ArgumentParser:
         'default, it\'s "<__dj__image>". You can specify your own special'
         " token according to your input dataset.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--audio_key",
         type=str,
         default="audios",
         help="Key name of field to store the list of sample audio paths.",  # noqa: E251
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--audio_special_token",
         type=str,
         default=SpecialTokens.audio,
@@ -365,13 +379,13 @@ def build_base_parser() -> ArgumentParser:
         'default, it\'s "<__dj__audio>". You can specify your own special'
         " token according to your input dataset.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--video_key",
         type=str,
         default="videos",
         help="Key name of field to store the list of sample video paths.",  # noqa: E251
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--video_special_token",
         type=str,
         default=SpecialTokens.video,
@@ -379,7 +393,7 @@ def build_base_parser() -> ArgumentParser:
         'default, it\'s "<__dj__video>". You can specify your own special'
         " token according to your input dataset.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--eoc_special_token",
         type=str,
         default=SpecialTokens.eoc,
@@ -387,7 +401,7 @@ def build_base_parser() -> ArgumentParser:
         'text. In default, it\'s "<|__dj__eoc|>". You can specify your '
         "own special token according to your input dataset.",
     )
-    parser.add_argument(
+    groups["input"].add_argument(
         "--suffixes",
         type=Union[str, List[str]],
         default=[],
@@ -395,26 +409,26 @@ def build_base_parser() -> ArgumentParser:
         "will find all suffix files, and select a suitable formatter "
         "with the most files as default.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--turbo",
         type=bool,
         default=False,
         help="Enable Turbo mode to maximize processing speed when batch size " "is 1.",  # noqa: E251
     )
-    parser.add_argument(
+    groups["pipeline"].add_argument(
         "--skip_op_error",
         type=bool,
         default=True,
         help="Skip errors in OPs caused by unexpected invalid samples.",  # noqa: E251
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--use_cache",
         type=bool,
         default=True,
         help="Whether to use the cache management of huggingface datasets. It "  # noqa: E251
         "might take up lots of disk space when using cache",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--ds_cache_dir",
         type=str,
         default=None,
@@ -426,7 +440,7 @@ def build_base_parser() -> ArgumentParser:
         " paths to store downloaded and extracted datasets that depend on "
         "`HF_DATASETS_CACHE`",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--cache_compress",
         type=str,
         default=None,
@@ -434,14 +448,14 @@ def build_base_parser() -> ArgumentParser:
         'specified in ["gzip", "zstd", "lz4"]. If this parameter is'
         "None, the cache file will not be compressed.",
     )
-    parser.add_argument(
+    groups["observability"].add_argument(
         "--open_monitor",
         type=bool,
         default=False,
         help="Whether to open the monitor to trace resource utilization for "  # noqa: E251
         "each OP during data processing. It's False in default.",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--use_checkpoint",
         type=bool,
         default=False,
@@ -450,13 +464,13 @@ def build_base_parser() -> ArgumentParser:
         "unchanged completed operators.",
     )
     # Enhanced checkpoint configuration for PartitionedRayExecutor
-    parser.add_argument(
+    groups["job"].add_argument(
         "--checkpoint.enabled",
         type=bool,
         default=True,
         help="Enable enhanced checkpointing for PartitionedRayExecutor",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--checkpoint.strategy",
         type=str,
         default="every_n_ops",
@@ -464,35 +478,35 @@ def build_base_parser() -> ArgumentParser:
         help="Checkpoint strategy: every_n_ops (default, balanced), every_op (max protection), "
         "manual (after specific ops), disabled (best performance)",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--checkpoint.n_ops",
         type=PositiveInt,
         default=5,
         help="Number of operations between checkpoints for every_n_ops strategy. "
         "Default 5 balances fault tolerance with Ray optimization.",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--checkpoint.op_names",
         type=List[str],
         default=[],
         help="List of operation names to checkpoint for manual strategy",
     )
     # Event logging configuration
-    parser.add_argument(
+    groups["observability"].add_argument(
         "--event_logging.enabled",
         type=bool,
         default=True,
         help="Enable event logging for job tracking and resumption",
     )
     # Storage configuration
-    parser.add_argument(
+    groups["observability"].add_argument(
         "--event_log_dir",
         type=str,
         default=None,
         help="Directory for human-readable application logs. Defaults to work_dir/logs after job directory "
         "resolution. Machine-readable event JSONL files are written directly under work_dir.",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--checkpoint_dir",
         type=str,
         default=None,
@@ -500,13 +514,13 @@ def build_base_parser() -> ArgumentParser:
         "directory resolution.",
     )
     # Job management
-    parser.add_argument(
+    groups["job"].add_argument(
         "--job_id",
         type=str,
         default=None,
         help="Custom job ID for resumption and tracking. If not provided, a unique ID will be auto-generated.",
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--resume",
         type=str,
         default=None,
@@ -516,7 +530,7 @@ def build_base_parser() -> ArgumentParser:
             "are used to reconstruct and validate the original partitions."
         ),
     )
-    parser.add_argument(
+    groups["job"].add_argument(
         "--temp_dir",
         type=str,
         default=None,
@@ -526,14 +540,14 @@ def build_base_parser() -> ArgumentParser:
         "setting this argument because it might cause unexpected program "
         "behaviors when this path is set to an unsafe directory.",
     )
-    parser.add_argument(
+    groups["observability"].add_argument(
         "--open_tracer",
         type=bool,
         default=False,
         help="Whether to open the tracer to trace samples changed during "  # noqa: E251
         "process. It might take more time when opening tracer.",
     )
-    parser.add_argument(
+    groups["observability"].add_argument(
         "--op_list_to_trace",
         type=List[str],
         default=[],
@@ -541,7 +555,7 @@ def build_base_parser() -> ArgumentParser:
         "cfg.process will be traced. Only available when open_tracer is "
         "true.",
     )
-    parser.add_argument(
+    groups["observability"].add_argument(
         "--trace_num",
         type=int,
         default=10,
@@ -549,7 +563,7 @@ def build_base_parser() -> ArgumentParser:
         "difference before and after a op. Only available when "
         "open_tracer is true.",
     )
-    parser.add_argument(
+    groups["observability"].add_argument(
         "--trace_keys",
         type=List[str],
         default=[],
@@ -557,7 +571,7 @@ def build_base_parser() -> ArgumentParser:
         "specified fields' values will be included in each trace entry. "
         "Only available when open_tracer is true.",
     )
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--open_insight_mining",
         type=bool,
         default=False,
@@ -565,7 +579,7 @@ def build_base_parser() -> ArgumentParser:
         "changes during process. It might take more time when opening "
         "insight mining.",
     )
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--op_list_to_mine",
         type=List[str],
         default=[],
@@ -575,7 +589,7 @@ def build_base_parser() -> ArgumentParser:
         "meta will be involved. Only available when open_insight_mining "
         "is true.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--min_common_dep_num_to_combine",
         type=int,
         default=-1,
@@ -587,7 +601,7 @@ def build_base_parser() -> ArgumentParser:
         "environment for different OPs. It helps different OPs share and reuse the same runtime environment to "
         "reduce resource utilization. It's -1 in default. Only available in ray mode. ",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--conflict_resolve_strategy",
         type=str,
         default="split",
@@ -597,7 +611,7 @@ def build_base_parser() -> ArgumentParser:
         "from the later OP. 'latest': Use the latest version of all specified dependency versions. "
         "Only available when min_common_dep_num_to_combine >= 0.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--op_fusion",
         type=bool,
         default=False,
@@ -605,7 +619,7 @@ def build_base_parser() -> ArgumentParser:
         "variables automatically. Op fusion might reduce the memory "
         "requirements slightly but speed up the whole process.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--fusion_strategy",
         type=str,
         default="probe",
@@ -616,7 +630,7 @@ def build_base_parser() -> ArgumentParser:
         "OPs and fused OPs according to their probed speed (fast to "
         'slow). It\'s "probe" in default.',
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--mapper_fusion",
         type=bool,
         default=True,
@@ -624,33 +638,33 @@ def build_base_parser() -> ArgumentParser:
         "FusedSequentialBatchOp for single-stage execution. Only effective when "
         "op_fusion is True.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--mapper_fusion_vram_limit",
         type=float,
         default=0.9,
         help="Max aggregate estimated VRAM fraction for a fused mapper group. "
         "Each mapper class must declare estimated_vram_fraction. Default 0.9.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--adaptive_batch_size",
         type=bool,
         default=False,
         help="Use probe results to adjust batch sizes for batched operators in the default executor.",
     )
-    parser.add_argument(
+    groups["pipeline"].add_argument(
         "--process",
         type=List[Dict],
         default=[],
         help="List of several operators with their arguments, these ops will "  # noqa: E251
         "be applied to dataset in order",
     )
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--percentiles",
         type=List[float],
         default=[],
         help="Percentiles to analyze the dataset distribution. Only used in " "Analysis.",  # noqa: E251
     )
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--export_original_dataset",
         type=bool,
         default=False,
@@ -658,16 +672,16 @@ def build_base_parser() -> ArgumentParser:
         "need the stats of the dataset, setting it to false could speed "
         "up the exporting.",
     )
-    parser.add_argument(
+    groups["analysis"].add_argument(
         "--save_stats_in_one_file",
         type=bool,
         default=False,
         help="Whether to save all stats to only one file. Only used in " "Analysis.",
     )
-    parser.add_argument("--ray_address", type=str, default="auto", help="The address of the Ray cluster.")
+    groups["execution"].add_argument("--ray_address", type=str, default="auto", help="The address of the Ray cluster.")
 
     # Partitioning configuration for PartitionedRayExecutor
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition_size",
         type=Optional[PositiveInt],
         default=None,
@@ -675,14 +689,14 @@ def build_base_parser() -> ArgumentParser:
     )
 
     # partition configuration
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.mode",
         type=str,
         default="auto",
         choices=["manual", "auto"],
         help="Partition mode: manual (specify num_of_partitions) or auto (use partition size optimizer)",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.size",
         type=Optional[PositiveInt],
         default=None,
@@ -692,7 +706,7 @@ def build_base_parser() -> ArgumentParser:
             "a valid sample count."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.num_of_partitions",
         type=Optional[Union[PositiveInt, Literal["auto"]]],
         default=None,
@@ -703,7 +717,7 @@ def build_base_parser() -> ArgumentParser:
             "adjustment."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.partitions_per_node",
         type=Union[PositiveInt, Literal["auto"]],
         default="auto",
@@ -714,7 +728,7 @@ def build_base_parser() -> ArgumentParser:
             "to override."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.max_concurrent_partitions",
         type=Union[PositiveInt, Literal["auto"]],
         default="auto",
@@ -724,7 +738,7 @@ def build_base_parser() -> ArgumentParser:
             "and operator requirements."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.max_gpu_workers_per_device",
         type=PositiveInt,
         default=5,
@@ -734,7 +748,7 @@ def build_base_parser() -> ArgumentParser:
             "tiny models from overloading one GPU with excessive actors."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.max_concurrent_gpu_probes",
         type=Union[PositiveInt, Literal["auto"]],
         default="auto",
@@ -747,7 +761,7 @@ def build_base_parser() -> ArgumentParser:
             "full GPU, so the cap is also bounded by the available GPU and CPU slots."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.gpu_preflight_enabled",
         type=bool,
         default=True,
@@ -757,7 +771,7 @@ def build_base_parser() -> ArgumentParser:
             "explicitly."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.gpu_probe_timeout_seconds",
         type=Optional[float],
         default=None,
@@ -767,19 +781,19 @@ def build_base_parser() -> ArgumentParser:
             "remain enabled."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.gpu_probe_warmup_batches",
         type=NonNegativeInt,
         default=1,
         help="Number of unmeasured warmup batches before GPU steady-state throughput sampling.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.gpu_probe_steady_batches",
         type=PositiveInt,
         default=3,
         help="Number of batches used to estimate steady-state GPU operator throughput.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.gpu_probe_sample_offset",
         type=NonNegativeInt,
         default=0,
@@ -789,7 +803,7 @@ def build_base_parser() -> ArgumentParser:
             "not materialized, for dataset types that support row iteration."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.gpu_probe_sample_shuffle",
         type=bool,
         default=False,
@@ -799,7 +813,7 @@ def build_base_parser() -> ArgumentParser:
             "throughput measurements on datasets ordered by size or source."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.gpu_probe_sample_seed",
         type=Optional[int],
         default=42,
@@ -808,7 +822,7 @@ def build_base_parser() -> ArgumentParser:
             "reports comparable. Set null for a different sample on every run."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.execution_group_size",
         type=Union[PositiveInt, Literal["auto"]],
         default="auto",
@@ -817,7 +831,7 @@ def build_base_parser() -> ArgumentParser:
             "'auto' uses preflight initialization and throughput measurements."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.max_initialization_overhead_ratio",
         type=float,
         default=0.1,
@@ -826,7 +840,7 @@ def build_base_parser() -> ArgumentParser:
             "must be between 0 and 1."
         ),
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--partition.target_size_mb",
         type=int,
         default=256,
@@ -835,7 +849,7 @@ def build_base_parser() -> ArgumentParser:
         "This is an estimate used for planning, not a hard memory or output-file size limit.",
     )
 
-    parser.add_argument(
+    groups["job"].add_argument(
         "--partition_dir",
         type=str,
         default=None,
@@ -844,21 +858,23 @@ def build_base_parser() -> ArgumentParser:
         "not write input partition files here.",
     )
 
-    parser.add_argument("--custom-operator-paths", nargs="+", help="Paths to custom operator scripts or directories.")
-    parser.add_argument(
+    groups["pipeline"].add_argument(
+        "--custom-operator-paths", nargs="+", help="Paths to custom operator scripts or directories."
+    )
+    groups["execution"].add_argument(
         "--elastic_juicer_adaptive_batching",
         type=bool,
         default=False,
         help="Enable actor-local adaptive microbatches for opted-in, retry-safe CUDA Mappers in Ray mode.",
     )
-    parser.add_argument("--debug", action="store_true", help="Whether to run in debug mode.")
-    parser.add_argument(
+    groups["observability"].add_argument("--debug", action="store_true", help="Whether to run in debug mode.")
+    groups["execution"].add_argument(
         "--elastic_juicer_profile_seed",
         type=bool,
         default=False,
         help="Reuse compatible stage batch profiles within one ray_partitioned run. Requires adaptive batching.",
     )
-    parser.add_argument(
+    groups["execution"].add_argument(
         "--auto_op_parallelism",
         type=bool,
         default=True,
@@ -920,7 +936,103 @@ def _normalize_partition_size_config(cfg):
             partition_cfg.num_of_partitions = 4
 
 
-def init_configs(args: Optional[List[str]] = None, allow_auto: bool = False, load_configs_only=False, **kwargs):
+def resolve_recipe_config(parser, document, *, args=None, issues=None):
+    """Parse a recipe and apply global rules before initializing a job.
+
+    CLI invocations use the parser's normal config/env/argument precedence.
+    For a mapping, diagnostics can collect independent failures in one call.
+    """
+    from data_juicer.core.preflight import iter_config_fields
+
+    document = document if isinstance(document, dict) else {}
+    steps = document.get("process")
+    steps = steps if isinstance(steps, list) else []
+    used = {name for step in steps if isinstance(step, dict) for name in step if isinstance(name, str)}
+    groups = _collect_config_info_from_class_docs(
+        [(name, cls) for name, cls in OPERATORS.modules.items() if name in used], parser
+    )
+    destinations = {dest for keys in groups.values() for dest in keys}
+    for action in parser._actions:
+        if action.dest in destinations:
+            action.required = False
+
+    if args is not None:
+        cfg = parser.parse_args(args=args)
+    else:
+        try:
+            cfg = parser.parse_object(deepcopy(document), env=False)
+        except (TypeError, ValueError, ArgumentError) as exc:
+            if issues is None:
+                raise
+            # Only an invalid document needs field-by-field error recovery.
+            cfg = parser.get_defaults()
+            names = {action.dest for action in parser._actions}
+            before = len(issues)
+            for key, value in iter_config_fields(document, names):
+                try:
+                    field = parser.parse_object({key: deepcopy(value)}, defaults=False, env=False)
+                    cfg[key] = field[key]
+                except (TypeError, ValueError, ArgumentError, KeyError) as error:
+                    issues.append(dict(code="invalid_value", path=key, message=str(error)))
+            if len(issues) == before:
+                issues.append(dict(code="invalid_value", path="$", message=str(exc)))
+
+    for step in cfg.process or []:
+        if isinstance(step, dict) and len(step) == 1:
+            name, values = next(iter(step.items()))
+            group = document.get(name)
+            if isinstance(group, dict) and (values is None or isinstance(values, dict)):
+                step[name] = {**group, **(values or {})}
+    return _normalize_recipe_config(cfg, issues)
+
+
+def _normalize_fusion_config(cfg):
+    cfg.fusion_strategy = normalize_fusion_strategy(cfg.fusion_strategy)
+
+
+def _normalize_recipe_config(cfg, issues=None):
+    def apply(path, rule):
+        try:
+            rule(cfg)
+        except (AttributeError, TypeError, ValueError, NotImplementedError) as exc:
+            if issues is None:
+                raise
+            if str(exc).startswith("elastic_juicer_profile_seed"):
+                path = "elastic_juicer_profile_seed"
+            issues.append(dict(code="invalid_combination", path=getattr(exc, "path", path), message=str(exc)))
+
+    apply("partition", _normalize_partition_size_config)
+    apply("elastic_juicer_adaptive_batching", validate_adaptive_batching_config)
+    if cfg.get("op_fusion", False):
+        apply("fusion_strategy", _normalize_fusion_config)
+
+    apply("resume", resolve_job_id)
+    apply("work_dir", _resolve_work_dir)
+    if cfg.get("job_id") and cfg.get("work_dir"):
+        apply("work_dir", _expand_job_directories)
+    if cfg.get("dataset"):
+        from data_juicer.core.data.dataset_builder import (
+            dataset_sample_numbers,
+            dataset_source,
+        )
+
+        if dataset_source(cfg) == "dataset":
+            apply("dataset.configs", lambda cfg: dataset_sample_numbers(cfg.dataset))
+    return cfg
+
+
+def _resolve_work_dir(cfg):
+    if cfg.work_dir is None:
+        remote = urlparse(cfg.export_path).scheme.lower() in ("s3", "hdfs")
+        cfg.work_dir = os.path.abspath("./outputs") if remote else os.path.dirname(os.path.abspath(cfg.export_path))
+    if urlparse(cfg.export_path).scheme.lower() not in ("s3", "hdfs"):
+        cfg.export_path = os.path.abspath(cfg.export_path)
+    validate_work_dir_config(cfg.work_dir)
+
+
+def init_configs(
+    args: Optional[List[str]] = None, allow_auto: bool = False, load_configs_only=False, *, exit_on_error=True, **kwargs
+):
     """
     initialize the jsonargparse parser and parse configs from one of:
         1. POSIX-style commands line args;
@@ -962,70 +1074,32 @@ def init_configs(args: Optional[List[str]] = None, allow_auto: bool = False, loa
     with timing_context("Total config initialization time"):
         with timing_context("Initializing parser"):
             parser = build_base_parser()
-            # Filter out non-essential arguments for initial parsing
-            essential_args = []
-            if args:
-                i = 0
-                while i < len(args):
-                    arg = args[i]
-                    # Handle --help, --config, and --auto in first pass
-                    if arg == "--help":
-                        essential_args.append(arg)
-                    elif arg == "--config":
-                        essential_args.append(arg)
-                        # The next argument must be the config file path
-                        if i + 1 < len(args):
-                            essential_args.append(args[i + 1])
-                            i += 1
-                    elif arg == "--auto":
-                        essential_args.append(arg)
-                    i += 1
+            parser.exit_on_error = exit_on_error
+            selector = argparse.ArgumentParser(add_help=False, allow_abbrev=False)
+            config_action = next(action for action in parser._actions if action.dest == "config")
+            selector.add_argument("--config", default=os.environ.get(get_env_var(parser, config_action)))
+            selected, _ = selector.parse_known_args(args)
+            document = {}
+            if selected.config and os.path.isfile(selected.config):
+                try:
+                    with open(selected.config, encoding="utf-8") as stream:
+                        document = yaml.safe_load(stream)
+                except yaml.YAMLError as exc:
+                    parser.error(str(exc))
+            cfg = resolve_recipe_config(parser, document, args=args)
 
-            # Parse essential arguments first
-            essential_cfg = parser.parse_args(args=essential_args)
-
-            # Now add remaining arguments based on essential config
-            used_ops = None
-            if essential_cfg.config:
-                # Load config file to determine which operators are used
-                with open(os.path.abspath(essential_cfg.config[0])) as f:
-                    config_data = yaml.safe_load(f)
-                    used_ops = set()
-                    if "process" in config_data:
-                        for op in config_data["process"]:
-                            used_ops.add(list(op.keys())[0])
-
-                # Add remaining arguments
-                ops_sorted_by_types = sort_op_by_types_and_names(OPERATORS.modules.items())
-
-                # Only add arguments for used operators
-                _collect_config_info_from_class_docs(
-                    [(op_name, op_class) for op_name, op_class in ops_sorted_by_types if op_name in used_ops], parser
-                )
-
-            # Parse all arguments
-            with timing_context("Parsing arguments"):
-                cfg = parser.parse_args(args=args)
-
-                if cfg.executor_type == "ray":
-                    os.environ[RAY_JOB_ENV_VAR] = "1"
-
-                if cfg.custom_operator_paths:
-                    load_custom_operators(cfg.custom_operator_paths)
-
-                # check the entry
-                if cfg.auto and not allow_auto:
-                    err_msg = "--auto argument can only be used for analyzer!"
-                    logger.error(err_msg)
-                    raise NotImplementedError(err_msg)
-
-                _normalize_partition_size_config(cfg)
+        if cfg.auto and not allow_auto:
+            raise NotImplementedError("--auto argument can only be used for analyzer!")
+        if cfg.executor_type == "ray":
+            os.environ[RAY_JOB_ENV_VAR] = "1"
+        if cfg.custom_operator_paths:
+            load_custom_operators(cfg.custom_operator_paths)
 
         with timing_context("Initializing setup from config"):
-            cfg = init_setup_from_cfg(cfg, load_configs_only)
+            cfg = _setup_resolved_config(cfg, load_configs_only)
 
         with timing_context("Updating operator process"):
-            cfg = update_op_process(cfg, parser, used_ops)
+            cfg = update_op_process(cfg, parser)
 
         # Validate config for resumption if job_id is provided
         if not load_configs_only and hasattr(cfg, "job_id") and cfg.job_id:
@@ -1073,18 +1147,14 @@ def update_ds_cache_dir_and_related_vars(new_ds_cache_path):
     config.EXTRACTED_DATASETS_PATH = Path(config.DEFAULT_EXTRACTED_DATASETS_PATH)
 
 
-def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
-    """
-    Do some extra setup tasks after parsing config file or command line.
+def normalize_fusion_strategy(value):
+    strategy = value.lower()
+    if strategy not in FUSION_STRATEGIES:
+        raise NotImplementedError(f"Unsupported OP fusion strategy [{strategy}]. Should be one of {FUSION_STRATEGIES}.")
+    return strategy
 
-    1. create working directory and logs directory
-    2. update cache directory
-    3. update checkpoint and `temp_dir` of tempfile
 
-    :param cfg: an original cfg
-    :param cfg: an updated cfg
-    """
-
+def validate_adaptive_batching_config(cfg):
     if cfg.get("elastic_juicer_adaptive_batching", False):
         if cfg.get("executor_type", "default") not in ("ray", "ray_partitioned"):
             raise ValueError("elastic_juicer_adaptive_batching requires a Ray executor")
@@ -1097,26 +1167,24 @@ def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
         if cfg.get("executor_type", "default") != "ray_partitioned":
             raise ValueError("elastic_juicer_profile_seed currently requires ray_partitioned")
 
-    # Handle remote paths (S3/HDFS) differently from local paths
-    _export_scheme = urlparse(cfg.export_path).scheme.lower()
-    _is_remote = _export_scheme in ("s3", "hdfs")
-    if _is_remote:
-        # For remote paths, keep as-is (don't use os.path.abspath)
-        # If work_dir is not provided, use a default local directory for logs/checkpoints
-        if cfg.work_dir is None:
-            # Use a default local work directory for remote exports
-            # This is where logs, checkpoints, and other local artifacts will be stored
-            cfg.work_dir = os.path.abspath("./outputs")
-            logger.info(f"Using default work_dir [{cfg.work_dir}] for remote export_path [{cfg.export_path}]")
-    else:
-        # For local paths, convert to absolute path
-        cfg.export_path = os.path.abspath(cfg.export_path)
-        if cfg.work_dir is None:
-            cfg.work_dir = os.path.dirname(cfg.export_path)
 
-    # Call resolve_job_directories to finalize all job-related paths
-    cfg = resolve_job_id(cfg)
-    cfg = resolve_job_directories(cfg)
+def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
+    """
+    Do some extra setup tasks after parsing config file or command line.
+
+    1. create working directory and logs directory
+    2. update cache directory
+    3. update checkpoint and `temp_dir` of tempfile
+
+    :param cfg: an original cfg
+    :param cfg: an updated cfg
+    """
+
+    return _setup_resolved_config(_normalize_recipe_config(cfg), load_configs_only)
+
+
+def _setup_resolved_config(cfg, load_configs_only):
+    _is_remote = urlparse(cfg.export_path).scheme.lower() in ("s3", "hdfs")
 
     timestamp = time.strftime("%Y%m%d%H%M%S", time.localtime(time.time()))
     if not load_configs_only:
@@ -1225,14 +1293,8 @@ def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
 
         load_fernet_key(cfg.get("encryption_key_path", None))
 
-    # The checkpoint mode is not compatible with op fusion for now.
     if cfg.get("op_fusion", False):
         cfg.use_checkpoint = False
-        cfg.fusion_strategy = cfg.fusion_strategy.lower()
-        if cfg.fusion_strategy not in FUSION_STRATEGIES:
-            raise NotImplementedError(
-                f"Unsupported OP fusion strategy [{cfg.fusion_strategy}]. " f"Should be one of {FUSION_STRATEGIES}."
-            )
 
     # update huggingface datasets cache directory only when ds_cache_dir is set
     from datasets import config
@@ -1300,26 +1362,32 @@ def load_ops_with_stats_meta():
         for _, filter_name, _ in pkgutil.iter_modules(djfilter.__path__)
         if filter_name not in NON_STATS_FILTERS.modules
     ]
-    meta_ops = [{op_name: {}} for op_name in TAGGING_OPS.modules]
+    # Auto mode has no recipe values for mandatory tagging parameters.
+    meta_ops = [
+        {name: {}}
+        for name, cls in TAGGING_OPS.modules.items()
+        if not any(
+            p.name != "self" and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) and p.default is p.empty
+            for p in inspect.signature(cls.__init__).parameters.values()
+        )
+    ]
     return stats_filters + meta_ops
 
 
 def update_op_attr(op_list: list, attr_dict: dict = None):
     if not attr_dict:
         return op_list
-    updated_op_list = []
-    for op in op_list:
-        for op_name in op:
-            args = op[op_name]
-            if args is None:
-                args = attr_dict
-            else:
-                for key in attr_dict:
-                    if key not in args or args[key] is None:
-                        args[key] = attr_dict[key]
-            op[op_name] = args
-        updated_op_list.append(op)
-    return updated_op_list
+    for step in op_list or []:
+        if not isinstance(step, dict) or len(step) != 1:
+            continue  # Leave malformed entries intact for the process preflight.
+        name, params = next(iter(step.items()))
+        if params is None:
+            step[name] = attr_dict.copy()
+        elif isinstance(params, dict):
+            for key, value in attr_dict.items():
+                if params.get(key) is None:
+                    params[key] = value
+    return op_list or []
 
 
 def _collect_config_info_from_class_docs(configurable_ops, parser):
@@ -1331,10 +1399,7 @@ def _collect_config_info_from_class_docs(configurable_ops, parser):
 
         # Add arguments for all provided operators
         for op_name, op_class in configurable_ops:
-            params = parser.add_class_arguments(
-                theclass=op_class, nested_key=op_name, fail_untyped=False, instantiate=False
-            )
-            op_params[op_name] = params
+            op_params[op_name] = add_operator_arguments(parser, op_name, op_class)
 
         return op_params
 
@@ -1367,110 +1432,27 @@ def sort_op_by_types_and_names(op_name_classes):
 
 
 def update_op_process(cfg, parser, used_ops=None):
-    """
-    Update operator process configuration with optimized performance.
-
-    Args:
-        cfg: Configuration namespace
-        parser: Argument parser
-        used_ops: Set of operator names that are actually used in the config
-    """
-    if used_ops is None:
-        used_ops = set(OPERATORS.modules.keys())
-
-    # Get command line args for operators in one pass
-    option_in_commands = set()
-    full_option_in_commands = set()
-
+    """Apply operator defaults and CLI overrides independently to each recipe step."""
+    cli_fields = {}
     for arg in parser.args:
-        if arg.startswith("--"):
-            parts = arg.split("--")[1].split(".")
-            op_name = parts[0]
-            if op_name in used_ops:
-                option_in_commands.add(op_name)
-                full_option_in_commands.add(arg.split("=")[0])
+        option = arg.split("=", 1)[0]
+        if option.startswith("--") and "." in option:
+            name, key = option[2:].split(".", 1)
+            cli_fields.setdefault(name, set()).add(key)
 
-    if cfg.process is None:
-        cfg.process = []
-
-    # Create direct mapping of operator names to their configs
-    op_configs = {}
-    for op in cfg.process:
-        op_configs.setdefault(list(op.keys())[0], []).append(op[list(op.keys())[0]])
-
-    # Process each used operator
-    temp_cfg = cfg
-    op_name_count = {}
-    for op_name in used_ops:
-        op_config = op_configs.get(op_name)
-        op_config_list = []
-        if op_name not in option_in_commands:
-            # Update op params if set
-            if op_config:
-                for op_c in op_config:
-                    temp_cfg = parser.merge_config(dict_to_namespace({op_name: op_c}), temp_cfg)
-                    oc = namespace_to_dict(temp_cfg)[op_name]
-                    op_config_list.append(oc)
-                temp_cfg = parser.merge_config(dict_to_namespace({op_name: op_config_list}), temp_cfg)
-        else:
-            # Remove args that will be overridden by command line
-            if op_config:
-                for op_c in op_config:
-                    for full_option in full_option_in_commands:
-                        key = full_option.split(".")[1]
-                        if key in op_c:
-                            op_c.pop(key)
-                    temp_cfg = parser.merge_config(dict_to_namespace({op_name: op_c}), temp_cfg)
-                    oc = namespace_to_dict(temp_cfg)[op_name]
-                    op_config_list.append(oc)
-                temp_cfg = parser.merge_config(dict_to_namespace({op_name: op_config_list}), temp_cfg)
-
-        # Update op params
-        internal_op_para = temp_cfg.get(op_name)
-        # Update or add the operator to process list
-        if op_name in op_configs:
-            # Update existing operator
-            for i, op_in_process in enumerate(cfg.process):
-                if isinstance(internal_op_para, list):
-                    if list(op_in_process.keys())[0] == op_name:
-                        if op_name not in op_name_count:
-                            op_name_count[op_name] = 0
-                        else:
-                            op_name_count[op_name] += 1
-                        cfg.process[i] = {
-                            op_name: (
-                                None
-                                if internal_op_para is None
-                                else namespace_to_dict(internal_op_para[op_name_count[op_name]])
-                            )
-                        }
-        else:
-            # Add new operator
-            cfg.process.append({op_name: None if internal_op_para is None else namespace_to_dict(internal_op_para)})
-
-    # Optimize type checking: deepcopy(parser) does not replicate nested add_class_arguments,
-    # so only pass global args to temp_parser to avoid "Unrecognized arguments" for op.* keys.
-    recognized_args = {
-        action.dest for action in parser._actions if hasattr(action, "dest") and isinstance(action, ActionTypeHint)
-    }
-    exclude_prefixes = tuple(used_ops) + tuple(f"{op_name}." for op_name in (used_ops or ()))
-
-    temp_parser = copy.deepcopy(parser)
-    temp_args = namespace_to_arg_list(
-        temp_cfg,
-        includes=recognized_args,
-        excludes=["config"],
-        exclude_prefixes=exclude_prefixes,
-    )
-
-    if temp_cfg.config:
-        temp_args.extend(["--config", os.path.abspath(temp_cfg.config[0])])
-    else:
-        temp_args.append("--auto")
-
-    # validate
-    temp_parser.parse_args(temp_args)
-
+    for step in cfg.process or []:
+        if not isinstance(step, dict) or len(step) != 1:
+            continue
+        name, params = next(iter(step.items()))
+        if not isinstance(params, dict) or not isinstance(name, str):
+            continue
+        defaults = cfg.get(name)
+        if isinstance(defaults, Namespace):
+            defaults = defaults.as_dict()
+        if isinstance(defaults, dict):
+            # CLI values are already in defaults. Other explicit step values take precedence.
+            supplied = {key: value for key, value in params.items() if key not in cli_fields.get(name, ())}
+            step[name] = {**defaults, **supplied}
     return cfg
 
 
@@ -1980,14 +1962,23 @@ def get_init_configs(cfg: Union[Namespace, Dict], load_configs_only: bool = True
         for attr in internal_attrs:
             cfg.pop(attr, None)
 
+    return init_recipe_mapping(prepare_cfgs_for_export(cfg), load_configs_only=load_configs_only, exit_on_error=True)
+
+
+def init_recipe_mapping(cfg, *, load_configs_only=False, allow_auto=False, exit_on_error=False):
+    """Initialize a raw recipe dictionary with the same parser and setup as a recipe file."""
     # Use a unique temporary file per call to avoid race conditions when
     # multiple requests are processed concurrently (e.g. in API service mode).
     # The file is automatically deleted after the with-block exits.
     with tempfile.NamedTemporaryFile(mode="w", suffix=".json", prefix="job_dj_config_", delete=True) as temp_f:
-        json.dump(prepare_cfgs_for_export(cfg), temp_f)
+        json.dump(cfg, temp_f)
         temp_f.flush()
-        inited_dj_cfg = init_configs(["--config", temp_f.name], load_configs_only=load_configs_only)
-    return inited_dj_cfg
+        return init_configs(
+            ["--config", temp_f.name],
+            load_configs_only=load_configs_only,
+            allow_auto=allow_auto,
+            exit_on_error=exit_on_error,
+        )
 
 
 def get_default_cfg():
@@ -2096,12 +2087,12 @@ def resolve_job_directories(cfg):
 
     After resolution, work_dir will always include job_id at the end.
     """
-    # 1. placeholder map
-    placeholder_map = {"work_dir": cfg.work_dir, "job_id": getattr(cfg, "job_id", "")}
+    validate_work_dir_config(cfg.work_dir)
+    return _expand_job_directories(cfg)
 
-    # 2. Validate {job_id} placement in work_dir before substitution
-    original_work_dir = cfg.work_dir
-    validate_work_dir_config(original_work_dir)
+
+def _expand_job_directories(cfg):
+    placeholder_map = {"work_dir": cfg.work_dir, "job_id": getattr(cfg, "job_id", "")}
 
     # 3. substitute placeholders in all relevant paths (change-detection loop)
     max_passes = 10
@@ -2110,7 +2101,12 @@ def resolve_job_directories(cfg):
         for key in ["work_dir", "event_log_dir", "checkpoint_dir", "export_path", "dataset_path", "partition_dir"]:
             val = getattr(cfg, key, None)
             if isinstance(val, str):
-                new_val = val.format(**placeholder_map)
+                try:
+                    new_val = val.format(**placeholder_map)
+                except (KeyError, ValueError, AttributeError, IndexError) as exc:
+                    error = ValueError(f"Invalid {key} template {val!r}: {exc}")
+                    error.path = key
+                    raise error from exc
                 if new_val != val:
                     setattr(cfg, key, new_val)
                     changed = True
@@ -2119,7 +2115,7 @@ def resolve_job_directories(cfg):
         if not changed:
             break
     else:
-        raise RuntimeError("Too many placeholder substitution passes (possible recursive placeholders?)")
+        raise ValueError("Too many placeholder substitution passes (possible recursive placeholders?)")
 
     # 4. directory resolution
     job_id = getattr(cfg, "job_id", None)

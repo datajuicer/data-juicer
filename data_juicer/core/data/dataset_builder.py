@@ -1,5 +1,6 @@
 import os
 import shlex
+from functools import lru_cache
 from typing import List, Tuple
 
 import numpy as np
@@ -47,6 +48,57 @@ def deprecated_load_data_np_kwargs(load_data_np, executor_type: str) -> dict:
     return {"num_proc": load_data_np}
 
 
+def validate_dataset_config(ds_configs):
+    """Check the structure shared by dataset builders and recipe preflight."""
+    if not isinstance(ds_configs, dict):
+        raise ConfigValidationError("Dataset config should be a dictionary")
+    if "configs" not in ds_configs:
+        raise ConfigValidationError('Dataset config should have a "configs" key', "configs")
+    if not isinstance(ds_configs["configs"], list) or len(ds_configs["configs"]) == 0:
+        raise ConfigValidationError('Dataset config "configs" should be a non-empty list', "configs")
+    if "max_sample_num" in ds_configs and (
+        not isinstance(ds_configs["max_sample_num"], int) or ds_configs["max_sample_num"] <= 0
+    ):
+        raise ConfigValidationError('Dataset config "max_sample_num" should be a positive integer', "max_sample_num")
+    for ds_config in ds_configs["configs"]:
+        if not isinstance(ds_config, dict):
+            raise ConfigValidationError("Dataset configs should be dictionaries")
+    types = [ds_config.get("type", None) for ds_config in ds_configs["configs"]]
+    if len(set(types)) > 1:
+        raise ConfigValidationError("Mixture of diff types (LOCAL/REMOTE/...) are not supported")
+    if types[0] == "remote" and len(ds_configs["configs"]) > 1:
+        raise ConfigValidationError("Multiple remote datasets are not supported")
+
+
+def dataset_source(cfg):
+    """Select the input specification using the builder's precedence."""
+    for key in ("generated_dataset_config", "dataset_path", "dataset"):
+        if getattr(cfg, key, None):
+            return key
+    return None
+
+
+def resolve_loader(config, executor_type):
+    kind, source = config.get("type"), config.get("source")
+    if not isinstance(kind, str) or (source is not None and not isinstance(source, str)):
+        raise ValueError("Expected a dataset type and an optional source string.")
+    backend = "ray" if executor_type == "ray_partitioned" else executor_type
+    strategy = DataLoadStrategyRegistry.get_strategy_class(backend, kind, source)
+    if strategy is None or not strategy.implemented:
+        raise ValueError(f"No data load strategy found for {kind} {source} on {backend}")
+    return strategy
+
+
+def resolve_formatter(config):
+    from data_juicer.format.formatter import FORMATTERS
+
+    name = config.get("type")
+    formatter = FORMATTERS.get(name) if isinstance(name, str) else None
+    if formatter is None:
+        raise ValueError(f"Unknown formatter {name!r}.")
+    return formatter, {key: value for key, value in config.items() if key != "type"}
+
+
 class DatasetBuilder(object):
     """
     DatasetBuilder is a class that builds a dataset from a configuration.
@@ -61,25 +113,19 @@ class DatasetBuilder(object):
         # initialize data validators
         self.validators = []
         if hasattr(cfg, "validators"):
-            for validator_config in cfg.validators:
-                if "type" not in validator_config:
-                    raise ValueError('Validator config must have a "type" key')
-                validator_type = validator_config["type"]
-                validator_cls = DataValidatorRegistry.get_validator(validator_type)
-                if validator_cls:
-                    self.validators.append(validator_cls(validator_config))
-                else:
-                    raise ValueError(f"No data validator found for {validator_type}")
+            for validator_config in cfg.validators or []:
+                validator_cls = DataValidatorRegistry.resolve(validator_config)
+                self.validators.append(validator_cls(validator_config))
 
-        # priority: generated_dataset_config > dataset_path > dataset
-        if hasattr(cfg, "generated_dataset_config") and cfg.generated_dataset_config:
+        source = dataset_source(cfg)
+        if source == "generated_dataset_config":
             self.use_generated_dataset_config = True
             self.generated_dataset_config = cfg.generated_dataset_config
             return
-        elif hasattr(cfg, "dataset_path") and cfg.dataset_path:
+        elif source == "dataset_path":
             logger.info(f"found dataset_path setting: {cfg.dataset_path}")
             ds_configs = rewrite_cli_datapath(cfg.dataset_path)
-        elif hasattr(cfg, "dataset") and cfg.dataset:
+        elif source == "dataset":
             logger.info(f"found dataset setting: {cfg.dataset}")
             ds_configs = cfg.dataset
         else:
@@ -89,37 +135,14 @@ class DatasetBuilder(object):
             self.require_dataset_arg = True
             return
 
-        # validate dataset config for type constraints
-        # TODO other constraints; ray dataset only supports local, etc.
-        if not isinstance(ds_configs, dict):
-            raise ConfigValidationError("Dataset config should be a dictionary")
-        if "configs" not in ds_configs:
-            raise ConfigValidationError('Dataset config should have a "configs" key')
-        if not isinstance(ds_configs["configs"], list) or len(ds_configs["configs"]) == 0:
-            raise ConfigValidationError('Dataset config "configs" should be a non-empty list')
-        if "max_sample_num" in ds_configs and (
-            not isinstance(ds_configs["max_sample_num"], int) or ds_configs["max_sample_num"] <= 0
-        ):
-            raise ConfigValidationError('Dataset config "max_sample_num" should be a positive integer')
-        for ds_config in ds_configs["configs"]:
-            if not isinstance(ds_config, dict):
-                raise ConfigValidationError("Dataset configs should be dictionaries")
-        types = [ds_config.get("type", None) for ds_config in ds_configs["configs"]]
-        if len(set(types)) > 1:
-            raise ConfigValidationError("Mixture of diff types (LOCAL/REMOTE/...) are not supported")
-        if types[0] == "remote" and len(ds_configs["configs"]) > 1:
-            raise ConfigValidationError("Multiple remote datasets are not supported")
+        validate_dataset_config(ds_configs)
 
         # initialize the data load strategies
         self.load_strategies = []
         for ds_config in ds_configs["configs"]:
             # initialize data loading strategy
-            data_type = ds_config.get("type", None)
-            data_source = ds_config.get("source", None)
-            stra = DataLoadStrategyRegistry.get_strategy_class(self.executor_type, data_type, data_source)
-            if stra is None:
-                raise ValueError(f"No data load strategy found for" f" {data_type} {data_source}")
-            stra = stra(ds_config, cfg=self.cfg)
+            strategy = resolve_loader(ds_config, self.executor_type)
+            stra = strategy(ds_config, cfg=self.cfg)
             self.load_strategies.append(stra)
 
         # failed to initialize any load strategy
@@ -204,15 +227,8 @@ class DatasetBuilder(object):
         """
         load dataset by generated config
         """
-        assert isinstance(generated_dataset_config, dict) and "type" in generated_dataset_config
-        args = generated_dataset_config.copy()
-
-        # TODO finish the auto local dataset part
-        obj_name = args.pop("type")
-        from data_juicer.format.formatter import FORMATTERS
-
-        dataset = FORMATTERS.modules[obj_name](**args).load_dataset()
-        return dataset
+        formatter, args = resolve_formatter(generated_dataset_config)
+        return formatter(**args).load_dataset()
 
 
 def rewrite_cli_datapath(dataset_path, max_sample_num=None) -> List:
@@ -281,13 +297,36 @@ def parse_cli_datapath(dataset_path) -> Tuple[List[str], List[float]]:
     return prefixes, weights
 
 
+def dataset_sample_numbers(dataset):
+    # Structural errors are reported by validate_dataset_config.
+    if not isinstance(dataset, dict):
+        return
+    limit = dataset.get("max_sample_num")
+    sources = dataset.get("configs")
+    if not isinstance(limit, int) or limit <= 0:
+        return
+    if isinstance(sources, list) and sources and all(isinstance(source, dict) for source in sources):
+        return get_sample_numbers([source.get("weight", 1.0) for source in sources], limit)
+
+
 def get_sample_numbers(weights, max_sample_num):
+    try:
+        weights = tuple(float(weight) for weight in weights)
+    except (ValueError, TypeError, OverflowError) as exc:
+        raise ValueError("dataset.configs: sampling weights must be numeric") from exc
+    return list(_sample_counts(weights, max_sample_num))
+
+
+@lru_cache(maxsize=32)
+def _sample_counts(weights, max_sample_num):
+    """Reuse the immutable allocation for identical weights and sample limit."""
     sample_numbers = [0] * len(weights)
 
     # Normalize weights
     weights = np.array(weights, dtype=np.float64)
     sum_weights = np.sum(weights)
-    assert sum_weights > 0.0
+    if not np.isfinite(sum_weights) or sum_weights <= 0 or (weights < 0).any():
+        raise ValueError("dataset.configs: sampling weights must be finite, non-negative, and have a positive sum")
     weights /= sum_weights
     sample_num_per_dataset = [int(np.ceil(max_sample_num * weight)) for weight in weights]
 
@@ -297,4 +336,4 @@ def get_sample_numbers(weights, max_sample_num):
         sample_numbers[i] = min(sample_num_per_dataset[i], max_sample_num - acc_sample_numbers)
         acc_sample_numbers += sample_numbers[i]
 
-    return sample_numbers
+    return tuple(sample_numbers)

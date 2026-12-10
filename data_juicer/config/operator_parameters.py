@@ -1,0 +1,73 @@
+"""Operator parameter declarations shared by configuration parsing and discovery."""
+
+from copy import deepcopy
+from functools import lru_cache
+from typing import Any
+
+from docstring_parser import parse
+from jsonargparse import ArgumentParser
+
+from data_juicer.utils.parameter_description import describe_action
+
+
+def add_operator_arguments(parser, name, cls):
+    """Declare an operator on a parser and return its parameter destinations."""
+    return parser.add_class_arguments(cls, nested_key=name, fail_untyped=False, instantiate=False)
+
+
+@lru_cache(maxsize=1)
+def _base_help():
+    from data_juicer.ops.base_op import OP
+
+    return {param.arg_name: param.description or "" for param in parse(OP.__init__.__doc__).params}
+
+
+def operator_schema(name, cls):
+    """Build an isolated parser and index its declared actions by recipe parameter name."""
+    parser = ArgumentParser(exit_on_error=False)
+    keys = add_operator_arguments(parser, name, cls)
+    # Some base fields are read via kwargs subscripts, which jsonargparse does not infer.
+    for key, (hint, default) in getattr(cls, "_BASE_PARAMS", {}).items():
+        dest = f"{name}.{key}"
+        if dest not in keys:
+            parser.add_argument(f"--{dest}", type=hint or Any, default=default, help=_base_help().get(key, ""))
+            keys.append(dest)
+    return parser, {a.dest[len(name) + 1 :]: a for a in parser._actions if a.dest in keys}
+
+
+def common_parameters():
+    """Return all base operator parameters, with their descriptions and defaults."""
+    _, common = _common_details()
+    return deepcopy(common)
+
+
+@lru_cache(maxsize=1)
+def _common_details():
+    from data_juicer.ops.base_op import OP
+
+    _, actions = operator_schema("op", OP)
+    base = {key: describe_action(actions[key]) for key in OP._BASE_PARAMS}
+    common = deepcopy(base)
+    for key, (hint, default) in OP._BASE_PARAMS.items():
+        if hint is not None:
+            common[key]["type"] = hint.__name__
+        if not common[key].get("dynamic_default"):
+            common[key]["default"] = default
+    return base, common
+
+
+def describe_operator_parameters(name, cls, *, include_common=False):
+    """Describe an operator's declared fields, expanding shared parameters on request."""
+    from data_juicer.ops.base_op import OP
+
+    _, actions = operator_schema(name, cls)
+    base, common = _common_details() if issubclass(cls, OP) else ({}, {})
+    parameters = {}
+    for key, action in actions.items():
+        field = describe_action(action)
+        if key in base and field == base[key]:
+            if include_common:
+                parameters[key] = deepcopy(common[key])
+        else:
+            parameters[key] = field
+    return parameters

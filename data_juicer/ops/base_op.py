@@ -433,7 +433,7 @@ class OP(metaclass=OPMetaClass):
         :param response_key: the key name of field that stores responses
         :param history_key: the key name of field that stores history of
             queries and responses
-        :param index_key: index the samples before process if not None
+        :param prompt_key: the key name of the field that stores prompts
         :param system_key: the key name of field that stores system prompts
         :param instruction_key: the key name of field that stores instruction
         :param index_key: the key name of field that stores index
@@ -443,7 +443,15 @@ class OP(metaclass=OPMetaClass):
         :param output_columns: optional output-column contract for dependency-aware planning
         :param skip_op_error: whether to skip the error when processing samples
 
-        # Ray related parameters
+        :param adaptive_batching: override adaptive batching for this operator
+        :param auto_op_parallelism: enable automatic operator parallelism
+        :param batch_mode: override whether the operator processes samples in batches
+        :param accelerator: override the operator's preferred accelerator
+        :param num_proc: number of worker processes for this operator
+        :param turbo: enable the operator's turbo processing mode
+        :param cpu_required: CPU resource requirement per worker
+        :param gpu_required: GPU resource requirement per worker
+        :param mem_required: memory requirement per worker
         :param num_cpus: number of CPUs required for this operator, only used when
             running in Ray mode
         :param num_gpus: number of GPUs required for this operator, only used when

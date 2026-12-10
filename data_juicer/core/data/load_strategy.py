@@ -57,6 +57,8 @@ class DataLoadStrategy(ABC, ConfigValidator):
     abstract class for data load strategy
     """
 
+    implemented = True
+
     def __init__(self, ds_config: Dict, cfg: Namespace):
         self.validate_config(ds_config)
         self.ds_config = ds_config
@@ -315,6 +317,8 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
 
 @DataLoadStrategyRegistry.register("ray", "remote", "huggingface")
 class RayHuggingfaceDataLoadStrategy(RayDataLoadStrategy):
+    implemented = False
+
     CONFIG_VALIDATION_RULES = {"required_fields": ["path"], "field_types": {"path": str}, "custom_validators": {}}
 
     def load_data(self, **kwargs):
@@ -417,6 +421,8 @@ class DefaultModelScopeDataLoadStrategy(DefaultDataLoadStrategy):
     data load strategy for ModelScope dataset for LocalExecutor
     """
 
+    implemented = False
+
     def load_data(self, **kwargs):
         raise NotImplementedError("ModelScope data load strategy is not implemented")
 
@@ -426,6 +432,8 @@ class DefaultArxivDataLoadStrategy(DefaultDataLoadStrategy):
     """
     data load strategy for arxiv dataset for LocalExecutor
     """
+
+    implemented = False
 
     CONFIG_VALIDATION_RULES = {
         "required_fields": ["path"],
@@ -443,6 +451,8 @@ class DefaultWikiDataLoadStrategy(DefaultDataLoadStrategy):
     data load strategy for wiki dataset for LocalExecutor
     """
 
+    implemented = False
+
     CONFIG_VALIDATION_RULES = {"required_fields": ["path"], "field_types": {"path": str}, "custom_validators": {}}
 
     def load_data(self, **kwargs):
@@ -454,6 +464,8 @@ class DefaultCommonCrawlDataLoadStrategy(DefaultDataLoadStrategy):
     """
     data load strategy for commoncrawl dataset for LocalExecutor
     """
+
+    implemented = False
 
     CONFIG_VALIDATION_RULES = {
         "required_fields": ["start_snapshot", "end_snapshot"],

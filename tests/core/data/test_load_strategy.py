@@ -601,7 +601,6 @@ class TestDefaultS3DataLoadStrategy(DataJuicerTestCaseBase):
 
     def test_config_validation_invalid_path(self):
         """Test config validation with invalid S3 path"""
-        from data_juicer.utils.s3_utils import validate_s3_path
         
         ds_config = {
             "type": "remote",
@@ -609,14 +608,8 @@ class TestDefaultS3DataLoadStrategy(DataJuicerTestCaseBase):
             "path": "https://bucket-name/path/to/file.jsonl"  # Not s3://
         }
         
-        # The custom validator returns False but doesn't raise, so validation passes during init
-        # But validate_s3_path will raise ValueError during load_data
-        strategy = DefaultS3DataLoadStrategy(ds_config, self.cfg)
-        
-        # Verify that validate_s3_path raises ValueError for invalid path
-        # This is what gets called in load_data()
-        with self.assertRaises(ValueError) as ctx:
-            validate_s3_path(ds_config["path"])
+        with self.assertRaises(ConfigValidationError) as ctx:
+            DefaultS3DataLoadStrategy(ds_config, self.cfg)
         self.assertIn("s3://", str(ctx.exception).lower())
 
     def test_config_validation_optional_fields(self):
@@ -844,17 +837,9 @@ class LocalAndS3PathValidationTest(DataJuicerTestCaseBase):
             with self.assertRaises(FileNotFoundError):
                 missing.load_data()
 
-            default_s3 = DefaultS3DataLoadStrategy(
-                {"path": "https://bucket/records.jsonl"}, cfg
-            )
-            with self.assertRaises(ValueError):
-                default_s3.load_data()
-
-            ray_s3 = RayS3DataLoadStrategy(
-                {"path": "https://bucket/records.jsonl"}, cfg
-            )
-            with self.assertRaises(ValueError):
-                ray_s3.load_data()
+            for strategy in (DefaultS3DataLoadStrategy, RayS3DataLoadStrategy):
+                with self.subTest(strategy=strategy), self.assertRaises(ConfigValidationError):
+                    strategy({"path": "https://bucket/records.jsonl"}, cfg)
 
 
 class TestDefaultHdfsDataLoadStrategy(DataJuicerTestCaseBase):

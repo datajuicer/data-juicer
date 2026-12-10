@@ -12,6 +12,7 @@ from argparse import ArgumentError
 from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
+from difflib import get_close_matches
 from typing import Dict, List, Literal, Optional, Union
 from urllib.parse import urlparse
 
@@ -936,6 +937,29 @@ def _normalize_partition_size_config(cfg):
             partition_cfg.num_of_partitions = 4
 
 
+def _static_recipe_fields(parser, document, destinations, issues):
+    """Keep parser-declared recipe fields and defer class resolution to execution."""
+    from data_juicer.core.preflight import has_class_reference, iter_config_fields
+
+    names = {a.dest for group in parser._action_groups if group.title in RECIPE_GROUPS for a in group._group_actions}
+    names.update(destinations)
+    fields = {}
+    for key, value in iter_config_fields(document, names):
+        if key not in names:
+            message = f"Unknown field {key!r}."
+            matches = get_close_matches(key, names, n=1)
+            if matches:
+                message += f" Did you mean {matches[0]!r}?"
+            issues.append(dict(code="unknown_field", path=key, message=message))
+        elif key != "process" and has_class_reference(value):
+            issues.append(
+                dict(code="unresolved_class", path=key, message="Class references require runtime resolution.")
+            )
+        else:
+            fields[key] = value
+    return fields
+
+
 def resolve_recipe_config(parser, document, *, args=None, issues=None):
     """Parse a recipe and apply global rules before initializing a job.
 
@@ -952,10 +976,8 @@ def resolve_recipe_config(parser, document, *, args=None, issues=None):
         [(name, cls) for name, cls in OPERATORS.modules.items() if name in used], parser
     )
     destinations = {dest for keys in groups.values() for dest in keys}
-    for action in parser._actions:
-        if action.dest in destinations:
-            action.required = False
-
+    if issues is not None:
+        document = _static_recipe_fields(parser, document, destinations, issues)
     if args is not None:
         cfg = parser.parse_args(args=args)
     else:
@@ -977,12 +999,18 @@ def resolve_recipe_config(parser, document, *, args=None, issues=None):
             if len(issues) == before:
                 issues.append(dict(code="invalid_value", path="$", message=str(exc)))
 
+    # Only explicit operator-wide values override the global defaults applied during setup.
+    # Read their parsed values so dotted keys and nested YAML groups have identical behavior.
+    overrides = Namespace()
+    for key, _ in iter_config_fields(document, destinations):
+        if key in destinations and key in cfg:
+            overrides[key] = cfg[key]
+    inherited = overrides.as_dict()
     for step in cfg.process or []:
         if isinstance(step, dict) and len(step) == 1:
             name, values = next(iter(step.items()))
-            group = document.get(name)
-            if isinstance(group, dict) and (values is None or isinstance(values, dict)):
-                step[name] = {**group, **(values or {})}
+            if name in inherited and (values is None or isinstance(values, dict)):
+                step[name] = {**inherited[name], **(values or {})}
     return _normalize_recipe_config(cfg, issues)
 
 
@@ -1010,7 +1038,7 @@ def _normalize_recipe_config(cfg, issues=None):
     apply("work_dir", _resolve_work_dir)
     if cfg.get("job_id") and cfg.get("work_dir"):
         apply("work_dir", _expand_job_directories)
-    if cfg.get("dataset"):
+    if issues is None and cfg.get("dataset"):
         from data_juicer.core.data.dataset_builder import (
             dataset_sample_numbers,
             dataset_source,
@@ -1399,7 +1427,7 @@ def _collect_config_info_from_class_docs(configurable_ops, parser):
 
         # Add arguments for all provided operators
         for op_name, op_class in configurable_ops:
-            op_params[op_name] = add_operator_arguments(parser, op_name, op_class)
+            op_params[op_name] = add_operator_arguments(parser, op_name, op_class, step_defaults=True)
 
         return op_params
 

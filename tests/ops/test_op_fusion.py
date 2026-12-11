@@ -1,14 +1,49 @@
+import sys
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from data_juicer.core import NestedDataset
 from data_juicer.ops.base_op import Mapper, OP
 from data_juicer.ops.load import load_ops
 from data_juicer.ops.op_fusion import fuse_operators, GeneralFusedOP
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class OpFusionTest(DataJuicerTestCaseBase):
+
+    def test_fused_line_filters_do_not_require_pyav(self):
+        operators = load_ops([{'maximum_line_length_filter': {}}, {'average_line_length_filter': {}}])
+        (fused,) = fuse_operators(operators)
+        batch = {'text': ['short\nlonger'], Fields.stats: [{}]}
+        with (
+            patch.dict(sys.modules, {'av': None, 'av.container': None}),
+            patch(
+                'data_juicer.utils.lazy_loader.LazyLoader._install_package',
+                side_effect=AssertionError('Pure text should not install PyAV'),
+            ),
+        ):
+            result = fused.compute_stats_batched(batch)
+
+        self.assertNotIn(Fields.context, result)
+        self.assertEqual(result[Fields.stats][0][StatsKeys.max_line_length], 6)
+        self.assertEqual(result[Fields.stats][0][StatsKeys.avg_line_length], 6.0)
+
+    def test_fused_video_filters_close_the_shared_container(self):
+        from data_juicer.utils.mm_utils import close_video
+
+        operators = load_ops([{'video_resolution_filter': {}}, {'video_aspect_ratio_filter': {}}])
+        (fused,) = fuse_operators(operators)
+        fixture = Path(__file__).with_name('data') / 'video1.mp4'
+        batch = {'videos': [[str(fixture)]], Fields.stats: [{}]}
+
+        with patch('data_juicer.ops.op_fusion.close_video', wraps=close_video) as close:
+            result = fused.compute_stats_batched(batch)
+
+        close.assert_called_once()
+        self.assertNotIn(Fields.context, result)
+        self.assertIn(StatsKeys.video_aspect_ratios, result[Fields.stats][0])
 
     def _run_equal_config(self, original_process_list):
         dataset = NestedDataset.from_list([

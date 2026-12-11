@@ -1,5 +1,8 @@
 import os
 import subprocess
+from itertools import chain, islice
+from tempfile import TemporaryDirectory
+from uuid import uuid4
 
 import numpy as np
 
@@ -88,27 +91,22 @@ class VideoUndistortMapper(Mapper):
         self.crf = crf
         self.camera_calibration_field = camera_calibration_field
 
-    def concatenate_ts_files(self, folder, video_name, batch_counts):
+    def concatenate_ts_files(self, folder, batch_counts, output_path):
         """Concatenate batch TS files into final mp4."""
         inputs_path = os.path.join(folder, "inputs.txt")
 
         # Create a file list for ffmpeg
         with open(inputs_path, "w") as f:
             for i in range(batch_counts):
-                f.write(f"file '{video_name}_b{i:04d}.ts'\n")
+                f.write(f"file 'batch_{i:04d}.ts'\n")
 
         # Merge using ffmpeg concat demuxer
         stream = ffmpeg.input(inputs_path, format="concat", safe=0).output(
-            os.path.join(folder, f"{video_name}.mp4"),
+            output_path,
             c="copy",
             movflags="frag_keyframe+empty_moov",
         )
         run_ffmpeg(stream, overwrite_output=True, capture_stderr=True)
-
-        # Cleanup temporary TS files and list file
-        for i in range(batch_counts):
-            os.remove(os.path.join(folder, f"{video_name}_b{i:04d}.ts"))
-        os.remove(inputs_path)
 
     def create_ffmpeg_writer(self, output_path, width, height, fps, crf):
         """Spawn an ffmpeg async encoding process for writing raw frames."""
@@ -135,6 +133,53 @@ class VideoUndistortMapper(Mapper):
             .overwrite_output()
             .run_async(quiet=True, pipe_stdin=True)
         )
+
+    def _read_frames(self, capture):
+        while True:
+            ok, frame = capture.read()
+            if not ok:
+                return
+            yield frame
+
+    def _undistort_video(self, video_path, K, D, xi, R, new_K):
+        video_name = os.path.splitext(os.path.basename(video_path))[0]
+        output_path = os.path.join(self.output_video_dir, f"{video_name}__dj_hash_#{uuid4().hex}#.mp4")
+        capture = self.VideoCapture(video_path)
+        try:
+            height = int(capture.get(self.CAP_PROP_FRAME_HEIGHT))
+            width = int(capture.get(self.CAP_PROP_FRAME_WIDTH))
+            fps = capture.get(self.CAP_PROP_FPS)
+            map1, map2 = self.omnidir.initUndistortRectifyMap(
+                K, D, xi, R, new_K, (width, height), self.CV_16SC2, self.omnidir.RECTIFY_PERSPECTIVE
+            )
+            frames = self._read_frames(capture)
+            with TemporaryDirectory(prefix=".undistort-", dir=self.output_video_dir) as folder:
+                batch_count = 0
+                for first_frame in frames:
+                    batch_path = os.path.join(folder, f"batch_{batch_count:04d}.ts")
+                    writer = self.create_ffmpeg_writer(batch_path, width, height, fps, self.crf)
+                    try:
+                        with writer.stdin as stdin:
+                            for frame in chain((first_frame,), islice(frames, self.batch_size_each_video - 1)):
+                                undistorted = self.remap(
+                                    frame, map1, map2, interpolation=self.INTER_CUBIC, borderMode=self.BORDER_CONSTANT
+                                )
+                                rgb = self.cvtColor(undistorted, self.COLOR_BGR2RGB)
+                                stdin.write(rgb.tobytes())
+                    finally:
+                        return_code = writer.wait()
+                    if return_code:
+                        raise RuntimeError(f"FFmpeg failed to encode batch {batch_count} for {video_path}")
+                    batch_count += 1
+
+                if not batch_count:
+                    raise ValueError(f"No frames decoded from {video_path}")
+                temporary_output = os.path.join(folder, "video.mp4")
+                self.concatenate_ts_files(folder, batch_count, temporary_output)
+                os.replace(temporary_output, output_path)
+        finally:
+            capture.release()
+        return output_path
 
     def process_single(self, sample, context=False):
         # check if it's generated already
@@ -167,13 +212,6 @@ class VideoUndistortMapper(Mapper):
                 )
 
             video_path = sample[self.video_key][video_idx]
-            cap = self.VideoCapture(video_path)
-            video_name = os.path.splitext(os.path.basename(video_path))[0]
-
-            # Get video properties
-            height = int(cap.get(self.CAP_PROP_FRAME_HEIGHT))
-            width = int(cap.get(self.CAP_PROP_FRAME_WIDTH))
-            fps = cap.get(self.CAP_PROP_FPS)
 
             K = cur_video_calibration.get(intrinsics_field)  # 3x3 camera intrinsics.
             xi = cur_video_calibration.get(xi_field)  # The parameter xi for CMei's model.
@@ -215,65 +253,7 @@ class VideoUndistortMapper(Mapper):
             else:
                 new_K = np.array(new_K, dtype=np.float32)
 
-            map1, map2 = self.omnidir.initUndistortRectifyMap(
-                K, D, xi, R, new_K, (width, height), self.CV_16SC2, self.omnidir.RECTIFY_PERSPECTIVE
-            )
-
-            # Initialize the first batch ffmpeg writer
-            batch_number = 0
-            writer = self.create_ffmpeg_writer(
-                os.path.join(self.output_video_dir, f"{video_name}_b{batch_number:04d}.ts"),
-                width,
-                height,
-                fps,
-                self.crf,
-            )
-
-            idx = 0
-            # Read and process frames
-            while True:
-                ret, frame = cap.read()
-                if not ret:
-                    # End of video stream: close the last writer
-                    writer.stdin.close()
-                    writer.wait()
-                    break
-
-                # Undistort the frame
-                undistorted_frame = self.remap(
-                    frame, map1, map2, interpolation=self.INTER_CUBIC, borderMode=self.BORDER_CONSTANT
-                )
-
-                # Convert BGR to RGB before writing to ffmpeg (FFmpeg expects RGB)
-                undistorted_frame = self.cvtColor(undistorted_frame, self.COLOR_BGR2RGB)
-
-                # Write to ffmpeg stdin
-                writer.stdin.write(undistorted_frame.tobytes())
-
-                # Check if the current batch is complete (for idx + 1)
-                if (idx + 1) % self.batch_size_each_video == 0:
-                    # Finalize the current batch writer
-                    writer.stdin.close()
-                    writer.wait()
-
-                    # Start the next batch writer
-                    batch_number += 1
-                    writer = self.create_ffmpeg_writer(
-                        os.path.join(self.output_video_dir, f"{video_name}_b{batch_number:04d}.ts"),
-                        width,
-                        height,
-                        fps,
-                        self.crf,
-                    )
-
-                idx += 1
-
-            cap.release()
-
-            # Merge all temporary TS chunks into the final MP4 file
-            self.concatenate_ts_files(self.output_video_dir, video_name, batch_number + 1)
-            out_video = os.path.join(self.output_video_dir, f"{video_name}.mp4")
-
-            sample[self.undistorted_video_field].append(out_video)
+            output_path = self._undistort_video(video_path, K, D, xi, R, new_K)
+            sample[self.undistorted_video_field].append(output_path)
 
         return sample

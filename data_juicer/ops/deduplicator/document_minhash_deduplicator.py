@@ -4,6 +4,7 @@
 
 import hashlib
 import struct
+from itertools import islice
 from typing import Optional
 
 import numpy as np
@@ -28,6 +29,39 @@ OP_NAME = "document_minhash_deduplicator"
 MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_WORD_SPLIT_BLOCK_CHARS = 1 << 16
+_WORD_SHINGLE_BLOCK_TOKENS = 1 << 13
+
+
+def _iter_literal_space_tokens(text):
+    """Yield nonempty tokens separated by ASCII spaces in bounded slices."""
+    start = 0
+    while start < len(text):
+        limit = start + _WORD_SPLIT_BLOCK_CHARS
+        if limit < len(text):
+            end = text.rfind(" ", start, limit)
+            if end < 0:
+                end = text.find(" ", limit)
+        else:
+            end = len(text)
+        if end < 0:
+            end = len(text)
+        for token in text[start:end].split(" "):
+            if token:
+                yield token
+        start = end + 1
+
+
+def _iter_word_shingles(tokens, window_size):
+    """Emit shingles with the original overlap between consecutive token blocks."""
+    tokens = iter(tokens)
+    carry = []
+    block_size = max(_WORD_SHINGLE_BLOCK_TOKENS, window_size)
+    while block := list(islice(tokens, block_size)):
+        words = carry + block
+        for start in range(len(words) - window_size + 1):
+            yield str.encode(" ".join(words[start : start + window_size]))
+        carry = words[-(window_size - 1) :] if window_size > 1 else []
 
 
 def _minhash_block_minima(hashes, perm_a, perm_b):
@@ -267,13 +301,19 @@ class DocumentMinhashDeduplicator(Deduplicator):
             for i in range(len(text) - window_size + 1):
                 yield str.encode(text[i : i + window_size])
         elif self.tokenization == "punctuation":
-            tokens = self.punctuation_pattern.split(text)
-            for i in range(len(tokens) - window_size + 1):
-                yield str.encode(" ".join(tokens[i : i + window_size]))
+            if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
+                yield from _iter_word_shingles(self.punctuation_pattern.splititer(text), window_size)
+            else:
+                tokens = self.punctuation_pattern.split(text)
+                for i in range(len(tokens) - window_size + 1):
+                    yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "space":
-            tokens = split_on_whitespace(text)
-            for i in range(len(tokens) - window_size + 1):
-                yield str.encode(" ".join(tokens[i : i + window_size]))
+            if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
+                yield from _iter_word_shingles(_iter_literal_space_tokens(text), window_size)
+            else:
+                tokens = split_on_whitespace(text)
+                for i in range(len(tokens) - window_size + 1):
+                    yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "sentencepiece":
             tokens = self.tokenizer.encode(text, out_type=str)
             for i in range(len(tokens) - window_size + 1):

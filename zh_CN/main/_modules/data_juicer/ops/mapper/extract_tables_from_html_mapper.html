@@ -542,7 +542,9 @@
         <span class="n">extracted_tables</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">table</span> <span class="ow">in</span> <span class="n">tables</span><span class="p">:</span>
             <span class="n">extracted_rows</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">table</span><span class="o">.</span><span class="n">find_all</span><span class="p">(</span><span class="s2">"tr"</span><span class="p">):</span>
+            <span class="c1"># rows of a table nested in a cell belong to that inner table, which</span>
+            <span class="c1"># find_all("table") already returns on its own</span>
+            <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="p">(</span><span class="n">tr</span> <span class="k">for</span> <span class="n">tr</span> <span class="ow">in</span> <span class="n">table</span><span class="o">.</span><span class="n">find_all</span><span class="p">(</span><span class="s2">"tr"</span><span class="p">)</span> <span class="k">if</span> <span class="n">tr</span><span class="o">.</span><span class="n">find_parent</span><span class="p">(</span><span class="s2">"table"</span><span class="p">)</span> <span class="ow">is</span> <span class="n">table</span><span class="p">):</span>
                 <span class="n">cells</span> <span class="o">=</span> <span class="n">row</span><span class="o">.</span><span class="n">find_all</span><span class="p">([</span><span class="s2">"td"</span><span class="p">,</span> <span class="s2">"th"</span><span class="p">],</span> <span class="n">recursive</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
                 <span class="c1"># rows in &lt;thead&gt; are header rows; elsewhere a header row has</span>
                 <span class="c1"># &lt;th&gt; cells and no &lt;td&gt; with text (an empty corner cell is</span>

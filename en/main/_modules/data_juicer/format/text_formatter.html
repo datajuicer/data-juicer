@@ -459,6 +459,8 @@
         <article class="article" role="main">
   <h1>Source code for data_juicer.format.text_formatter</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">multiprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pool</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Optional</span>
 
@@ -697,12 +699,20 @@
         <span class="n">_num_proc</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">kwargs</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"num_proc"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
         <span class="n">num_proc</span> <span class="o">=</span> <span class="n">num_proc</span> <span class="ow">or</span> <span class="n">_num_proc</span>
 
+        <span class="n">extract_dirs</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">file_type</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_files</span><span class="p">:</span>
             <span class="c1"># extract text from docx or pdf files, and save as txt type</span>
             <span class="k">if</span> <span class="n">file_type</span> <span class="o">==</span> <span class="s2">".docx"</span> <span class="ow">or</span> <span class="n">file_type</span> <span class="o">==</span> <span class="s2">".pdf"</span><span class="p">:</span>
-                <span class="n">extracted_filetype_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">extracted_dataset_path</span><span class="p">,</span> <span class="n">file_type</span><span class="o">.</span><span class="n">strip</span><span class="p">(</span><span class="s2">"."</span><span class="p">))</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">extracted_filetype_path</span><span class="p">):</span>
-                    <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">extracted_filetype_path</span><span class="p">)</span>
+                <span class="c1"># Extracted files are named after their source's basename and</span>
+                <span class="c1"># collected by listing the directory, so use a new directory</span>
+                <span class="c1"># for each load (the cache path is shared by every dataset with</span>
+                <span class="c1"># the same directory name) and a sub-directory per source file</span>
+                <span class="c1"># (same-named files would overwrite each other).</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">extracted_dataset_path</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+                <span class="n">extracted_filetype_path</span> <span class="o">=</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">mkdtemp</span><span class="p">(</span>
+                    <span class="n">prefix</span><span class="o">=</span><span class="n">file_type</span><span class="o">.</span><span class="n">strip</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"_"</span><span class="p">,</span> <span class="nb">dir</span><span class="o">=</span><span class="n">extracted_dataset_path</span>
+                <span class="p">)</span>
+                <span class="n">extract_dirs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">extracted_filetype_path</span><span class="p">)</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Extracting text from </span><span class="si">{}</span><span class="s2"> files..."</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">file_type</span><span class="o">.</span><span class="n">strip</span><span class="p">(</span><span class="s2">"."</span><span class="p">)))</span>
 
                 <span class="n">extract_func</span> <span class="o">=</span> <span class="n">extract_txt_from_docx</span> <span class="k">if</span> <span class="n">file_type</span> <span class="o">==</span> <span class="s2">".docx"</span> <span class="k">else</span> <span class="n">extract_txt_from_pdf</span>
@@ -713,13 +723,15 @@
                     <span class="c1"># Fernet key bytes to each worker; the worker reconstructs</span>
                     <span class="c1"># its own Fernet instance and decrypts independently.</span>
                     <span class="n">pool</span> <span class="o">=</span> <span class="n">Pool</span><span class="p">(</span><span class="n">num_proc</span><span class="p">)</span>
-                    <span class="k">for</span> <span class="n">data_file</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_files</span><span class="p">[</span><span class="n">file_type</span><span class="p">]:</span>
+                    <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">data_file</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data_files</span><span class="p">[</span><span class="n">file_type</span><span class="p">]):</span>
+                        <span class="n">file_out_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">extracted_filetype_path</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">idx</span><span class="p">))</span>
+                        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">file_out_dir</span><span class="p">)</span>
                         <span class="n">pool</span><span class="o">.</span><span class="n">apply_async</span><span class="p">(</span>
                             <span class="n">func</span><span class="o">=</span><span class="n">_decrypt_and_extract</span><span class="p">,</span>
                             <span class="n">args</span><span class="o">=</span><span class="p">(</span>
                                 <span class="n">data_file</span><span class="p">,</span>
                                 <span class="n">fernet_key_bytes</span><span class="p">,</span>
-                                <span class="n">extracted_filetype_path</span><span class="p">,</span>
+                                <span class="n">file_out_dir</span><span class="p">,</span>
                                 <span class="n">file_type</span><span class="p">,</span>
                             <span class="p">),</span>
                         <span class="p">)</span>
@@ -727,12 +739,14 @@
                     <span class="n">pool</span><span class="o">.</span><span class="n">join</span><span class="p">()</span>
                 <span class="k">else</span><span class="p">:</span>
                     <span class="n">pool</span> <span class="o">=</span> <span class="n">Pool</span><span class="p">(</span><span class="n">num_proc</span><span class="p">)</span>
-                    <span class="k">for</span> <span class="n">data_file</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">data_files</span><span class="p">[</span><span class="n">file_type</span><span class="p">]:</span>
+                    <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">data_file</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data_files</span><span class="p">[</span><span class="n">file_type</span><span class="p">]):</span>
+                        <span class="n">file_out_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">extracted_filetype_path</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">idx</span><span class="p">))</span>
+                        <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">file_out_dir</span><span class="p">)</span>
                         <span class="n">pool</span><span class="o">.</span><span class="n">apply_async</span><span class="p">(</span>
                             <span class="n">func</span><span class="o">=</span><span class="n">extract_func</span><span class="p">,</span>
                             <span class="n">args</span><span class="o">=</span><span class="p">(</span>
                                 <span class="n">data_file</span><span class="p">,</span>
-                                <span class="n">extracted_filetype_path</span><span class="p">,</span>
+                                <span class="n">file_out_dir</span><span class="p">,</span>
                             <span class="p">),</span>
                         <span class="p">)</span>
                     <span class="n">pool</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
@@ -748,8 +762,6 @@
         <span class="c1"># For plain text files (not PDF/DOCX), apply in-memory decryption via</span>
         <span class="c1"># temporary files: decrypt to a NamedTemporaryFile, load, then delete.</span>
         <span class="k">if</span> <span class="n">decrypt</span> <span class="ow">and</span> <span class="n">fernet</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
-
             <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.encryption_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
                 <span class="n">decrypt_file_to_bytes</span><span class="p">,</span>
                 <span class="n">get_secure_tmpdir</span><span class="p">,</span>
@@ -794,6 +806,9 @@
                 <span class="n">num_proc</span><span class="o">=</span><span class="n">num_proc</span><span class="p">,</span>
                 <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">kwargs</span><span class="p">,</span>
             <span class="p">)</span>
+        <span class="c1"># the loaded dataset holds the text now, so drop the extracted copies</span>
+        <span class="k">for</span> <span class="n">extract_dir</span> <span class="ow">in</span> <span class="n">extract_dirs</span><span class="p">:</span>
+            <span class="n">shutil</span><span class="o">.</span><span class="n">rmtree</span><span class="p">(</span><span class="n">extract_dir</span><span class="p">,</span> <span class="n">ignore_errors</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="c1"># whether to add file suffix to dataset meta info</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">add_suffix</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Add suffix info into dataset..."</span><span class="p">)</span>

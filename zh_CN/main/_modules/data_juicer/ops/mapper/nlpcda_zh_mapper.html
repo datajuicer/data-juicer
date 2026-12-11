@@ -604,45 +604,33 @@
 <div class="viewcode-block" id="NlpcdaZhMapper.process_batched">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.NlpcdaZhMapper.process_batched">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_batched</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">samples</span><span class="p">):</span>
-        <span class="c1"># no augmentation methods are opened</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">aug_pipeline</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_original_sample</span><span class="p">:</span>
-                <span class="k">return</span> <span class="n">samples</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="k">return</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="p">[]</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">samples</span><span class="p">}</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">aug_pipeline</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">samples</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_original_sample</span> <span class="k">else</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="p">[]</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">samples</span><span class="p">}</span>
 
-        <span class="n">texts_to_aug</span> <span class="o">=</span> <span class="n">samples</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]</span>
-        <span class="n">res_samples</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span>
+        <span class="n">output</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">samples</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_original_sample</span> <span class="k">else</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="p">[]</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">samples</span><span class="p">}</span>
+        <span class="k">for</span> <span class="n">row_index</span><span class="p">,</span> <span class="n">text</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">samples</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]):</span>
+            <span class="n">variants</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_augment_text</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">variants</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="n">output</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">variants</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="n">samples</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="k">if</span> <span class="n">key</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">:</span>
+                    <span class="n">output</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">extend</span><span class="p">([</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">values</span><span class="p">[</span><span class="n">row_index</span><span class="p">])]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">variants</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">output</span></div>
 
-        <span class="c1"># get augmented texts</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">sequential</span><span class="p">:</span>
-            <span class="n">aug_texts</span> <span class="o">=</span> <span class="n">texts_to_aug</span>
-            <span class="k">for</span> <span class="n">aug_method</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">aug_pipeline</span><span class="p">:</span>
-                <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
-                <span class="k">for</span> <span class="n">text</span> <span class="ow">in</span> <span class="n">aug_texts</span><span class="p">:</span>
-                    <span class="c1"># aug and skip the original text</span>
-                    <span class="n">result</span> <span class="o">=</span> <span class="n">aug_method</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
-                    <span class="n">results</span> <span class="o">+=</span> <span class="n">result</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">result</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="n">result</span>
-                <span class="n">aug_texts</span> <span class="o">=</span> <span class="n">results</span><span class="p">[:]</span>
-            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">aug_texts</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">aug_texts</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="n">texts_to_aug</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
-                <span class="n">aug_texts</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="c1"># apply each aug method to generate several augmented texts</span>
-            <span class="n">aug_texts</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="k">for</span> <span class="n">aug_method</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">aug_pipeline</span><span class="p">:</span>
-                <span class="n">aug_texts</span> <span class="o">+=</span> <span class="n">aug_method</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">texts_to_aug</span><span class="p">[</span><span class="mi">0</span><span class="p">])[</span><span class="mi">1</span><span class="p">:]</span>
 
-        <span class="c1"># add augmented samples to the batch with other replicate fields</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">keep_original_sample</span><span class="p">:</span>
-            <span class="n">res_samples</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]</span> <span class="o">+=</span> <span class="n">aug_texts</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">res_samples</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">aug_texts</span>
-        <span class="c1"># add other replicate fields</span>
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">res_samples</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">key</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">:</span>
-                <span class="n">res_samples</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">res_samples</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">res_samples</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">])</span>
-        <span class="k">return</span> <span class="n">res_samples</span></div>
-</div>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_augment_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">):</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">sequential</span><span class="p">:</span>
+            <span class="k">return</span> <span class="p">[</span><span class="n">variant</span> <span class="k">for</span> <span class="n">method</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">aug_pipeline</span> <span class="k">for</span> <span class="n">variant</span> <span class="ow">in</span> <span class="n">method</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">text</span><span class="p">)[</span><span class="mi">1</span><span class="p">:]]</span>
+
+        <span class="n">variants</span> <span class="o">=</span> <span class="p">[</span><span class="n">text</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">method</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">aug_pipeline</span><span class="p">:</span>
+            <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="k">for</span> <span class="n">variant</span> <span class="ow">in</span> <span class="n">variants</span><span class="p">:</span>
+                <span class="n">replacements</span> <span class="o">=</span> <span class="n">method</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">variant</span><span class="p">)</span>
+                <span class="n">results</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">replacements</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">replacements</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="n">replacements</span><span class="p">)</span>
+            <span class="n">variants</span> <span class="o">=</span> <span class="n">results</span>
+        <span class="k">return</span> <span class="p">[]</span> <span class="k">if</span> <span class="n">variants</span> <span class="o">==</span> <span class="p">[</span><span class="n">text</span><span class="p">]</span> <span class="k">else</span> <span class="n">variants</span></div>
 
 </pre></div>
 

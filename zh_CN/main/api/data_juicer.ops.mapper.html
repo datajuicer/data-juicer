@@ -8027,7 +8027,9 @@ of ['ContentDetector', 'ThresholdDetector', 'AdaptiveDetector`].</p></li>
 <li><p><strong>show_progress</strong> -- Whether to show progress from scenedetect.</p></li>
 <li><p><strong>save_dir</strong> -- The directory where generated video files will be stored.
 If not specified, outputs will be saved in the same directory as their corresponding input files.
-This path can alternatively be defined by setting the <cite>DJ_PRODUCED_DATA_DIR</cite> environment variable.</p></li>
+This path can alternatively be defined by setting the <cite>DJ_PRODUCED_DATA_DIR</cite> environment variable.
+For bytes input, specify <cite>save_dir</cite> for path output. Bytes output uses temporary files
+when <cite>save_dir</cite> is omitted.</p></li>
 <li><p><strong>save_field</strong> -- The new field name to save generated video files path.
 If not specified, will overwrite the original video field.</p></li>
 <li><p><strong>ffmpeg_extra_args</strong> -- Extra ffmpeg args for splitting video.</p></li>

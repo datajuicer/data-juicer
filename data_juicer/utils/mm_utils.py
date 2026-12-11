@@ -1,8 +1,10 @@
 import base64
 import datetime
 import io
+import math
 import os
 import re
+import struct
 from fractions import Fraction
 from typing import ClassVar, Dict, List, Optional, Tuple, Union
 
@@ -523,6 +525,28 @@ def cut_video_by_seconds(
             f"Please set more accurate parameters."
         )
     return os.path.exists(output_video)
+
+
+def get_video_frame_rotation(frame) -> int:
+    """
+    Get the clockwise angle by which players turn a decoded video frame to
+    show it upright. Phones often store portrait videos sideways and add a
+    display matrix that tells players to turn the frames.
+
+    :param frame: a decoded av.VideoFrame.
+    :return: 0, 90, 180 or 270.
+    """
+    display_matrix = frame.side_data.get("DISPLAYMATRIX")
+    if display_matrix is None:
+        return 0
+    matrix = struct.unpack("=9i", bytes(display_matrix))
+    scale_x = math.hypot(matrix[0], matrix[3])
+    scale_y = math.hypot(matrix[1], matrix[4])
+    if scale_x == 0 or scale_y == 0:
+        return 0
+    # the negated av_display_rotation_get(), as ffmpeg uses for autorotate
+    angle = math.degrees(math.atan2(matrix[1] / scale_y, matrix[0] / scale_x))
+    return round(angle / 90) % 4 * 90
 
 
 def process_each_frame(input_video: Union[str, "av.container.InputContainer"], output_video: str, frame_func):

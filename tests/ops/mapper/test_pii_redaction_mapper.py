@@ -5,6 +5,7 @@ import json
 import unittest
 
 from data_juicer.ops.mapper.pii_redaction_mapper import (
+    PLACEHOLDER_BANK_CARD,
     PLACEHOLDER_IP,
     PLACEHOLDER_JWT,
     PLACEHOLDER_MAC,
@@ -470,6 +471,38 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
             '{\n  "password":\n    "[REDACTED]"\n}',
         )
         self.assertEqual(m._redact_text("user_id:\n  u-42"), "user_id:\n  [ID_REDACTED]")
+
+    def test_bank_card_numbers(self):
+        m = self._m()
+        cases = {
+            "我的卡号是6222021234567890128，请退款": f"我的卡号是{PLACEHOLDER_BANK_CARD}，请退款",
+            "card: 4111 1111 1111 1111": f"card: {PLACEHOLDER_BANK_CARD}",
+            "card_no=5500-0000-0000-0004": f"card_no={PLACEHOLDER_BANK_CARD}",
+            "amex 3782 822463 10005 on file": f"amex {PLACEHOLDER_BANK_CARD} on file",
+            "银行卡 6217 0000 0000 0000 004": f"银行卡 {PLACEHOLDER_BANK_CARD}",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(m._redact_text(raw), expected)
+
+    def test_bank_card_keeps_other_numbers(self):
+        m = self._m()
+        for raw in (
+            "order 20261206123456789 shipped",  # no card prefix
+            "card: 4111 1111 1111 1112",  # fails Luhn
+            "4111 1111-1111 1111",  # mixed separators
+            "sha deadbeef4111111111111111cafe",  # inside a longer token
+        ):
+            self.assertEqual(m._redact_text(raw), raw)
+        # an 18-digit ID number that would also pass as a card keeps its own placeholder
+        self.assertEqual(m._redact_text("身份证号620102199003071232"), "身份证号[ID_CARD_REDACTED]")
+        self.assertEqual(
+            self._m(mask_bank_cards=False)._redact_text("card: 4111 1111 1111 1111"),
+            "card: 4111 1111 1111 1111",
+        )
+
+    def test_bank_card_custom_replacement(self):
+        m = self._m(bank_card_replacement="<CARD>")
+        self.assertEqual(m._redact_text("pay with 4111111111111111"), "pay with <CARD>")
 
 
 if __name__ == "__main__":

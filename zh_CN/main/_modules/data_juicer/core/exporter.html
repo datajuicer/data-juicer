@@ -468,16 +468,64 @@
   <h1>data_juicer.core.exporter 源代码</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">contextlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExitStack</span><span class="p">,</span> <span class="n">contextmanager</span><span class="p">,</span> <span class="n">nullcontext</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">copy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">date</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">multiprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pool</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">partial</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">multiprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Pool</span><span class="p">,</span> <span class="n">get_start_method</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">urllib.parse</span><span class="w"> </span><span class="kn">import</span> <span class="n">urlparse</span>
 
+<span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">pa</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span> <span class="k">as</span> <span class="n">HFDataset</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasets.table</span><span class="w"> </span><span class="kn">import</span> <span class="n">InMemoryTable</span><span class="p">,</span> <span class="n">MemoryMappedTable</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">HashKeys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.file_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">Sizes</span><span class="p">,</span> <span class="n">byte_size_to_size_str</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.fs_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_filesystem_for_path</span>
+
+<span class="n">_SHARD_WRITER</span> <span class="o">=</span> <span class="kc">None</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_write_dataset_shard</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_method</span><span class="p">,</span> <span class="n">num_shards</span><span class="p">,</span> <span class="n">export_kwargs</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">filename</span><span class="p">):</span>
+    <span class="n">shard</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">shard</span><span class="p">(</span><span class="n">num_shards</span><span class="o">=</span><span class="n">num_shards</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">index</span><span class="p">,</span> <span class="n">contiguous</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">export_method</span><span class="p">(</span><span class="n">shard</span><span class="p">,</span> <span class="n">filename</span><span class="p">,</span> <span class="o">**</span><span class="n">export_kwargs</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_init_shard_writer</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_method</span><span class="p">,</span> <span class="n">num_shards</span><span class="p">,</span> <span class="n">export_kwargs</span><span class="p">):</span>
+    <span class="k">global</span> <span class="n">_SHARD_WRITER</span>
+    <span class="n">_SHARD_WRITER</span> <span class="o">=</span> <span class="n">partial</span><span class="p">(</span><span class="n">_write_dataset_shard</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">export_method</span><span class="p">,</span> <span class="n">num_shards</span><span class="p">,</span> <span class="n">export_kwargs</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_write_shard_job</span><span class="p">(</span><span class="n">job</span><span class="p">):</span>
+    <span class="n">_SHARD_WRITER</span><span class="p">(</span><span class="o">*</span><span class="n">job</span><span class="p">)</span>
+
+
+<span class="nd">@contextmanager</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_dataset_for_export_pool</span><span class="p">(</span><span class="n">dataset</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Share an in-memory Arrow table with workers started without fork."""</span>
+    <span class="k">if</span> <span class="n">get_start_method</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"fork"</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">dataset</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">InMemoryTable</span><span class="p">):</span>
+        <span class="k">yield</span> <span class="n">dataset</span>
+        <span class="k">return</span>
+
+    <span class="k">with</span> <span class="n">ExitStack</span><span class="p">()</span> <span class="k">as</span> <span class="n">resources</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">directory</span> <span class="o">=</span> <span class="n">resources</span><span class="o">.</span><span class="n">enter_context</span><span class="p">(</span><span class="n">TemporaryDirectory</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">"dj-export-"</span><span class="p">))</span>
+            <span class="n">path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">directory</span><span class="p">,</span> <span class="s2">"input.arrow"</span><span class="p">)</span>
+            <span class="n">table</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">table</span>
+            <span class="k">with</span> <span class="n">pa</span><span class="o">.</span><span class="n">OSFile</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"wb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">sink</span><span class="p">,</span> <span class="n">pa</span><span class="o">.</span><span class="n">ipc</span><span class="o">.</span><span class="n">new_stream</span><span class="p">(</span><span class="n">sink</span><span class="p">,</span> <span class="n">table</span><span class="o">.</span><span class="n">schema</span><span class="p">)</span> <span class="k">as</span> <span class="n">writer</span><span class="p">:</span>
+                <span class="n">writer</span><span class="o">.</span><span class="n">write_table</span><span class="p">(</span><span class="n">table</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">OSError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unable to stage the export dataset for worker sharing: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">yield</span> <span class="n">dataset</span>
+            <span class="k">return</span>
+
+        <span class="n">worker_dataset</span> <span class="o">=</span> <span class="n">copy</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+        <span class="c1"># Keep the original buffers in this process. Pickling MemoryMappedTable</span>
+        <span class="c1"># sends its path, and each worker maps the staged Arrow stream.</span>
+        <span class="n">worker_dataset</span><span class="o">.</span><span class="n">_data</span> <span class="o">=</span> <span class="n">MemoryMappedTable</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
+        <span class="k">yield</span> <span class="n">worker_dataset</span>
 
 
 <div class="viewcode-block" id="Exporter">
@@ -783,7 +831,8 @@
                     <span class="sa">f</span><span class="s2">"shards. Size of each shard &lt;= "</span>
                     <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">max_shard_size_str</span><span class="si">}</span><span class="s2">"</span>
                 <span class="p">)</span>
-                <span class="n">shards</span> <span class="o">=</span> <span class="p">[</span><span class="n">dataset</span><span class="o">.</span><span class="n">shard</span><span class="p">(</span><span class="n">num_shards</span><span class="o">=</span><span class="n">num_shards</span><span class="p">,</span> <span class="n">index</span><span class="o">=</span><span class="n">i</span><span class="p">,</span> <span class="n">contiguous</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_shards</span><span class="p">)]</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">num_shards</span><span class="p">:</span>
+                    <span class="k">return</span>
                 <span class="n">len_num</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">num_shards</span><span class="p">))</span> <span class="o">+</span> <span class="mi">1</span>
                 <span class="n">num_fmt</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"%0</span><span class="si">{</span><span class="n">len_num</span><span class="si">}</span><span class="s2">d"</span>
 
@@ -838,29 +887,24 @@
 
                 <span class="c1"># export dataset into multiple shards using multiprocessing</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Start to exporting to </span><span class="si">{</span><span class="n">num_shards</span><span class="si">}</span><span class="s2"> shards."</span><span class="p">)</span>
-                <span class="n">pool</span> <span class="o">=</span> <span class="n">Pool</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">num_proc</span><span class="p">)</span>
-                <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
-                <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_shards</span><span class="p">):</span>
-                    <span class="n">export_kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"num_proc"</span><span class="p">:</span> <span class="mi">1</span><span class="p">}</span>  <span class="c1"># Each shard export uses single process</span>
-                    <span class="c1"># Add storage_options if available (for S3/HDFS export)</span>
-                    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">storage_options</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                        <span class="n">export_kwargs</span><span class="p">[</span><span class="s2">"storage_options"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">storage_options</span>
-                    <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                        <span class="n">pool</span><span class="o">.</span><span class="n">apply_async</span><span class="p">(</span>
-                            <span class="n">export_method</span><span class="p">,</span>
-                            <span class="n">args</span><span class="o">=</span><span class="p">(</span>
-                                <span class="n">shards</span><span class="p">[</span><span class="n">i</span><span class="p">],</span>
-                                <span class="n">filenames</span><span class="p">[</span><span class="n">i</span><span class="p">],</span>
-                            <span class="p">),</span>
-                            <span class="n">kwds</span><span class="o">=</span><span class="n">export_kwargs</span><span class="p">,</span>
-                        <span class="p">)</span>
-                    <span class="p">)</span>
-                <span class="n">pool</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-                <span class="n">pool</span><span class="o">.</span><span class="n">join</span><span class="p">()</span>
-                <span class="c1"># re-raise any error from a shard writer instead of reporting a</span>
-                <span class="c1"># successful export of empty or missing shards</span>
-                <span class="k">for</span> <span class="n">res</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
-                    <span class="n">res</span><span class="o">.</span><span class="n">get</span><span class="p">()</span>
+                <span class="n">export_kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"num_proc"</span><span class="p">:</span> <span class="mi">1</span><span class="p">}</span>  <span class="c1"># Each shard export uses single process</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">storage_options</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">export_kwargs</span><span class="p">[</span><span class="s2">"storage_options"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">storage_options</span>
+                <span class="n">workers</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">num_proc</span><span class="p">,</span> <span class="n">num_shards</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_proc</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
+                <span class="k">if</span> <span class="n">workers</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+                    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">filename</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">filenames</span><span class="p">):</span>
+                        <span class="n">_write_dataset_shard</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_method</span><span class="p">,</span> <span class="n">num_shards</span><span class="p">,</span> <span class="n">export_kwargs</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">filename</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="c1"># Indexed shards share the original Arrow dataset. Keep it in</span>
+                    <span class="c1"># the worker, and send only a shard index and path for each job.</span>
+                    <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">encrypt_before_export</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">storage_options</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                        <span class="n">dataset_context</span> <span class="o">=</span> <span class="n">nullcontext</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="n">dataset_context</span> <span class="o">=</span> <span class="n">_dataset_for_export_pool</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+                    <span class="k">with</span> <span class="n">dataset_context</span> <span class="k">as</span> <span class="n">worker_dataset</span><span class="p">:</span>
+                        <span class="n">writer_args</span> <span class="o">=</span> <span class="p">(</span><span class="n">worker_dataset</span><span class="p">,</span> <span class="n">export_method</span><span class="p">,</span> <span class="n">num_shards</span><span class="p">,</span> <span class="n">export_kwargs</span><span class="p">)</span>
+                        <span class="k">with</span> <span class="n">Pool</span><span class="p">(</span><span class="n">workers</span><span class="p">,</span> <span class="n">initializer</span><span class="o">=</span><span class="n">_init_shard_writer</span><span class="p">,</span> <span class="n">initargs</span><span class="o">=</span><span class="n">writer_args</span><span class="p">)</span> <span class="k">as</span> <span class="n">pool</span><span class="p">:</span>
+                            <span class="n">pool</span><span class="o">.</span><span class="n">map</span><span class="p">(</span><span class="n">_write_shard_job</span><span class="p">,</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">filenames</span><span class="p">),</span> <span class="n">chunksize</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
                 <span class="c1"># Encrypt each local shard after all shards are written.</span>
                 <span class="k">for</span> <span class="n">fname</span> <span class="ow">in</span> <span class="n">filenames</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_encrypt_local_file</span><span class="p">(</span><span class="n">fname</span><span class="p">)</span>

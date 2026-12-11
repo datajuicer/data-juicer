@@ -2,12 +2,15 @@ import os
 import unittest
 import tempfile
 import shutil
+from io import BytesIO
+from pathlib import Path
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.mapper.video_split_by_scene_mapper import \
     VideoSplitBySceneMapper
-from data_juicer.utils.mm_utils import SpecialTokens, load_file_byte
+from data_juicer.utils.mm_utils import SpecialTokens, av, load_file_byte
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class VideoSplitBySceneMapperTest(DataJuicerTestCaseBase):
@@ -308,6 +311,29 @@ class VideoSplitBySceneMapperTest(DataJuicerTestCaseBase):
 
     def test_input_bytes_and_out_bytes(self):
         self.test_input_bytes(output_format="path", save_field="clips")
+
+    def test_bytes_output_without_save_dir(self):
+        with tempfile.TemporaryDirectory() as scratch_dir:
+            with patch.object(tempfile, 'tempdir', scratch_dir):
+                op = VideoSplitBySceneMapper(output_format='bytes')
+                for path, scene_count in [(self.vid1_path, 3), (self.vid2_path, 1)]:
+                    with self.subTest(scene_count=scene_count):
+                        video = load_file_byte(path)
+                        result = op.process_single({'videos': [video], 'text': SpecialTokens.video})
+                        clips = result['videos']
+                        self.assertEqual(len(clips), scene_count)
+                        self.assertEqual(result['text'], SpecialTokens.video * scene_count)
+                        if scene_count == 1:
+                            self.assertEqual(clips, [video])
+                        for clip in clips:
+                            with av.open(BytesIO(clip)) as container:
+                                self.assertIsNotNone(next(container.decode(video=0), None))
+                        self.assertEqual(list(Path(scratch_dir).iterdir()), [])
+
+    def test_bytes_to_paths_requires_save_dir(self):
+        op = VideoSplitBySceneMapper(output_format='path')
+        with self.assertRaisesRegex(ValueError, 'save_dir'):
+            op.process_single({'videos': [load_file_byte(self.vid1_path)]})
 
 
 if __name__ == '__main__':

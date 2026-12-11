@@ -30,10 +30,11 @@ def validate(data):
     issues.extend(issue.as_issue() for issue in process_issues(cfg.process, custom_paths=cfg.custom_operator_paths))
     resolve_dataset_input(cfg, cfg.executor_type, issues=issues)
     status = "valid"
-    if issues:
+    blocking = [issue for issue in issues if issue.get("severity") != "warning"]
+    if blocking:
         status = (
             "invalid"
-            if any(i["code"] not in {"unresolved_operator", "unresolved_class"} for i in issues)
+            if any(i["code"] not in {"unresolved_operator", "unresolved_class"} for i in blocking)
             else "incomplete"
         )
     return {"status": status, "issues": issues}

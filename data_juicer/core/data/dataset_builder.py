@@ -2,7 +2,6 @@ import inspect
 import os
 import shlex
 from dataclasses import dataclass, field
-from functools import lru_cache
 from typing import List, Tuple
 
 import numpy as np
@@ -12,7 +11,10 @@ from loguru import logger
 
 from data_juicer.core.data import DJDataset, NestedDataset
 from data_juicer.core.data.config_validator import ConfigValidationError
-from data_juicer.core.data.data_validator import DataValidationError, DataValidatorRegistry
+from data_juicer.core.data.data_validator import (
+    DataValidationError,
+    DataValidatorRegistry,
+)
 from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry
 from data_juicer.utils.file_utils import is_absolute_path
 from data_juicer.utils.sample import random_sample
@@ -112,7 +114,6 @@ class DatasetInput:
     loaders: list[tuple[type, dict]] = field(default_factory=list)
     formatter: tuple[type, dict] | None = None
     max_sample_num: int | None = None
-    sample_numbers: list[int | None] = field(default_factory=list)
 
 
 def resolve_dataset_input(cfg, executor_type, *, issues=None):
@@ -152,7 +153,13 @@ def resolve_dataset_input(cfg, executor_type, *, issues=None):
 
     if source == "dataset_path":
         try:
-            dataset = rewrite_cli_datapath(cfg.dataset_path, allow_missing_local=issues is not None)
+            if issues is not None:
+                # The execution filesystem determines whether a path denotes local data or a Hub dataset.
+                paths, _ = parse_cli_datapath(cfg.dataset_path)
+                if not paths:
+                    report("invalid_dataset", source, ValueError("Expected a dataset path."))
+                return result
+            dataset = rewrite_cli_datapath(cfg.dataset_path)
         except ValueError as exc:
             report("invalid_value", source, exc)
             return result
@@ -180,15 +187,10 @@ def resolve_dataset_input(cfg, executor_type, *, issues=None):
         result.loaders.append((strategy, config))
 
     result.max_sample_num = dataset.get("max_sample_num")
-    config_path = "dataset.configs" if source == "dataset" else source
-    try:
-        counts = dataset_sample_numbers(dataset)
-    except ValueError as exc:
-        report("invalid_combination", config_path, exc)
-        return result
-    result.sample_numbers = counts if counts is not None else [None] * len(dataset["configs"])
-    # Sources assigned zero samples are skipped by the loader.
-    if executor_type in ("ray", "ray_partitioned") and sum(n != 0 for n in result.sample_numbers) > 1:
+    # Without sampling every configured source is loaded. With sampling only
+    # the instantiated strategies know the weights that determine the allocation.
+    if result.max_sample_num is None and executor_type in ("ray", "ray_partitioned") and len(dataset["configs"]) > 1:
+        config_path = "dataset.configs" if source == "dataset" else source
         report("unsupported_dataset", config_path, ValueError("Ray setup only supports one dataset now"))
     return result
 
@@ -212,8 +214,12 @@ class DatasetBuilder(object):
             return
         self.load_strategies = [strategy(config, cfg=cfg) for strategy, config in resolved.loaders]
         self.max_sample_num = resolved.max_sample_num
-        self.sample_numbers = resolved.sample_numbers
-        self.weights = [s.weight if self.max_sample_num else 1.0 for s in self.load_strategies]
+        if self.max_sample_num:
+            self.weights = [strategy.weight for strategy in self.load_strategies]
+            self.sample_numbers = get_sample_numbers(self.weights, self.max_sample_num)
+        else:
+            self.weights = [1.0] * len(self.load_strategies)
+            self.sample_numbers = [None] * len(self.load_strategies)
 
     def load_dataset(self, **kwargs) -> DJDataset:
         if self.require_dataset_arg:
@@ -274,6 +280,7 @@ class DatasetBuilder(object):
         if self.executor_type == "default":
             return NestedDataset(concatenate_datasets(_datasets))
         elif self.executor_type == "ray":
+            assert len(_datasets) == 1, "Ray setup only supports one dataset now"
             return _datasets[0]
 
     @classmethod
@@ -285,7 +292,7 @@ class DatasetBuilder(object):
         return formatter(**args).load_dataset()
 
 
-def rewrite_cli_datapath(dataset_path, max_sample_num=None, *, allow_missing_local=False) -> List:
+def rewrite_cli_datapath(dataset_path, max_sample_num=None) -> List:
     """
     rewrite the dataset_path from CLI into proper dataset config format
     that is compatible with YAML config style; retrofitting CLI input
@@ -306,9 +313,6 @@ def rewrite_cli_datapath(dataset_path, max_sample_num=None, *, allow_missing_loc
             # remote huggingface, in the type/source form the load strategies
             # are registered under
             ret["configs"].append({"type": "remote", "source": "huggingface", "path": p, "split": "train"})
-        elif allow_missing_local and "://" not in p:
-            # An explicitly local path may be mounted only in the execution environment.
-            ret["configs"].append({"type": "local", "path": p, "weight": w})
         else:
             raise ValueError(
                 f"Unable to load the dataset from [{dataset_path}]. "
@@ -353,36 +357,13 @@ def parse_cli_datapath(dataset_path) -> Tuple[List[str], List[float]]:
     return prefixes, weights
 
 
-def dataset_sample_numbers(dataset):
-    # Structural errors are reported by validate_dataset_config.
-    if not isinstance(dataset, dict):
-        return
-    limit = dataset.get("max_sample_num")
-    sources = dataset.get("configs")
-    if not isinstance(limit, int) or limit <= 0:
-        return
-    if isinstance(sources, list) and sources and all(isinstance(source, dict) for source in sources):
-        return get_sample_numbers([source.get("weight", 1.0) for source in sources], limit)
-
-
 def get_sample_numbers(weights, max_sample_num):
-    try:
-        weights = tuple(float(weight) for weight in weights)
-    except (ValueError, TypeError, OverflowError) as exc:
-        raise ValueError("dataset.configs: sampling weights must be numeric") from exc
-    return list(_sample_counts(weights, max_sample_num))
-
-
-@lru_cache(maxsize=32)
-def _sample_counts(weights, max_sample_num):
-    """Reuse the immutable allocation for identical weights and sample limit."""
     sample_numbers = [0] * len(weights)
 
     # Normalize weights
     weights = np.array(weights, dtype=np.float64)
     sum_weights = np.sum(weights)
-    if not np.isfinite(sum_weights) or sum_weights <= 0 or (weights < 0).any():
-        raise ValueError("dataset.configs: sampling weights must be finite, non-negative, and have a positive sum")
+    assert sum_weights > 0.0
     weights /= sum_weights
     sample_num_per_dataset = [int(np.ceil(max_sample_num * weight)) for weight in weights]
 
@@ -392,4 +373,4 @@ def _sample_counts(weights, max_sample_num):
         sample_numbers[i] = min(sample_num_per_dataset[i], max_sample_num - acc_sample_numbers)
         acc_sample_numbers += sample_numbers[i]
 
-    return tuple(sample_numbers)
+    return sample_numbers

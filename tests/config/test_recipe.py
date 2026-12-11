@@ -2,6 +2,7 @@ from argparse import ArgumentError
 from pathlib import Path
 
 import pytest
+import yaml
 
 from data_juicer import recipe
 from data_juicer.config.config import build_base_parser
@@ -45,7 +46,10 @@ def test_independent_errors_and_shorthand():
 def test_unresolved_operator_and_invalid_precedence(tmp_path):
     plugin = tmp_path / "plugin.py"
     plugin.write_text("raise AssertionError('plugin executed')")
-    data = {"custom_operator_paths": [str(plugin)], "process": [{"custom_filter": None}]}
+    data = {
+        "custom_operator_paths": [str(plugin)],
+        "process": [{"custom_filter": None}, {"text_length_filter": {"min_lne": 3}}],
+    }
     assert recipe.validate(data)["status"] == "incomplete"
     assert recipe.validate({**data, "np": 0})["status"] == "invalid"
 
@@ -86,7 +90,7 @@ def test_reports_each_invalid_operator_parameter():
         ("text_length_filter", {"text_key": 123}, "invalid"),
         ("image_deduplicator", {"consider_text": True, "lowercase": True}, "valid"),
         ("video_deduplicator", {"consider_text": True, "ignore_non_character": True}, "valid"),
-        ("llm_task_relevance_filter", {"max_score": 0.8}, "invalid"),
+        ("llm_task_relevance_filter", {"max_score": 0.8}, "valid"),
     ],
 )
 def test_recipe_and_execution_share_operator_contract(name, params, expected):
@@ -101,6 +105,40 @@ def test_recipe_and_execution_share_operator_contract(name, params, expected):
         with pytest.raises(PipelineConfigError) as exc:
             pre_instantiation_check(process)
         assert [issue.as_issue() for issue in exc.value.errors] == result["issues"]
+
+
+def test_yaml_warning_preserves_operator_arguments(tmp_path, monkeypatch):
+    from data_juicer.config.config import init_configs
+    from data_juicer.core.preflight import pre_instantiation_check
+    from data_juicer.ops import load_ops
+
+    monkeypatch.chdir(tmp_path)
+    extra = {"mode": "custom", "levels": [1, 2]}
+    path = tmp_path / "recipe.yaml"
+    path.write_text(yaml.safe_dump({"process": [{"text_length_filter": {"min_lne": extra}}]}))
+
+    report = recipe.validate_file(path)
+    assert report["status"] == "valid"
+    (issue,) = report["issues"]
+    assert (issue["severity"], issue["code"], issue["path"]) == (
+        "warning", "unrecognized_parameter", "process[0].text_length_filter.min_lne"
+    )
+    assert "min_len" in issue["suggestions"]
+    cfg = init_configs(["--config", str(path)], load_configs_only=True)
+    pre_instantiation_check(cfg.process)
+    (op,) = load_ops(cfg.process)
+    assert op._init_kwargs["min_lne"] == extra
+
+
+def test_scene_detector_owns_its_conditional_parameters():
+    name = "video_split_by_scene_mapper"
+    params = {"luma_only": True, "kernel_size": 5}
+    assert recipe.validate({"process": [{name: params}]}) == {"status": "valid", "issues": []}
+    report = recipe.validate({"process": [{name: {**params, "detector": "ThresholdDetector"}}]})
+    assert report["status"] == "valid"
+    assert {(issue["severity"], issue["path"]) for issue in report["issues"]} == {
+        ("warning", f"process[0].{name}.{key}") for key in params
+    }
 
 
 def test_run_checks_process_once_and_keeps_repeated_steps_independent(tmp_path, monkeypatch):
@@ -168,7 +206,7 @@ def test_analyze_preflight_rejects_bad_step_before_loading_data(tmp_path, monkey
     monkeypatch.setattr(preflight, "process_issues", check)
     load = Mock(side_effect=AssertionError("unexpected dataset load"))
     monkeypatch.setattr(DatasetBuilder, "load_dataset", load)
-    data = {"work_dir": str(tmp_path), "process": [{"text_length_filter": {"min_lne": 7}}]}
+    data = {"work_dir": str(tmp_path), "process": [{"text_length_filter": {"min_len": "oops"}}]}
     with pytest.raises(preflight.PipelineConfigError) as exc:
         recipe.analyze(data)
     check.assert_called_once()
@@ -234,18 +272,10 @@ def test_cli_keeps_nonzero_exit_on_invalid_recipe(tmp_path, monkeypatch):
     assert error.value.code == 2
 
 
-@pytest.mark.parametrize(
-    "fields, field",
-    [
-        ({"export_path": "out/{experiment}.jsonl"}, "export_path"),
-        ({"dataset": {"max_sample_num": 1, "configs": [{"type": "local", "path": "input.jsonl", "weight": 0}]}},
-         "dataset.configs"),
-    ],
-)
-def test_static_errors_precede_job_setup(fields, field, tmp_path):
-    data = {"work_dir": str(tmp_path / "job"), **fields}
+def test_static_errors_precede_job_setup(tmp_path):
+    data = {"work_dir": str(tmp_path / "job"), "export_path": "out/{experiment}.jsonl"}
     (issue,) = recipe.validate(data)["issues"]
-    assert issue["path"] == field
+    assert issue["path"] == "export_path"
     with pytest.raises(ValueError) as error:
         recipe.run(data)
     assert str(error.value) == issue["message"]
@@ -267,14 +297,23 @@ def test_direct_executor_rechecks_current_process(tmp_path, monkeypatch):
     assert error.value.errors[0].as_issue() == issue
 
 
-def test_direct_dataset_builder_rejects_invalid_weights():
+def test_sampling_uses_strategy_weights(monkeypatch):
     from jsonargparse import Namespace
-    from data_juicer.core.data.dataset_builder import DatasetBuilder
 
-    dataset = {"max_sample_num": 1, "configs": [{"type": "local", "path": "input.jsonl", "weight": 0}]}
-    with pytest.raises(ValueError) as error:
-        DatasetBuilder(Namespace(dataset=dataset))
-    assert str(error.value) == recipe.validate({"dataset": dataset})["issues"][0]["message"]
+    from data_juicer.core.data.dataset_builder import DatasetBuilder
+    from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry, DefaultLocalDataLoadStrategy
+
+    class WeightedStrategy(DefaultLocalDataLoadStrategy):
+        def __init__(self, ds_config, cfg):
+            super().__init__(ds_config, cfg)
+            self.weight = 1 if ds_config["path"] == "b" else 0
+
+    monkeypatch.setattr(DataLoadStrategyRegistry, "get_strategy_class", lambda *args: WeightedStrategy)
+    dataset = {"max_sample_num": 1, "configs": [{"type": "local", "path": path, "weight": 0} for path in ("a", "b")]}
+    assert recipe.validate({"dataset": dataset}) == {"status": "valid", "issues": []}
+    builder = DatasetBuilder(Namespace(dataset=dataset))
+    assert builder.weights == [0, 1]
+    assert builder.sample_numbers == [0, 1]
 
 
 @pytest.mark.parametrize("dotted", [False, True])
@@ -295,8 +334,8 @@ def test_operator_overrides_share_parser_fields_and_step_precedence(tmp_path, mo
 @pytest.mark.parametrize(
     ("backend", "fields", "path"),
     [
-        ("ray", {"dataset_path": "example-org/review-dataset"}, "dataset_path"),
-        ("ray_partitioned", {"dataset_path": "example-org/review-dataset"}, "dataset_path"),
+        ("ray", {"dataset": {"configs": [{"type": "remote", "source": "huggingface", "path": "org/data"}]}},
+         "dataset.configs[0]"),
         ("ray", {"dataset": {"configs": [{"type": "local", "path": x} for x in ("a", "b")]}}, "dataset.configs"),
         ("default", {"dataset": {"configs": [{"type": "remote", "source": "s3", "path": "./a"}]}},
          "dataset.configs[0].path"),
@@ -317,6 +356,20 @@ def test_input_errors_match_builder_before_io(tmp_path, monkeypatch, backend, fi
     with pytest.raises((ValueError, ConfigValidationError)) as error:
         DatasetBuilder(Namespace(**fields), executor_type=backend)
     assert str(error.value) == issue["message"]
+
+
+def test_dataset_path_backend_is_resolved_at_execution(tmp_path, monkeypatch):
+    from jsonargparse import Namespace
+
+    from data_juicer.core.data.dataset_builder import DatasetBuilder
+
+    monkeypatch.chdir(tmp_path)
+    data = {"executor_type": "ray", "dataset_path": "org/data"}
+    assert recipe.validate(data) == {"status": "valid", "issues": []}
+    with pytest.raises(ValueError, match="No data load strategy"):
+        DatasetBuilder(Namespace(**data), "ray")
+    (tmp_path / "org" / "data").mkdir(parents=True)
+    assert DatasetBuilder(Namespace(**data), "ray").load_strategies[0].ds_config["type"] == "local"
 
 
 def test_ray_checks_only_sources_allocated_samples():

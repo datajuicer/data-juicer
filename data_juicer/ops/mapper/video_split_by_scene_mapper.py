@@ -57,6 +57,9 @@ class VideoSplitBySceneMapper(Mapper):
         "ThresholdDetector": ["fade_bias", "add_final_scene", "method", "block_size"],
     }
 
+    # These keyword arguments belong to the selected detector.
+    _extra_params_by_value = {"detector": available_detectors}
+
     def __init__(
         self,
         detector: str = "ContentDetector",

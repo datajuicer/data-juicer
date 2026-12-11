@@ -76,7 +76,7 @@ catalog.operators.describe("text_length_filter")
 catalog.operators.describe("text_length_filter", include_common=True)
 ```
 
-Check a recipe before starting a job. The result contains a status (`valid`, `invalid`, or `incomplete`) and issues with field paths. Use `validate(mapping)` for an in-memory recipe.
+Check a recipe before starting a job. The result contains a status (`valid`, `invalid`, or `incomplete`) and issues with field paths. Use `validate(mapping)` for an in-memory recipe. A step parameter that preflight cannot identify produces an issue with `severity: warning`. Warnings alone give `valid`. Execution passes the key and value to the operator unchanged.
 
 ```python
 from data_juicer import recipe

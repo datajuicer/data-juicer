@@ -1038,14 +1038,6 @@ def _normalize_recipe_config(cfg, issues=None):
     apply("work_dir", _resolve_work_dir)
     if cfg.get("job_id") and cfg.get("work_dir"):
         apply("work_dir", _expand_job_directories)
-    if issues is None and cfg.get("dataset"):
-        from data_juicer.core.data.dataset_builder import (
-            dataset_sample_numbers,
-            dataset_source,
-        )
-
-        if dataset_source(cfg) == "dataset":
-            apply("dataset.configs", lambda cfg: dataset_sample_numbers(cfg.dataset))
     return cfg
 
 

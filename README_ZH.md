@@ -76,7 +76,7 @@ catalog.operators.describe("text_length_filter")
 catalog.operators.describe("text_length_filter", include_common=True)
 ```
 
-运行前可先检查 recipe。结果包含状态（`valid`、`invalid` 或 `incomplete`）和带字段路径的问题列表。内存中的 recipe 字典可直接传给 `validate(mapping)`。
+运行前可先检查 recipe。结果包含状态（`valid`、`invalid` 或 `incomplete`）和带字段路径的问题列表。内存中的 recipe 字典可直接传给 `validate(mapping)`。预检无法确认的步骤参数会产生 `severity: warning` 告警。只有告警时，状态为 `valid`，执行时会把原键和值传给算子。
 
 ```python
 from data_juicer import recipe

@@ -204,6 +204,16 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
             self._m().redact_keys, ["text", "query", "response", "dialog_history", "messages"]
         )
 
+    def test_custom_messages_key_keeps_default_messages_redacted(self):
+        sample = {
+            "text": "hi",
+            "messages": [{"role": "user", "content": "Email bob@example.com"}],
+            "conversations": [{"role": "user", "content": "Email alice@example.com"}],
+        }
+        out = self._m(messages_key="conversations").process_single(sample)
+        self.assertNotIn("alice@example.com", out["conversations"][0]["content"])
+        self.assertNotIn("bob@example.com", out["messages"][0]["content"])
+
     def test_redact_messages_ignores_non_list(self):
         m = self._m()
         self.assertIsNone(m._redact_messages({"content": "dev@example.com"}))

@@ -188,14 +188,17 @@ class PiiRedactionMapper(Mapper):
         if redact_keys is not None:
             self.redact_keys = redact_keys
         else:
-            # the messages are read from messages_key, so redact that field
             self.redact_keys = [
                 text_key,
                 "query",
                 "response",
                 "dialog_history",
-                messages_key or "messages",
+                "messages",
             ]
+            # the messages are read from messages_key, so redact that field
+            # too; "messages" stays in the list for records that carry both
+            if messages_key and messages_key not in self.redact_keys:
+                self.redact_keys.append(messages_key)
         self.messages_key = messages_key
 
         patterns = _compile_patterns()

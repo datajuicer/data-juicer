@@ -716,7 +716,9 @@
 
 <div class="viewcode-block" id="transfer_filename">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.file_utils.html#data_juicer.utils.file_utils.transfer_filename">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">transfer_filename</span><span class="p">(</span><span class="n">original_filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">save_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">op_kwargs</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">transfer_filename</span><span class="p">(</span>
+    <span class="n">original_filepath</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Path</span><span class="p">],</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">save_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">cache_key</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">op_kwargs</span>
+<span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    According to the op and hashing its parameters 'op_kwargs' addition</span>
 <span class="sd">    to the process id and current time as the 'hash_val', map the</span>
@@ -744,6 +746,9 @@
 <span class="sd">            abc__dj_hash_#{hash_val2}#.jpg</span>
 
 <span class="sd">    Priority: `save_dir` &gt; `DJ_PRODUCED_DATA_DIR` &gt; original data directory (default)</span>
+
+<span class="sd">    When provided, `cache_key` replaces the process ID and timestamp in the hash.</span>
+<span class="sd">    The caller must include the source version and any other cache inputs in the key.</span>
 <span class="sd">    """</span>
     <span class="c1"># check if it's valid local path, if it's not, regard it as a remote path/url and return None</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">original_filepath</span><span class="p">):</span>
@@ -765,8 +770,11 @@
 
     <span class="c1"># produce the unique hash code</span>
     <span class="n">unique_parameters</span> <span class="o">=</span> <span class="n">copy</span><span class="o">.</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">op_kwargs</span><span class="p">)</span>
-    <span class="n">unique_parameters</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DEFAULT_PREFIX</span><span class="si">}</span><span class="s2">pid"</span><span class="p">]</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">()</span>
-    <span class="n">unique_parameters</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DEFAULT_PREFIX</span><span class="si">}</span><span class="s2">timestamp"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">))</span>
+    <span class="k">if</span> <span class="n">cache_key</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">unique_parameters</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DEFAULT_PREFIX</span><span class="si">}</span><span class="s2">pid"</span><span class="p">]</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getpid</span><span class="p">()</span>
+        <span class="n">unique_parameters</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DEFAULT_PREFIX</span><span class="si">}</span><span class="s2">timestamp"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">datetime</span><span class="o">.</span><span class="n">now</span><span class="p">(</span><span class="n">timezone</span><span class="o">.</span><span class="n">utc</span><span class="p">))</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">unique_parameters</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">DEFAULT_PREFIX</span><span class="si">}</span><span class="s2">cache"</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">op_name</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">realpath</span><span class="p">(</span><span class="n">original_filepath</span><span class="p">),</span> <span class="n">cache_key</span><span class="p">)</span>
     <span class="n">unique_hash</span> <span class="o">=</span> <span class="n">dict_to_hash</span><span class="p">(</span><span class="n">unique_parameters</span><span class="p">)</span>
 
     <span class="c1"># if the input data is produced by data-juicer, replace the hash code</span>

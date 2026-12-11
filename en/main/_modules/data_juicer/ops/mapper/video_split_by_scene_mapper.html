@@ -482,6 +482,10 @@
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"video_split_by_scene_mapper"</span>
 
 
+<span class="k">class</span><span class="w"> </span><span class="nc">_SceneSplitError</span><span class="p">(</span><span class="ne">RuntimeError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""FFmpeg did not finish writing the detected clips."""</span>
+
+
 <div class="viewcode-block" id="replace_func">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_split_by_scene_mapper.html#data_juicer.ops.mapper.replace_func">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">replace_func</span><span class="p">(</span><span class="n">match</span><span class="p">,</span> <span class="n">scene_counts_iter</span><span class="p">):</span>
@@ -633,13 +637,15 @@
         <span class="n">output_files</span> <span class="o">=</span> <span class="p">[</span>
             <span class="n">output_template</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"$SCENE_NUMBER"</span><span class="p">,</span> <span class="n">scene_num_format</span> <span class="o">%</span> <span class="p">(</span><span class="n">i</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">scene_list</span><span class="p">))</span>
         <span class="p">]</span>
-        <span class="n">scenedetect</span><span class="o">.</span><span class="n">split_video_ffmpeg</span><span class="p">(</span>
+        <span class="n">exit_code</span> <span class="o">=</span> <span class="n">scenedetect</span><span class="o">.</span><span class="n">split_video_ffmpeg</span><span class="p">(</span>
             <span class="n">input_video_path</span><span class="o">=</span><span class="n">video_path</span><span class="p">,</span>
             <span class="n">scene_list</span><span class="o">=</span><span class="n">scene_list</span><span class="p">,</span>
             <span class="n">output_file_template</span><span class="o">=</span><span class="n">output_template</span><span class="p">,</span>
             <span class="n">show_progress</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">show_progress</span><span class="p">,</span>
             <span class="n">arg_override</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">ffmpeg_extra_args</span><span class="p">,</span>
         <span class="p">)</span>
+        <span class="k">if</span> <span class="n">exit_code</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">_SceneSplitError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"FFmpeg failed to split </span><span class="si">{</span><span class="n">video_path</span><span class="si">}</span><span class="s2"> (exit code </span><span class="si">{</span><span class="n">exit_code</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">output_files</span>
 
 <div class="viewcode-block" id="VideoSplitBySceneMapper.process_single">
@@ -682,6 +688,8 @@
                 <span class="p">)</span>
                 <span class="n">output_video_keys</span><span class="p">[</span><span class="n">video_idx</span><span class="p">]</span> <span class="o">=</span> <span class="n">output_keys</span>
                 <span class="n">scene_counts</span><span class="p">[</span><span class="n">video_idx</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">scene_list</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">_SceneSplitError</span><span class="p">:</span>
+                <span class="k">raise</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">temp_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">is_video_path</span><span class="p">:</span>
                     <span class="k">raise</span>

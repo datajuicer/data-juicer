@@ -7,13 +7,14 @@ Run each model in a separate process to bound GPU memory.
 import gc
 import json
 import os
+import tempfile
 import unittest
-from contextlib import chdir
 from pathlib import Path
 
 import numpy as np
 import torch
 
+from data_juicer.core.data import NestedDataset
 from data_juicer.ops.mapper.video_animal_pose_mapper import VideoAnimalPoseMapper
 from data_juicer.ops.mapper.video_camera_calibration_moge_mapper import (
     VideoCameraCalibrationMogeMapper,
@@ -50,7 +51,8 @@ class VideoFrameSequenceGpuTest(unittest.TestCase):
     def setUp(self):
         self.assertTrue(torch.cuda.is_available(), "CUDA is required when GPU tests are explicitly enabled.")
         self.models = Path(os.environ["DJ_GPU_MODEL_DIR"]).resolve()
-        self.enterContext(chdir(self.models))
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.models)
         self.paths = [str(DATA / "video4_frames/frame_2.jpg"), str(DATA / "video4_frames/frame_0.jpg")]
         self.common = dict(accelerator="cuda", num_proc=1, auto_op_parallelism=False)
         torch.cuda.reset_peak_memory_stats()
@@ -68,6 +70,13 @@ class VideoFrameSequenceGpuTest(unittest.TestCase):
         json.dumps(result)
         return result[Fields.meta][op.tag_field_name]
 
+    def export_predictions(self, op):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "predictions.jsonl"
+            op.run(NestedDataset.from_list([self.sample()])).to_json(str(output))
+            meta = json.loads(output.read_text())[Fields.meta]
+        return (json.loads(meta) if isinstance(meta, str) else meta)[op.tag_field_name]
+
     def assert_mapping(self, tags):
         self.assertEqual(tags["frame_paths"], self.paths)
         self.assertEqual(tags["video_indices"], [1, 1])
@@ -83,7 +92,7 @@ class VideoFrameSequenceGpuTest(unittest.TestCase):
             if_save_visualization=False,
             **self.common,
         )
-        tags = self.predict(op)
+        tags = self.export_predictions(op)
         self.assert_mapping(tags)
         self.assert_cuda(get_model(op.model_key, 0, True))
         self.assert_cuda(get_model(op.yolo_model_key, 0, True))
@@ -97,7 +106,7 @@ class VideoFrameSequenceGpuTest(unittest.TestCase):
             if_save_visualization=False,
             **self.common,
         )
-        tags = self.predict(op)
+        tags = self.export_predictions(op)
         self.assert_mapping(tags)
         model, detector, _ = get_model(op.model_key, 0, True)
         self.assert_cuda(model)

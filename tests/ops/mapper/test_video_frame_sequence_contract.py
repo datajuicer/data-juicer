@@ -585,6 +585,36 @@ class VideoFrameSequenceContractTest(unittest.TestCase):
         self.assertEqual(left["frame_ids"], [0, 1, 2])
         self.assertEqual([value[0] for value in left["transl"]], [10.0, 0.0, 2.0])
 
+    def test_null_pose_cache_is_recomputed_and_exported(self):
+        for module in (animal, face):
+            with self.subTest(module=module.OP_NAME):
+                operator = self.op(module)
+                cached, uncached = [self.sample(self.paths[:1]) for _ in range(2)]
+                cached[Fields.meta]["predictions"] = {"frame_paths": ["cached.jpg"], "video_indices": [0]}
+                missing_meta = {MetaKeys.video_frames: self.paths[:1]}
+                dataset = NestedDataset.from_list([cached, uncached, missing_meta])
+                self.assertIsNone(dataset[1][Fields.meta]["predictions"])
+                self.assertIsNone(dataset[2][Fields.meta])
+                if module is animal:
+                    pose, detector = self.animal_models(operator)
+                    models = {operator.model_key: pose, operator.yolo_model_key: detector}
+                    mock_model = {"side_effect": lambda model_key, **kwargs: models[model_key]}
+                else:
+                    mock_model = {"return_value": self.face_model()}
+                with patch.object(module, "get_model", **mock_model):
+                    result = operator.run(dataset)
+                output = self.root / f"{module.OP_NAME}.jsonl"
+                result.to_json(str(output))
+                tags = []
+                for line in output.read_text().splitlines():
+                    meta = json.loads(line)[Fields.meta]
+                    tags.append((json.loads(meta) if isinstance(meta, str) else meta)["predictions"])
+                self.assertEqual(tags[0]["frame_paths"], ["cached.jpg"])
+                field = "pose_list" if module is animal else "face_keypoints"
+                for prediction in tags[1:]:
+                    self.assertEqual(prediction["frame_paths"], self.paths[:1])
+                    self.assertTrue(prediction[field][0])
+
     def test_cached_outputs_are_not_recomputed(self):
         for module in [animal, face, body, depth, hawor]:
             with self.subTest(module=module.OP_NAME):

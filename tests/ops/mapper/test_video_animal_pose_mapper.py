@@ -1,10 +1,8 @@
 import os
 import shutil
-import sys
 import tempfile
 import unittest
-from types import ModuleType
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 import numpy as np
 
@@ -14,9 +12,7 @@ from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
-@unittest.skip(
-    "The current code can automatically configure the environment, but after the initial setup (including mmpose), the user need to re-run the command for it to work properly."
-)
+@unittest.skip("Requires the legacy ViTPose stack and prepared checkpoints. See the opt-in CUDA tests.")
 class VideoAnimalPoseMapperTest(DataJuicerTestCaseBase):
     data_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "data")
     vid13_path = os.path.join(data_path, "video_animal_pose.mp4")
@@ -125,13 +121,7 @@ class VideoAnimalPoseConfigurationTest(unittest.TestCase):
     def construct(self, **kwargs):
         from data_juicer.ops.mapper import video_animal_pose_mapper as module
 
-        modules = {name: ModuleType(name) for name in ["mmpose", "mmpose.apis"]}
-        modules["mmpose.apis"].inference_top_down_pose_model = Mock()
         with (
-            patch.dict(sys.modules, modules),
-            patch.object(module.LazyLoader, "check_packages"),
-            patch.object(module.VideoAnimalPoseMapper, "_install_required_packages"),
-            patch.object(module.subprocess, "run"),
             patch.object(module, "prepare_model", return_value="offline"),
             patch.object(module, "load_ops") as load,
         ):

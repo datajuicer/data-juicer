@@ -162,8 +162,11 @@ class VideoFaceKeypointsMapper(Mapper):
         return get_video_output_features(input_features, self.tag_field_name, fields)
 
     def process_single(self, sample=None, rank=None):
-        meta = sample.setdefault(Fields.meta, {})
-        if self.tag_field_name in meta:
+        meta = sample.get(Fields.meta)
+        if meta is None:
+            meta = {}
+            sample[Fields.meta] = meta
+        if meta.get(self.tag_field_name) is not None:
             return sample
         groups = get_video_frame_groups(sample, self.frame_field, self.video_key, self.fused_ops[0])
         tags = {"face_keypoints": [], "face_bboxes": [], "frame_paths": [], "video_indices": []}

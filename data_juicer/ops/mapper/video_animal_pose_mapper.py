@@ -1,9 +1,5 @@
-import importlib
 import os
-import subprocess
-import sys
 
-from loguru import logger
 from pydantic import PositiveInt
 
 from data_juicer.ops.load import load_ops
@@ -73,34 +69,6 @@ class VideoAnimalPoseMapper(Mapper):
 
         """
         super().__init__(*args, **kwargs)
-        LazyLoader.check_packages(["ultralytics"])
-        self._install_required_packages()
-
-        vitpose_repo_path = os.path.join(DATA_JUICER_ASSETS_CACHE, "ViTPose")
-        if not os.path.exists(vitpose_repo_path):
-            subprocess.run(
-                [
-                    "git",
-                    "clone",
-                    "https://github.com/ViTAE-Transformer/ViTPose.git",
-                    vitpose_repo_path,
-                ],
-                check=True,
-            )
-
-        try:
-            importlib.import_module("mmpose")
-        except Exception:
-            subprocess.run(
-                [sys.executable, "-m", "pip", "install", "chumpy", "--no-build-isolation", "--no-deps"], check=True
-            )
-            subprocess.run(["pip", "install", "-e", vitpose_repo_path], check=True)
-        subprocess.run(["pip", "install", "numpy==1.26.4"], check=True)
-
-        from mmpose.apis import inference_top_down_pose_model
-
-        self.inference_top_down_pose_model = inference_top_down_pose_model
-
         self.model_key = prepare_model(
             model_type="vitpose_animal_pose", model_path=vitpose_model_path, vitpose_config=vitpose_config
         )
@@ -172,31 +140,11 @@ class VideoAnimalPoseMapper(Mapper):
         }
         self.fused_ops = load_ops([{"video_extract_frames_mapper": self.video_extract_frames_mapper_args}])
 
-    def _install_required_packages(self):
-        subprocess.run(["pip", "install", "numpy==1.26.4"], check=True)
-        try:
-            importlib.import_module("mim")
-        except ImportError:
-            logger.info("Installing openmim...")
-            try:
-                subprocess.run(["pip", "install", "openmim"], check=True)
-            except Exception:
-                raise ValueError(
-                    "Failed to install openmim, please refer to the documentation at "
-                    "https://github.com/open-mmlab/mim/blob/main/docs/en/installation.md for installation instructions."
-                )
+    @staticmethod
+    def inference_top_down_pose_model(*args, **kwargs):
+        from mmpose.apis import inference_top_down_pose_model
 
-        try:
-            importlib.import_module("mmcv")
-        except ImportError:
-            logger.info("Installing mmcv using mim...")
-            try:
-                subprocess.run(["mim", "install", "mmcv==1.3.9", "--no-build-isolation"], check=True)
-            except Exception:
-                raise ValueError(
-                    "Failed to install mmcv, please refer to the documentation at "
-                    "https://mmdetection.readthedocs.io/en/latest/get_started.html#installation for installation instructions."
-                )
+        return inference_top_down_pose_model(*args, **kwargs)
 
     def draw_pose(self, img, keypoints, scores, threshold=0.3):
 
@@ -230,8 +178,11 @@ class VideoAnimalPoseMapper(Mapper):
         return get_video_output_features(input_features, self.tag_field_name, fields)
 
     def process_single(self, sample=None, rank=None):
-        meta = sample.setdefault(Fields.meta, {})
-        if self.tag_field_name in meta:
+        meta = sample.get(Fields.meta)
+        if meta is None:
+            meta = {}
+            sample[Fields.meta] = meta
+        if meta.get(self.tag_field_name) is not None:
             return sample
         groups = get_video_frame_groups(sample, self.frame_field, self.video_key, self.fused_ops[0])
         tags = {"pose_list": [], "pose_score_list": [], "animal_bboxes": [], "frame_paths": [], "video_indices": []}

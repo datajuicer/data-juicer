@@ -876,15 +876,15 @@ def prepare_face_keypoints_ldeq_model(model_path, **model_params):
     from data_juicer.ops.common.ldeq_face_keypoints_func import LDEQ
 
     if not os.path.exists(model_path):
-        if not os.path.exists(DJMC):
-            os.makedirs(DJMC)
-        LazyLoader.check_packages(["gdown"])
-        import gdown
-
         model_path = os.path.join(DJMC, "final.pth.tar")
-        gdown.download("https://drive.google.com/uc?id=1w73vFdN2IZf4AcNfIULx695ptj1LHe_J", model_path)
+        if not os.path.exists(model_path):
+            os.makedirs(DJMC, exist_ok=True)
+            LazyLoader.check_packages(["gdown"])
+            import gdown
 
-    ckpt = torch.load(model_path, map_location="cuda", weights_only=False)
+            gdown.download("https://drive.google.com/uc?id=1w73vFdN2IZf4AcNfIULx695ptj1LHe_J", model_path)
+
+    ckpt = torch.load(model_path, map_location=device, weights_only=False)
     train_args = ckpt["args"]
     ldeq_model = LDEQ(train_args).to(device)
     ldeq_model.load_state_dict(ckpt["state_dict"], strict=False)
@@ -1668,30 +1668,21 @@ def prepare_vitpose_animal_pose_model(model_path, vitpose_config, **model_params
             ],
             check=True,
         )
-    sys.path.append(vitpose_repo_path)
+    if vitpose_repo_path not in sys.path:
+        sys.path.append(vitpose_repo_path)
 
-    from mmpose.apis import init_pose_model
+    try:
+        from mmpose.apis import init_pose_model
+    except ImportError as exc:
+        raise ImportError("Install the legacy ViTPose MMPose/MMCV dependencies before running animal pose.") from exc
 
-    if os.path.exists(model_path):
-        pose_inferencer = init_pose_model(os.path.join(vitpose_repo_path, vitpose_config), model_path, device=device)
-    else:
-        vitpose_config = "ViTPose_huge_apt36k_256x192"
-        if not os.path.exists(DJMC):
-            os.makedirs(DJMC)
-
+    if not os.path.exists(model_path):
         model_path = os.path.join(DJMC, "vitpose_huge.pth")
-        wget.download("https://download.cs.stanford.edu/viscam/AiM/ckpt/apt36k.pth", model_path)
+        if not os.path.exists(model_path):
+            os.makedirs(DJMC, exist_ok=True)
+            wget.download("https://download.cs.stanford.edu/viscam/AiM/ckpt/apt36k.pth", model_path)
 
-        pose_inferencer = init_pose_model(
-            os.path.join(
-                vitpose_repo_path,
-                "configs/animal/2d_kpt_sview_rgb_img/topdown_heatmap/apt36k/ViTPose_huge_apt36k_256x192.py",
-            ),
-            model_path,
-            device=device,
-        )
-
-    return pose_inferencer
+    return init_pose_model(os.path.join(vitpose_repo_path, vitpose_config), model_path, device=device)
 
 
 def prepare_vllm_model(pretrained_model_name_or_path, return_processor=False, **model_params):

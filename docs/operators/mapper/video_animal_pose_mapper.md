@@ -20,8 +20,8 @@ This operator uses the legacy [ViTPose](https://github.com/ViTAE-Transformer/ViT
 MMPose API and [Ultralytics YOLOE](https://docs.ultralytics.com/models/yoloe/).
 Prepare the upstream dependencies and APT-36K checkpoint in a compatible
 environment. Set `vitpose_model_path`, `vitpose_config` and `yoloe_model_path`
-to the prepared model files. The inherited setup code may install the legacy
-MMPose/MMCV stack; use a dedicated environment for real-model runs.
+to the prepared model files. Install the legacy MMPose/MMCV stack in a
+dedicated environment before running this operator.
 
 `animal_class` accepts a list of category names. An empty list selects the
 default quadruped categories. `frame_num` defaults to 3; positive `duration`

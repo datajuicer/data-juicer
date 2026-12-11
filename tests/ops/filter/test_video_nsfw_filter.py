@@ -196,5 +196,47 @@ class VideoNSFWFilterTest(DataJuicerTestCaseBase):
                             frame_sampling_method='all_keyframes')
         self._run_filter(dataset, tgt_list, op, num_proc=num_proc)
 
+
+class VideoNSFWFusionTest(unittest.TestCase):
+    """The fused video cache holds PyAV containers, which this filter cannot read."""
+
+    data_path = VideoNSFWFilterTest.data_path
+
+    def test_fused_with_resolution_filter_matches_unfused(self):
+        import json
+        from unittest.mock import patch
+
+        from data_juicer.ops.filter import video_nsfw_filter
+        from data_juicer.ops.filter.video_resolution_filter import VideoResolutionFilter
+        from data_juicer.ops.op_fusion import fuse_operators
+
+        paths = [os.path.join(self.data_path, name) for name in ('video1.mp4', 'video2.mp4')]
+        dataset = Dataset.from_dict({'videos': [[path] for path in paths]})
+        options = {'num_proc': 1, 'auto_op_parallelism': False, 'skip_op_error': False}
+
+        def operators(reverse):
+            # no model is loaded: prepare_model, get_model and the scoring are mocked
+            with patch.object(video_nsfw_filter, 'prepare_model', return_value='offline-model'):
+                ops = [
+                    VideoNSFWFilter(frame_sampling_method='all_keyframes', **options),
+                    VideoResolutionFilter(min_width=600, **options),
+                ]
+            for op in ops:
+                op._op_cfg = {op._name: {}}
+            return list(reversed(ops)) if reverse else ops
+
+        with patch.object(video_nsfw_filter, 'get_model', return_value=(None, None)), \
+                patch.object(VideoNSFWFilter, '_calculate_score', return_value=0.1):
+            for reverse in (False, True):
+                with self.subTest(reverse=reverse):
+                    expected = dataset.process(operators(reverse), open_monitor=False).to_list()
+                    actual = dataset.process(fuse_operators(operators(reverse)), open_monitor=False).to_list()
+                    for row in expected + actual:
+                        if isinstance(row[Fields.stats], str):
+                            row[Fields.stats] = json.loads(row[Fields.stats])
+                    self.assertEqual([row['videos'] for row in expected], [[paths[0]]])
+                    self.assertEqual(actual, expected)
+
+
 if __name__ == '__main__':
     unittest.main()

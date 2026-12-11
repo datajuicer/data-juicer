@@ -12,6 +12,7 @@ from data_juicer.utils.model_utils import get_model, prepare_model
 
 from ..base_op import OPERATORS, Filter
 from ..common import SPECIAL_CHARACTERS, get_words_from_document, words_refinement
+from ..common.helper_func import word_list_ratio
 from ..op_fusion import INTER_WORDS
 
 OP_NAME = "stopwords_filter"
@@ -90,6 +91,12 @@ class StopWordsFilter(Filter):
         if StatsKeys.stopwords_ratio in sample[Fields.stats]:
             return sample
 
+        if not context and self.model_key is None and not self.use_words_aug:
+            sample[Fields.stats][StatsKeys.stopwords_ratio] = word_list_ratio(
+                sample[self.text_key], self.STOPWORDS, self.lang
+            )
+            return sample
+
         # try to get words from context
         words_key = f"{InterVars.words}-{self.model_key}-{self.text_key}"
         if context and words_key in sample[Fields.context]:
@@ -126,9 +133,7 @@ class StopWordsFilter(Filter):
                 sample[Fields.context][refined_words_key] = words
 
         stopwords_ratio = (
-            (len([word for word in words if word in self.STOPWORDS[self.lang]]) / len(words))
-            if len(words) != 0
-            else 0.0
+            (sum(map(self.STOPWORDS[self.lang].__contains__, words)) / len(words)) if len(words) != 0 else 0.0
         )
 
         if stopwords_ratio > 1.0:

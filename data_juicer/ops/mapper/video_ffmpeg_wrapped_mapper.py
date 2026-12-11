@@ -52,7 +52,7 @@ class VideoFFmpegWrappedMapper(Mapper):
         self._init_parameters.pop("save_dir", None)
 
         self.filter_name = filter_name
-        self.filter_kwargs = filter_kwargs
+        self.filter_kwargs = {} if filter_kwargs is None else filter_kwargs
         self.global_args = global_args
         self.capture_stderr = capture_stderr
         self.overwrite_output = overwrite_output

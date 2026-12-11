@@ -1,4 +1,6 @@
 import os
+import subprocess
+import tempfile
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -37,6 +39,19 @@ class VideoFFmpegWrappedMapperTest(DataJuicerTestCaseBase):
 
         sizes = get_size(dataset)
         self.assertEqual(sizes, target_list)
+
+    def test_filter_without_kwargs(self):
+        with tempfile.TemporaryDirectory() as output_dir:
+            mapper = VideoFFmpegWrappedMapper(filter_name='hflip', save_dir=output_dir)
+            dataset = Dataset.from_list([{'videos': [self.vid1_path]}])
+            output = dataset.map(mapper.process)[0]['videos'][0]
+            self.assertNotEqual(output, self.vid1_path)
+            decoded = subprocess.run(
+                ['ffmpeg', '-v', 'error', '-xerror', '-i', output,
+                 '-map', '0:v:0', '-frames:v', '1', '-f', 'rawvideo', 'pipe:1'],
+                check=True, capture_output=True,
+            )
+            self.assertTrue(decoded.stdout)
 
     def test_resize(self):
         ds_list = [{

@@ -3,6 +3,7 @@ from functools import partial
 from unittest.mock import patch, MagicMock
 import json
 import os
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -30,6 +31,8 @@ from data_juicer.utils.model_utils import (
     prepare_fastsam_model,
     prepare_sdxl_prompt2prompt,
     prepare_deepcalib_model,
+    prepare_face_keypoints_ldeq_model,
+    prepare_vitpose_animal_pose_model,
     prepare_opencv_classifier,
     prepare_model,
     get_model,
@@ -669,6 +672,63 @@ class ModelUtilsTest(DataJuicerTestCaseBase):
     def test_prepare_deepcalib_rejects_cpu_before_external_setup(self):
         with self.assertRaisesRegex(ValueError, "CUDA device must be specified"):
             prepare_deepcalib_model("weights.h5", device="cpu")
+
+    def test_prepare_face_keypoints_repairs_invalid_insightface_cache(self):
+        class InvalidProtobuf(Exception):
+            pass
+
+        detector = MagicMock()
+        face_analysis = MagicMock(side_effect=[InvalidProtobuf(), detector, detector])
+        storage = MagicMock()
+        modules = {
+            "insightface.app": MagicMock(FaceAnalysis=face_analysis),
+            "insightface.utils.storage": storage,
+            "onnxruntime.capi.onnxruntime_pybind11_state": MagicMock(InvalidProtobuf=InvalidProtobuf),
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"HOME": directory}),
+            patch.dict(sys.modules, modules),
+            patch("data_juicer.utils.model_utils.torch") as torch,
+            patch("data_juicer.utils.model_utils.LazyLoader.check_packages") as check_packages,
+            patch("data_juicer.utils.model_utils.DJMC", directory),
+            patch("data_juicer.ops.common.ldeq_face_keypoints_func.LDEQ"),
+        ):
+            torch.load.return_value = {"args": None, "state_dict": {}}
+            checkpoint = os.path.join(directory, "final.pth.tar")
+            with open(checkpoint, "wb"):
+                pass
+            for _ in range(2):
+                _, loaded_detector, _ = prepare_face_keypoints_ldeq_model(os.path.join(directory, "missing.pt"))
+                self.assertIs(loaded_detector, detector)
+
+            root = os.path.join(directory, ".insightface")
+            storage.download.assert_called_once_with("models", "buffalo_l", force=True, root=root)
+            self.assertEqual(face_analysis.call_count, 3)
+            check_packages.assert_not_called()
+            torch.load.assert_called_with(checkpoint, map_location="cpu", weights_only=False)
+
+    def test_prepare_vitpose_reuses_fallback_checkpoint_and_requested_config(self):
+        apis = MagicMock()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(sys.modules, {"mmpose.apis": apis}),
+            patch.object(sys, "path", sys.path.copy()),
+            patch("data_juicer.utils.model_utils.DATA_JUICER_ASSETS_CACHE", directory),
+            patch("data_juicer.utils.model_utils.DJMC", directory),
+            patch("data_juicer.utils.model_utils.wget.download") as download,
+        ):
+            repo = os.path.join(directory, "ViTPose")
+            os.mkdir(repo)
+            checkpoint = os.path.join(directory, "vitpose_huge.pth")
+            with open(checkpoint, "wb"):
+                pass
+            for _ in range(2):
+                result = prepare_vitpose_animal_pose_model(os.path.join(directory, "missing.pt"), "custom.py")
+                self.assertIs(result, apis.init_pose_model.return_value)
+
+            download.assert_not_called()
+            apis.init_pose_model.assert_called_with(os.path.join(repo, "custom.py"), checkpoint, device="cpu")
 
     def test_prepare_opencv_classifier_uses_local_cascade_path(self):
         from data_juicer.utils.model_utils import cv2

@@ -268,13 +268,33 @@ class AVReader(VideoReader):
     def get_metadata(self) -> VideoMetadata:
         stream = self.video_stream
         metadata = VideoMetadata(
-            duration=float(stream.duration * stream.time_base),
-            fps=float(stream.average_rate),
+            duration=self._get_video_duration(),
+            fps=float(stream.average_rate or 0),
             width=stream.width,
             height=stream.height,
             num_frames=stream.frames,
         )
         return metadata
+
+    def _get_video_duration(self) -> float:
+        stream = self.video_stream
+        time_base = stream.time_base
+        if stream.duration is not None and time_base is not None:
+            return float(stream.duration * time_base)
+
+        # FFmpeg's Matroska muxer reports the track's end timestamp in DURATION.
+        # The container's duration can include a longer audio or subtitle track.
+        duration_tag = stream.metadata.get("DURATION", "").strip()
+        if re.fullmatch(r"\d+:[0-5]\d:[0-5]\d(?:\.\d+)?", duration_tag):
+            hours, minutes, seconds = duration_tag.split(":")
+            end = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
+            start = float(stream.start_time * time_base) if stream.start_time is not None and time_base else 0.0
+            if end > start:
+                return end - start
+
+        if len(self.container.streams) == 1 and self.container.duration is not None:
+            return self.container.duration / av.time_base
+        raise ValueError(f"Duration is unavailable for video stream {self.video_stream_index}")
 
     def extract_frames(
         self,

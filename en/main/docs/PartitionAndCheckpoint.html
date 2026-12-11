@@ -726,6 +726,16 @@ strict resume in the following order:</p>
 a content hash does not match, explicit resume stops with an error and leaves
 the existing checkpoints unchanged.</p>
 <p>Use <code class="docutils literal notranslate"><span class="pre">--job_id</span></code> to name a job. To resume it, add <code class="docutils literal notranslate"><span class="pre">--resume</span></code> with the original job ID to the original command.</p>
+<p>From Python, pass the same recipe and overrides to <code class="docutils literal notranslate"><span class="pre">init_configs</span></code>, then run
+<code class="docutils literal notranslate"><span class="pre">PartitionedRayExecutor</span></code> on the resulting configuration:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">init_configs</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.ray_executor_partitioned</span><span class="w"> </span><span class="kn">import</span> <span class="n">PartitionedRayExecutor</span>
+
+<span class="n">args</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"--config"</span><span class="p">,</span> <span class="s2">"config.yaml"</span><span class="p">,</span> <span class="s2">"--resume"</span><span class="p">,</span> <span class="s2">"my_experiment_001"</span><span class="p">]</span>
+<span class="n">PartitionedRayExecutor</span><span class="p">(</span><span class="n">init_configs</span><span class="p">(</span><span class="n">args</span><span class="p">))</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+</pre></div>
+</div>
+<p>For the initial run, omit <code class="docutils literal notranslate"><span class="pre">--resume</span></code> and use the same <code class="docutils literal notranslate"><span class="pre">ray_partitioned</span></code> recipe.</p>
 <p>If both arguments are supplied, their values must be identical:</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dj-process<span class="w"> </span>--config<span class="w"> </span>config.yaml<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--job_id<span class="w"> </span>my_experiment_001<span class="w"> </span><span class="se">\</span>

@@ -1518,7 +1518,7 @@
 
         <span class="c1"># copy the config file into the work directory</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">load_configs_only</span><span class="p">:</span>
-            <span class="n">config_backup</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span>
+            <span class="n">config_backup</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">original_args</span><span class="o">=</span><span class="n">args</span><span class="p">)</span>
 
         <span class="c1"># show the final config tables before the process started</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">load_configs_only</span><span class="p">:</span>
@@ -2010,18 +2010,15 @@
 
 <div class="viewcode-block" id="save_cli_arguments">
 <a class="viewcode-back" href="../../../api/data_juicer.config.config.html#data_juicer.config.save_cli_arguments">[文档]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">save_cli_arguments</span><span class="p">(</span><span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">save_cli_arguments</span><span class="p">(</span><span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">,</span> <span class="n">original_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Save CLI arguments to cli.yaml in the work directory."""</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"work_dir"</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">cfg</span><span class="o">.</span><span class="n">work_dir</span><span class="p">:</span>
         <span class="k">return</span>
 
-    <span class="c1"># Get the original CLI arguments if available</span>
-    <span class="n">original_args</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"_original_args"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">original_args</span><span class="p">:</span>
-        <span class="c1"># Try to reconstruct from sys.argv if available</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
-
-        <span class="n">original_args</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="p">[]</span>
+    <span class="k">if</span> <span class="n">original_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">original_args</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"_original_args"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">original_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">original_args</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
 
     <span class="k">if</span> <span class="ow">not</span> <span class="n">original_args</span><span class="p">:</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"No CLI arguments available to save"</span><span class="p">)</span>
@@ -2049,7 +2046,7 @@
 <span class="w">    </span><span class="sd">"""Validate that the current config matches the job's saved config for safe resumption.</span>
 
 <span class="sd">    Does verbatim comparison between:</span>
-<span class="sd">    1. Original config.yaml + cli.yaml (saved during job creation)</span>
+<span class="sd">    1. The original recipe and cli.yaml saved during job creation</span>
 <span class="sd">    2. Current config (from current command)</span>
 
 <span class="sd">    Sets cfg._same_yaml_config = True/False for the executor to use.</span>
@@ -2057,21 +2054,28 @@
     <span class="k">try</span><span class="p">:</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
-        <span class="c1"># Find the original config file in the work directory</span>
-        <span class="n">config_files</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.yaml"</span><span class="p">))</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.yml"</span><span class="p">))</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">config_files</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No config file found in work directory: </span><span class="si">{</span><span class="n">work_dir</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-            <span class="n">cfg</span><span class="o">.</span><span class="n">_same_yaml_config</span> <span class="o">=</span> <span class="kc">False</span>
-            <span class="k">return</span> <span class="kc">False</span>
+        <span class="n">job_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span>
+        <span class="n">cli_file</span> <span class="o">=</span> <span class="n">job_dir</span> <span class="o">/</span> <span class="s2">"cli.yaml"</span>
+        <span class="n">saved_args</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">if</span> <span class="n">cli_file</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+            <span class="k">with</span> <span class="n">cli_file</span><span class="o">.</span><span class="n">open</span><span class="p">()</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+                <span class="n">saved_args</span> <span class="o">=</span> <span class="n">yaml</span><span class="o">.</span><span class="n">safe_load</span><span class="p">(</span><span class="n">f</span><span class="p">)</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"arguments"</span><span class="p">,</span> <span class="p">[])</span>
 
-        <span class="c1"># Find the original config.yaml (not cli.yaml)</span>
+        <span class="c1"># The backup keeps the original recipe's basename, including its suffix.</span>
         <span class="n">original_config_file</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">for</span> <span class="n">config_file</span> <span class="ow">in</span> <span class="n">config_files</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">config_file</span><span class="o">.</span><span class="n">name</span> <span class="o">!=</span> <span class="s2">"cli.yaml"</span><span class="p">:</span>
-                <span class="n">original_config_file</span> <span class="o">=</span> <span class="n">config_file</span>
+        <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">arg</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">saved_args</span><span class="p">):</span>
+            <span class="n">option</span><span class="p">,</span> <span class="n">separator</span><span class="p">,</span> <span class="n">value</span> <span class="o">=</span> <span class="n">arg</span><span class="o">.</span><span class="n">partition</span><span class="p">(</span><span class="s2">"="</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">option</span> <span class="o">==</span> <span class="s2">"--config"</span><span class="p">:</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">separator</span><span class="p">:</span>
+                    <span class="n">value</span> <span class="o">=</span> <span class="n">saved_args</span><span class="p">[</span><span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+                <span class="n">original_config_file</span> <span class="o">=</span> <span class="n">job_dir</span> <span class="o">/</span> <span class="n">Path</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">name</span>
                 <span class="k">break</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># Older jobs may have CLI overrides without a recorded recipe path.</span>
+            <span class="n">candidates</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">job_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.yaml"</span><span class="p">))</span> <span class="o">+</span> <span class="nb">list</span><span class="p">(</span><span class="n">job_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"*.yml"</span><span class="p">))</span>
+            <span class="n">original_config_file</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="n">path</span> <span class="k">for</span> <span class="n">path</span> <span class="ow">in</span> <span class="n">candidates</span> <span class="k">if</span> <span class="n">path</span><span class="o">.</span><span class="n">name</span> <span class="o">!=</span> <span class="s2">"cli.yaml"</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
 
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">original_config_file</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">original_config_file</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">original_config_file</span> <span class="o">==</span> <span class="n">cli_file</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">original_config_file</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No original config file found in work directory: </span><span class="si">{</span><span class="n">work_dir</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
             <span class="n">cfg</span><span class="o">.</span><span class="n">_same_yaml_config</span> <span class="o">=</span> <span class="kc">False</span>
             <span class="k">return</span> <span class="kc">False</span>
@@ -2091,20 +2095,12 @@
         <span class="n">config_match</span> <span class="o">=</span> <span class="n">original_config_content</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="o">==</span> <span class="n">current_config_content</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
 
         <span class="c1"># 2. Per-key comparison for CLI arguments</span>
-        <span class="n">cli_file</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span> <span class="o">/</span> <span class="s2">"cli.yaml"</span>
-        <span class="n">cli_config</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="k">if</span> <span class="n">cli_file</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-            <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">cli_file</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-                <span class="n">cli_data</span> <span class="o">=</span> <span class="n">yaml</span><span class="o">.</span><span class="n">safe_load</span><span class="p">(</span><span class="n">f</span><span class="p">)</span>
-                <span class="n">cli_config</span> <span class="o">=</span> <span class="n">_parse_cli_to_config</span><span class="p">(</span><span class="n">cli_data</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"arguments"</span><span class="p">,</span> <span class="p">[]))</span>
+        <span class="n">cli_config</span> <span class="o">=</span> <span class="n">_parse_cli_to_config</span><span class="p">(</span><span class="n">saved_args</span><span class="p">)</span>
 
         <span class="c1"># Get current CLI arguments from the original args passed to init_configs</span>
         <span class="n">current_cli_args</span> <span class="o">=</span> <span class="n">original_args</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">current_cli_args</span><span class="p">:</span>
-            <span class="c1"># Fallback: try to get from sys.argv</span>
-            <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
-
-            <span class="n">current_cli_args</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="p">[]</span>
+        <span class="k">if</span> <span class="n">current_cli_args</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">current_cli_args</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
 
         <span class="n">current_cli_config</span> <span class="o">=</span> <span class="n">_parse_cli_to_config</span><span class="p">(</span><span class="n">current_cli_args</span><span class="p">)</span>
 
@@ -2289,8 +2285,9 @@
 
 <div class="viewcode-block" id="config_backup">
 <a class="viewcode-back" href="../../../api/data_juicer.config.config.html#data_juicer.config.config_backup">[文档]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">config_backup</span><span class="p">(</span><span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">):</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"config"</span><span class="p">,</span> <span class="kc">None</span><span class="p">):</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">config_backup</span><span class="p">(</span><span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">,</span> <span class="n">original_args</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="c1"># A resume must keep the original recipe and argument snapshot for future attempts.</span>
+    <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"_resume_requested"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"config"</span><span class="p">,</span> <span class="kc">None</span><span class="p">):</span>
         <span class="k">return</span>
     <span class="n">cfg_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
 
@@ -2310,7 +2307,7 @@
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Config file [</span><span class="si">{</span><span class="n">cfg_path</span><span class="si">}</span><span class="s2">] already exists at [</span><span class="si">{</span><span class="n">target_path</span><span class="si">}</span><span class="s2">]"</span><span class="p">)</span>
 
     <span class="c1"># Also save CLI arguments</span>
-    <span class="n">save_cli_arguments</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span></div>
+    <span class="n">save_cli_arguments</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">original_args</span><span class="o">=</span><span class="n">original_args</span><span class="p">)</span></div>
 
 
 

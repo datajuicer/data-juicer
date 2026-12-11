@@ -630,6 +630,16 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>config.yaml<sp
 </ol>
 <p>如果 metadata 缺失、行号边界非法、输入内容发生变化或内容 hash 不一致，显式续跑会报错停止，并保留已有 checkpoint，不会将其删除。</p>
 <p><code class="docutils literal notranslate"><span class="pre">--job_id</span></code> 用于指定作业名称。恢复作业时，在原命令上添加 <code class="docutils literal notranslate"><span class="pre">--resume</span></code>，并使用首次运行的作业 ID。</p>
+<p>通过 Python 恢复时，将原来的配置文件和参数传给 <code class="docutils literal notranslate"><span class="pre">init_configs</span></code>，再运行
+<code class="docutils literal notranslate"><span class="pre">PartitionedRayExecutor</span></code>：</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">init_configs</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.ray_executor_partitioned</span><span class="w"> </span><span class="kn">import</span> <span class="n">PartitionedRayExecutor</span>
+
+<span class="n">args</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"--config"</span><span class="p">,</span> <span class="s2">"config.yaml"</span><span class="p">,</span> <span class="s2">"--resume"</span><span class="p">,</span> <span class="s2">"my_experiment_001"</span><span class="p">]</span>
+<span class="n">PartitionedRayExecutor</span><span class="p">(</span><span class="n">init_configs</span><span class="p">(</span><span class="n">args</span><span class="p">))</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+</pre></div>
+</div>
+<p>首次运行使用相同的 <code class="docutils literal notranslate"><span class="pre">ray_partitioned</span></code> 配方，省略 <code class="docutils literal notranslate"><span class="pre">--resume</span></code>。</p>
 <p>如果同时提供两个参数，它们的值必须相同：</p>
 <div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dj-process<span class="w"> </span>--config<span class="w"> </span>config.yaml<span class="w"> </span><span class="se">\</span>
 <span class="w">  </span>--job_id<span class="w"> </span>my_experiment_001<span class="w"> </span><span class="se">\</span>

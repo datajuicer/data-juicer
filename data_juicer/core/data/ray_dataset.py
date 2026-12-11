@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 from functools import partial
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
@@ -34,9 +35,9 @@ def _build_actor_pool_strategy(num_proc: Union[int, Tuple[int, int], List[int]])
 def get_abs_path(path, dataset_dir):
     if is_remote_path(path):
         return path
+    if is_remote_path(dataset_dir) and not os.path.isabs(path):
+        return posixpath.join(dataset_dir, path)
     path = os.path.join(dataset_dir, path)
-    if is_remote_path(path):
-        return path
     full_path = os.path.abspath(path)
     if os.path.exists(full_path):
         return full_path
@@ -79,7 +80,11 @@ def set_dataset_to_absolute_path(dataset, dataset_path, cfg):
         if key in columns:
             path_keys.append(key)
     if len(path_keys) > 0:
-        dataset_dir = os.path.dirname(dataset_path)
+        if is_remote_path(dataset_path):
+            scheme, remote_path = dataset_path.split("://", 1)
+            dataset_dir = f"{scheme}://{posixpath.dirname(remote_path) or remote_path}"
+        else:
+            dataset_dir = os.path.dirname(dataset_path)
         logger.info(f"dataset_dir: {dataset_dir}")
         dataset = dataset.map_batches(
             partial(convert_to_absolute_paths, dataset_dir=dataset_dir, path_keys=path_keys),

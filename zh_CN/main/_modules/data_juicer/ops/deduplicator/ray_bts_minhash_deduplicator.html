@@ -1007,31 +1007,49 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.BTSUnionFind.communication">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">communication</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">edge_uids</span><span class="p">,</span> <span class="n">edge_parents</span><span class="p">,</span> <span class="n">deleted_uids</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_collect_communication_edges</span><span class="p">(</span><span class="n">UID_DTYPE</span><span class="p">)</span>
+            <span class="n">edge_uids</span><span class="p">,</span> <span class="n">edge_parents</span><span class="p">,</span> <span class="n">owned_parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_collect_communication_edges</span><span class="p">(</span><span class="n">UID_DTYPE</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">OverflowError</span><span class="p">:</span>
-            <span class="n">edge_uids</span><span class="p">,</span> <span class="n">edge_parents</span><span class="p">,</span> <span class="n">deleted_uids</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_collect_communication_edges</span><span class="p">(</span><span class="nb">object</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">old_parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">deleted_uids</span><span class="p">:</span>
-            <span class="k">del</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">u</span><span class="p">)]</span>
+            <span class="n">edge_uids</span><span class="p">,</span> <span class="n">edge_parents</span><span class="p">,</span> <span class="n">owned_parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_collect_communication_edges</span><span class="p">(</span><span class="nb">object</span><span class="p">)</span>
+        <span class="c1"># Retain the full previous graph for the convergence check and next exchange.</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">old_parent</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">,</span> <span class="n">owned_parent</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">set_edge_buffer</span><span class="p">(</span><span class="n">edge_uids</span><span class="p">,</span> <span class="n">edge_parents</span><span class="p">)</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_collect_communication_edges</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dtype</span><span class="p">):</span>
-        <span class="n">edge_uids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">)</span>
-        <span class="n">edge_parents</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">)</span>
-        <span class="n">deleted_uids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">)</span>
+        <span class="n">parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span>
+        <span class="n">previous</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">old_parent</span>
+        <span class="n">parallel_num</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parallel_num</span>
+        <span class="n">parallel_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parallel_id</span>
+        <span class="n">local_only</span> <span class="o">=</span> <span class="n">parallel_num</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">parallel_id</span> <span class="o">==</span> <span class="mi">0</span>
+        <span class="n">edge_uids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">parent</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">)</span>
+        <span class="n">edge_parents</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">parent</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">dtype</span><span class="p">)</span>
+        <span class="n">foreign_uids</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">edge_count</span> <span class="o">=</span> <span class="mi">0</span>
-        <span class="n">deleted_count</span> <span class="o">=</span> <span class="mi">0</span>
-        <span class="k">for</span> <span class="n">u</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">hash_u</span> <span class="o">=</span> <span class="n">u</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">parallel_num</span>
-            <span class="k">if</span> <span class="n">v</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">old_parent</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="n">u</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">hash_u</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parallel_id</span> <span class="ow">and</span> <span class="n">v</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">u</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">parent</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">owned</span> <span class="o">=</span> <span class="n">local_only</span> <span class="ow">or</span> <span class="n">u</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span> <span class="o">%</span> <span class="n">parallel_num</span> <span class="o">==</span> <span class="n">parallel_id</span>
+            <span class="k">if</span> <span class="n">v</span> <span class="o">!=</span> <span class="n">previous</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">u</span><span class="p">,</span> <span class="n">u</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="ow">not</span> <span class="n">owned</span> <span class="ow">and</span> <span class="n">v</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">parent</span><span class="p">):</span>
                 <span class="n">edge_uids</span><span class="p">[</span><span class="n">edge_count</span><span class="p">]</span> <span class="o">=</span> <span class="n">u</span>
                 <span class="n">edge_parents</span><span class="p">[</span><span class="n">edge_count</span><span class="p">]</span> <span class="o">=</span> <span class="n">v</span>
                 <span class="n">edge_count</span> <span class="o">+=</span> <span class="mi">1</span>
-            <span class="k">if</span> <span class="n">hash_u</span> <span class="o">!=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parallel_id</span><span class="p">:</span>
-                <span class="n">deleted_uids</span><span class="p">[</span><span class="n">deleted_count</span><span class="p">]</span> <span class="o">=</span> <span class="n">u</span>
-                <span class="n">deleted_count</span> <span class="o">+=</span> <span class="mi">1</span>
-        <span class="k">return</span> <span class="n">edge_uids</span><span class="p">[:</span><span class="n">edge_count</span><span class="p">],</span> <span class="n">edge_parents</span><span class="p">[:</span><span class="n">edge_count</span><span class="p">],</span> <span class="n">deleted_uids</span><span class="p">[:</span><span class="n">deleted_count</span><span class="p">]</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">owned</span><span class="p">:</span>
+                <span class="n">foreign_uids</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
+
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">foreign_uids</span><span class="p">)</span> <span class="o">*</span> <span class="mi">2</span> <span class="o">&lt;=</span> <span class="nb">len</span><span class="p">(</span><span class="n">parent</span><span class="p">):</span>
+            <span class="c1"># A copy avoids rebuilding most of the dictionary on locally dominated shards.</span>
+            <span class="n">owned_parent</span> <span class="o">=</span> <span class="n">parent</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">foreign_uids</span><span class="p">:</span>
+                <span class="k">del</span> <span class="n">owned_parent</span><span class="p">[</span><span class="n">u</span><span class="p">]</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># Both iterations follow parent insertion order. Skip foreign keys without a set or a full copy.</span>
+            <span class="n">owned_parent</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="n">foreign_iter</span> <span class="o">=</span> <span class="nb">iter</span><span class="p">(</span><span class="n">foreign_uids</span><span class="p">)</span>
+            <span class="n">next_foreign</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">foreign_iter</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">u</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">parent</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="k">if</span> <span class="n">u</span> <span class="o">==</span> <span class="n">next_foreign</span><span class="p">:</span>
+                    <span class="n">next_foreign</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="n">foreign_iter</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">owned_parent</span><span class="p">[</span><span class="n">u</span><span class="p">]</span> <span class="o">=</span> <span class="n">v</span>
+        <span class="k">return</span> <span class="n">edge_uids</span><span class="p">[:</span><span class="n">edge_count</span><span class="p">],</span> <span class="n">edge_parents</span><span class="p">[:</span><span class="n">edge_count</span><span class="p">],</span> <span class="n">owned_parent</span>
 
 <div class="viewcode-block" id="BTSUnionFind.find">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.BTSUnionFind.find">[文档]</a>
@@ -1076,10 +1094,12 @@
 <div class="viewcode-block" id="BTSUnionFind.rebalancing">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.html#data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.BTSUnionFind.rebalancing">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">rebalancing</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="n">parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span>
+        <span class="n">find</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">find</span>
         <span class="n">new_px_dict</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="n">parent</span><span class="p">:</span>
             <span class="n">hash_x</span> <span class="o">=</span> <span class="n">x</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">parallel_num</span>
-            <span class="n">px</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
+            <span class="n">px</span> <span class="o">=</span> <span class="n">find</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
             <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="n">px</span><span class="p">,</span> <span class="n">hash_x</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">new_px_dict</span><span class="p">:</span>
                 <span class="n">new_px_dict</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">x</span>
@@ -1094,13 +1114,12 @@
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">new_px_dict</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">new_px_dict</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="n">px</span><span class="p">)</span>
 
-        <span class="k">for</span> <span class="n">x</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">:</span>
+        <span class="c1"># The first pass flattened every parent link before any shard representative is assigned.</span>
+        <span class="k">for</span> <span class="n">x</span><span class="p">,</span> <span class="n">root</span> <span class="ow">in</span> <span class="n">parent</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
             <span class="n">hash_x</span> <span class="o">=</span> <span class="n">x</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">parallel_num</span>
-            <span class="n">px</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
-            <span class="n">key</span> <span class="o">=</span> <span class="p">(</span><span class="n">px</span><span class="p">,</span> <span class="n">hash_x</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">x</span> <span class="o">==</span> <span class="n">new_px_dict</span><span class="p">[</span><span class="n">key</span><span class="p">]:</span>
-                <span class="k">continue</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">[</span><span class="n">x</span><span class="p">]</span> <span class="o">=</span> <span class="n">new_px_dict</span><span class="p">[</span><span class="n">key</span><span class="p">]</span></div>
+            <span class="n">representative</span> <span class="o">=</span> <span class="n">new_px_dict</span><span class="p">[(</span><span class="n">root</span><span class="p">,</span> <span class="n">hash_x</span><span class="p">)]</span>
+            <span class="k">if</span> <span class="n">x</span> <span class="o">!=</span> <span class="n">representative</span><span class="p">:</span>
+                <span class="n">parent</span><span class="p">[</span><span class="n">x</span><span class="p">]</span> <span class="o">=</span> <span class="n">representative</span></div>
 
 
 <div class="viewcode-block" id="BTSUnionFind.squeeze">

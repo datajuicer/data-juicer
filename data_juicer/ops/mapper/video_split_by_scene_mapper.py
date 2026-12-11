@@ -22,6 +22,10 @@ scenedetect = LazyLoader("scenedetect")
 OP_NAME = "video_split_by_scene_mapper"
 
 
+class _SceneSplitError(RuntimeError):
+    """FFmpeg did not finish writing the detected clips."""
+
+
 def replace_func(match, scene_counts_iter):
     try:
         count = next(scene_counts_iter)
@@ -165,13 +169,15 @@ class VideoSplitBySceneMapper(Mapper):
         output_files = [
             output_template.replace("$SCENE_NUMBER", scene_num_format % (i + 1)) for i in range(len(scene_list))
         ]
-        scenedetect.split_video_ffmpeg(
+        exit_code = scenedetect.split_video_ffmpeg(
             input_video_path=video_path,
             scene_list=scene_list,
             output_file_template=output_template,
             show_progress=self.show_progress,
             arg_override=self.ffmpeg_extra_args,
         )
+        if exit_code:
+            raise _SceneSplitError(f"FFmpeg failed to split {video_path} (exit code {exit_code})")
         return output_files
 
     def process_single(self, sample, context=False):
@@ -211,6 +217,8 @@ class VideoSplitBySceneMapper(Mapper):
                 )
                 output_video_keys[video_idx] = output_keys
                 scene_counts[video_idx] = len(scene_list)
+            except _SceneSplitError:
+                raise
             except Exception as e:
                 if temp_dir is not None and not is_video_path:
                     raise

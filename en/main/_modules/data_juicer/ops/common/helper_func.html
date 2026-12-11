@@ -465,7 +465,11 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">regex</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">re</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">.special_characters</span><span class="w"> </span><span class="kn">import</span> <span class="n">SPECIAL_CHARACTERS</span>
+
 <span class="n">_MAX_NATIVE_SPLIT_NORMALIZATION_CHARS</span> <span class="o">=</span> <span class="mi">1</span> <span class="o">&lt;&lt;</span> <span class="mi">20</span>
+<span class="n">_WORD_LIST_CHUNK_CHARS</span> <span class="o">=</span> <span class="mi">64</span> <span class="o">*</span> <span class="mi">1024</span>
+<span class="n">_WORD_LIST_SEPARATOR</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[ \n\t]"</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="UnionFind">
@@ -680,6 +684,30 @@
         <span class="n">augmentation</span> <span class="o">=</span> <span class="p">[</span><span class="n">word</span> <span class="k">for</span> <span class="n">augm</span> <span class="ow">in</span> <span class="n">augmentation</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">augm</span><span class="p">]</span>
         <span class="n">words</span> <span class="o">=</span> <span class="n">words</span> <span class="o">+</span> <span class="n">augmentation</span>
     <span class="k">return</span> <span class="n">words</span></div>
+
+
+
+<div class="viewcode-block" id="word_list_ratio">
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.word_list_ratio">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">word_list_ratio</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">word_lists</span><span class="p">,</span> <span class="n">lang</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Count matching refined words without keeping the whole document's word lists."""</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="n">matched</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">start</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">size</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">document</span><span class="p">)</span>
+    <span class="k">while</span> <span class="n">start</span> <span class="o">&lt;</span> <span class="n">size</span><span class="p">:</span>
+        <span class="n">end</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">start</span> <span class="o">+</span> <span class="n">_WORD_LIST_CHUNK_CHARS</span><span class="p">,</span> <span class="n">size</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">end</span> <span class="o">&lt;</span> <span class="n">size</span><span class="p">:</span>
+            <span class="c1"># Split only on separators recognized by get_words_from_document.</span>
+            <span class="n">separator</span> <span class="o">=</span> <span class="n">_WORD_LIST_SEPARATOR</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span>
+            <span class="n">end</span> <span class="o">=</span> <span class="n">separator</span><span class="o">.</span><span class="n">start</span><span class="p">()</span> <span class="k">if</span> <span class="n">separator</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">size</span>
+        <span class="n">words</span> <span class="o">=</span> <span class="n">words_refinement</span><span class="p">(</span>
+            <span class="n">get_words_from_document</span><span class="p">(</span><span class="n">document</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">end</span><span class="p">]),</span> <span class="n">lower_case</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">strip_chars</span><span class="o">=</span><span class="n">SPECIAL_CHARACTERS</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="n">words</span><span class="p">:</span>
+            <span class="n">total</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">words</span><span class="p">)</span>
+            <span class="n">matched</span> <span class="o">+=</span> <span class="nb">sum</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="n">word_lists</span><span class="p">[</span><span class="n">lang</span><span class="p">]</span><span class="o">.</span><span class="fm">__contains__</span><span class="p">,</span> <span class="n">words</span><span class="p">))</span>
+        <span class="n">start</span> <span class="o">=</span> <span class="n">end</span>
+    <span class="k">return</span> <span class="n">matched</span> <span class="o">/</span> <span class="n">total</span> <span class="k">if</span> <span class="n">total</span> <span class="k">else</span> <span class="mf">0.0</span></div>
 
 
 

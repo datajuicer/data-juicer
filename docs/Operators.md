@@ -185,15 +185,15 @@ All the specific operators are listed below, each featured with several capabili
 | agent_bad_case_signal_mapper | 💻CPU 🟡Beta | Attach structured bad-case *signals* and a conservative *tier* to each sample. 将结构化的坏情况 * 信号 * 和保守 * 层 * 附加到每个样本。 | - | - |
 | agent_cross_model_pair_mapper | 💻CPU 🟡Beta | Annotate rows that share the same cohort key. 为共享相同队列键的行添加注释。 | - | - |
 | agent_dialog_normalize_mapper | 🔤Text 💻CPU 🟡Beta | Normalize agent format (messages + choices) to DJ fields. 将代理格式 (消息选择) 标准化为DJ字段。 | - | - |
-| agent_distill_trajectory_mapper | 🚀GPU 🌊vLLM 🧩HF 🔗API 🔴Alpha | Write ``meta.agent_distilled_trajectory`` for selected training-dataset tiers (API). 为选定的训练数据集层 (API) 编写 &#39;&#39;meta.Agent_distilled_tralthe&#39;&#39;。 | - | - |
-| agent_error_taxonomy_mapper | 💻CPU 🔴Alpha | Populate ``meta.agent_error_taxonomy`` from existing stats/meta (rules only). 从现有统计/元数据中填充“meta.agent_error_taxonomy”（仅规则）。 | - | - |
-| agent_harness_noise_mapper | 💻CPU 🔴Alpha | Write ``meta.agent_harness_noise`` when eval/harness patterns appear in messages. 当评估/测试框架模式出现在消息中时，写入“meta.agent_harness_noise”。 | - | - |
+| agent_distill_trajectory_mapper | 🚀GPU 🌊vLLM 🧩HF 🔗API 🟡Beta | Write ``meta.agent_distilled_trajectory`` for selected training-dataset tiers (API). 为选定的训练数据集层 (API) 编写 &#39;&#39;meta.Agent_distilled_tralthe&#39;&#39;。 | - | - |
+| agent_error_taxonomy_mapper | 💻CPU 🟡Beta | Populate ``meta.agent_error_taxonomy`` from existing stats/meta (rules only). 从现有统计/元数据中填充“meta.agent_error_taxonomy”（仅规则）。 | - | - |
+| agent_harness_noise_mapper | 💻CPU 🟡Beta | Write ``meta.agent_harness_noise`` when eval/harness patterns appear in messages. 当评估/测试框架模式出现在消息中时，写入“meta.agent_harness_noise”。 | - | - |
 | agent_insight_llm_mapper | 💻CPU 🔗API 🟡Beta | Synthesize stats + LLM eval text into ``meta.agent_insight_llm`` (JSON). 将stats LLM eval文本合成为 &#39;&#39;meta.agent_insight_llm &#39;&#39;(JSON)。 | - | - |
-| agent_learnable_value_mapper | 💻CPU 🔴Alpha | Write training-value scalar and tier meta fields. 编写训练值标量和层元字段。 | - | - |
-| agent_rewrite_hint_mapper | 🚀GPU 🌊vLLM 🧩HF 🔗API 🔴Alpha | Write ``meta.agent_rewrite_hints`` (JSON) for selected tiers. 为选定的层级编写“meta.agent_rewrite_hints”（JSON）。 | - | - |
-| agent_safety_gate_mapper | 🔤Text 🚀GPU 🌊vLLM 🧩HF 🔗API 🔴Alpha | Run a natural-language condition on ``text_key``; store result in meta (no drop). 对“text_key”字段执行自然语言条件查询；将结果存储到元数据中（不删除）。 | - | - |
+| agent_learnable_value_mapper | 💻CPU 🟡Beta | Write training-value scalar and tier meta fields. 编写训练值标量和层元字段。 | - | - |
+| agent_rewrite_hint_mapper | 🚀GPU 🌊vLLM 🧩HF 🔗API 🟡Beta | Write ``meta.agent_rewrite_hints`` (JSON) for selected tiers. 为选定的层级编写“meta.agent_rewrite_hints”（JSON）。 | - | - |
+| agent_safety_gate_mapper | 🔤Text 🚀GPU 🌊vLLM 🧩HF 🔗API 🟡Beta | Run a natural-language condition on ``text_key``; store result in meta (no drop). 对“text_key”字段执行自然语言条件查询；将结果存储到元数据中（不删除）。 | - | - |
 | agent_skill_insight_mapper | 💻CPU 🔗API 🔴Alpha | Summarize agent_tool_types and agent_skill_types into insights via LLM. 通过大语言模型将代理工具类型和代理技能类型总结为洞察。 | - | - |
-| agent_sys_log_noise_mapper | 💻CPU 🔴Alpha | Write ``meta.agent_sys_log_noise`` with cheap structural checks. 用廉价的结构检查编写 &#39;&#39;meta.Agent_ sys_log_noise &#39;&#39;。 | - | - |
+| agent_sys_log_noise_mapper | 💻CPU 🟡Beta | Write ``meta.agent_sys_log_noise`` with cheap structural checks. 用廉价的结构检查编写 &#39;&#39;meta.Agent_ sys_log_noise &#39;&#39;。 | - | - |
 | agent_tool_relevance_mapper | 💻CPU 🔴Alpha | Rough fit between tools/capabilities and the user task (uses meta tool tags). 工具/功能与用户任务之间的粗略匹配 (使用元工具标签)。 | - | [OpenJudge tool graders](https://agentscope-ai.github.io/OpenJudge/built_in_graders/agent_graders/) |
 | agent_tool_type_mapper | 💻CPU 🔴Alpha | Set primary_tool_type and dominant_tool_types from meta.agent_tool_types. 从meta.Agent_ tool_types设置primary_tool_type和dominant_tool_types。 | - | - |
 | agent_trace_coherence_mapper | 🔤Text 💻CPU 🔴Alpha | Coherence of the flattened session ``text`` (goal focus, few detours). 扁平化会话 “文本” 的连贯性 (目标集中，少走弯路)。 | - | [OpenJudge trajectory graders](https://agentscope-ai.github.io/OpenJudge/built_in_graders/agent_graders/) |

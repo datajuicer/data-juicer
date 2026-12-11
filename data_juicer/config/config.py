@@ -1039,7 +1039,7 @@ def init_configs(args: Optional[List[str]] = None, allow_auto: bool = False, loa
 
         # copy the config file into the work directory
         if not load_configs_only:
-            config_backup(cfg)
+            config_backup(cfg, original_args=args)
 
         # show the final config tables before the process started
         if not load_configs_only:
@@ -1507,18 +1507,15 @@ def namespace_to_arg_list(namespace, prefix="", includes=None, excludes=None, ex
     return arg_list
 
 
-def save_cli_arguments(cfg: Namespace):
+def save_cli_arguments(cfg: Namespace, original_args: Optional[List[str]] = None):
     """Save CLI arguments to cli.yaml in the work directory."""
     if not hasattr(cfg, "work_dir") or not cfg.work_dir:
         return
 
-    # Get the original CLI arguments if available
-    original_args = getattr(cfg, "_original_args", None)
-    if not original_args:
-        # Try to reconstruct from sys.argv if available
-        import sys
-
-        original_args = sys.argv[1:] if len(sys.argv) > 1 else []
+    if original_args is None:
+        original_args = getattr(cfg, "_original_args", None)
+    if original_args is None:
+        original_args = sys.argv[1:]
 
     if not original_args:
         logger.warning("No CLI arguments available to save")
@@ -1543,7 +1540,7 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
     """Validate that the current config matches the job's saved config for safe resumption.
 
     Does verbatim comparison between:
-    1. Original config.yaml + cli.yaml (saved during job creation)
+    1. The original recipe and cli.yaml saved during job creation
     2. Current config (from current command)
 
     Sets cfg._same_yaml_config = True/False for the executor to use.
@@ -1551,21 +1548,28 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
     try:
         from pathlib import Path
 
-        # Find the original config file in the work directory
-        config_files = list(Path(work_dir).glob("*.yaml")) + list(Path(work_dir).glob("*.yml"))
-        if not config_files:
-            logger.warning(f"No config file found in work directory: {work_dir}")
-            cfg._same_yaml_config = False
-            return False
+        job_dir = Path(work_dir)
+        cli_file = job_dir / "cli.yaml"
+        saved_args = []
+        if cli_file.is_file():
+            with cli_file.open() as f:
+                saved_args = yaml.safe_load(f).get("arguments", [])
 
-        # Find the original config.yaml (not cli.yaml)
+        # The backup keeps the original recipe's basename, including its suffix.
         original_config_file = None
-        for config_file in config_files:
-            if config_file.name != "cli.yaml":
-                original_config_file = config_file
+        for index, arg in enumerate(saved_args):
+            option, separator, value = arg.partition("=")
+            if option == "--config":
+                if not separator:
+                    value = saved_args[index + 1]
+                original_config_file = job_dir / Path(value).name
                 break
+        else:
+            # Older jobs may have CLI overrides without a recorded recipe path.
+            candidates = list(job_dir.glob("*.yaml")) + list(job_dir.glob("*.yml"))
+            original_config_file = next((path for path in candidates if path.name != "cli.yaml"), None)
 
-        if not original_config_file:
+        if original_config_file is None or original_config_file == cli_file or not original_config_file.is_file():
             logger.warning(f"No original config file found in work directory: {work_dir}")
             cfg._same_yaml_config = False
             return False
@@ -1585,20 +1589,12 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
         config_match = original_config_content.strip() == current_config_content.strip()
 
         # 2. Per-key comparison for CLI arguments
-        cli_file = Path(work_dir) / "cli.yaml"
-        cli_config = {}
-        if cli_file.exists():
-            with open(cli_file, "r") as f:
-                cli_data = yaml.safe_load(f)
-                cli_config = _parse_cli_to_config(cli_data.get("arguments", []))
+        cli_config = _parse_cli_to_config(saved_args)
 
         # Get current CLI arguments from the original args passed to init_configs
         current_cli_args = original_args
-        if not current_cli_args:
-            # Fallback: try to get from sys.argv
-            import sys
-
-            current_cli_args = sys.argv[1:] if len(sys.argv) > 1 else []
+        if current_cli_args is None:
+            current_cli_args = sys.argv[1:]
 
         current_cli_config = _parse_cli_to_config(current_cli_args)
 
@@ -1780,8 +1776,9 @@ def _parse_value(value: str):
     return value
 
 
-def config_backup(cfg: Namespace):
-    if not cfg.get("config", None):
+def config_backup(cfg: Namespace, original_args: Optional[List[str]] = None):
+    # A resume must keep the original recipe and argument snapshot for future attempts.
+    if cfg.get("_resume_requested", False) or not cfg.get("config", None):
         return
     cfg_path = os.path.abspath(cfg.config[0])
 
@@ -1801,7 +1798,7 @@ def config_backup(cfg: Namespace):
         logger.info(f"Config file [{cfg_path}] already exists at [{target_path}]")
 
     # Also save CLI arguments
-    save_cli_arguments(cfg)
+    save_cli_arguments(cfg, original_args=original_args)
 
 
 def display_config(cfg: Namespace):

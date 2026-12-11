@@ -4,6 +4,9 @@ import tempfile
 import unittest
 import numpy as np
 import subprocess
+from fractions import Fraction
+from pathlib import Path
+from types import SimpleNamespace
 
 from data_juicer.utils.video_utils import (
     Clip,
@@ -87,6 +90,53 @@ class TestVideoReader(DataJuicerTestCaseBase):
         finally:
             for reader in readers.values():
                 reader.close()
+
+    def test_av_metadata_uses_mkv_video_duration_even_with_longer_audio(self):
+        import av
+
+        for offset in (0, 5):
+            with self.subTest(offset=offset):
+                path = Path(self.temp_output_path) / f"video-{offset}.mkv"
+                with av.open(str(path), "w") as container:
+                    video = container.add_stream("ffv1", rate=10)
+                    video.width = video.height = 32
+                    video.pix_fmt = "yuv420p"
+                    audio = container.add_stream("pcm_s16le", rate=8000)
+                    audio.layout = "mono"
+                    for i in range(10):
+                        frame = av.VideoFrame.from_ndarray(np.zeros((32, 32, 3), dtype=np.uint8), format="rgb24")
+                        frame.pts = i + offset
+                        frame.time_base = Fraction(1, 10)
+                        container.mux(video.encode(frame))
+                    container.mux(video.encode())
+                    audio_frame = av.AudioFrame.from_ndarray(
+                        np.zeros((1, 16000), dtype=np.int16), format="s16", layout="mono"
+                    )
+                    audio_frame.sample_rate = 8000
+                    container.mux(audio.encode(audio_frame))
+                    container.mux(audio.encode())
+
+                for source in (path, path.read_bytes()):
+                    with AVReader(source) as reader:
+                        self.assertIsNone(reader.video_stream.duration)
+                        self.assertAlmostEqual(reader.container.duration / av.time_base, 2.0)
+                        self.assertAlmostEqual(reader.metadata.duration, 1.0)
+
+    def test_av_metadata_uses_container_duration_only_for_single_stream(self):
+        reader = AVReader.__new__(AVReader)
+        reader.video_stream_index = 0
+        reader.video_stream = SimpleNamespace(
+            duration=None, time_base=Fraction(1, 1000), metadata={}, average_rate=None, width=32, height=32, frames=0
+        )
+        reader.container = SimpleNamespace(duration=1_500_000, streams=[reader.video_stream])
+
+        metadata = reader.get_metadata()
+        self.assertEqual(metadata.duration, 1.5)
+        self.assertEqual(metadata.fps, 0.0)
+
+        reader.container.streams.append(object())
+        with self.assertRaisesRegex(ValueError, "Duration is unavailable for video stream 0"):
+            reader.get_metadata()
 
     def _test_extract_frames(self, start_time, end_time, tgt_frames_num, 
                              extract_keyframes=False, check_np=True):

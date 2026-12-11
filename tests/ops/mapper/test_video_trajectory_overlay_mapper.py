@@ -2,6 +2,7 @@ import os
 import shutil
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import cv2
 import numpy as np
@@ -251,6 +252,26 @@ class VideoTrajectoryOverlayMapperTest(DataJuicerTestCaseBase):
 
             sampled = seg.get("sampled_frame_indices", [])
             self.assertEqual(len(sampled), len(overlay_paths))
+
+    def test_reported_frame_indices_match_written_overlays(self):
+        sample = self._make_sample(n_frames=4, n_segments=1)
+        sample["video_frames"][1] = None
+        op = VideoTrajectoryOverlayMapper(save_dir=self.overlay_dir, n_sample_frames=4)
+        write_image = cv2.imwrite
+
+        def write_except_last(path, frame):
+            return False if "_f000003_" in path else write_image(path, frame)
+
+        with patch.object(cv2, "imwrite", side_effect=write_except_last):
+            result = op.process_single(sample)
+
+        [segment] = result[Fields.meta]["atomic_action_segments"]
+        self.assertEqual(segment["sampled_frame_indices"], [0, 2])
+        self.assertEqual(
+            [os.path.basename(path) for path in segment["overlay_frames"]],
+            ["unknown_seg0_right_f000000_overlay.jpg", "unknown_seg0_right_f000002_overlay.jpg"],
+        )
+        self.assertTrue(all(os.path.isfile(path) for path in segment["overlay_frames"]))
 
     def test_process_single_no_segments(self):
         """No segments → sample unchanged."""

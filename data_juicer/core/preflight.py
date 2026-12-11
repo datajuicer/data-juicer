@@ -16,6 +16,7 @@ from difflib import get_close_matches
 from typing import TYPE_CHECKING, Any, Dict, List, Optional
 
 from jsonargparse import Namespace
+from loguru import logger
 
 from data_juicer.ops.base_op import OP, OPERATORS
 
@@ -28,20 +29,26 @@ if TYPE_CHECKING:
 
 
 class PreflightError:
-    """Single preflight error entry."""
+    """A preflight diagnostic with its location and severity."""
 
-    def __init__(self, op_name: str, message: str, suggestions=None, *, code=None, path=None):
+    def __init__(self, op_name: str, message: str, suggestions=None, *, code=None, path=None, severity="error"):
         self.op_name = op_name
         self.message = message
         self.suggestions = suggestions or []
         self.code = code
         self.path = path
+        self.severity = severity
 
     def as_issue(self):
-        message = self.message
-        if self.suggestions:
-            message += f" Did you mean {self.suggestions[0]!r}?"
-        return {"code": self.code, "path": self.path, "message": message}
+        issue = {"code": self.code, "path": self.path, "message": self.message}
+        if self.severity == "warning":
+            issue["severity"] = "warning"
+            if self.suggestions:
+                issue["suggestions"] = self.suggestions
+                issue["message"] += f" Similar declared names: {', '.join(self.suggestions)}."
+        elif self.suggestions:
+            issue["message"] += f" Did you mean {self.suggestions[0]!r}?"
+        return issue
 
     def __str__(self):
         s = f"[{self.path or self.op_name}] {self.message}"
@@ -168,16 +175,26 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
             schemas[name] = operator_schema(name, cls)
         parser, actions = schemas[name]
         fields = dict(iter_config_fields(params, actions))
+        extra_keys = set()
+        for selector, variants in getattr(cls, "_extra_params_by_value", {}).items():
+            selected = fields.get(selector, getattr(actions.get(selector), "default", None))
+            if isinstance(selected, str):
+                extra_keys.update(variants.get(selected, ()))
         for key, value in fields.items():
             dest = f"{path}.{key}"
             if key not in actions:
+                if key in extra_keys:
+                    continue
                 issues.append(
                     PreflightError(
                         name,
-                        f"Unknown parameter {key!r}.",
+                        f"Preflight could not verify parameter {key!r}. The key and value will be passed to the "
+                        "operator unchanged. The operator decides whether it accepts or uses this key. "
+                        "Keep intentional extensions. Otherwise, check the spelling.",
                         get_close_matches(key, actions, n=2),
-                        code="unknown_parameter",
+                        code="unrecognized_parameter",
                         path=dest,
+                        severity="warning",
                     )
                 )
                 continue
@@ -204,8 +221,13 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
 
 
 def pre_instantiation_check(process_list: List[Dict]) -> None:
-    """Report static process errors once before loading operators."""
-    errors = process_issues(process_list, resolve_classes=True)
+    """Log non-blocking diagnostics and raise collected errors before loading operators."""
+    errors = []
+    for issue in process_issues(process_list, resolve_classes=True):
+        if issue.severity == "warning":
+            logger.warning("[{}] {}", issue.path, issue.as_issue()["message"])
+        else:
+            errors.append(issue)
     if errors:
         raise PipelineConfigError(errors)
 

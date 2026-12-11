@@ -438,6 +438,38 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "must not be empty"):
             BTSUnionFind(256, 1, 0, [], 20, 10).add_key_value_pairs([(b"", 1)])
 
+    def test_flush_preserves_key_then_uid_order_across_blocks(self):
+        module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
+        key_a, key_b, key_c = b"a\x00\x00\x00", b"a\x00\x00\x01", b"\xff\x00\x00\x00"
+        low_uid = -(1 << 80)
+        high_uid = 1 << 80
+        pairs = [
+            (key_b, high_uid),
+            (key_a, 20),
+            (key_a, low_uid),
+            (key_c, 5),
+            (key_b, 4),
+            (key_a, 7),
+            (key_b, -12),
+            (key_b, 4),
+            (key_c, 2),
+        ]
+        union_find = BTSUnionFind(256, 2, 0, [], 20, 10)
+        union_find.hash_pair_dtype = _hash_pair_dtype(4, object)
+        blocks = [np.asarray(pairs[i : i + 3], dtype=union_find.hash_pair_dtype) for i in range(0, len(pairs), 3)]
+        union_find.hash_pair_blocks = blocks[:-1]
+        union_find.hash_pair_current = blocks[-1]
+        union_find.hash_pair_current_size = len(blocks[-1])
+        with (
+            patch(f"{module}.HASH_BOUNDARY_CHUNK_ROWS", 2),
+            patch(f"{module}._union_uid_run") as union_run,
+        ):
+            union_find.flush_key_value_pairs()
+        self.assertEqual(
+            [uids.tolist() for _, uids in (call.args for call in union_run.call_args_list)],
+            [[low_uid, 7, 20], [-12, 4, 4, high_uid], [2, 5]],
+        )
+
     def test_hash_pairs_preserve_large_integer_uids(self):
         uids = [-(1 << 63), (1 << 63) - 1, 1 << 63, -(1 << 63) - 1, 1 << 80, -(1 << 80)]
         for uid in uids:

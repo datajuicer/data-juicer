@@ -35,6 +35,7 @@ EDGE_DTYPE = np.dtype([("u", UID_DTYPE), ("v", UID_DTYPE)])
 _OBJECT_EDGE_DTYPE = np.dtype([("u", object), ("v", object)])
 HASH_PAIR_BLOCK_BYTES = 8 << 20
 HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
+HASH_SCAN_KEY_BYTES = 2 << 20
 
 # Keep in sync with document_minhash_deduplicator._MINHASH_PERMUTATION_BLOCK_BYTES.
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
@@ -438,32 +439,39 @@ class BTSUnionFind:
         if total == 0:
             return
 
-        # Copy and release one source block at a time instead of retaining all
-        # source blocks until the destination has been populated.
-        pairs = np.empty(total, dtype=self.hash_pair_dtype)
+        # Contiguous columns avoid strided copies inside lexsort. Release each
+        # compact source block as its contents are transferred.
+        keys = np.empty(total, dtype=self.hash_pair_dtype["key"])
+        uids = np.empty(total, dtype=self.hash_pair_dtype["uid"])
         offset = 0
         while self.hash_pair_blocks:
             block = self.hash_pair_blocks.pop()
-            pairs[offset : offset + len(block)] = block
-            offset += len(block)
+            end = offset + len(block)
+            keys[offset:end] = block["key"]
+            uids[offset:end] = block["uid"]
+            offset = end
             del block
 
-        pairs.sort(order="key")
-        keys = pairs["key"]
-        uids = pairs["uid"]
+        # The structured sort used UID as the secondary field. Keep that order
+        # and gather UID values only for runs that need to be unioned.
+        order = np.lexsort((uids, keys))
+        # Leave room for the ordering indices and per-chunk boundary arrays.
+        chunk_rows = min(HASH_BOUNDARY_CHUNK_ROWS, max(1, HASH_SCAN_KEY_BYTES // keys.itemsize - 1))
         run_start = 0
-        for start in range(1, total, HASH_BOUNDARY_CHUNK_ROWS):
-            end = min(start + HASH_BOUNDARY_CHUNK_ROWS, total)
-            boundaries = np.flatnonzero(keys[start:end] != keys[start - 1 : end - 1]) + start
+        for start in range(1, total, chunk_rows):
+            end = min(start + chunk_rows, total)
+            ordered_keys = keys[order[start - 1 : end]]
+            boundaries = np.flatnonzero(ordered_keys[1:] != ordered_keys[:-1]) + start
+            del ordered_keys
             if len(boundaries):
                 run_starts = np.empty_like(boundaries)
                 run_starts[0] = run_start
                 run_starts[1:] = boundaries[:-1]
                 repeated = boundaries - run_starts > 1
                 for repeated_start, boundary in zip(run_starts[repeated], boundaries[repeated]):
-                    _union_uid_run(self, uids[int(repeated_start) : int(boundary)])
+                    _union_uid_run(self, uids[order[int(repeated_start) : int(boundary)]])
                 run_start = int(boundaries[-1])
-        _union_uid_run(self, uids[run_start:total])
+        _union_uid_run(self, uids[order[run_start:total]])
 
     def balanced_union_find(self):
         result_refs = []

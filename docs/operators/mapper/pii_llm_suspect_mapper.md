@@ -3,9 +3,13 @@
 LLM audit (and optional redaction) for possibly missed PII.
 
 Writes JSON to ``meta[result_key]`` (default ``MetaKeys.pii_llm_suspect``).
-Set ``redaction_mode`` to ``evidence`` or ``whole_field`` to also modify
-``inspect_keys`` string fields (and ``messages`` when listed). Place
-**after** ``pii_redaction_mapper``.
+Set ``redaction_mode`` to ``evidence`` or ``whole_field`` to also redact
+the sample. Both modes replace every flagged snippet in ``inspect_keys``,
+``messages`` and ``extra_redact_keys`` (default ``dialog_history``,
+``choices`` and ``response_choices``), since these fields often repeat the
+same text; ``whole_field`` also replaces the flagged fields as a whole. The
+snippets stay in ``meta[result_key]`` for audit. Place **after**
+``pii_redaction_mapper``.
 
 Use ``gate_mode="heuristic"`` to call the API only when cheap patterns
 suggest residual risk (long digit runs, @, secret-like keywords, etc.).
@@ -26,7 +30,7 @@ suggest residual risk (long digit runs, @, secret-like keywords, etc.).
 
 针对可能遗漏的 PII 进行 LLM 审计（及可选的脱敏处理）。
 
-将 JSON 写入 ``meta[result_key]``（默认为 ``MetaKeys.pii_llm_suspect``）。将 ``redaction_mode`` 设置为 ``evidence`` 或 ``whole_field`` 以同时修改 ``inspect_keys`` 字符串字段（以及列出时的 ``messages``）。请放置在 ``pii_redaction_mapper`` **之后**。
+将 JSON 写入 ``meta[result_key]``（默认为 ``MetaKeys.pii_llm_suspect``）。将 ``redaction_mode`` 设置为 ``evidence`` 或 ``whole_field`` 以同时对样本脱敏。两种模式都会在 ``inspect_keys``、``messages`` 和 ``extra_redact_keys``（默认 ``dialog_history``、``choices`` 和 ``response_choices``）中替换每个被标记的片段，因为这些字段常包含相同的文本；``whole_field`` 还会整体替换被标记的字段。片段会保留在 ``meta[result_key]`` 中供审计。请放置在 ``pii_redaction_mapper`` **之后**。
 
 使用 ``gate_mode="heuristic"`` 仅在低成本模式提示存在残余风险（长串数字、@、类似密钥的关键字等）时调用 API。
 
@@ -69,6 +73,7 @@ Tags 标签: cpu, api
 | `spacy_auto_download` | bool | `True` |  |
 | `redaction_mode` | str | `'none'` |  |
 | `redaction_placeholder` | str | `'[LLM_PII_SUSPECT_REDACTED]'` |  |
+| `extra_redact_keys` | Optional[List[str]] | `None` |  |
 | `kwargs` |  | `` |  |
 
 

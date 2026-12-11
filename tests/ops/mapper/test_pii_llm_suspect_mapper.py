@@ -1,6 +1,7 @@
 # Copyright 2025 The Data-Juicer Authors. All rights reserved.
 # SPDX-License-Identifier: Apache-2.0
 
+import json
 import os
 import sys
 import unittest
@@ -327,6 +328,84 @@ class TestPiiLlmSuspectMapper(DataJuicerTestCaseBase):
         }
         out = m.process_single(sample)
         self.assertEqual(out["query"], DEFAULT_REDACTION_PLACEHOLDER)
+
+    def _redact(self, sample, suspected, **kwargs):
+        """Run the mapper in a redaction mode with a fixed LLM reply."""
+        reply = json.dumps({"suspected": suspected, "likely_clean": False})
+        with patch("data_juicer.ops.mapper.pii_llm_suspect_mapper.prepare_model"), patch(
+            "data_juicer.ops.mapper.pii_llm_suspect_mapper.get_model",
+            return_value=lambda messages, **kw: reply,
+        ):
+            m = PiiLlmSuspectMapper(gate_mode="always", **kwargs)
+            return m.process_single({Fields.meta: {}, **sample})
+
+    def _dialog_sample(self, name):
+        """One exchange as agent_dialog_normalize_mapper leaves it: every field repeats the name."""
+        args = {"customer": name}
+        return {
+            "messages": [
+                {
+                    "role": "user",
+                    "content": [
+                        {"type": "text", "text": f"I am {name}"},
+                        {"type": "image_url", "image_url": {"url": f"images/{name}.png"}},
+                    ],
+                },
+                {
+                    "role": "assistant",
+                    "content": [{"type": "thinking", "thinking": f"{name} wants the order"}],
+                    "tool_calls": [{"id": "c1", "function": {"name": "find", "arguments": json.dumps(args)}}],
+                    "tool_use": [{"id": "c2", "name": "find", "input": args}],
+                },
+                {"role": "tool", "content": [{"type": "tool_result", "content": [{"text": json.dumps(args)}]}]},
+                {"role": "assistant", "content": f"Shipped, {name}"},
+            ],
+            "response_choices": [{"message": {"role": "assistant", "content": f"Shipped, {name}"}}],
+            "text": f"User: I am {name}\n\nAssistant: Shipped, {name}",
+            "dialog_history": [(f"I am {name}", f"Shipped, {name}")],
+            "query": f"I am {name}",
+            "response": f"Shipped, {name}",
+        }
+
+    def test_redaction_evidence_covers_every_copy(self):
+        ph = DEFAULT_REDACTION_PLACEHOLDER
+        for name in ("Alice Johnson", "王小明"):
+            # the LLM names one field only
+            suspected = [{"field": "text", "category": "name", "evidence": name}]
+            out = self._redact(self._dialog_sample(name), suspected, redaction_mode="evidence")
+            meta = out.pop(Fields.meta)[MetaKeys.pii_llm_suspect]
+            expected = self._dialog_sample(ph)
+            # media paths are not text
+            expected["messages"][0]["content"][1]["image_url"]["url"] = f"images/{name}.png"
+            self.assertEqual(out, expected)
+            self.assertEqual(meta["suspected"], suspected)
+
+    def test_redaction_whole_field_covers_copies(self):
+        name = "Alice Johnson"
+        suspected = [{"field": "query", "category": "name", "evidence": name}]
+        out = self._redact(self._dialog_sample(name), suspected, redaction_mode="whole_field")
+        ph = DEFAULT_REDACTION_PLACEHOLDER
+        self.assertEqual(out["query"], ph)
+        self.assertEqual(out["response"], f"Shipped, {ph}")
+        self.assertEqual(out["dialog_history"], [(f"I am {ph}", f"Shipped, {ph}")])
+
+    def test_redaction_extra_redact_keys(self):
+        sample = {"query": "I am Alice Johnson", "summary": "Alice Johnson called", "note": "Alice Johnson"}
+        suspected = [{"field": "query", "category": "name", "evidence": "Alice Johnson"}]
+        out = self._redact(sample, suspected, redaction_mode="evidence", extra_redact_keys=["summary"])
+        self.assertEqual(out["summary"], f"{DEFAULT_REDACTION_PLACEHOLDER} called")
+        self.assertEqual(out["note"], "Alice Johnson")
+
+    def test_redaction_uses_full_evidence(self):
+        token = "tk-" + "a1B2" * 40
+        suspected = [{"field": "query", "category": "secret", "evidence": token}]
+        out = self._redact({"query": f"use {token} now"}, suspected, redaction_mode="evidence")
+        self.assertEqual(out["query"], f"use {DEFAULT_REDACTION_PLACEHOLDER} now")
+
+    def test_redaction_ignores_missing_evidence(self):
+        suspected = [{"field": "query", "category": "name", "evidence": None}, "not a finding"]
+        out = self._redact({"query": "None of this"}, suspected, redaction_mode="evidence")
+        self.assertEqual(out["query"], "None of this")
 
 
 if __name__ == "__main__":

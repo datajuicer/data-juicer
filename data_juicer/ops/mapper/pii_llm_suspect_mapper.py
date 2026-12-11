@@ -72,6 +72,29 @@ def ensure_spacy_pipeline_installed(model_name: str, *, auto_download: bool) -> 
 
 DEFAULT_REDACTION_PLACEHOLDER = "[LLM_PII_SUSPECT_REDACTED]"
 
+# Fields that repeat the text of inspect_keys and messages: agent_dialog_normalize_mapper
+# writes every turn to dialog_history and reads the last reply from the choices.
+DEFAULT_EXTRA_REDACT_KEYS = ("dialog_history", "choices", "response_choices")
+
+# Keys of messages, content blocks and choices that hold text or lead to it. Other keys,
+# such as role, id or image_url, are left alone.
+_TEXT_KEYS = (
+    "content",
+    "text",
+    "value",
+    "thinking",
+    "reasoning",
+    "reasoning_content",
+    "message",
+    "delta",
+    "tool_calls",
+    "tool_use",
+    "function",
+    "function_call",
+)
+# Tool call input, where every string is text whatever its key is
+_TOOL_INPUT_KEYS = ("arguments", "input")
+
 DEFAULT_SYSTEM_PROMPT = (
     "你是数据合规审计助手。下面给出若干字段的截断文本（可能已部分脱敏）。"
     "请只识别**仍可能残留的敏感信息**（如真实人名、未脱敏手机号/证件片段、"
@@ -252,62 +275,45 @@ def _canonical_field_for_redaction(
     return None
 
 
-def _redact_string_substrings(
-    text: str,
-    snippets: List[str],
-    placeholder: str,
-) -> str:
-    if not text or not snippets:
-        return text
-    # Longer snippets first so we do not leave broken partial matches first.
-    uniq = []
-    seen = set()
-    for s in sorted(set(snippets), key=len, reverse=True):
-        s = (s or "").strip()
-        if len(s) < 2 or s in seen:
-            continue
-        seen.add(s)
-        uniq.append(s)
-    out = text
-    for s in uniq:
-        if s in out:
-            out = out.replace(s, placeholder)
-    return out
+def _snippets_to_redact(suspected: List[dict]) -> List[str]:
+    """Unique evidence snippets, longest first so no broken partial matches are left.
+
+    Tool arguments and results are often JSON text, where ``王`` may be written as
+    ``\\u738b`` and a quote as ``\\"``, so the JSON-escaped forms are included.
+    """
+    snippets: Set[str] = set()
+    for item in suspected:
+        evidence = item.get("evidence")
+        snippet = "" if evidence is None else str(evidence).strip()
+        if len(snippet) >= 2:
+            snippets.add(snippet)
+            snippets.update(json.dumps(snippet, ensure_ascii=e)[1:-1] for e in (True, False))
+    return sorted(snippets, key=lambda x: (-len(x), x))
 
 
-def _redact_messages_substrings(
-    messages: Any,
-    snippets: List[str],
-    placeholder: str,
-) -> None:
-    if not isinstance(messages, list) or not snippets:
-        return
-    for msg in messages:
-        if not isinstance(msg, dict):
-            continue
-        content = msg.get("content")
-        if isinstance(content, str):
-            msg["content"] = _redact_string_substrings(
-                content,
-                snippets,
-                placeholder,
+def _redact_snippets(val: Any, snippets: List[str], placeholder: str, all_keys: bool = False) -> Any:
+    """Return ``val`` with the snippets replaced in its text.
+
+    ``val`` is a string or any nesting of messages, content blocks, choices and
+    (query, response) pairs. Dicts are followed through ``_TEXT_KEYS`` and
+    ``_TOOL_INPUT_KEYS`` only, or through every key when ``all_keys`` is set.
+    """
+    if isinstance(val, str):
+        for snippet in snippets:
+            val = val.replace(snippet, placeholder)
+        return val
+    if isinstance(val, (list, tuple)):
+        return type(val)(_redact_snippets(v, snippets, placeholder, all_keys) for v in val)
+    if isinstance(val, dict):
+        return {
+            k: (
+                _redact_snippets(v, snippets, placeholder, all_keys or k in _TOOL_INPUT_KEYS)
+                if all_keys or k in _TEXT_KEYS or k in _TOOL_INPUT_KEYS
+                else v
             )
-        elif isinstance(content, list):
-            for i, block in enumerate(content):
-                if isinstance(block, dict):
-                    for k in ("text", "content"):
-                        if k in block and isinstance(block[k], str):
-                            block[k] = _redact_string_substrings(
-                                block[k],
-                                snippets,
-                                placeholder,
-                            )
-                elif isinstance(block, str):
-                    content[i] = _redact_string_substrings(
-                        block,
-                        snippets,
-                        placeholder,
-                    )
+            for k, v in val.items()
+        }
+    return val
 
 
 def _replace_messages_with_placeholder(
@@ -327,9 +333,13 @@ class PiiLlmSuspectMapper(Mapper):
     """LLM audit (and optional redaction) for possibly missed PII.
 
     Writes JSON to ``meta[result_key]`` (default ``MetaKeys.pii_llm_suspect``).
-    Set ``redaction_mode`` to ``evidence`` or ``whole_field`` to also modify
-    ``inspect_keys`` string fields (and ``messages`` when listed). Place
-    **after** ``pii_redaction_mapper``.
+    Set ``redaction_mode`` to ``evidence`` or ``whole_field`` to also redact
+    the sample. Both modes replace every flagged snippet in ``inspect_keys``,
+    ``messages`` and ``extra_redact_keys`` (default ``dialog_history``,
+    ``choices`` and ``response_choices``), since these fields often repeat the
+    same text; ``whole_field`` also replaces the flagged fields as a whole. The
+    snippets stay in ``meta[result_key]`` for audit. Place **after**
+    ``pii_redaction_mapper``.
 
     Use ``gate_mode="heuristic"`` to call the API only when cheap patterns
     suggest residual risk (long digit runs, @, secret-like keywords, etc.).
@@ -377,6 +387,7 @@ class PiiLlmSuspectMapper(Mapper):
         spacy_auto_download: bool = True,
         redaction_mode: str = "none",
         redaction_placeholder: str = DEFAULT_REDACTION_PLACEHOLDER,
+        extra_redact_keys: Optional[List[str]] = None,
         **kwargs,
     ):
         super().__init__(text_key=text_key, **kwargs)
@@ -417,6 +428,7 @@ class PiiLlmSuspectMapper(Mapper):
         self.redaction_mode = rm
         rp = redaction_placeholder or DEFAULT_REDACTION_PLACEHOLDER
         self.redaction_placeholder = str(rp)
+        self.extra_redact_keys = list(DEFAULT_EXTRA_REDACT_KEYS if extra_redact_keys is None else extra_redact_keys)
         self.heuristic_name_rules = bool(heuristic_name_rules)
         self.spacy_ner_model_names = _normalize_spacy_ner_model_names(
             spacy_ner_model,
@@ -515,53 +527,31 @@ class PiiLlmSuspectMapper(Mapper):
                 fields_used.append(f"{self.messages_key}_excerpt")
         return "\n\n".join(lines), fields_used
 
-    def _apply_redaction(self, sample: dict, cleaned: List[dict]) -> None:
+    def _apply_redaction(self, sample: dict, suspected: List[dict]) -> None:
         if self.redaction_mode == "none":
             return
         ph = self.redaction_placeholder
-        by_field: Dict[str, List[str]] = {}
-        fields_whole: Set[str] = set()
-        for item in cleaned:
-            cf = _canonical_field_for_redaction(
-                str(item.get("field", "")),
-                self.inspect_keys,
-                self.messages_key,
-            )
-            if not cf:
-                continue
-            fields_whole.add(cf)
-            ev = str(item.get("evidence", "")).strip()
-            if ev:
-                by_field.setdefault(cf, []).append(ev)
+
+        # The LLM names one field per finding, but the same text is usually in several.
+        snippets = _snippets_to_redact(suspected)
+        if snippets:
+            for key in dict.fromkeys([*self.inspect_keys, self.messages_key, *self.extra_redact_keys]):
+                if key and key in sample:
+                    sample[key] = _redact_snippets(sample[key], snippets, ph)
 
         if self.redaction_mode == "whole_field":
-            for cf in fields_whole:
-                if cf not in sample:
+            for item in suspected:
+                cf = _canonical_field_for_redaction(
+                    str(item.get("field", "")),
+                    self.inspect_keys,
+                    self.messages_key,
+                )
+                if not cf or cf not in sample:
                     continue
                 if self.messages_key and cf == self.messages_key:
-                    m = sample.get(self.messages_key)
-                    if isinstance(m, list):
-                        _replace_messages_with_placeholder(m, ph)
-                elif isinstance(sample.get(cf), str):
+                    _replace_messages_with_placeholder(sample[cf], ph)
+                elif isinstance(sample[cf], str):
                     sample[cf] = ph
-            return
-
-        if self.redaction_mode == "evidence":
-            for cf, snippets in by_field.items():
-                if not snippets or cf not in sample:
-                    continue
-                if self.messages_key and cf == self.messages_key:
-                    _redact_messages_substrings(
-                        sample[self.messages_key],
-                        snippets,
-                        ph,
-                    )
-                elif isinstance(sample.get(cf), str):
-                    sample[cf] = _redact_string_substrings(
-                        sample[cf],
-                        snippets,
-                        ph,
-                    )
 
     def process_single(self, sample, rank=None):
         meta = sample.get(Fields.meta)
@@ -635,10 +625,9 @@ class PiiLlmSuspectMapper(Mapper):
         suspected = parsed.get("suspected")
         if not isinstance(suspected, list):
             suspected = []
+        suspected = [item for item in suspected if isinstance(item, dict)]
         cleaned: List[dict] = []
         for item in suspected[:32]:
-            if not isinstance(item, dict):
-                continue
             cleaned.append(
                 {
                     "field": str(item.get("field", ""))[:64],
@@ -656,5 +645,6 @@ class PiiLlmSuspectMapper(Mapper):
             "redaction_mode": self.redaction_mode,
             "redaction_applied": self.redaction_mode != "none",
         }
-        self._apply_redaction(sample, cleaned)
+        # the meta copy is capped, so redact with the full findings
+        self._apply_redaction(sample, suspected)
         return sample

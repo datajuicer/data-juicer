@@ -540,6 +540,59 @@
     <span class="k">return</span> <span class="n">uids</span><span class="p">,</span> <span class="n">parents</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_group_contiguous_uid_ranges</span><span class="p">(</span><span class="n">uids</span><span class="p">,</span> <span class="n">parallel_num</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Group a consecutive integer UID column into partition-local row ranges."""</span>
+    <span class="n">size</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">uids</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">size</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{}</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">pa</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_integer</span><span class="p">(</span><span class="n">uids</span><span class="o">.</span><span class="n">type</span><span class="p">)</span> <span class="ow">or</span> <span class="n">uids</span><span class="o">.</span><span class="n">null_count</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+
+    <span class="n">first</span> <span class="o">=</span> <span class="n">uids</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">as_py</span><span class="p">()</span>
+    <span class="c1"># Python integer arithmetic also covers the boundaries of int64 and uint64.</span>
+    <span class="k">if</span> <span class="n">uids</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span><span class="o">.</span><span class="n">as_py</span><span class="p">()</span> <span class="o">-</span> <span class="n">first</span> <span class="o">!=</span> <span class="n">size</span> <span class="o">-</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">offset</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">chunk</span> <span class="ow">in</span> <span class="n">uids</span><span class="o">.</span><span class="n">chunks</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">len</span><span class="p">(</span><span class="n">chunk</span><span class="p">):</span>
+            <span class="k">continue</span>
+        <span class="n">values</span> <span class="o">=</span> <span class="n">chunk</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">zero_copy_only</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">int</span><span class="p">(</span><span class="n">values</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="o">!=</span> <span class="n">first</span> <span class="o">+</span> <span class="n">offset</span> <span class="ow">or</span> <span class="n">np</span><span class="o">.</span><span class="n">any</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">diff</span><span class="p">(</span><span class="n">values</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">offset</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">values</span><span class="p">)</span>
+
+    <span class="n">queries</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="n">offset</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">while</span> <span class="n">offset</span> <span class="o">&lt;</span> <span class="n">size</span><span class="p">:</span>
+        <span class="n">uid</span> <span class="o">=</span> <span class="n">first</span> <span class="o">+</span> <span class="n">offset</span>
+        <span class="n">block</span><span class="p">,</span> <span class="n">position</span> <span class="o">=</span> <span class="nb">divmod</span><span class="p">(</span><span class="n">uid</span><span class="p">,</span> <span class="n">BATCH_SIZE</span><span class="p">)</span>
+        <span class="n">length</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">size</span> <span class="o">-</span> <span class="n">offset</span><span class="p">,</span> <span class="n">BATCH_SIZE</span> <span class="o">-</span> <span class="n">position</span><span class="p">)</span>
+        <span class="n">queries</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">block</span> <span class="o">%</span> <span class="n">parallel_num</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">uid</span><span class="p">,</span> <span class="n">offset</span><span class="p">,</span> <span class="n">length</span><span class="p">))</span>
+        <span class="n">offset</span> <span class="o">+=</span> <span class="n">length</span>
+    <span class="k">return</span> <span class="n">queries</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_group_uid_columns</span><span class="p">(</span><span class="n">uids</span><span class="p">,</span> <span class="n">parallel_num</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Pack non-consecutive integer UIDs and input row offsets by actor."""</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">pa</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_integer</span><span class="p">(</span><span class="n">uids</span><span class="o">.</span><span class="n">type</span><span class="p">)</span> <span class="ow">or</span> <span class="n">uids</span><span class="o">.</span><span class="n">null_count</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+
+    <span class="n">values</span> <span class="o">=</span> <span class="n">uids</span><span class="o">.</span><span class="n">to_numpy</span><span class="p">(</span><span class="n">zero_copy_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="c1"># Widen narrow integers for division and preserve the full unsigned domain.</span>
+    <span class="n">routing_values</span> <span class="o">=</span> <span class="n">values</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span> <span class="k">if</span> <span class="n">pa</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_unsigned_integer</span><span class="p">(</span><span class="n">uids</span><span class="o">.</span><span class="n">type</span><span class="p">)</span> <span class="k">else</span> <span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">destinations</span> <span class="o">=</span> <span class="p">((</span><span class="n">routing_values</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span><span class="p">)</span> <span class="o">%</span> <span class="n">parallel_num</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">,</span> <span class="n">copy</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">argsort</span><span class="p">(</span><span class="n">destinations</span><span class="p">,</span> <span class="n">kind</span><span class="o">=</span><span class="s2">"stable"</span><span class="p">)</span>
+    <span class="n">offsets</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">empty</span><span class="p">(</span><span class="n">parallel_num</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">intp</span><span class="p">)</span>
+    <span class="n">offsets</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">np</span><span class="o">.</span><span class="n">cumsum</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">bincount</span><span class="p">(</span><span class="n">destinations</span><span class="p">,</span> <span class="n">minlength</span><span class="o">=</span><span class="n">parallel_num</span><span class="p">),</span> <span class="n">out</span><span class="o">=</span><span class="n">offsets</span><span class="p">[</span><span class="mi">1</span><span class="p">:])</span>
+    <span class="n">queries</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">owner</span><span class="p">,</span> <span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">zip</span><span class="p">(</span><span class="n">offsets</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">offsets</span><span class="p">[</span><span class="mi">1</span><span class="p">:])):</span>
+        <span class="k">if</span> <span class="n">start</span> <span class="o">!=</span> <span class="n">end</span><span class="p">:</span>
+            <span class="n">rows</span> <span class="o">=</span> <span class="n">order</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">end</span><span class="p">]</span>
+            <span class="n">queries</span><span class="p">[</span><span class="n">owner</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">values</span><span class="p">[</span><span class="n">rows</span><span class="p">],</span> <span class="n">rows</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">queries</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_group_edges_by_destination</span><span class="p">(</span><span class="n">uids</span><span class="p">,</span> <span class="n">parents</span><span class="p">,</span> <span class="n">parallel_num</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Pack edges into one array grouped by their destination actor.</span>
 
@@ -1055,6 +1108,27 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.html#data_juicer.ops.deduplicator.BTSUnionFind.dup_idx">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">dup_idx</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">queries</span><span class="p">):</span>
         <span class="k">return</span> <span class="p">[</span><span class="n">idx</span> <span class="k">for</span> <span class="n">uid</span><span class="p">,</span> <span class="n">idx</span> <span class="ow">in</span> <span class="n">queries</span> <span class="k">if</span> <span class="n">uid</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">]</span></div>
+
+
+<div class="viewcode-block" id="BTSUnionFind.dup_idx_ranges">
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.html#data_juicer.ops.deduplicator.BTSUnionFind.dup_idx_ranges">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">dup_idx_ranges</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ranges</span><span class="p">):</span>
+        <span class="n">parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span>
+        <span class="k">return</span> <span class="p">[</span>
+            <span class="n">row_start</span> <span class="o">+</span> <span class="n">offset</span>
+            <span class="k">for</span> <span class="n">uid_start</span><span class="p">,</span> <span class="n">row_start</span><span class="p">,</span> <span class="n">length</span> <span class="ow">in</span> <span class="n">ranges</span>
+            <span class="k">for</span> <span class="n">offset</span><span class="p">,</span> <span class="n">uid</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="n">uid_start</span><span class="p">,</span> <span class="n">uid_start</span> <span class="o">+</span> <span class="n">length</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">uid</span> <span class="ow">in</span> <span class="n">parent</span>
+        <span class="p">]</span></div>
+
+
+<div class="viewcode-block" id="BTSUnionFind.dup_idx_columns">
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator.html#data_juicer.ops.deduplicator.BTSUnionFind.dup_idx_columns">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">dup_idx_columns</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">query</span><span class="p">):</span>
+        <span class="n">uids</span><span class="p">,</span> <span class="n">rows</span> <span class="o">=</span> <span class="n">query</span>
+        <span class="n">parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span>
+        <span class="n">duplicates</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">fromiter</span><span class="p">((</span><span class="n">uid</span> <span class="ow">in</span> <span class="n">parent</span> <span class="k">for</span> <span class="n">uid</span> <span class="ow">in</span> <span class="n">uids</span><span class="o">.</span><span class="n">tolist</span><span class="p">()),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">,</span> <span class="n">count</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">uids</span><span class="p">))</span>
+        <span class="k">return</span> <span class="n">rows</span><span class="p">[</span><span class="n">duplicates</span><span class="p">]</span></div>
 </div>
 
 
@@ -1505,13 +1579,21 @@
 <div class="viewcode-block" id="RayBTSMinhashDeduplicator.filter_with_union_find">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.html#data_juicer.ops.deduplicator.RayBTSMinhashDeduplicator.filter_with_union_find">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">filter_with_union_find</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">samples</span><span class="p">:</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="p">:</span>
-        <span class="n">query_dict</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">uid</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">samples</span><span class="p">[</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">uid</span><span class="p">]):</span>
-            <span class="n">uid</span> <span class="o">=</span> <span class="n">uid</span><span class="o">.</span><span class="n">as_py</span><span class="p">()</span>
-            <span class="n">hash_id</span> <span class="o">=</span> <span class="n">uid</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span>
-            <span class="k">if</span> <span class="n">hash_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">query_dict</span><span class="p">:</span>
-                <span class="n">query_dict</span><span class="p">[</span><span class="n">hash_id</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="n">query_dict</span><span class="p">[</span><span class="n">hash_id</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">uid</span><span class="p">,</span> <span class="n">idx</span><span class="p">))</span>
+        <span class="n">uids</span> <span class="o">=</span> <span class="n">samples</span><span class="p">[</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">uid</span><span class="p">]</span>
+        <span class="n">query_dict</span> <span class="o">=</span> <span class="n">_group_contiguous_uid_ranges</span><span class="p">(</span><span class="n">uids</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
+        <span class="n">query_method</span> <span class="o">=</span> <span class="s2">"dup_idx_ranges"</span>
+        <span class="k">if</span> <span class="n">query_dict</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">query_method</span> <span class="o">=</span> <span class="s2">"dup_idx_columns"</span>
+            <span class="n">query_dict</span> <span class="o">=</span> <span class="n">_group_uid_columns</span><span class="p">(</span><span class="n">uids</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">query_dict</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">query_method</span> <span class="o">=</span> <span class="s2">"dup_idx"</span>
+            <span class="n">query_dict</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">uid</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">uids</span><span class="p">):</span>
+                <span class="n">uid</span> <span class="o">=</span> <span class="n">uid</span><span class="o">.</span><span class="n">as_py</span><span class="p">()</span>
+                <span class="n">hash_id</span> <span class="o">=</span> <span class="n">uid</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span>
+                <span class="k">if</span> <span class="n">hash_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">query_dict</span><span class="p">:</span>
+                    <span class="n">query_dict</span><span class="p">[</span><span class="n">hash_id</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+                <span class="n">query_dict</span><span class="p">[</span><span class="n">hash_id</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">uid</span><span class="p">,</span> <span class="n">idx</span><span class="p">))</span>
         <span class="n">mask</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">ones</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">bool_</span><span class="p">)</span>
         <span class="n">result_refs</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">hash_id</span><span class="p">,</span> <span class="n">query</span> <span class="ow">in</span> <span class="n">query_dict</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
@@ -1521,7 +1603,7 @@
                 <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
                     <span class="n">mask</span><span class="p">[</span><span class="n">result</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
                 <span class="k">del</span> <span class="n">ready_refs</span>
-            <span class="n">result_refs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">union_find_list</span><span class="p">[</span><span class="n">hash_id</span><span class="p">]</span><span class="o">.</span><span class="n">dup_idx</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">query</span><span class="p">))</span>
+            <span class="n">result_refs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">union_find_list</span><span class="p">[</span><span class="n">hash_id</span><span class="p">],</span> <span class="n">query_method</span><span class="p">)</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">query</span><span class="p">))</span>
         <span class="n">results</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">result_refs</span><span class="p">)</span>
         <span class="k">for</span> <span class="n">result</span> <span class="ow">in</span> <span class="n">results</span><span class="p">:</span>
             <span class="n">mask</span><span class="p">[</span><span class="n">result</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>

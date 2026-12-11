@@ -56,6 +56,37 @@ for s in res_ds:
 ```
 
 
+Explore recipe fields and operators in Python. A field with registered variants returns their names and a query key for their details. Operator details include the type and tags used by search, the constructor signature, and recipe parameters.
+
+```python
+from data_juicer import catalog
+
+catalog.overview()
+catalog.global_config.list("input")
+dataset = catalog.global_config.describe("dataset")
+dataset["options"]                           # ["local", "remote"]
+catalog.global_config.describe(dataset["option_keys"][0])
+catalog.global_config.describe("validators[].type")
+catalog.global_config.describe("checkpoint.strategy")["options"]
+catalog.operators.search("text length", op_type="filter")
+catalog.operators.search(op_type="mapper", tags=["video"])
+catalog.operators.search("^video_", mode="regex", fields=["name"])
+catalog.operators.common_parameters()
+catalog.operators.describe("text_length_filter")
+catalog.operators.describe("text_length_filter", include_common=True)
+```
+
+Check a recipe before starting a job. The result contains a status (`valid`, `invalid`, or `incomplete`) and issues with field paths. Use `validate(mapping)` for an in-memory recipe. A step parameter that preflight cannot identify produces an issue with `severity: warning`. Warnings alone give `valid`. Execution passes the key and value to the operator unchanged.
+
+```python
+from data_juicer import recipe
+
+result = recipe.validate_file("recipe.yaml")
+print(result["status"], result["issues"])
+```
+
+Process a recipe with `recipe.run("recipe.yaml")` or analyze it with `recipe.analyze("recipe.yaml")`. Both accept recipe dictionaries, too. Execution checks the effective operator parameters once using the same rules as preflight.
+
 ---
 
 ## ✨ Why Data-Juicer?

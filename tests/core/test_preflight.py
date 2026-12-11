@@ -42,17 +42,17 @@ class TestPreflightPreInstantiation(unittest.TestCase):
 
     def test_unknown_param_name_detected(self):
         """Should catch typos in parameter names."""
-        from data_juicer.core.preflight import (
-            PipelineConfigError,
-            pre_instantiation_check,
-        )
+        from unittest.mock import patch
 
-        with self.assertRaises(PipelineConfigError) as ctx:
+        from data_juicer.core.preflight import pre_instantiation_check
+
+        with patch("data_juicer.core.preflight.logger.warning") as warn:
             pre_instantiation_check([{"remove_long_words_mapper": {"min_length": 1}}])
-
-        error = ctx.exception
-        self.assertIn("min_length", str(error))
-        self.assertIn("min_len", str(error))  # suggestion
+        warn.assert_called_once()
+        _, path, message = warn.call_args.args
+        self.assertEqual(path, "process[0].remove_long_words_mapper.min_length")
+        self.assertIn("min_len", message)
+        self.assertIn("passed to the operator unchanged", message)
 
     def test_wrong_param_type_detected(self):
         """Should catch type mismatches based on annotations."""
@@ -101,7 +101,7 @@ class TestPreflightPreInstantiation(unittest.TestCase):
 
         with self.assertRaises(PipelineConfigError) as ctx:
             pre_instantiation_check([
-                {"remove_long_words_mapper": {"min_length": 1}},  # typo param
+                {"remove_long_words_mapper": {"min_len": "ten"}},  # bad parameter type
                 {"fake_op_xyz": None},  # bad op name
             ])
 

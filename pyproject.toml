@@ -23,6 +23,7 @@ dependencies = [
     "numpy>=1.26.4", # numerical operations
     "loguru", # logging
     "tqdm", # progress bars
+    "rank-bm25>=0.2.2", # catalog operator search
     "jsonargparse[signatures]", # configuration
     "jsonlines", # JSONL handling
     "zstandard", # compression
@@ -173,7 +174,6 @@ tools = [
     "matplotlib",  # For drawing analysis results
     "wordcloud==1.9.4",  # For drawing word clouds
     "mcp[cli]>=1.7.0",  # For mcp service
-    "rank-bm25>=0.2.2",  # For OP search
     "fastapi>=0.110",  # For using data-juicer in a service way
 ]
 

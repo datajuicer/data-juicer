@@ -56,6 +56,37 @@ for s in res_ds:
     print(s)
 ```
 
+在 Python 中查找 recipe 字段和算子。含注册选项的字段会同时返回选项名称和详情查询键。算子详情包含搜索时使用的类型和标签、构造函数签名，以及可写入 recipe 的参数。
+
+```python
+from data_juicer import catalog
+
+catalog.overview()
+catalog.global_config.list("input")
+dataset = catalog.global_config.describe("dataset")
+dataset["options"]                           # ["local", "remote"]
+catalog.global_config.describe(dataset["option_keys"][0])
+catalog.global_config.describe("validators[].type")
+catalog.global_config.describe("checkpoint.strategy")["options"]
+catalog.operators.search("text length", op_type="filter")
+catalog.operators.search(op_type="mapper", tags=["video"])
+catalog.operators.search("^video_", mode="regex", fields=["name"])
+catalog.operators.common_parameters()
+catalog.operators.describe("text_length_filter")
+catalog.operators.describe("text_length_filter", include_common=True)
+```
+
+运行前可先检查 recipe。结果包含状态（`valid`、`invalid` 或 `incomplete`）和带字段路径的问题列表。内存中的 recipe 字典可直接传给 `validate(mapping)`。预检无法确认的步骤参数会产生 `severity: warning` 告警。只有告警时，状态为 `valid`，执行时会把原键和值传给算子。
+
+```python
+from data_juicer import recipe
+
+result = recipe.validate_file("recipe.yaml")
+print(result["status"], result["issues"])
+```
+
+用 `recipe.run("recipe.yaml")` 运行处理任务，用 `recipe.analyze("recipe.yaml")` 运行分析任务，也可以直接传入 recipe 字典。执行入口对本次生效的算子参数做一次预检，规则与 `recipe.validate()` 共用。
+
 ---
 
 ## ✨ 为什么选择 Data-Juicer？

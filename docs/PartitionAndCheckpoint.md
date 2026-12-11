@@ -268,6 +268,14 @@ dj-process --config config.yaml --resume 20260805_115141_81270d
 dj-process --config config.yaml --resume my_experiment_001
 ```
 
+For a Python job started with `recipe.run(mapping)`, reuse the mapping and pass the printed job ID:
+
+```python
+recipe.run({**mapping, "resume": job_id})
+```
+
+The job stores the original mapping in `metadata/recipe.json`. Resume compares recipe fields and step order, ignoring the top-level job selectors `job_id` and `resume`.
+
 `--resume` is supported only by the `ray_partitioned` executor. It performs a
 strict resume in the following order:
 

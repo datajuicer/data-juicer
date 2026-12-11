@@ -1,5 +1,7 @@
+import inspect
 import os
 import shlex
+from dataclasses import dataclass, field
 from typing import List, Tuple
 
 import numpy as np
@@ -9,7 +11,10 @@ from loguru import logger
 
 from data_juicer.core.data import DJDataset, NestedDataset
 from data_juicer.core.data.config_validator import ConfigValidationError
-from data_juicer.core.data.data_validator import DataValidatorRegistry
+from data_juicer.core.data.data_validator import (
+    DataValidationError,
+    DataValidatorRegistry,
+)
 from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry
 from data_juicer.utils.file_utils import is_absolute_path
 from data_juicer.utils.sample import random_sample
@@ -47,95 +52,174 @@ def deprecated_load_data_np_kwargs(load_data_np, executor_type: str) -> dict:
     return {"num_proc": load_data_np}
 
 
+def validate_dataset_config(ds_configs):
+    """Check the structure shared by dataset builders and recipe preflight."""
+    if not isinstance(ds_configs, dict):
+        raise ConfigValidationError("Dataset config should be a dictionary")
+    if "configs" not in ds_configs:
+        raise ConfigValidationError('Dataset config should have a "configs" key', "configs")
+    if not isinstance(ds_configs["configs"], list) or len(ds_configs["configs"]) == 0:
+        raise ConfigValidationError('Dataset config "configs" should be a non-empty list', "configs")
+    if "max_sample_num" in ds_configs and (
+        not isinstance(ds_configs["max_sample_num"], int) or ds_configs["max_sample_num"] <= 0
+    ):
+        raise ConfigValidationError('Dataset config "max_sample_num" should be a positive integer', "max_sample_num")
+    for ds_config in ds_configs["configs"]:
+        if not isinstance(ds_config, dict):
+            raise ConfigValidationError("Dataset configs should be dictionaries")
+    types = [ds_config.get("type", None) for ds_config in ds_configs["configs"]]
+    if any(kind != types[0] for kind in types):
+        raise ConfigValidationError("Mixture of diff types (LOCAL/REMOTE/...) are not supported")
+    if types[0] == "remote" and len(ds_configs["configs"]) > 1:
+        raise ConfigValidationError("Multiple remote datasets are not supported")
+
+
+def dataset_source(cfg):
+    """Select the input specification using the builder's precedence."""
+    for key in ("generated_dataset_config", "dataset_path", "dataset"):
+        if getattr(cfg, key, None):
+            return key
+    return None
+
+
+def resolve_loader(config, executor_type):
+    kind, source = config.get("type"), config.get("source")
+    if not isinstance(kind, str) or (source is not None and not isinstance(source, str)):
+        raise ValueError("Expected a dataset type and an optional source string.")
+    backend = "ray" if executor_type == "ray_partitioned" else executor_type
+    strategy = DataLoadStrategyRegistry.get_strategy_class(backend, kind, source)
+    if strategy is None or not strategy.implemented:
+        raise ValueError(f"No data load strategy found for {kind} {source} on {backend}")
+    return strategy
+
+
+def resolve_formatter(config):
+    from data_juicer.format.formatter import FORMATTERS
+
+    name = config.get("type")
+    formatter = FORMATTERS.get(name) if isinstance(name, str) else None
+    if formatter is None:
+        raise ValueError(f"Unknown formatter {name!r}.")
+    kwargs = {key: value for key, value in config.items() if key != "type"}
+    inspect.signature(formatter.__init__).bind(None, **kwargs)
+    return formatter, kwargs
+
+
+@dataclass
+class DatasetInput:
+    """Resolved input components. Construction and I/O remain the builder's responsibility."""
+
+    source: str | None
+    validators: list[tuple[type, dict]] = field(default_factory=list)
+    loaders: list[tuple[type, dict]] = field(default_factory=list)
+    formatter: tuple[type, dict] | None = None
+    max_sample_num: int | None = None
+
+
+def resolve_dataset_input(cfg, executor_type, *, issues=None):
+    """Resolve the effective input without loading data. Collect diagnostics or raise the first error."""
+
+    def report(code, path, error):
+        if issues is None:
+            raise error
+        issues.append(dict(code=code, path=path, message=str(error)))
+
+    source = dataset_source(cfg)
+    result = DatasetInput(source)
+    for i, config in enumerate(getattr(cfg, "validators", None) or []):
+        path = f"validators[{i}]"
+        try:
+            validator = DataValidatorRegistry.resolve(config)
+        except ValueError as exc:
+            report("unknown_validator", f"{path}.type", exc)
+            continue
+        try:
+            validator.prepare_config(config)
+        except (ValueError, TypeError, DataValidationError, AttributeError) as exc:
+            report("invalid_parameters", path, exc)
+            continue
+        result.validators.append((validator, config))
+
+    if source is None:
+        return result
+    if source == "generated_dataset_config":
+        try:
+            result.formatter = resolve_formatter(cfg.generated_dataset_config)
+        except ValueError as exc:
+            report("unknown_formatter", f"{source}.type", exc)
+        except TypeError as exc:
+            report("invalid_parameters", source, exc)
+        return result
+
+    if source == "dataset_path":
+        try:
+            if issues is not None:
+                # The execution filesystem determines whether a path denotes local data or a Hub dataset.
+                paths, _ = parse_cli_datapath(cfg.dataset_path)
+                if not paths:
+                    report("invalid_dataset", source, ValueError("Expected a dataset path."))
+                return result
+            dataset = rewrite_cli_datapath(cfg.dataset_path)
+        except ValueError as exc:
+            report("invalid_value", source, exc)
+            return result
+    else:
+        dataset = cfg.dataset
+    try:
+        validate_dataset_config(dataset)
+    except ConfigValidationError as exc:
+        path = f"dataset.{exc.field}" if source == "dataset" and exc.field else source
+        report("invalid_dataset", path, exc)
+        return result
+
+    for i, config in enumerate(dataset["configs"]):
+        path = f"dataset.configs[{i}]" if source == "dataset" else source
+        try:
+            strategy = resolve_loader(config, executor_type)
+        except ValueError as exc:
+            report("unsupported_dataset", path, exc)
+            continue
+        try:
+            strategy.validate_rules(config, strategy.CONFIG_VALIDATION_RULES)
+        except ConfigValidationError as exc:
+            report("invalid_dataset", f"{path}.{exc.field}" if source == "dataset" and exc.field else path, exc)
+            continue
+        result.loaders.append((strategy, config))
+
+    result.max_sample_num = dataset.get("max_sample_num")
+    # Without sampling every configured source is loaded. With sampling only
+    # the instantiated strategies know the weights that determine the allocation.
+    if result.max_sample_num is None and executor_type in ("ray", "ray_partitioned") and len(dataset["configs"]) > 1:
+        config_path = "dataset.configs" if source == "dataset" else source
+        report("unsupported_dataset", config_path, ValueError("Ray setup only supports one dataset now"))
+    return result
+
+
 class DatasetBuilder(object):
-    """
-    DatasetBuilder is a class that builds a dataset from a configuration.
-    """
+    """Build and load the input selected by the recipe."""
 
     def __init__(self, cfg: Namespace, executor_type: str = "default"):
-        self.use_generated_dataset_config = False
         self.cfg = cfg
         self.executor_type = executor_type
-        self.require_dataset_arg = False
-
-        # initialize data validators
-        self.validators = []
-        if hasattr(cfg, "validators"):
-            for validator_config in cfg.validators:
-                if "type" not in validator_config:
-                    raise ValueError('Validator config must have a "type" key')
-                validator_type = validator_config["type"]
-                validator_cls = DataValidatorRegistry.get_validator(validator_type)
-                if validator_cls:
-                    self.validators.append(validator_cls(validator_config))
-                else:
-                    raise ValueError(f"No data validator found for {validator_type}")
-
-        # priority: generated_dataset_config > dataset_path > dataset
-        if hasattr(cfg, "generated_dataset_config") and cfg.generated_dataset_config:
-            self.use_generated_dataset_config = True
+        resolved = resolve_dataset_input(cfg, executor_type)
+        self.validators = [validator(config) for validator, config in resolved.validators]
+        self.use_generated_dataset_config = resolved.source == "generated_dataset_config"
+        self.require_dataset_arg = resolved.source is None
+        if self.use_generated_dataset_config:
             self.generated_dataset_config = cfg.generated_dataset_config
+            self._formatter = resolved.formatter
             return
-        elif hasattr(cfg, "dataset_path") and cfg.dataset_path:
-            logger.info(f"found dataset_path setting: {cfg.dataset_path}")
-            ds_configs = rewrite_cli_datapath(cfg.dataset_path)
-        elif hasattr(cfg, "dataset") and cfg.dataset:
-            logger.info(f"found dataset setting: {cfg.dataset}")
-            ds_configs = cfg.dataset
-        else:
-            logger.warning(
-                "No dataset setting found in configurations. Will " "check the dataset argument before loading dataset."
-            )
-            self.require_dataset_arg = True
+        if self.require_dataset_arg:
+            logger.warning("No dataset configured. Expecting a dataset argument to run().")
             return
-
-        # validate dataset config for type constraints
-        # TODO other constraints; ray dataset only supports local, etc.
-        if not isinstance(ds_configs, dict):
-            raise ConfigValidationError("Dataset config should be a dictionary")
-        if "configs" not in ds_configs:
-            raise ConfigValidationError('Dataset config should have a "configs" key')
-        if not isinstance(ds_configs["configs"], list) or len(ds_configs["configs"]) == 0:
-            raise ConfigValidationError('Dataset config "configs" should be a non-empty list')
-        if "max_sample_num" in ds_configs and (
-            not isinstance(ds_configs["max_sample_num"], int) or ds_configs["max_sample_num"] <= 0
-        ):
-            raise ConfigValidationError('Dataset config "max_sample_num" should be a positive integer')
-        for ds_config in ds_configs["configs"]:
-            if not isinstance(ds_config, dict):
-                raise ConfigValidationError("Dataset configs should be dictionaries")
-        types = [ds_config.get("type", None) for ds_config in ds_configs["configs"]]
-        if len(set(types)) > 1:
-            raise ConfigValidationError("Mixture of diff types (LOCAL/REMOTE/...) are not supported")
-        if types[0] == "remote" and len(ds_configs["configs"]) > 1:
-            raise ConfigValidationError("Multiple remote datasets are not supported")
-
-        # initialize the data load strategies
-        self.load_strategies = []
-        for ds_config in ds_configs["configs"]:
-            # initialize data loading strategy
-            data_type = ds_config.get("type", None)
-            data_source = ds_config.get("source", None)
-            stra = DataLoadStrategyRegistry.get_strategy_class(self.executor_type, data_type, data_source)
-            if stra is None:
-                raise ValueError(f"No data load strategy found for" f" {data_type} {data_source}")
-            stra = stra(ds_config, cfg=self.cfg)
-            self.load_strategies.append(stra)
-
-        # failed to initialize any load strategy
-        if not self.load_strategies:
-            logger.error(f"No data load strategies found for {ds_configs}")
-            raise ConfigValidationError("No data load strategies found")
-
-        # initialzie the sample numbers
-        self.max_sample_num = ds_configs.get("max_sample_num", None)
-        # get weights and sample numbers
+        self.load_strategies = [strategy(config, cfg=cfg) for strategy, config in resolved.loaders]
+        self.max_sample_num = resolved.max_sample_num
         if self.max_sample_num:
-            self.weights = [stra.weight for stra in self.load_strategies]
+            self.weights = [strategy.weight for strategy in self.load_strategies]
             self.sample_numbers = get_sample_numbers(self.weights, self.max_sample_num)
         else:
-            self.weights = [1.0 for stra in self.load_strategies]
-            self.sample_numbers = [None for stra in self.load_strategies]
+            self.weights = [1.0] * len(self.load_strategies)
+            self.sample_numbers = [None] * len(self.load_strategies)
 
     def load_dataset(self, **kwargs) -> DJDataset:
         if self.require_dataset_arg:
@@ -149,7 +233,8 @@ class DatasetBuilder(object):
 
         # if generated_dataset_config present, prioritize
         if self.use_generated_dataset_config:
-            return DatasetBuilder.load_dataset_by_generated_config(self.generated_dataset_config)
+            formatter, kwargs = self._formatter
+            return formatter(**kwargs).load_dataset()
 
         # Apply global reader defaults here so execution and analysis share the
         # same loading behavior. Explicit call arguments take precedence.
@@ -195,7 +280,6 @@ class DatasetBuilder(object):
         if self.executor_type == "default":
             return NestedDataset(concatenate_datasets(_datasets))
         elif self.executor_type == "ray":
-            # TODO: support multiple datasets and mixing for ray
             assert len(_datasets) == 1, "Ray setup only supports one dataset now"
             return _datasets[0]
 
@@ -204,15 +288,8 @@ class DatasetBuilder(object):
         """
         load dataset by generated config
         """
-        assert isinstance(generated_dataset_config, dict) and "type" in generated_dataset_config
-        args = generated_dataset_config.copy()
-
-        # TODO finish the auto local dataset part
-        obj_name = args.pop("type")
-        from data_juicer.format.formatter import FORMATTERS
-
-        dataset = FORMATTERS.modules[obj_name](**args).load_dataset()
-        return dataset
+        formatter, args = resolve_formatter(generated_dataset_config)
+        return formatter(**args).load_dataset()
 
 
 def rewrite_cli_datapath(dataset_path, max_sample_num=None) -> List:
@@ -237,7 +314,6 @@ def rewrite_cli_datapath(dataset_path, max_sample_num=None) -> List:
             # are registered under
             ret["configs"].append({"type": "remote", "source": "huggingface", "path": p, "split": "train"})
         else:
-            #
             raise ValueError(
                 f"Unable to load the dataset from [{dataset_path}]. "
                 f"Data-Juicer CLI mode only supports local files "

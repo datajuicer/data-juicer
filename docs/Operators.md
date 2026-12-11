@@ -320,6 +320,7 @@ All the specific operators are listed below, each featured with several capabili
 | video_normal_map_mapper | 🎬Video 🚀GPU 🟡Beta | Generate normal maps for videos (with the Metric3D model). 为视频生成法线贴图 (使用Metric3D模型)。 | [info](operators/mapper/video_normal_map_mapper.md) | - |
 | video_object_segmenting_mapper | 🎬Video 🚀GPU 🧩HF 🟡Beta | Text-guided semantic segmentation of valid objects throughout the video (YOLOE + SAM2). 在整个视频中对有效对象进行文本引导的语义分割 (YOLOE SAM2)。 | [info](operators/mapper/video_object_segmenting_mapper.md) | - |
 | video_optical_flow_mapper | 🎬Video 🚀GPU 🟡Beta | Generate optical flow information for videos. 生成视频的光流信息。 | [info](operators/mapper/video_optical_flow_mapper.md) | - |
+| video_prediction_window_mapper | 🎬Video 💻CPU 🟡Beta | Build history and future frame windows for temporal prediction from videos. 从视频构建用于时序预测的历史帧与未来帧窗口。 | [info](operators/mapper/video_prediction_window_mapper.md) | - |
 | video_remove_watermark_mapper | 🎬Video 💻CPU 🟢Stable | Remove watermarks from videos based on specified regions. 根据指定区域从视频中删除水印。 | [info](operators/mapper/video_remove_watermark_mapper.md) | - |
 | video_resize_aspect_ratio_mapper | 🎬Video 💻CPU 🟢Stable | Resizes videos to fit within a specified aspect ratio range. 调整视频大小以适应指定的宽高比范围。 | [info](operators/mapper/video_resize_aspect_ratio_mapper.md) | - |
 | video_resize_resolution_mapper | 🎬Video 💻CPU 🟢Stable | Resizes video resolution based on specified width and height constraints. 根据指定的宽度和高度限制调整视频分辨率。 | [info](operators/mapper/video_resize_resolution_mapper.md) | - |

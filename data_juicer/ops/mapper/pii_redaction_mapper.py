@@ -37,6 +37,8 @@ def _compile_patterns() -> dict:
     # tokens below start at (?a:\b), an ASCII-only boundary, and end at one or right
     # before any non-ASCII character.
     end = r"(?:(?a:\b)|(?=[^\x00-\x7f]))"
+    # Separators between the digit groups of a phone number, apart from the dot.
+    phone_sep = r"[- \u00a0\u202f]"
     return {
         # Unix: /Users/..., /home/..., /tmp/..., /opt/...
         "path_unix": re.compile(r"(^|[\s\"'(\[=])(/(?:Users?|home|tmp|etc|var|opt|Applications)[^\s\"')\]]*)"),
@@ -85,8 +87,22 @@ def _compile_patterns() -> dict:
         # Chinese mobile (simple). ASCII lookarounds instead of \b, because \b
         # does not separate CJK characters from digits (我的手机号13812345678).
         "phone_cn": re.compile(r"1(?<![0-9A-Za-z]1)[3-9]\d{9}(?![0-9A-Za-z])"),
-        # Generic phone (international, simple)
-        "phone_intl": re.compile(r"\+\d{1,4}[-.\s]?\d{6,14}" + end),
+        # International phone: "+", a country code and the number. Either written in
+        # groups as E.123 suggests, with at least 7 digits after the code
+        # (+44 20 7946 0958, +1 (415) 555-0100, +44 (0)20 7946 0958, +7 495 123-45-67,
+        # +1.415.555.0100), or compact (+447911123456, +44 7911123456). In groups, dots
+        # are not mixed with other separators and the "+" may not follow a letter or
+        # digit, so decimals (+12.5 13.25), coordinates (+40.6894-074.0447) and time
+        # zones (UTC+8 2024-01-15) are left alone.
+        "phone_intl": re.compile(
+            r"(?:(?<![0-9A-Za-z])\+[1-9]\d{0,2}(?=(?:[-.   ()]{0,2}\d){7})"
+            r"(?:(?:" + phone_sep + r"?\(\d{1,4}\)" + phone_sep + r"?\d{1,10}"
+            r"|" + phone_sep + r"\d{1,10}" + phone_sep + r"\d{2,10})"
+            r"(?:" + phone_sep + r"\d{2,10}){0,4}"
+            r"|\.\d{1,10}(?:\.\d{2,10}){1,5}"
+            r"|" + phone_sep + r"\d{1,10}(?:\.\d{2,10}){1,5})"
+            r"|\+\d{1,4}[-.\s]?\d{6,14})" + end
+        ),
         # Chinese ID card (18 digits)
         "id_card_cn": re.compile(
             r"[1-9](?<![0-9A-Za-z][1-9])\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])"

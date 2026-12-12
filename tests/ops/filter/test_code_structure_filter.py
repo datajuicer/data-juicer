@@ -141,6 +141,47 @@ class CodeStructureFilterTest(DataJuicerTestCaseBase):
         res_list = dataset.select_columns(column_names=["text"]).to_list()
         self.assertEqual(res_list, ds_list)
 
+    def test_null_filled_cached_stats_are_recomputed(self):
+        """A row whose cached stats are all present-but-None (Arrow fills an
+        empty dict with None across a unioned schema) must be recomputed, not
+        treated as complete."""
+        complete_stats = {
+            StatsKeys.code_parse_ok: True,
+            StatsKeys.code_comment_ratio: 0.5,
+            StatsKeys.code_avg_function_length: 1.0,
+            StatsKeys.code_docstring_ratio: 1.0,
+        }
+        null_stats = {key: None for key in (
+            StatsKeys.code_parse_ok,
+            StatsKeys.code_comment_ratio,
+            StatsKeys.code_avg_function_length,
+            StatsKeys.code_docstring_ratio,
+        )}
+        ds_list = [
+            {"text": CODE_WITH_DOCS, Fields.stats: complete_stats},
+            {"text": CODE_WITH_DOCS, Fields.stats: null_stats},
+        ]
+        op = CodeStructureFilter(require_parse=True)
+        target = [{"text": CODE_WITH_DOCS}, {"text": CODE_WITH_DOCS}]
+        self._run_code_structure_filter(ds_list, target, op)
+
+    def test_false_and_zero_are_valid_cached_values(self):
+        """Cached False and 0.0 must not be treated as missing."""
+        stats = {
+            StatsKeys.code_parse_ok: False,
+            StatsKeys.code_comment_ratio: 0.0,
+            StatsKeys.code_avg_function_length: 0.0,
+            StatsKeys.code_docstring_ratio: 0.0,
+        }
+        sample = {"text": CODE_SYNTAX_ERROR, Fields.stats: dict(stats)}
+        op = CodeStructureFilter(require_parse=False)
+        op.compute_stats_single(sample)
+
+        self.assertIs(sample[Fields.stats][StatsKeys.code_parse_ok], False)
+        self.assertEqual(sample[Fields.stats][StatsKeys.code_comment_ratio], 0.0)
+        self.assertEqual(sample[Fields.stats][StatsKeys.code_avg_function_length], 0.0)
+        self.assertEqual(sample[Fields.stats][StatsKeys.code_docstring_ratio], 0.0)
+
     def test_process_without_stats_is_safe(self):
         """process_single must not raise when no stats were computed."""
         op = CodeStructureFilter()

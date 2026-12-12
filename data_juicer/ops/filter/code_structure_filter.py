@@ -130,8 +130,9 @@ class CodeStructureFilter(Filter):
             sample[Fields.stats] = stats
         # A sample can arrive with a partially cached stats dict (for example
         # code_parse_ok from an earlier op); recompute unless all four values
-        # are present, otherwise process_single would read missing keys.
-        if all(key in stats for key in _STATS_KEYS):
+        # are present and non-null, otherwise process_single would read missing
+        # or None-filled keys (Arrow fills absent fields with None).
+        if all(stats.get(key) is not None for key in _STATS_KEYS):
             return sample
 
         text = sample.get(self.text_key, "")

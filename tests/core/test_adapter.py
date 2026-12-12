@@ -3,6 +3,7 @@ import os
 import unittest
 from types import SimpleNamespace
 import datasets
+import numpy as np
 from datasets import load_dataset
 from jsonargparse import Namespace
 from loguru import logger
@@ -295,6 +296,38 @@ class AdapterTest(DataJuicerTestCaseBase):
         self.assertEqual(compared, [(idx - 1, idx) for idx in range(1, 12)])
         with open(os.path.join(work_dir, 'insight_mining', 'insight_mining.json')) as fin:
             self.assertEqual(list(json.load(fin)), states[1:])
+
+    def test_insight_mining_reports_distribution_changes(self):
+        # 1_mapper changes every value but keeps the number of samples, and
+        # 2_filter drops a random 30% of the samples without changing the
+        # distribution. Only the first change is significant.
+        rng = np.random.default_rng(0)
+        text_len = rng.normal(100, 10, 2000)
+        lang = ['en'] * 1800 + ['zh'] * 200
+        mapped_lang = ['en'] * 200 + ['zh'] * 1800
+        kept = rng.permutation(2000)[:1400]
+        state_rows = {
+            '0_original': (text_len, lang),
+            '1_mapper': (text_len + 5, mapped_lang),
+            '2_filter': (text_len[kept] + 5, [mapped_lang[i] for i in kept]),
+        }
+        work_dir = os.path.join(self.tmp_dir, 'test_insight_mining_changes')
+        for state, (stats, tags) in state_rows.items():
+            state_dir = os.path.join(work_dir, 'insight_mining', state)
+            os.makedirs(state_dir)
+            datasets.Dataset.from_dict({
+                Fields.stats: [{'text_len': float(v)} for v in stats],
+                Fields.meta: [{'lang': t} for t in tags],
+            }).to_json(os.path.join(state_dir, f'{state}_stats.jsonl'))
+
+        adapter = Adapter(Namespace(work_dir=work_dir, open_insight_mining=True))
+        adapter.insight_mining()
+
+        with open(os.path.join(work_dir, 'insight_mining', 'insight_mining.json')) as fin:
+            res = json.load(fin)
+        for feat in [f'{Fields.stats}.text_len', f'{Fields.meta}.lang']:
+            self.assertTrue(res['1_mapper'][feat]['significant'])
+            self.assertFalse(res['2_filter'][feat]['significant'])
 
 
 if __name__ == '__main__':

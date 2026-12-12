@@ -944,6 +944,12 @@ process:
       rep_len: 10                                             # repetition length for char-level n-gram
       min_ratio: 0.0                                          # the min ratio of filter range
       max_ratio: 0.5                                          # the max ratio of filter range
+  - code_structure_filter:                                  # filter code samples by deterministic structural statistics (Python only in v1)
+      min_comment_ratio: 0.0                                  # minimum share of lines starting with '#' (blank lines included in the denominator)
+      max_avg_function_length: null                           # maximum average def/async def body length in lines; null disables the check
+      min_docstring_ratio: 0.0                                # minimum share of functions carrying a docstring; 1.0 when there are no functions
+      require_parse: true                                     # drop samples that do not parse as Python; false keeps them unchanged
+      language: python                                        # only "python" is supported in v1; other values raise ValueError
   - flagged_words_filter:                                   # filter text with the flagged-word ratio larger than a specific max value
       lang: en                                                # consider flagged words in what language
       tokenization: false                                     # whether to use model to tokenize documents

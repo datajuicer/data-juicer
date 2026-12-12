@@ -59,6 +59,46 @@ class TestUsageCounterMapper(DataJuicerTestCaseBase):
         meta = out[Fields.meta]
         self.assertEqual(meta[MetaKeys.prompt_tokens], 30)
         self.assertEqual(meta[MetaKeys.completion_tokens], 13)
+        self.assertEqual(meta[MetaKeys.total_tokens], 43)
+
+    def test_sums_total_tokens_across_multiple_usage_blocks(self):
+        """Distinct usage blocks with explicit or mixed total_tokens must all be summed."""
+        op = UsageCounterMapper(choices_key="choices", usage_key="usage", dedupe_identical_usage=True)
+        cases = [
+            (
+                # All blocks report explicit total_tokens (including extra reasoning/cached tokens)
+                {
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 170},
+                    "choices": [{"usage": {"prompt_tokens": 200, "completion_tokens": 80, "total_tokens": 280}}],
+                    Fields.meta: {},
+                },
+                (300, 130, 450),
+            ),
+            (
+                # Mixed: one block has total_tokens, the other omits it and falls back to prompt+completion
+                {
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 170},
+                    "choices": [{"usage": {"input_tokens": 20, "output_tokens": 8}}],
+                    Fields.meta: {},
+                },
+                (120, 58, 198),
+            ),
+            (
+                # Explicit zero total_tokens is preserved rather than coerced to None
+                {
+                    "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                    Fields.meta: {},
+                },
+                (0, 0, 0),
+            ),
+        ]
+        for sample, expected in cases:
+            with self.subTest(expected=expected):
+                meta = op.process_single(sample)[Fields.meta]
+                self.assertEqual(
+                    (meta[MetaKeys.prompt_tokens], meta[MetaKeys.completion_tokens], meta[MetaKeys.total_tokens]),
+                    expected,
+                )
 
     def test_dedupe_off_preserves_double_count(self):
         op = UsageCounterMapper(
@@ -80,6 +120,7 @@ class TestUsageCounterMapper(DataJuicerTestCaseBase):
         meta = out[Fields.meta]
         self.assertEqual(meta[MetaKeys.prompt_tokens], 200)
         self.assertEqual(meta[MetaKeys.completion_tokens], 100)
+        self.assertEqual(meta[MetaKeys.total_tokens], 300)
 
     def test_input_output_token_names_given_directly(self):
         """Anthropic / LangChain name the counts input_tokens and output_tokens."""

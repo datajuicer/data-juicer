@@ -69,14 +69,24 @@ def _get_usage_from_obj(obj: Any) -> dict:
 
 
 def _aggregate_usage(usages: List[dict]) -> tuple:
-    """Sum prompt/completion; total if present else prompt+completion."""
-    p = sum(u.get("prompt_tokens") or 0 for u in usages)
-    c = sum(u.get("completion_tokens") or 0 for u in usages)
-    totals = [u.get("total_tokens") for u in usages if u.get("total_tokens") is not None]
-    t = totals[0] if totals else None
-    if t is None and (p or c):
-        t = p + c
-    return p, c, t
+    """Sum prompt/completion and per-block totals (falling back to prompt+completion)."""
+    p = 0
+    c = 0
+    t_sum = 0
+    has_total = False
+    for u in usages:
+        up = u.get("prompt_tokens") or 0
+        uc = u.get("completion_tokens") or 0
+        p += up
+        c += uc
+        ut = u.get("total_tokens")
+        if ut is not None:
+            t_sum += ut
+            has_total = True
+        elif up or uc:
+            t_sum += up + uc
+            has_total = True
+    return p, c, (t_sum if has_total else None)
 
 
 @TAGGING_OPS.register_module(OP_NAME)

@@ -668,6 +668,10 @@
                 <span class="s2">"dialog_history"</span><span class="p">,</span>
                 <span class="s2">"messages"</span><span class="p">,</span>
             <span class="p">]</span>
+            <span class="c1"># the messages are read from messages_key, so redact that field</span>
+            <span class="c1"># too; "messages" stays in the list for records that carry both</span>
+            <span class="k">if</span> <span class="n">messages_key</span> <span class="ow">and</span> <span class="n">messages_key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">redact_keys</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">redact_keys</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">messages_key</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">messages_key</span> <span class="o">=</span> <span class="n">messages_key</span>
 
         <span class="n">patterns</span> <span class="o">=</span> <span class="n">_compile_patterns</span><span class="p">()</span>

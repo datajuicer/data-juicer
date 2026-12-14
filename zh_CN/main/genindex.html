@@ -364,6 +364,7 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_normal_map_mapper.html">video_normal_map_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_object_segmenting_mapper.html">video_object_segmenting_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_optical_flow_mapper.html">video_optical_flow_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_prediction_window_mapper.html">video_prediction_window_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_remove_watermark_mapper.html">video_remove_watermark_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_resize_aspect_ratio_mapper.html">video_resize_aspect_ratio_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_resize_resolution_mapper.html">video_resize_resolution_mapper</a></li>
@@ -1565,6 +1566,8 @@
       <li><a href="api/data_juicer.ops.mapper.video_object_segmenting_mapper.html#data_juicer.ops.mapper.video_object_segmenting_mapper.VideoObjectSegmentingMapper.__init__">__init__() （data_juicer.ops.mapper.video_object_segmenting_mapper.VideoObjectSegmentingMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_optical_flow_mapper.html#data_juicer.ops.mapper.video_optical_flow_mapper.VideoOpticalFlowMapper.__init__">__init__() （data_juicer.ops.mapper.video_optical_flow_mapper.VideoOpticalFlowMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.video_prediction_window_mapper.html#data_juicer.ops.mapper.video_prediction_window_mapper.VideoPredictionWindowMapper.__init__">__init__() （data_juicer.ops.mapper.video_prediction_window_mapper.VideoPredictionWindowMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_remove_watermark_mapper.html#data_juicer.ops.mapper.video_remove_watermark_mapper.VideoRemoveWatermarkMapper.__init__">__init__() （data_juicer.ops.mapper.video_remove_watermark_mapper.VideoRemoveWatermarkMapper 方法）</a>
 </li>
@@ -5194,8 +5197,6 @@
         <li><a href="api/data_juicer.ops.mapper.video_hand_motion_smooth_mapper.html#module-data_juicer.ops.mapper.video_hand_motion_smooth_mapper">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper
 
@@ -5203,6 +5204,8 @@
         <li><a href="api/data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.html#module-data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_reconstruction_mapper
 
@@ -5250,6 +5253,13 @@
 
       <ul>
         <li><a href="api/data_juicer.ops.mapper.video_optical_flow_mapper.html#module-data_juicer.ops.mapper.video_optical_flow_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.video_prediction_window_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.video_prediction_window_mapper.html#module-data_juicer.ops.mapper.video_prediction_window_mapper">module</a>
 </li>
       </ul></li>
       <li>
@@ -9245,6 +9255,8 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.video_optical_flow_mapper.html#module-data_juicer.ops.mapper.video_optical_flow_mapper">data_juicer.ops.mapper.video_optical_flow_mapper</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.video_prediction_window_mapper.html#module-data_juicer.ops.mapper.video_prediction_window_mapper">data_juicer.ops.mapper.video_prediction_window_mapper</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.video_remove_watermark_mapper.html#module-data_juicer.ops.mapper.video_remove_watermark_mapper">data_juicer.ops.mapper.video_remove_watermark_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.video_resize_aspect_ratio_mapper.html#module-data_juicer.ops.mapper.video_resize_aspect_ratio_mapper">data_juicer.ops.mapper.video_resize_aspect_ratio_mapper</a>
@@ -11034,6 +11046,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_optical_flow_mapper.html#data_juicer.ops.mapper.video_optical_flow_mapper.VideoOpticalFlowMapper.process_single">process_single() （data_juicer.ops.mapper.video_optical_flow_mapper.VideoOpticalFlowMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.video_prediction_window_mapper.html#data_juicer.ops.mapper.video_prediction_window_mapper.VideoPredictionWindowMapper.process_single">process_single() （data_juicer.ops.mapper.video_prediction_window_mapper.VideoPredictionWindowMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.video_remove_watermark_mapper.html#data_juicer.ops.mapper.video_remove_watermark_mapper.VideoRemoveWatermarkMapper.process_single">process_single() （data_juicer.ops.mapper.video_remove_watermark_mapper.VideoRemoveWatermarkMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_resize_aspect_ratio_mapper.html#data_juicer.ops.mapper.video_resize_aspect_ratio_mapper.VideoResizeAspectRatioMapper.process_single">process_single() （data_juicer.ops.mapper.video_resize_aspect_ratio_mapper.VideoResizeAspectRatioMapper 方法）</a>
@@ -12708,10 +12722,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_depth_estimation_mapper.html#data_juicer.ops.mapper.video_depth_estimation_mapper.VideoDepthEstimationMapper">VideoDepthEstimationMapper（data_juicer.ops.mapper.video_depth_estimation_mapper 中的类）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.VideoDurationFilter">VideoDurationFilter（data_juicer.ops.filter 中的类）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.video_duration_filter.html#data_juicer.ops.filter.video_duration_filter.VideoDurationFilter">VideoDurationFilter（data_juicer.ops.filter.video_duration_filter 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoExtractFramesMapper">VideoExtractFramesMapper（data_juicer.ops.mapper 中的类）</a>
@@ -12797,6 +12811,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoOpticalFlowMapper">VideoOpticalFlowMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_optical_flow_mapper.html#data_juicer.ops.mapper.video_optical_flow_mapper.VideoOpticalFlowMapper">VideoOpticalFlowMapper（data_juicer.ops.mapper.video_optical_flow_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.video_prediction_window_mapper.html#data_juicer.ops.mapper.video_prediction_window_mapper.VideoPredictionWindowMapper">VideoPredictionWindowMapper（data_juicer.ops.mapper.video_prediction_window_mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.VideoReader">VideoReader（data_juicer.utils.video_utils 中的类）</a>
 </li>

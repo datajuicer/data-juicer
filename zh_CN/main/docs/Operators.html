@@ -365,6 +365,7 @@
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/video_normal_map_mapper.html">video_normal_map_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/video_object_segmenting_mapper.html">video_object_segmenting_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/video_optical_flow_mapper.html">video_optical_flow_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="operators/mapper/video_prediction_window_mapper.html">video_prediction_window_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/video_remove_watermark_mapper.html">video_remove_watermark_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/video_resize_aspect_ratio_mapper.html">video_resize_aspect_ratio_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="operators/mapper/video_resize_resolution_mapper.html">video_resize_resolution_mapper</a></li>
@@ -1985,79 +1986,85 @@ Data-Juicer 中的算子分为以下 8 种类型。</p>
 <td><p><a class="reference internal" href="operators/mapper/video_optical_flow_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_remove_watermark_mapper</p></td>
+<tr class="row-even"><td><p>video_prediction_window_mapper</p></td>
+<td><p>🎬Video 💻CPU 🟡Beta</p></td>
+<td><p>Build history and future frame windows for temporal prediction from videos. 从视频构建用于时序预测的历史帧与未来帧窗口。</p></td>
+<td><p><a class="reference internal" href="operators/mapper/video_prediction_window_mapper.html"><span class="std std-doc">info</span></a></p></td>
+<td><p>-</p></td>
+</tr>
+<tr class="row-odd"><td><p>video_remove_watermark_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Remove watermarks from videos based on specified regions. 根据指定区域从视频中删除水印。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_remove_watermark_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_resize_aspect_ratio_mapper</p></td>
+<tr class="row-even"><td><p>video_resize_aspect_ratio_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Resizes videos to fit within a specified aspect ratio range. 调整视频大小以适应指定的宽高比范围。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_resize_aspect_ratio_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_resize_resolution_mapper</p></td>
+<tr class="row-odd"><td><p>video_resize_resolution_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟢Stable</p></td>
 <td><p>Resizes video resolution based on specified width and height constraints. 根据指定的宽度和高度限制调整视频分辨率。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_resize_resolution_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_split_by_duration_mapper</p></td>
+<tr class="row-even"><td><p>video_split_by_duration_mapper</p></td>
 <td><p>🔮Multimodal 💻CPU 🟢Stable</p></td>
 <td><p>Splits videos into segments based on a specified duration. 根据指定的持续时间将视频拆分为多个片段。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_split_by_duration_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_split_by_key_frame_mapper</p></td>
+<tr class="row-odd"><td><p>video_split_by_key_frame_mapper</p></td>
 <td><p>🔮Multimodal 💻CPU 🟢Stable</p></td>
 <td><p>Splits a video into segments based on key frames. 根据关键帧将视频分割为多个片段。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_split_by_key_frame_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_split_by_scene_mapper</p></td>
+<tr class="row-even"><td><p>video_split_by_scene_mapper</p></td>
 <td><p>🔮Multimodal 💻CPU 🟢Stable</p></td>
 <td><p>Splits videos into scene clips based on detected scene changes. 根据检测到的场景变化将视频拆分为场景剪辑。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_split_by_scene_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_tagging_from_audio_mapper</p></td>
+<tr class="row-odd"><td><p>video_tagging_from_audio_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🧩HF 🟢Stable</p></td>
 <td><p>Generates video tags from audio streams using the Audio Spectrogram Transformer. 使用音频频谱图转换器从音频流生成视频标签。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_tagging_from_audio_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_tagging_from_frames_mapper</p></td>
+<tr class="row-even"><td><p>video_tagging_from_frames_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟢Stable</p></td>
 <td><p>Generates video tags from frames extracted from videos. 从视频中提取的帧生成视频标签。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_tagging_from_frames_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_trajectory_overlay_mapper</p></td>
+<tr class="row-odd"><td><p>video_trajectory_overlay_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Prepare VLM-ready frames by sampling and overlaying hand trajectories. 通过采样和覆盖手部轨迹来准备VLM就绪帧。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_trajectory_overlay_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p><a class="reference external" href="https://arxiv.org/abs/2510.21571">arxiv 2510.21571</a></p></td>
 </tr>
-<tr class="row-odd"><td><p>video_undistort_mapper</p></td>
+<tr class="row-even"><td><p>video_undistort_mapper</p></td>
 <td><p>🎬Video 💻CPU 🟡Beta</p></td>
 <td><p>Undistort raw videos with corresponding camera intrinsics and distortion coefficients. 使用相应的相机固有特性和失真系数对原始视频进行失真。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_undistort_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>video_universal_segmentation_mapper</p></td>
+<tr class="row-odd"><td><p>video_universal_segmentation_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🧩HF 🟡Beta</p></td>
 <td><p>Generate semantic segmentation, instance segmentation, and panoptic segmentation information for videos (with the OneFormer model). 生成视频的语义分割、实例分割和全景分割信息 (使用OneFormer模型)。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_universal_segmentation_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-odd"><td><p>video_whole_body_pose_estimation_mapper</p></td>
+<tr class="row-even"><td><p>video_whole_body_pose_estimation_mapper</p></td>
 <td><p>🎬Video 🚀GPU 🟡Beta</p></td>
 <td><p>Input a video containing people, and use the DWPose model to extract the body, hand, feet, and face keypoints of the human subjects in the video, i.e., 2D Whole-body Pose Estimation. 输入包含人的视频，并使用DWPose模型来提取视频中人类主体的身体、手、脚和面部关键点，即2D全身姿态估计。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/video_whole_body_pose_estimation_mapper.html"><span class="std std-doc">info</span></a></p></td>
 <td><p>-</p></td>
 </tr>
-<tr class="row-even"><td><p>whitespace_normalization_mapper</p></td>
+<tr class="row-odd"><td><p>whitespace_normalization_mapper</p></td>
 <td><p>🔤Text 💻CPU 🟢Stable</p></td>
 <td><p>Normalizes various types of whitespace characters to standard spaces in text samples. 将文本样本中各种类型的空白字符规范化为标准空格。</p></td>
 <td><p><a class="reference internal" href="operators/mapper/whitespace_normalization_mapper.html"><span class="std std-doc">info</span></a></p></td>

@@ -693,6 +693,22 @@
     <span class="n">history</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">pending_system</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">ratio</span> <span class="o">=</span> <span class="n">history_compress_head_ratio</span>
+    <span class="n">query</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">response_parts</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">response_length</span> <span class="o">=</span> <span class="mi">0</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">append_response</span><span class="p">(</span><span class="n">fragment</span><span class="p">):</span>
+        <span class="k">nonlocal</span> <span class="n">response_length</span>
+        <span class="k">if</span> <span class="n">fragment</span><span class="p">:</span>
+            <span class="n">response_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">fragment</span><span class="p">)</span>
+            <span class="n">response_length</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">fragment</span><span class="p">)</span>
+        <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">history_max_assistant_trace_chars</span> <span class="o">&lt;</span> <span class="n">response_length</span><span class="p">:</span>
+            <span class="c1"># Preserve compression after each update, including its omission marker.</span>
+            <span class="n">response</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span>
+                <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">response_parts</span><span class="p">),</span> <span class="n">history_max_assistant_trace_chars</span><span class="p">,</span> <span class="n">ratio</span><span class="p">,</span> <span class="n">compressed_ref</span>
+            <span class="p">)</span>
+            <span class="n">response_parts</span><span class="p">[:]</span> <span class="o">=</span> <span class="p">[</span><span class="n">response</span><span class="p">]</span>
+            <span class="n">response_length</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
 
     <span class="k">for</span> <span class="n">m</span> <span class="ow">in</span> <span class="n">messages</span><span class="p">:</span>
         <span class="n">role</span> <span class="o">=</span> <span class="p">(</span><span class="n">m</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"role"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
@@ -704,39 +720,24 @@
                 <span class="n">pending_system</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
             <span class="k">continue</span>
         <span class="k">if</span> <span class="n">role</span> <span class="o">==</span> <span class="s2">"user"</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">query</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">history</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">query</span><span class="p">,</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">response_parts</span><span class="p">)))</span>
+                <span class="n">response_parts</span><span class="o">.</span><span class="n">clear</span><span class="p">()</span>
+                <span class="n">response_length</span> <span class="o">=</span> <span class="mi">0</span>
             <span class="k">if</span> <span class="n">pending_system</span><span class="p">:</span>
                 <span class="n">content</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">pending_system</span> <span class="o">+</span> <span class="p">[</span><span class="n">content</span><span class="p">])</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
                 <span class="n">pending_system</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="n">content</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span><span class="n">content</span><span class="p">,</span> <span class="n">history_max_user_chars</span><span class="p">,</span> <span class="n">ratio</span><span class="p">,</span> <span class="n">compressed_ref</span><span class="p">)</span>
-            <span class="n">history</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">content</span><span class="p">,</span> <span class="s2">""</span><span class="p">))</span>
+            <span class="n">query</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span><span class="n">content</span><span class="p">,</span> <span class="n">history_max_user_chars</span><span class="p">,</span> <span class="n">ratio</span><span class="p">,</span> <span class="n">compressed_ref</span><span class="p">)</span>
             <span class="k">continue</span>
         <span class="k">if</span> <span class="n">role</span> <span class="o">==</span> <span class="s2">"assistant"</span><span class="p">:</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="n">content</span> <span class="ow">and</span> <span class="n">tool_calls</span><span class="p">:</span>
                 <span class="n">content</span> <span class="o">=</span> <span class="n">_tool_calls_summary</span><span class="p">(</span><span class="n">tool_calls</span><span class="p">)</span>
-            <span class="n">piece</span> <span class="o">=</span> <span class="n">content</span> <span class="ow">or</span> <span class="s2">""</span>
-            <span class="k">if</span> <span class="n">history</span><span class="p">:</span>
-                <span class="n">prev_q</span><span class="p">,</span> <span class="n">prev_r</span> <span class="o">=</span> <span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
-                <span class="k">if</span> <span class="n">prev_r</span> <span class="ow">and</span> <span class="n">piece</span><span class="p">:</span>
-                    <span class="n">new_r</span> <span class="o">=</span> <span class="n">prev_r</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">piece</span>
-                <span class="k">elif</span> <span class="n">piece</span><span class="p">:</span>
-                    <span class="n">new_r</span> <span class="o">=</span> <span class="n">piece</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">new_r</span> <span class="o">=</span> <span class="n">prev_r</span>
-                <span class="n">new_r</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span>
-                    <span class="n">new_r</span><span class="p">,</span>
-                    <span class="n">history_max_assistant_trace_chars</span><span class="p">,</span>
-                    <span class="n">ratio</span><span class="p">,</span>
-                    <span class="n">compressed_ref</span><span class="p">,</span>
-                <span class="p">)</span>
-                <span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">prev_q</span><span class="p">,</span> <span class="n">new_r</span><span class="p">)</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">piece_capped</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span>
-                    <span class="n">piece</span><span class="p">,</span>
-                    <span class="n">history_max_assistant_trace_chars</span><span class="p">,</span>
-                    <span class="n">ratio</span><span class="p">,</span>
-                    <span class="n">compressed_ref</span><span class="p">,</span>
-                <span class="p">)</span>
-                <span class="n">history</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="s2">""</span><span class="p">,</span> <span class="n">piece_capped</span><span class="p">))</span>
+            <span class="k">if</span> <span class="n">query</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">query</span> <span class="o">=</span> <span class="s2">""</span>
+            <span class="k">if</span> <span class="n">response_length</span> <span class="ow">and</span> <span class="n">content</span><span class="p">:</span>
+                <span class="n">response_parts</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="s2">"</span><span class="se">\n\n</span><span class="s2">"</span><span class="p">)</span>
+                <span class="n">response_length</span> <span class="o">+=</span> <span class="mi">2</span>
+            <span class="n">append_response</span><span class="p">(</span><span class="n">content</span><span class="p">)</span>
             <span class="k">continue</span>
         <span class="k">if</span> <span class="n">role</span> <span class="o">==</span> <span class="s2">"tool"</span><span class="p">:</span>
             <span class="n">body</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span>
@@ -745,26 +746,11 @@
                 <span class="n">ratio</span><span class="p">,</span>
                 <span class="n">compressed_ref</span><span class="p">,</span>
             <span class="p">)</span>
-            <span class="c1"># Append tool result to last assistant response for context</span>
-            <span class="k">if</span> <span class="n">history</span> <span class="ow">and</span> <span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">1</span><span class="p">]:</span>
-                <span class="n">new_r</span> <span class="o">=</span> <span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">[Tool result]</span><span class="se">\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">body</span>
-                <span class="n">new_r</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span>
-                    <span class="n">new_r</span><span class="p">,</span>
-                    <span class="n">history_max_assistant_trace_chars</span><span class="p">,</span>
-                    <span class="n">ratio</span><span class="p">,</span>
-                    <span class="n">compressed_ref</span><span class="p">,</span>
-                <span class="p">)</span>
-                <span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span> <span class="n">new_r</span><span class="p">)</span>
-            <span class="k">elif</span> <span class="n">history</span><span class="p">:</span>
-                <span class="n">lone</span> <span class="o">=</span> <span class="s2">"[Tool result]</span><span class="se">\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">body</span>
-                <span class="n">lone</span> <span class="o">=</span> <span class="n">_apply_char_cap</span><span class="p">(</span>
-                    <span class="n">lone</span><span class="p">,</span>
-                    <span class="n">history_max_assistant_trace_chars</span><span class="p">,</span>
-                    <span class="n">ratio</span><span class="p">,</span>
-                    <span class="n">compressed_ref</span><span class="p">,</span>
-                <span class="p">)</span>
-                <span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">=</span> <span class="p">(</span><span class="n">history</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">][</span><span class="mi">0</span><span class="p">],</span> <span class="n">lone</span><span class="p">)</span>
-            <span class="k">continue</span>
+            <span class="k">if</span> <span class="n">query</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">separator</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">[Tool result]</span><span class="se">\n</span><span class="s2">"</span> <span class="k">if</span> <span class="n">response_length</span> <span class="k">else</span> <span class="s2">"[Tool result]</span><span class="se">\n</span><span class="s2">"</span>
+                <span class="n">append_response</span><span class="p">(</span><span class="n">separator</span> <span class="o">+</span> <span class="n">body</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">query</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">history</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">query</span><span class="p">,</span> <span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">response_parts</span><span class="p">)))</span>
     <span class="k">return</span> <span class="n">history</span>
 
 

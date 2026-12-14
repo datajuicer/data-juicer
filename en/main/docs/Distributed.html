@@ -626,6 +626,7 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
 </pre></div>
 </div>
 <p>Data-Juicer will process the demo dataset with the demo config file and export the result datasets to the directory specified by the <code class="docutils literal notranslate"><span class="pre">export_path</span></code> argument in the config file.</p>
+<p>For cluster-side driver logs, submit the processing command through <a class="reference external" href="https://docs.ray.io/en/latest/cluster/running-applications/job-submission/index.html">Ray Jobs</a> and keep <code class="docutils literal notranslate"><span class="pre">ray_address:</span> <span class="pre">auto</span></code> in the recipe. With event logging enabled, the <code class="docutils literal notranslate"><span class="pre">ray</span></code> executor also records <code class="docutils literal notranslate"><span class="pre">job_failed</span></code> with the exception type and message in the job directory’s <code class="docutils literal notranslate"><span class="pre">events_*.jsonl</span></code> if pipeline execution raises an exception. It records <code class="docutils literal notranslate"><span class="pre">job_complete</span></code> after export and trace finalization finish.</p>
 </section>
 <section id="running-example-of-distributed-deduplication">
 <h3>Running Example of Distributed Deduplication<a class="headerlink" href="#running-example-of-distributed-deduplication" title="Link to this heading">¶</a></h3>

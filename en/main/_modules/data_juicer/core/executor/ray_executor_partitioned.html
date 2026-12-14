@@ -1363,8 +1363,6 @@
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Internal implementation of the run method.</span>
 <span class="sd">        """</span>
-        <span class="n">job_start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
-
         <span class="c1"># Check if user provided a job_id (indicating resumption attempt)</span>
         <span class="n">user_provided_job_id</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"_user_provided_job_id"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
         <span class="n">resume_requested</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"_resume_requested"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
@@ -1397,6 +1395,27 @@
                     <span class="sa">f</span><span class="s2">"Rerun the original command with --resume </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">job_id</span><span class="si">}</span><span class="s2"> to resume this job."</span>
                 <span class="p">)</span>
 
+        <span class="c1"># Resume validation can reject a request against a historical job.</span>
+        <span class="c1"># Only record failures once this attempt has entered processing.</span>
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_record_job_failures</span><span class="p">()</span> <span class="k">as</span> <span class="n">started</span><span class="p">:</span>
+            <span class="n">final_dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_job</span><span class="p">(</span><span class="n">load_data_np</span><span class="p">,</span> <span class="n">is_resuming</span><span class="p">,</span> <span class="n">user_provided_job_id</span><span class="p">,</span> <span class="n">resume_requested</span><span class="p">)</span>
+
+        <span class="n">job_duration</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">monotonic</span><span class="p">()</span> <span class="o">-</span> <span class="n">started</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"✅ Job completed successfully in </span><span class="si">{</span><span class="n">job_duration</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">s"</span><span class="p">)</span>
+        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"📁 Output saved to: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">export_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">log_job_complete</span><span class="p">(</span><span class="n">job_duration</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">export_path</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">skip_return</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">final_dataset</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_process_job</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">load_data_np</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">PositiveInt</span><span class="p">],</span>
+        <span class="n">is_resuming</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+        <span class="n">user_provided_job_id</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+        <span class="n">resume_requested</span><span class="p">:</span> <span class="nb">bool</span><span class="p">,</span>
+    <span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_is_resuming</span> <span class="o">=</span> <span class="n">is_resuming</span>
 
         <span class="k">if</span> <span class="ow">not</span> <span class="n">is_resuming</span><span class="p">:</span>
@@ -1528,16 +1547,6 @@
         <span class="c1"># Export final dataset</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Exporting final dataset..."</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">exporter</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="n">final_dataset</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">columns</span><span class="p">)</span>
-
-        <span class="n">job_duration</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">job_start_time</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"✅ Job completed successfully in </span><span class="si">{</span><span class="n">job_duration</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">s"</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"📁 Output saved to: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">export_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-        <span class="c1"># Log job completion with DAG context</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">log_job_complete</span><span class="p">(</span><span class="n">job_duration</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">export_path</span><span class="p">)</span>
-
-        <span class="k">if</span> <span class="n">skip_return</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">None</span>
 
         <span class="k">return</span> <span class="n">final_dataset</span>
 

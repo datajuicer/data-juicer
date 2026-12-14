@@ -789,6 +789,7 @@
 
         <span class="n">seg_id</span> <span class="o">=</span> <span class="n">segment</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"segment_id"</span><span class="p">,</span> <span class="mi">0</span><span class="p">)</span>
         <span class="n">overlay_paths</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">sampled_frame_indices</span> <span class="o">=</span> <span class="p">[]</span>
 
         <span class="k">for</span> <span class="n">local_idx</span> <span class="ow">in</span> <span class="n">sample_indices</span><span class="p">:</span>
             <span class="n">fid</span> <span class="o">=</span> <span class="n">valid_fids</span><span class="p">[</span><span class="n">local_idx</span><span class="p">]</span>
@@ -838,11 +839,12 @@
             <span class="c1"># Save overlay frame (prefix avoids collisions across videos)</span>
             <span class="n">fname</span> <span class="o">=</span> <span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">file_prefix</span><span class="si">}</span><span class="s2">_"</span> <span class="k">if</span> <span class="n">file_prefix</span> <span class="k">else</span> <span class="s2">""</span><span class="p">)</span> <span class="o">+</span> <span class="sa">f</span><span class="s2">"seg</span><span class="si">{</span><span class="n">seg_id</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">hand_type</span><span class="si">}</span><span class="s2">_f</span><span class="si">{</span><span class="n">fid</span><span class="si">:</span><span class="s2">06d</span><span class="si">}</span><span class="s2">_overlay.jpg"</span>
             <span class="n">out_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">save_dir</span><span class="p">,</span> <span class="n">fname</span><span class="p">)</span>
-            <span class="n">cv2</span><span class="o">.</span><span class="n">imwrite</span><span class="p">(</span><span class="n">out_path</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
-            <span class="n">overlay_paths</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">out_path</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imwrite</span><span class="p">(</span><span class="n">out_path</span><span class="p">,</span> <span class="n">frame</span><span class="p">):</span>
+                <span class="n">overlay_paths</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">out_path</span><span class="p">)</span>
+                <span class="n">sampled_frame_indices</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">fid</span><span class="p">)</span>
 
         <span class="n">segment</span><span class="p">[</span><span class="s2">"overlay_frames"</span><span class="p">]</span> <span class="o">=</span> <span class="n">overlay_paths</span>
-        <span class="n">segment</span><span class="p">[</span><span class="s2">"sampled_frame_indices"</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">valid_fids</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">sample_indices</span> <span class="k">if</span> <span class="n">i</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">valid_fids</span><span class="p">)]</span>
+        <span class="n">segment</span><span class="p">[</span><span class="s2">"sampled_frame_indices"</span><span class="p">]</span> <span class="o">=</span> <span class="n">sampled_frame_indices</span>
         <span class="k">return</span> <span class="n">segment</span>
 
     <span class="c1"># ------------------------------------------------------------------</span>

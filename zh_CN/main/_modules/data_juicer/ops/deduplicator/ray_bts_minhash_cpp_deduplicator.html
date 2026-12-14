@@ -489,6 +489,7 @@
 <span class="n">ray</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"ray"</span><span class="p">)</span>
 
 <span class="n">BATCH_SIZE</span> <span class="o">=</span> <span class="mi">2048</span>
+<span class="n">TEXT_DECODE_BATCH_SIZE</span> <span class="o">=</span> <span class="mi">64</span>
 <span class="n">MAX_DATA_NUM</span> <span class="o">=</span> <span class="mi">2</span><span class="o">**</span><span class="mi">63</span>
 
 
@@ -517,15 +518,21 @@
     <span class="k">class</span><span class="w"> </span><span class="nc">HashAggregator</span><span class="p">:</span>
         <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">parallel_num</span><span class="p">):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span> <span class="o">=</span> <span class="p">[{}</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">parallel_num</span><span class="p">)]</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">duplicate_links</span> <span class="o">=</span> <span class="p">[[]</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">parallel_num</span><span class="p">)]</span>
 
-        <span class="k">def</span><span class="w"> </span><span class="nf">set_hash_pairs</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pairs</span><span class="p">):</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">set_hash_pairs</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pairs</span><span class="p">,</span> <span class="n">duplicate_links</span><span class="o">=</span><span class="p">()):</span>
             <span class="k">for</span> <span class="n">hash_table_id</span><span class="p">,</span> <span class="n">hash_value</span><span class="p">,</span> <span class="n">uid</span> <span class="ow">in</span> <span class="n">pairs</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="p">[</span><span class="n">hash_table_id</span><span class="p">]</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">hash_value</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">uid</span><span class="p">,</span> <span class="n">anchor</span> <span class="ow">in</span> <span class="n">duplicate_links</span><span class="p">:</span>
+                <span class="n">partition</span> <span class="o">=</span> <span class="n">anchor</span> <span class="o">//</span> <span class="n">BATCH_SIZE</span> <span class="o">%</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">duplicate_links</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">duplicate_links</span><span class="p">[</span><span class="n">partition</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">uid</span><span class="p">,</span> <span class="n">anchor</span><span class="p">))</span>
 
         <span class="k">def</span><span class="w"> </span><span class="nf">get_hash_table</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">hash_table_id</span><span class="p">):</span>
-            <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="p">[</span><span class="n">hash_table_id</span><span class="p">]</span>
+            <span class="n">table</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="p">[</span><span class="n">hash_table_id</span><span class="p">]</span>
+            <span class="n">links</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">duplicate_links</span><span class="p">[</span><span class="n">hash_table_id</span><span class="p">]</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="p">[</span><span class="n">hash_table_id</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span>
-            <span class="k">return</span> <span class="n">result</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">duplicate_links</span><span class="p">[</span><span class="n">hash_table_id</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
+            <span class="k">return</span> <span class="n">table</span><span class="p">,</span> <span class="n">links</span>
 
     <span class="k">return</span> <span class="n">HashAggregator</span></div>
 
@@ -583,21 +590,24 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">num_nodes</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">worker_node_ids</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">num_hash_aggregators</span> <span class="o">=</span> <span class="n">num_hash_aggregators</span>
 
+        <span class="k">def</span><span class="w"> </span><span class="nf">_merge_hash_shard</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">shard</span><span class="p">):</span>
+            <span class="n">table</span><span class="p">,</span> <span class="n">links</span> <span class="o">=</span> <span class="n">shard</span>
+            <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">uids</span> <span class="ow">in</span> <span class="n">table</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">uids</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">uid</span><span class="p">,</span> <span class="n">anchor</span> <span class="ow">in</span> <span class="n">links</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">uid</span><span class="p">,</span> <span class="n">anchor</span><span class="p">)</span>
+
         <span class="k">def</span><span class="w"> </span><span class="nf">get_hash_table</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">hash_aggregators</span><span class="p">):</span>
             <span class="n">result_refs</span> <span class="o">=</span> <span class="p">[]</span>
             <span class="k">for</span> <span class="n">hash_aggregator</span> <span class="ow">in</span> <span class="n">hash_aggregators</span><span class="p">:</span>
                 <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">result_refs</span><span class="p">)</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_pending_edge_buffer_task</span><span class="p">:</span>
                     <span class="n">ready_refs</span><span class="p">,</span> <span class="n">result_refs</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">wait</span><span class="p">(</span><span class="n">result_refs</span><span class="p">,</span> <span class="n">num_returns</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">num_edge_buffer_task_returns</span><span class="p">)</span>
-                    <span class="n">hash_table_list</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ready_refs</span><span class="p">)</span>
-                    <span class="k">for</span> <span class="n">hash_table</span> <span class="ow">in</span> <span class="n">hash_table_list</span><span class="p">:</span>
-                        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">hash_table</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                            <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="n">shard</span> <span class="ow">in</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">ready_refs</span><span class="p">):</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_merge_hash_shard</span><span class="p">(</span><span class="n">shard</span><span class="p">)</span>
                     <span class="k">del</span> <span class="n">ready_refs</span>
                 <span class="n">result_refs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">hash_aggregator</span><span class="o">.</span><span class="n">get_hash_table</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">parallel_id</span><span class="p">))</span>
-            <span class="n">hash_table_list</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">result_refs</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">hash_table</span> <span class="ow">in</span> <span class="n">hash_table_list</span><span class="p">:</span>
-                <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">hash_table</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">shard</span> <span class="ow">in</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">result_refs</span><span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_merge_hash_shard</span><span class="p">(</span><span class="n">shard</span><span class="p">)</span>
             <span class="n">key_cnt</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="p">)</span>
             <span class="n">value_cnt</span> <span class="o">=</span> <span class="mi">0</span>
             <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_table</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
@@ -847,10 +857,31 @@
         <span class="kn">from</span><span class="w"> </span><span class="nn">.minhash</span><span class="w"> </span><span class="kn">import</span> <span class="n">calc_minhash_batch_c</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">.tokenize</span><span class="w"> </span><span class="kn">import</span> <span class="n">n_grams</span>
 
-        <span class="n">tokens</span> <span class="o">=</span> <span class="p">[</span><span class="n">n_grams</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tokenization_func</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">as_py</span><span class="p">()),</span> <span class="bp">self</span><span class="o">.</span><span class="n">window_size</span><span class="p">)</span> <span class="k">for</span> <span class="n">text</span> <span class="ow">in</span> <span class="n">text_list</span><span class="p">]</span>
+        <span class="c1"># Keep only candidate offsets and compare their original Arrow values.</span>
+        <span class="c1"># Fingerprint collisions cannot join unequal texts.</span>
+        <span class="n">offsets_by_hash</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="n">original_uids</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">duplicate_links</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">tokens</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">begin</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">text_list</span><span class="p">),</span> <span class="n">TEXT_DECODE_BATCH_SIZE</span><span class="p">):</span>
+            <span class="n">decoded</span> <span class="o">=</span> <span class="n">text_list</span><span class="o">.</span><span class="n">slice</span><span class="p">(</span><span class="n">begin</span><span class="p">,</span> <span class="n">TEXT_DECODE_BATCH_SIZE</span><span class="p">)</span><span class="o">.</span><span class="n">to_pylist</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">offset</span><span class="p">,</span> <span class="n">text</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">decoded</span><span class="p">,</span> <span class="n">begin</span><span class="p">):</span>
+                <span class="n">uid</span> <span class="o">=</span> <span class="n">uid_begin</span> <span class="o">+</span> <span class="n">offset</span>
+                <span class="n">candidates</span> <span class="o">=</span> <span class="n">offsets_by_hash</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="nb">hash</span><span class="p">(</span><span class="n">text</span><span class="p">),</span> <span class="p">[])</span>
+                <span class="k">for</span> <span class="n">anchor</span> <span class="ow">in</span> <span class="n">candidates</span><span class="p">:</span>
+                    <span class="n">anchor_text</span> <span class="o">=</span> <span class="n">decoded</span><span class="p">[</span><span class="n">anchor</span> <span class="o">-</span> <span class="n">begin</span><span class="p">]</span> <span class="k">if</span> <span class="n">anchor</span> <span class="o">&gt;=</span> <span class="n">begin</span> <span class="k">else</span> <span class="n">text_list</span><span class="p">[</span><span class="n">anchor</span><span class="p">]</span><span class="o">.</span><span class="n">as_py</span><span class="p">()</span>
+                    <span class="k">if</span> <span class="n">text</span> <span class="o">==</span> <span class="n">anchor_text</span><span class="p">:</span>
+                        <span class="n">duplicate_links</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">uid</span><span class="p">,</span> <span class="n">uid_begin</span> <span class="o">+</span> <span class="n">anchor</span><span class="p">))</span>
+                        <span class="k">break</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">candidates</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">offset</span><span class="p">)</span>
+                    <span class="n">original_uids</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">uid</span><span class="p">)</span>
+                    <span class="n">tokens</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">n_grams</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tokenization_func</span><span class="p">(</span><span class="n">text</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">window_size</span><span class="p">))</span>
+            <span class="k">del</span> <span class="n">decoded</span>
+
         <span class="n">pairs</span> <span class="o">=</span> <span class="n">calc_minhash_batch_c</span><span class="p">(</span>
             <span class="n">tokens</span><span class="p">,</span>
-            <span class="n">uid_begin</span><span class="p">,</span>
+            <span class="mi">0</span> <span class="k">if</span> <span class="n">duplicate_links</span> <span class="k">else</span> <span class="n">uid_begin</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">perm_a</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">perm_b</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">empty_hash_value</span><span class="p">,</span>
@@ -858,8 +889,11 @@
             <span class="bp">self</span><span class="o">.</span><span class="n">union_find_parallel_num</span><span class="p">,</span>
             <span class="n">thread_num</span><span class="p">,</span>
         <span class="p">)</span>
+        <span class="k">if</span> <span class="n">duplicate_links</span><span class="p">:</span>
+            <span class="c1"># Native hashing numbers the compact batch contiguously.</span>
+            <span class="n">pairs</span> <span class="o">=</span> <span class="p">[(</span><span class="n">partition</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">original_uids</span><span class="p">[</span><span class="n">index</span><span class="p">])</span> <span class="k">for</span> <span class="n">partition</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">index</span> <span class="ow">in</span> <span class="n">pairs</span><span class="p">]</span>
         <span class="n">idx</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="n">randint</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span><span class="p">))</span>
-        <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="o">.</span><span class="n">set_hash_pairs</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">pairs</span><span class="p">))</span></div>
+        <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">hash_aggregators</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="o">.</span><span class="n">set_hash_pairs</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">pairs</span><span class="p">,</span> <span class="n">duplicate_links</span><span class="p">))</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">table</span><span class="p">:</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="p">:</span>

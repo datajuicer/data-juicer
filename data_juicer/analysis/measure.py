@@ -145,21 +145,15 @@ class RelatedTTestMeasure(Measure):
         p = np.array(p)
         q = np.array(q)
 
-        # get common maximum number of data samples, and max/min values
+        # get common maximum number of data samples
         max_data_num = max(len(p), len(q))
-        min_val = min(min(p), min(q))
-        max_val = max(max(p), max(q))
 
         # get a recommended number of bins
         rec_bins = max(int(np.sqrt(max_data_num)), 10)
 
-        # get the common bin edges
-        common_p = np.append(p, [min_val, max_val])
-        hist_p, bin_edges = np.histogram(common_p, bins=rec_bins)
-        # restore the hist of the original p
-        hist_p[0] -= 1
-        hist_p[-1] -= 1
-        # get the hist of the original q using the common bin edges
+        # get the common bin edges over the values of both p and q
+        bin_edges = np.histogram_bin_edges(np.concatenate([p, q]), bins=rec_bins)
+        hist_p, _ = np.histogram(p, bins=bin_edges)
         hist_q, _ = np.histogram(q, bins=bin_edges)
         return hist_p, hist_q, bin_edges
 

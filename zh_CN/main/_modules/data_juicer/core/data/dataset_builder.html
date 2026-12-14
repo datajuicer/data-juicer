@@ -747,9 +747,20 @@
     <span class="k">if</span> <span class="ow">not</span> <span class="n">dataset_path</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">dataset_path</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
         <span class="k">return</span> <span class="p">[],</span> <span class="p">[]</span>
 
+    <span class="c1"># A single existing local path is already resolved by the CLI. Preserve</span>
+    <span class="c1"># spaces and Windows separators before tokenizing weighted path lists.</span>
+    <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">dataset_path</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">dataset_path</span><span class="p">],</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]</span>
+
     <span class="c1"># Use shlex to properly handle quoted strings</span>
     <span class="k">try</span><span class="p">:</span>
-        <span class="n">tokens</span> <span class="o">=</span> <span class="n">shlex</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="n">dataset_path</span><span class="p">)</span>
+        <span class="n">lexer</span> <span class="o">=</span> <span class="n">shlex</span><span class="o">.</span><span class="n">shlex</span><span class="p">(</span><span class="n">dataset_path</span><span class="p">,</span> <span class="n">posix</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">lexer</span><span class="o">.</span><span class="n">whitespace_split</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">lexer</span><span class="o">.</span><span class="n">commenters</span> <span class="o">=</span> <span class="s2">""</span>
+        <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"nt"</span><span class="p">:</span>
+            <span class="c1"># On Windows a backslash is a path separator, even in weighted lists.</span>
+            <span class="n">lexer</span><span class="o">.</span><span class="n">escape</span> <span class="o">=</span> <span class="s2">""</span>
+        <span class="n">tokens</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">lexer</span><span class="p">)</span>
     <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
         <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid dataset path format: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 

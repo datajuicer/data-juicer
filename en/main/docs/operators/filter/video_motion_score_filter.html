@@ -532,12 +532,17 @@
 <td><p><code class="docutils literal notranslate"><span class="pre">'video_optical_flow'</span></code></p></td>
 <td><p>The field name to store the optical flows. It’s “video_optical_flow” in default.</p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">args</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">prefer_sequential_decode</span></code></p></td>
+<td><p>&lt;class ‘bool’&gt;</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">False</span></code></p></td>
+<td><p>Decode through short forward gaps with OpenCV’s FFmpeg backend. Enable for constant-frame-rate files. For variable-frame-rate files, keep the default seek sampling because the two methods may select different frames. 固定帧率视频可开启顺序跳帧。可变帧率视频请保留默认定位方式，两种方式可能选到不同的帧。</p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">args</span></code></p></td>
 <td><p></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">''</span></code></p></td>
 <td><p>extra args</p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">kwargs</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">kwargs</span></code></p></td>
 <td><p></p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">''</span></code></p></td>
 <td><p>extra args</p></td>

@@ -482,6 +482,7 @@
 <span class="n">cv2</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"cv2"</span><span class="p">,</span> <span class="s2">"opencv-contrib-python"</span><span class="p">)</span>
 
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"video_motion_score_filter"</span>
+<span class="n">_MAX_FORWARD_GRABS</span> <span class="o">=</span> <span class="mi">32</span>
 
 
 <div class="viewcode-block" id="VideoCapture">
@@ -494,6 +495,21 @@
     <span class="k">finally</span><span class="p">:</span>
         <span class="n">cap</span><span class="o">.</span><span class="n">release</span><span class="p">()</span></div>
 
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_position_video_capture</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">target</span><span class="p">,</span> <span class="n">ffmpeg</span><span class="p">,</span> <span class="n">prefer_sequential_decode</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">ffmpeg</span> <span class="ow">and</span> <span class="n">prefer_sequential_decode</span><span class="p">:</span>
+        <span class="n">position</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">)</span>
+        <span class="n">distance</span> <span class="o">=</span> <span class="n">target</span> <span class="o">-</span> <span class="n">position</span>
+        <span class="k">if</span> <span class="n">distance</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="n">distance</span> <span class="o">&lt;=</span> <span class="n">_MAX_FORWARD_GRABS</span> <span class="ow">and</span> <span class="n">distance</span><span class="o">.</span><span class="n">is_integer</span><span class="p">():</span>
+            <span class="k">if</span> <span class="nb">all</span><span class="p">(</span><span class="n">cap</span><span class="o">.</span><span class="n">grab</span><span class="p">()</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">int</span><span class="p">(</span><span class="n">distance</span><span class="p">))):</span>
+                <span class="k">return</span> <span class="kc">True</span>
+    <span class="n">seeked</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">,</span> <span class="n">target</span><span class="p">)</span>
+    <span class="c1"># FFmpeg can report a successful seek clamped to the end. Reading again</span>
+    <span class="c1"># after repeated clamped seeks can return the same last frame indefinitely.</span>
+    <span class="k">return</span> <span class="ow">not</span> <span class="n">ffmpeg</span> <span class="ow">or</span> <span class="p">(</span><span class="n">seeked</span> <span class="ow">and</span> <span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">)</span> <span class="o">==</span> <span class="n">target</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="VideoMotionScoreFilter">
@@ -536,6 +552,7 @@
         <span class="n">any_or_all</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"any"</span><span class="p">,</span>
         <span class="n">if_output_optical_flow</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">optical_flow_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">MetaKeys</span><span class="o">.</span><span class="n">video_optical_flow</span><span class="p">,</span>
+        <span class="n">prefer_sequential_decode</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="o">*</span><span class="n">args</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">):</span>
@@ -575,6 +592,10 @@
 <span class="sd">            video will be stored in the shape of (num_frame, H, W, 2)</span>
 <span class="sd">        :param optical_flow_key: The field name to store the optical flows. It's</span>
 <span class="sd">            "video_optical_flow" in default.</span>
+<span class="sd">        :param prefer_sequential_decode: Decode through short forward gaps on</span>
+<span class="sd">            OpenCV's FFmpeg backend. Intended for constant-frame-rate files.</span>
+<span class="sd">            On variable-frame-rate files, seeking and sequential decoding can</span>
+<span class="sd">            select different frames. Leave disabled to preserve seek sampling.</span>
 <span class="sd">        :param args: extra args</span>
 <span class="sd">        :param kwargs: extra args</span>
 <span class="sd">        """</span>
@@ -606,6 +627,7 @@
 
         <span class="bp">self</span><span class="o">.</span><span class="n">if_output_optical_flow</span> <span class="o">=</span> <span class="n">if_output_optical_flow</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">optical_flow_key</span> <span class="o">=</span> <span class="n">optical_flow_key</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">prefer_sequential_decode</span> <span class="o">=</span> <span class="n">prefer_sequential_decode</span>
 
         <span class="c1"># setup model</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">model</span> <span class="o">=</span> <span class="kc">None</span></div>
@@ -734,6 +756,7 @@
         <span class="n">optical_flows</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">with</span> <span class="n">VideoCapture</span><span class="p">(</span><span class="n">video_key</span><span class="p">)</span> <span class="k">as</span> <span class="n">cap</span><span class="p">:</span>
             <span class="k">if</span> <span class="n">cap</span><span class="o">.</span><span class="n">isOpened</span><span class="p">():</span>
+                <span class="n">ffmpeg</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">getBackendName</span><span class="p">()</span> <span class="o">==</span> <span class="s2">"FFMPEG"</span>
                 <span class="n">fps</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_FPS</span><span class="p">)</span>
                 <span class="n">sampling_fps</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">sampling_fps</span><span class="p">,</span> <span class="n">fps</span><span class="p">)</span>
                 <span class="n">sampling_step</span> <span class="o">=</span> <span class="nb">round</span><span class="p">(</span><span class="n">fps</span> <span class="o">/</span> <span class="n">sampling_fps</span><span class="p">)</span>
@@ -769,9 +792,10 @@
                     <span class="n">frame_motion_score</span> <span class="o">/=</span> <span class="n">np</span><span class="o">.</span><span class="n">hypot</span><span class="p">(</span><span class="o">*</span><span class="n">frame</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">])</span>
                 <span class="n">video_motion_scores</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">frame_motion_score</span><span class="p">))</span>
 
-                <span class="c1"># quickly skip frames</span>
+                <span class="c1"># Keep the sampling positions while avoiding short FFmpeg seeks.</span>
                 <span class="n">frame_count</span> <span class="o">+=</span> <span class="n">sampling_step</span>
-                <span class="n">cap</span><span class="o">.</span><span class="n">set</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_POS_FRAMES</span><span class="p">,</span> <span class="n">frame_count</span><span class="p">)</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">_position_video_capture</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">frame_count</span><span class="p">,</span> <span class="n">ffmpeg</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">prefer_sequential_decode</span><span class="p">):</span>
+                    <span class="k">break</span>
 
         <span class="n">res_optical_flow</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span><span class="n">optical_flows</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">if</span> <span class="n">optical_flows</span> <span class="k">else</span> <span class="p">[]</span>
 

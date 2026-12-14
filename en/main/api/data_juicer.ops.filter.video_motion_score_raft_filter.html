@@ -523,6 +523,10 @@ the computed optical flows into the metas. The optical flows for each
 video will be stored in the shape of (num_frame, H, W, 2)</p></li>
 <li><p><strong>optical_flow_key</strong> – The field name to store the optical flows. It’s
 “video_optical_flow” in default.</p></li>
+<li><p><strong>prefer_sequential_decode</strong> – Decode through short forward gaps on
+OpenCV’s FFmpeg backend. Intended for constant-frame-rate files.
+On variable-frame-rate files, seeking and sequential decoding can
+select different frames. Leave disabled to preserve seek sampling.</p></li>
 <li><p><strong>args</strong> – extra args</p></li>
 <li><p><strong>kwargs</strong> – extra args</p></li>
 </ul>

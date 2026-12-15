@@ -468,6 +468,37 @@
 
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"maximum_line_length_filter"</span>
 
+<span class="n">_LINE_CHUNK_SIZE</span> <span class="o">=</span> <span class="mi">256</span> <span class="o">*</span> <span class="mi">1024</span>
+<span class="n">_ASCII_LINE_BREAKS</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n\r\v\f\x1c\x1d\x1e</span><span class="s2">"</span>
+<span class="n">_LINE_BREAKS</span> <span class="o">=</span> <span class="n">_ASCII_LINE_BREAKS</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\x85\u2028\u2029</span><span class="s2">"</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_maximum_line_length</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">str</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="n">_LINE_CHUNK_SIZE</span><span class="p">:</span>
+        <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">text</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">text</span><span class="o">.</span><span class="n">isascii</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">separator</span> <span class="ow">in</span> <span class="n">text</span> <span class="k">for</span> <span class="n">separator</span> <span class="ow">in</span> <span class="n">_ASCII_LINE_BREAKS</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+
+    <span class="n">longest</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">continued_length</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">start</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">),</span> <span class="n">_LINE_CHUNK_SIZE</span><span class="p">):</span>
+        <span class="n">chunk</span> <span class="o">=</span> <span class="n">text</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">start</span> <span class="o">+</span> <span class="n">_LINE_CHUNK_SIZE</span><span class="p">]</span>
+        <span class="n">lines</span> <span class="o">=</span> <span class="n">chunk</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
+        <span class="n">first_length</span> <span class="o">=</span> <span class="n">continued_length</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">lines</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+        <span class="n">longest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">longest</span><span class="p">,</span> <span class="n">first_length</span><span class="p">,</span> <span class="nb">max</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">lines</span><span class="p">)))</span>
+
+        <span class="c1"># Only the final line can continue into the next chunk. Splitting a</span>
+        <span class="c1"># CRLF across chunks can add an empty line, which cannot raise the max.</span>
+        <span class="k">if</span> <span class="n">chunk</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="ow">in</span> <span class="n">_LINE_BREAKS</span><span class="p">:</span>
+            <span class="n">continued_length</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">lines</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="n">continued_length</span> <span class="o">=</span> <span class="n">first_length</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">continued_length</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">lines</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+
+    <span class="k">return</span> <span class="n">longest</span>
+
 
 <div class="viewcode-block" id="MaximumLineLengthFilter">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.html#data_juicer.ops.filter.MaximumLineLengthFilter">[docs]</a>
@@ -517,13 +548,14 @@
             <span class="k">if</span> <span class="n">StatsKeys</span><span class="o">.</span><span class="n">max_line_length</span> <span class="ow">in</span> <span class="n">stat</span><span class="p">:</span>
                 <span class="k">continue</span>
 
-            <span class="k">if</span> <span class="n">context</span> <span class="ow">and</span> <span class="n">context_key</span> <span class="ow">in</span> <span class="n">samples</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">context</span><span class="p">][</span><span class="n">idx</span><span class="p">]:</span>
-                <span class="n">lines</span> <span class="o">=</span> <span class="n">samples</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">context</span><span class="p">][</span><span class="n">idx</span><span class="p">][</span><span class="n">context_key</span><span class="p">]</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">lines</span> <span class="o">=</span> <span class="n">samples_list</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
-                <span class="k">if</span> <span class="n">context</span><span class="p">:</span>
-                    <span class="n">samples</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">context</span><span class="p">][</span><span class="n">idx</span><span class="p">][</span><span class="n">context_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">lines</span>
-            <span class="n">samples_stats</span><span class="p">[</span><span class="n">idx</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">max_line_length</span><span class="p">]</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">lines</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">context</span><span class="p">:</span>
+                <span class="n">stat</span><span class="p">[</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">max_line_length</span><span class="p">]</span> <span class="o">=</span> <span class="n">_maximum_line_length</span><span class="p">(</span><span class="n">samples_list</span><span class="p">[</span><span class="n">idx</span><span class="p">])</span>
+                <span class="k">continue</span>
+
+            <span class="n">row_context</span> <span class="o">=</span> <span class="n">samples</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">context</span><span class="p">][</span><span class="n">idx</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">context_key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">row_context</span><span class="p">:</span>
+                <span class="n">row_context</span><span class="p">[</span><span class="n">context_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">samples_list</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
+            <span class="n">stat</span><span class="p">[</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">max_line_length</span><span class="p">]</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">len</span><span class="p">,</span> <span class="n">row_context</span><span class="p">[</span><span class="n">context_key</span><span class="p">]),</span> <span class="n">default</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">samples</span></div>
 

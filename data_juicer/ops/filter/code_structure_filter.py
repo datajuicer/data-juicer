@@ -155,13 +155,16 @@ class CodeStructureFilter(Filter):
             # Without a parse the structural stats are not meaningful; keep the
             # sample because the user explicitly disabled the parse requirement.
             return True
-        if stats.get(StatsKeys.code_comment_ratio, 0.0) < self.min_comment_ratio:
-            return False
-        if (
-            self.max_avg_function_length is not None
-            and stats.get(StatsKeys.code_avg_function_length, 0.0) > self.max_avg_function_length
+        if not self.get_keep_boolean(
+            stats.get(StatsKeys.code_comment_ratio, 0.0), min_val=self.min_comment_ratio
         ):
             return False
-        if stats.get(StatsKeys.code_docstring_ratio, 0.0) < self.min_docstring_ratio:
+        if self.max_avg_function_length is not None and not self.get_keep_boolean(
+            stats.get(StatsKeys.code_avg_function_length, 0.0), max_val=self.max_avg_function_length
+        ):
+            return False
+        if not self.get_keep_boolean(
+            stats.get(StatsKeys.code_docstring_ratio, 0.0), min_val=self.min_docstring_ratio
+        ):
             return False
         return True

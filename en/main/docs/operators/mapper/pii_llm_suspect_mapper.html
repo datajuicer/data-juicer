@@ -465,9 +465,13 @@
 <h1>pii_llm_suspect_mapper<a class="headerlink" href="#pii-llm-suspect-mapper" title="Link to this heading">¶</a></h1>
 <p>LLM audit (and optional redaction) for possibly missed PII.</p>
 <p>Writes JSON to <code class="docutils literal notranslate"><span class="pre">meta[result_key]</span></code> (default <code class="docutils literal notranslate"><span class="pre">MetaKeys.pii_llm_suspect</span></code>).
-Set <code class="docutils literal notranslate"><span class="pre">redaction_mode</span></code> to <code class="docutils literal notranslate"><span class="pre">evidence</span></code> or <code class="docutils literal notranslate"><span class="pre">whole_field</span></code> to also modify
-<code class="docutils literal notranslate"><span class="pre">inspect_keys</span></code> string fields (and <code class="docutils literal notranslate"><span class="pre">messages</span></code> when listed). Place
-<strong>after</strong> <code class="docutils literal notranslate"><span class="pre">pii_redaction_mapper</span></code>.</p>
+Set <code class="docutils literal notranslate"><span class="pre">redaction_mode</span></code> to <code class="docutils literal notranslate"><span class="pre">evidence</span></code> or <code class="docutils literal notranslate"><span class="pre">whole_field</span></code> to also redact
+the sample. Both modes replace every flagged snippet in <code class="docutils literal notranslate"><span class="pre">inspect_keys</span></code>,
+<code class="docutils literal notranslate"><span class="pre">messages</span></code> and <code class="docutils literal notranslate"><span class="pre">extra_redact_keys</span></code> (default <code class="docutils literal notranslate"><span class="pre">dialog_history</span></code>,
+<code class="docutils literal notranslate"><span class="pre">choices</span></code> and <code class="docutils literal notranslate"><span class="pre">response_choices</span></code>), since these fields often repeat the
+same text; <code class="docutils literal notranslate"><span class="pre">whole_field</span></code> also replaces the flagged fields as a whole. The
+snippets stay in <code class="docutils literal notranslate"><span class="pre">meta[result_key]</span></code> for audit. Place <strong>after</strong>
+<code class="docutils literal notranslate"><span class="pre">pii_redaction_mapper</span></code>.</p>
 <p>Use <code class="docutils literal notranslate"><span class="pre">gate_mode=&quot;heuristic&quot;</span></code> to call the API only when cheap patterns
 suggest residual risk (long digit runs, &#64;, secret-like keywords, etc.).</p>
 <p><strong>Pre-LLM extensions</strong> (still no API cost unless you enable spaCy):</p>
@@ -485,7 +489,7 @@ spaCy’s downloader before <code class="docutils literal notranslate"><span cla
 Disable in air-gapped jobs or set env <code class="docutils literal notranslate"><span class="pre">PII_SPACY_AUTO_DOWNLOAD=0</span></code>.</p></li>
 </ul>
 <p>针对可能遗漏的 PII 进行 LLM 审计（及可选的脱敏处理）。</p>
-<p>将 JSON 写入 <code class="docutils literal notranslate"><span class="pre">meta[result_key]</span></code>（默认为 <code class="docutils literal notranslate"><span class="pre">MetaKeys.pii_llm_suspect</span></code>）。将 <code class="docutils literal notranslate"><span class="pre">redaction_mode</span></code> 设置为 <code class="docutils literal notranslate"><span class="pre">evidence</span></code> 或 <code class="docutils literal notranslate"><span class="pre">whole_field</span></code> 以同时修改 <code class="docutils literal notranslate"><span class="pre">inspect_keys</span></code> 字符串字段（以及列出时的 <code class="docutils literal notranslate"><span class="pre">messages</span></code>）。请放置在 <code class="docutils literal notranslate"><span class="pre">pii_redaction_mapper</span></code> <strong>之后</strong>。</p>
+<p>将 JSON 写入 <code class="docutils literal notranslate"><span class="pre">meta[result_key]</span></code>（默认为 <code class="docutils literal notranslate"><span class="pre">MetaKeys.pii_llm_suspect</span></code>）。将 <code class="docutils literal notranslate"><span class="pre">redaction_mode</span></code> 设置为 <code class="docutils literal notranslate"><span class="pre">evidence</span></code> 或 <code class="docutils literal notranslate"><span class="pre">whole_field</span></code> 以同时对样本脱敏。两种模式都会在 <code class="docutils literal notranslate"><span class="pre">inspect_keys</span></code>、<code class="docutils literal notranslate"><span class="pre">messages</span></code> 和 <code class="docutils literal notranslate"><span class="pre">extra_redact_keys</span></code>（默认 <code class="docutils literal notranslate"><span class="pre">dialog_history</span></code>、<code class="docutils literal notranslate"><span class="pre">choices</span></code> 和 <code class="docutils literal notranslate"><span class="pre">response_choices</span></code>）中替换每个被标记的片段，因为这些字段常包含相同的文本；<code class="docutils literal notranslate"><span class="pre">whole_field</span></code> 还会整体替换被标记的字段。片段会保留在 <code class="docutils literal notranslate"><span class="pre">meta[result_key]</span></code> 中供审计。请放置在 <code class="docutils literal notranslate"><span class="pre">pii_redaction_mapper</span></code> <strong>之后</strong>。</p>
 <p>使用 <code class="docutils literal notranslate"><span class="pre">gate_mode=&quot;heuristic&quot;</span></code> 仅在低成本模式提示存在残余风险（长串数字、&#64;、类似密钥的关键字等）时调用 API。</p>
 <p><strong>LLM 前扩展</strong>（除非启用 spaCy，否则仍无 API 成本）：</p>
 <ul class="simple">
@@ -632,7 +636,12 @@ Disable in air-gapped jobs or set env <code class="docutils literal notranslate"
 <td><p><code class="docutils literal notranslate"><span class="pre">'[LLM_PII_SUSPECT_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">kwargs</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">extra_redact_keys</span></code></p></td>
+<td><p>Optional[List[str]]</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">kwargs</span></code></p></td>
 <td><p></p></td>
 <td><p>``</p></td>
 <td><p></p></td>

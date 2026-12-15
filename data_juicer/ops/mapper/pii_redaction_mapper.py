@@ -196,6 +196,10 @@ class PiiRedactionMapper(Mapper):
                 "dialog_history",
                 "messages",
             ]
+            # the messages are read from messages_key, so redact that field
+            # too; "messages" stays in the list for records that carry both
+            if messages_key and messages_key not in self.redact_keys:
+                self.redact_keys.append(messages_key)
         self.messages_key = messages_key
 
         patterns = _compile_patterns()

@@ -209,7 +209,8 @@ class VideoSplitByDurationMapper(Mapper):
 
         # the split results
         split_sample = copy.deepcopy(sample)
-        split_sample[self.text_key] = ""
+        if self.text_key in sample:
+            split_sample[self.text_key] = ""
         split_sample[Fields.source_file] = []
 
         # load all video(s)
@@ -282,7 +283,8 @@ class VideoSplitByDurationMapper(Mapper):
     def process_batched(self, samples):
         # reconstruct samples from "dict of lists" to "list of dicts"
         reconstructed_samples = []
-        for i in range(len(samples[self.text_key])):
+        row_values = samples[self.text_key] if self.legacy_split_by_text_token else next(iter(samples.values()), [])
+        for i in range(len(row_values)):
             reconstructed_samples.append({key: samples[key][i] for key in samples})
         samples_after_split = []
         # do split for each sample within the batch

@@ -199,7 +199,7 @@ def update_negative_ones(values):
             elif right_index < n:
                 values[i] = values[right_index]
             else:
-                raise ValueError("Unable to find valid values ​​on both the left and right to update -1 at index {i}")
+                raise ValueError(f"Unable to find valid values ​​on both the left and right to update -1 at index {i}")
         i += 1
 
     return values

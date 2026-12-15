@@ -7,6 +7,37 @@ from ..op_fusion import INTER_LINES
 
 OP_NAME = "maximum_line_length_filter"
 
+_LINE_CHUNK_SIZE = 256 * 1024
+_ASCII_LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e"
+_LINE_BREAKS = _ASCII_LINE_BREAKS + "\x85\u2028\u2029"
+
+
+def _maximum_line_length(text: str) -> int:
+    if type(text) is not str or len(text) <= _LINE_CHUNK_SIZE:
+        return max(map(len, text.splitlines()), default=0)
+
+    if text.isascii() and not any(separator in text for separator in _ASCII_LINE_BREAKS):
+        return len(text)
+
+    longest = 0
+    continued_length = 0
+    for start in range(0, len(text), _LINE_CHUNK_SIZE):
+        chunk = text[start : start + _LINE_CHUNK_SIZE]
+        lines = chunk.splitlines()
+        first_length = continued_length + len(lines[0])
+        longest = max(longest, first_length, max(map(len, lines)))
+
+        # Only the final line can continue into the next chunk. Splitting a
+        # CRLF across chunks can add an empty line, which cannot raise the max.
+        if chunk[-1] in _LINE_BREAKS:
+            continued_length = 0
+        elif len(lines) == 1:
+            continued_length = first_length
+        else:
+            continued_length = len(lines[-1])
+
+    return longest
+
 
 @OPERATORS.register_module(OP_NAME)
 @INTER_LINES.register_module(OP_NAME)
@@ -49,13 +80,14 @@ class MaximumLineLengthFilter(Filter):
             if StatsKeys.max_line_length in stat:
                 continue
 
-            if context and context_key in samples[Fields.context][idx]:
-                lines = samples[Fields.context][idx][context_key]
-            else:
-                lines = samples_list[idx].splitlines()
-                if context:
-                    samples[Fields.context][idx][context_key] = lines
-            samples_stats[idx][StatsKeys.max_line_length] = max(map(len, lines), default=0)
+            if not context:
+                stat[StatsKeys.max_line_length] = _maximum_line_length(samples_list[idx])
+                continue
+
+            row_context = samples[Fields.context][idx]
+            if context_key not in row_context:
+                row_context[context_key] = samples_list[idx].splitlines()
+            stat[StatsKeys.max_line_length] = max(map(len, row_context[context_key]), default=0)
 
         return samples
 

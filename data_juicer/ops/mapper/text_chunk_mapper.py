@@ -80,39 +80,57 @@ class TextChunkMapper(Mapper):
                 processor_config={"trust_remote_code": trust_remote_code},
             )
 
+    def _last_split_match(self, window):
+        last_match = None
+        for match in re.finditer(self.split_pattern, window):
+            last_match = match
+        if last_match is not None and last_match.end() == 0:
+            raise ValueError(
+                f"split_pattern {self.split_pattern!r} matches only an "
+                "empty string at the start of the remaining text, so "
+                "the text does not shrink and cannot be chunked."
+            )
+        return last_match
+
+    def _chunk_characters_at_pattern(self, text):
+        chunks = []
+        start = 0
+        text_len = len(text)
+        while text_len - start > self.max_len:
+            # Match against the window itself so anchors and lookarounds see
+            # the same boundaries as they do on an isolated string.
+            window = text[start : start + self.max_len]
+            last_match = self._last_split_match(window)
+            if last_match is None:
+                chunk = window
+                start += self.max_len - self.overlap_len
+            else:
+                chunk = window[: last_match.start()]
+                start += last_match.end()
+            if chunk.strip():
+                chunks.append(chunk)
+        chunks.append(text[start:])
+        return chunks
+
     def recursively_chunk(self, text):
-        # cut one chunk off the front per iteration; recursing once per chunk
-        # hits the recursion limit on long texts
+        if self.tokenizer_name is None:
+            return self._chunk_characters_at_pattern(text)
+
         chunks = []
         while True:
-            if self.tokenizer_name is not None:
-                _, tokenizer = get_model(self.model_key)
-                tokens = tokenizer.encode(text)
-                total_len = len(tokens)
-                sub_text = tokenizer.decode(tokens[: self.max_len])
-            else:
-                total_len = len(text)
-                sub_text = text[: self.max_len]
+            _, tokenizer = get_model(self.model_key)
+            tokens = tokenizer.encode(text)
+            sub_text = tokenizer.decode(tokens[: self.max_len])
 
-            if total_len <= self.max_len:
+            if len(tokens) <= self.max_len:
                 chunks.append(text)
                 return chunks
 
-            matches = list(re.finditer(self.split_pattern, sub_text))
-            if not matches:
+            last_match = self._last_split_match(sub_text)
+            if last_match is None:
                 cur_text = sub_text
-                if self.tokenizer_name is not None:
-                    left_text = tokenizer.decode(tokens[self.max_len - self.overlap_len :])
-                else:
-                    left_text = text[self.max_len - self.overlap_len :]
+                left_text = tokenizer.decode(tokens[self.max_len - self.overlap_len :])
             else:
-                last_match = matches[-1]
-                if last_match.end() == 0:
-                    raise ValueError(
-                        f"split_pattern {self.split_pattern!r} matches only an "
-                        "empty string at the start of the remaining text, so "
-                        "the text does not shrink and cannot be chunked."
-                    )
                 cur_text = sub_text[: last_match.start()]
                 left_text = text[last_match.end() :]
 

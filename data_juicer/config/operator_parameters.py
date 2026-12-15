@@ -44,6 +44,20 @@ def operator_schema(name, cls):
     return parser, {a.dest[len(name) + 1 :]: a for a in parser._actions if a.dest in keys}
 
 
+def operator_scalar_type(cls, key, action):
+    """Resolve the scalar constraint shared by discovery and preflight, including inherited kwargs."""
+    hint = getattr(action, "_typehint", None) or action.type
+    scalars = (int, str, bool, float)
+    if hint in scalars:
+        return hint
+    inherited = getattr(cls, "_BASE_PARAMS", {}).get(key, (None, None))[0]
+    return inherited if inherited in scalars else None
+
+
+def _describe_parameter(cls, key, action):
+    return describe_action(action, fallback_type=operator_scalar_type(cls, key, action))
+
+
 def common_parameters():
     """Return all base operator parameters, with their descriptions and defaults."""
     _, common = _common_details()
@@ -55,7 +69,7 @@ def _common_details():
     from data_juicer.ops.base_op import OP
 
     _, actions = operator_schema("op", OP)
-    base = {key: describe_action(actions[key]) for key in OP._BASE_PARAMS}
+    base = {key: _describe_parameter(OP, key, actions[key]) for key in OP._BASE_PARAMS}
     common = deepcopy(base)
     for key, (hint, default) in OP._BASE_PARAMS.items():
         if hint is not None:
@@ -73,7 +87,7 @@ def describe_operator_parameters(name, cls, *, include_common=False):
     base, common = _common_details() if issubclass(cls, OP) else ({}, {})
     parameters = {}
     for key, action in actions.items():
-        field = describe_action(action)
+        field = _describe_parameter(cls, key, action)
         if key in base and field == base[key]:
             if include_common:
                 parameters[key] = deepcopy(common[key])

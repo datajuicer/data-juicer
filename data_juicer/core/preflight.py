@@ -105,15 +105,11 @@ def has_class_reference(value):
     return False
 
 
-def _validate_value(parser, action, value, base_type):
+def _validate_value(parser, action, value, scalar):
     """Keep native scalar types and use the declared parser action for composite types and ranges."""
     if value is None:
         return
     hint = getattr(action, "_typehint", None) or action.type
-    if hint in (int, str, bool, float):
-        scalar = hint
-    else:
-        scalar = base_type if base_type in (int, str, bool, float) else None
     if scalar is int and isinstance(value, float) and value.is_integer():
         value = int(value)
     if scalar is not None:
@@ -129,7 +125,10 @@ def _validate_value(parser, action, value, base_type):
 
 def process_issues(process, *, custom_paths=None, overrides=None, resolve_classes=False):
     """Check one effective process list. No operators or plugins are instantiated."""
-    from data_juicer.config.operator_parameters import operator_schema
+    from data_juicer.config.operator_parameters import (
+        operator_scalar_type,
+        operator_schema,
+    )
 
     if process is None:
         return []
@@ -198,10 +197,8 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
                     )
                 )
                 continue
-            base_type = getattr(cls, "_BASE_PARAMS", {}).get(key, (None, None))[0]
-            hint = getattr(actions[key], "_typehint", None) or actions[key].type
-            scalar = any(t in (int, str, bool, float) for t in (base_type, hint))
-            if not resolve_classes and not scalar and has_class_reference(value):
+            scalar = operator_scalar_type(cls, key, actions[key])
+            if not resolve_classes and scalar is None and has_class_reference(value):
                 issues.append(
                     PreflightError(
                         name, "Class references require runtime resolution.", code="unresolved_class", path=dest
@@ -209,7 +206,7 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
                 )
             else:
                 try:
-                    _validate_value(parser, actions[key], value, base_type)
+                    _validate_value(parser, actions[key], value, scalar)
                 except (TypeError, ValueError, argparse.ArgumentError) as exc:
                     issues.append(PreflightError(name, str(exc), code="invalid_value", path=dest))
         for key, action in actions.items():

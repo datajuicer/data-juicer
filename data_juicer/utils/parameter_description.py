@@ -4,10 +4,13 @@ import argparse
 import inspect
 import json
 from copy import deepcopy
+from typing import Any
 
 
-def describe_action(action):
+def describe_action(action, *, fallback_type=None):
     hint = getattr(action, "_typehint", None) or action.type
+    if fallback_type is not None and (hint is None or hint is Any):
+        hint = fallback_type
     if hint is None:
         hint = bool if isinstance(action.default, bool) else str
     result = {

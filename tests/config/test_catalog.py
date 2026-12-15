@@ -58,12 +58,59 @@ def test_operator_lookup():
     assert "text_key" not in detail["parameters"]
     common = catalog.operators.common_parameters()
     assert common["text_key"]["default"] == "text"
+    assert common["adaptive_batching"]["type"] == "bool"
+    assert common["adaptive_batching"]["default"] is None
     assert all(field["description"] for field in common.values())
     expanded = catalog.operators.describe(name, include_common=True)["parameters"]
     assert expanded["text_key"] == common["text_key"]
     assert expanded["input_columns"] == common["input_columns"]
     assert catalog.operators.describe("general_fused_op")["parameters"]["batch_size"]["default"] == 1
     json.dumps(detail, allow_nan=False)
+
+
+def test_filter_parameter_types_match_validation():
+    from data_juicer import recipe
+
+    name = "specified_numeric_field_filter"
+    fields = catalog.operators.describe(name)["parameters"]
+    for key in ("min_closed_interval", "max_closed_interval", "reversed_range"):
+        assert fields[key]["type"] == "bool"
+        result = recipe.validate({"process": [{name: {key: "false"}}]})
+        assert result["status"] == "invalid"
+        assert result["issues"][0]["path"] == f"process[0].{name}.{key}"
+
+
+def test_registered_filter_shares_parameters_with_catalog_and_preflight(monkeypatch):
+    from data_juicer import recipe
+    from data_juicer.ops import load_ops
+    from data_juicer.ops.base_op import OPERATORS, Filter
+
+    monkeypatch.setattr(OPERATORS, "_modules", {})
+    name = "example_rating_filter"
+    assert name not in catalog.operators.search(op_type="filter")
+
+    @OPERATORS.register_module(name)
+    class RatingFilter(Filter):
+        def __init__(self, cutoff: int = 7, **kwargs):
+            super().__init__(**kwargs)
+            self.cutoff = cutoff
+
+        def process_single(self, sample):
+            return self.get_keep_boolean(sample["rating"], min_val=self.cutoff)
+
+    assert name in catalog.operators.search(op_type="filter")
+    fields = catalog.operators.describe(name)["parameters"]
+    assert fields["cutoff"]["type"] == "int"
+    assert fields["cutoff"]["default"] == 7
+    assert fields["min_closed_interval"]["type"] == "bool"
+    assert fields["min_closed_interval"]["default"] is True
+    assert recipe.validate({"process": [{name: {"cutoff": "seven"}}]})["status"] == "invalid"
+
+    for params, keep in [({}, True), ({"min_closed_interval": False}, False)]:
+        process = [{name: params}]
+        assert recipe.validate({"process": process}) == {"status": "valid", "issues": []}
+        (op,) = load_ops(process)
+        assert op.process_single({"rating": 7}) is keep
 
 
 def test_process_example_is_a_recipe_fragment():

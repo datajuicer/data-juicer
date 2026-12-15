@@ -212,7 +212,8 @@ class VideoNSFWFusionTest(unittest.TestCase):
 
         paths = [os.path.join(self.data_path, name) for name in ('video1.mp4', 'video2.mp4')]
         dataset = Dataset.from_dict({'videos': [[path] for path in paths]})
-        options = {'num_proc': 1, 'auto_op_parallelism': False, 'skip_op_error': False}
+        # on a GPU the workers are started with forkserver, which drops the mocks
+        options = {'num_proc': 1, 'auto_op_parallelism': False, 'skip_op_error': False, 'accelerator': 'cpu'}
 
         def operators(reverse):
             # no model is loaded: prepare_model, get_model and the scoring are mocked

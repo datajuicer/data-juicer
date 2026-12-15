@@ -819,6 +819,11 @@ process:
       stride: 4                                              # Distance in decoded frames between window starts.
       max_gap_seconds: null                                  # Optional maximum elapsed time between selected frames.
       output_field: "video_prediction_windows"                # Top-level output field.
+  - video_speech_grounding_mapper:
+      speech_field: speech_segments
+      visual_field: visual_intervals
+      output_field: speech_grounding
+      min_speech_overlap: 1.0
   - video_split_by_duration_mapper:                         # Mapper to split video by duration.
       split_duration: 10                                      # duration of each video split in seconds.
       min_last_split_duration: 0.1                            # the minimum allowable duration in seconds for the last video split. If the duration of the last split is less than this value, it will be discarded.

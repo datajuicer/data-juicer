@@ -155,6 +155,7 @@ from .video_prediction_window_mapper import VideoPredictionWindowMapper
 from .video_remove_watermark_mapper import VideoRemoveWatermarkMapper
 from .video_resize_aspect_ratio_mapper import VideoResizeAspectRatioMapper
 from .video_resize_resolution_mapper import VideoResizeResolutionMapper
+from .video_speech_grounding_mapper import VideoSpeechGroundingMapper
 from .video_split_by_duration_mapper import VideoSplitByDurationMapper
 from .video_split_by_key_frame_mapper import VideoSplitByKeyFrameMapper
 from .video_split_by_scene_mapper import VideoSplitBySceneMapper
@@ -301,6 +302,7 @@ __all__ = [
     "VideoRemoveWatermarkMapper",
     "VideoResizeAspectRatioMapper",
     "VideoResizeResolutionMapper",
+    "VideoSpeechGroundingMapper",
     "VideoSplitByDurationMapper",
     "VideoSplitByKeyFrameMapper",
     "VideoSplitBySceneMapper",

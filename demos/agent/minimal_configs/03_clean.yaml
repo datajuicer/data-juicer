@@ -19,7 +19,7 @@ process:
       mask_emails: true
       mask_secrets: true
       mask_ids: true
-      redact_keys: ["text", "query", "response", "dialog_history", "messages"]
+      redact_keys: ["text", "query", "response", "dialog_history", "messages", "choices", "response_choices"]
       messages_key: "messages"
   - clean_html_mapper: {}
   - clean_copyright_mapper: {}

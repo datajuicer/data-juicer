@@ -45,7 +45,7 @@ class VideoFrameSequenceContractTest(unittest.TestCase):
             hawor: hawor.VideoHandReconstructionHaworMapper,
         }
         operator = classes[module].__new__(classes[module])
-        Mapper.__init__(operator, accelerator="cpu", num_proc=1, auto_op_parallelism=False)
+        Mapper.__init__(operator, accelerator="cpu", num_proc=None, auto_op_parallelism=False)
         operator.frame_field = MetaKeys.video_frames
         operator.tag_field_name = "predictions"
         operator.model_key = "offline"
@@ -512,6 +512,69 @@ class VideoFrameSequenceContractTest(unittest.TestCase):
             operator.process_single(sample)
         operator.fused_ops[0].process_single.assert_not_called()
         load.assert_not_called()
+
+    def test_arrow_null_frames_fall_back_to_video_and_empty_frames_do_not(self):
+        for module in (animal, face, body, depth):
+            with self.subTest(module=module.OP_NAME):
+                operator = self.op(module)
+                samples = [
+                    {**self.sample(self.paths[:1]), "fps": 24, "videos": ["unused.mp4"]},
+                    {"videos": ["raw.mp4"]},
+                    {**self.sample([]), "videos": ["skip.mp4"]},
+                ]
+                dataset = NestedDataset.from_list(samples)
+                self.assertIsNone(dataset[1][MetaKeys.video_frames])
+                extractor = operator.fused_ops[0].process_single
+                extractor.return_value = {MetaKeys.video_frames: [self.paths[1:2]]}
+                if module is animal:
+                    pose, detector = self.animal_models(operator)
+                    models = {operator.model_key: pose, operator.yolo_model_key: detector}
+                    model_args = {"side_effect": lambda model_key, **kwargs: models[model_key]}
+                else:
+                    if module is depth:
+                        operator.read_video_frames.return_value = (np.zeros((1, 24, 32, 3)), 30)
+                        model = self.depth_model()
+                    else:
+                        model = self.face_model() if module is face else self.body_model
+                    model_args = {"return_value": model}
+                with patch.object(module, "get_model", **model_args):
+                    output = operator.run(dataset)
+                tags = [row[Fields.meta]["predictions"] for row in output.to_list()]
+                self.assertEqual([tag["video_indices"] for tag in tags], [[0], [0], []])
+                if module is depth:
+                    depth_type = output.features[Fields.meta]["predictions"]["depth_data"]
+                    self.assertEqual(depth_type.feature.feature.feature.dtype, "float32")
+                    operator.read_video_frames.assert_called_once_with("raw.mp4", -1, -1, operator.max_res)
+                    self.assertEqual([tag["fps"] for tag in tags], [24, 30, -1])
+                else:
+                    extractor.assert_called_once_with({"videos": ["raw.mp4"]})
+                    self.assertEqual(tags[1]["frame_paths"], self.paths[1:2])
+
+    def test_depth_reuses_legacy_parquet_and_keeps_float32(self):
+        from datasets import Features, List, Value
+
+        op = self.op(depth)
+        for dtype in ("float32", "float64"):
+            with self.subTest(dtype=dtype):
+                depth_feature = List(List(List(Value(dtype))))
+                features = Features({
+                    Fields.meta: {"predictions": {"depth_data": depth_feature, "fps": Value("int64")}},
+                })
+                rows = [
+                    {Fields.meta: {"predictions": {"depth_data": [], "fps": -1}}},
+                    {Fields.meta: {"predictions": {"depth_data": [[[1.25, 2.5]]], "fps": 24}}},
+                ]
+                path = str(self.root / f"legacy-{dtype}.parquet")
+                NestedDataset.from_list(rows, features=features).to_parquet(path)
+                with patch.object(depth, "get_model") as load:
+                    result = op.run(NestedDataset.from_parquet(path))
+                load.assert_not_called()
+                result_features = result.features[Fields.meta]["predictions"]
+                self.assertEqual(result_features["depth_data"], depth_feature)
+                self.assertEqual(result_features["fps"], Value("float64"))
+                tags = [row[Fields.meta]["predictions"] for row in result.to_list()]
+                self.assertEqual([tag["depth_data"] for tag in tags], [[], [[[1.25, 2.5]]]])
+                self.assertEqual([tag["fps"] for tag in tags], [-1.0, 24.0])
 
     def test_empty_and_nonempty_samples_share_a_dataset_export_schema(self):
         for module in [body, face, animal, depth, moge, hawor]:

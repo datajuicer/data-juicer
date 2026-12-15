@@ -18,7 +18,8 @@ A `videos` field is not required when frames are already provided.
 operators use its returned paths directly when extracting raw videos. They
 do not sort filenames, scan the output directory or include stale files.
 The caller must supply explicit frame lists in the desired temporal order.
-An explicit empty frame field takes precedence over raw video paths.
+For pose and depth operators, a missing or null frame field falls back to
+raw video. An explicit empty list takes precedence over raw video paths.
 
 MoGe and HaWoR retain their existing support for encoded image bytes. The
 other operators accept image paths. MoGe and HaWoR use the configured

@@ -111,22 +111,36 @@ class VideoDepthEstimationMapper(Mapper):
             return None
         from datasets import Value
 
+        depth_feature = nested_video_feature("float32", 3)
+        meta_feature = input_features.get(Fields.meta)
+        cached = meta_feature.get(self.tag_field_name) if isinstance(meta_feature, dict) else None
+        # Keep double-precision depth maps when an existing cache already uses them.
+        if isinstance(cached, dict) and cached.get("depth_data") == nested_video_feature("float64", 3):
+            depth_feature = cached["depth_data"]
         fields = {
-            "depth_data": nested_video_feature("float64", 3),
+            "depth_data": depth_feature,
             "fps": Value("float64"),
             "video_fps": nested_video_feature("float64"),
             "frame_paths": nested_video_feature("string"),
             "video_indices": nested_video_feature("int64"),
             "frame_indices": nested_video_feature("int64"),
         }
-        return get_video_output_features(input_features, self.tag_field_name, fields)
+        return get_video_output_features(
+            input_features,
+            self.tag_field_name,
+            fields,
+            numeric_casts=(("int32", "float64"), ("int64", "float64"), ("float32", "float64")),
+        )
 
     def process_single(self, sample=None, rank=None):
-        meta = sample.setdefault(Fields.meta, {})
-        if self.tag_field_name in meta:
+        meta = sample.get(Fields.meta)
+        if meta is None:
+            meta = {}
+            sample[Fields.meta] = meta
+        if meta.get(self.tag_field_name) is not None:
             return sample
 
-        from_frames = self.frame_field in sample
+        from_frames = sample.get(self.frame_field) is not None
         groups = (
             get_video_frame_groups(sample, self.frame_field, self.video_key, None)
             if from_frames

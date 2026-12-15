@@ -6,13 +6,10 @@ from hashlib import sha256
 
 def get_video_frame_groups(sample, frame_field, video_key, extractor):
     """Return ordered frame paths per video, using the extractor's actual output."""
-    if frame_field in sample:
-        frames = sample[frame_field]
-    elif sample.get(video_key):
+    frames = sample.get(frame_field)
+    if frames is None and sample.get(video_key):
         extracted = extractor.process_single({video_key: list(sample[video_key])})
         frames = extracted[frame_field]
-    else:
-        return []
     if not frames:
         return []
     if isinstance(frames[0], (str, os.PathLike)):
@@ -33,7 +30,7 @@ def get_video_visualization_dir(root, operator, paths, video_index):
     return directory
 
 
-def get_video_output_features(input_features, tag_field_name, output_feature):
+def get_video_output_features(input_features, tag_field_name, output_feature, *, numeric_casts=()):
     """Keep video result types stable when an HF writer sees empty samples first."""
     if input_features is None:
         return None
@@ -55,6 +52,9 @@ def get_video_output_features(input_features, tag_field_name, output_feature):
             }
         if isinstance(existing, List) and isinstance(requested, List) and existing.length == requested.length:
             return List(merge(existing.feature, requested.feature, f"{path}[]"), length=existing.length)
+        if isinstance(existing, Value) and isinstance(requested, Value):
+            if (existing.dtype, requested.dtype) in numeric_casts:
+                return requested
         raise ValueError(
             f"Incompatible cached video output at {path}: found {existing!r}, expected {requested!r}. "
             "Keep the original output settings, convert the cached values, or use a different tag_field_name."

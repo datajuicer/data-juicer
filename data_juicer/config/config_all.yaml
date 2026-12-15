@@ -149,6 +149,9 @@ debug: false                                               # enable debug loggin
 # process schedule: a list of several process operators with their arguments
 process:
   # Mapper ops. Most of these ops need no arguments.
+  - agent_trace_to_trajectory_mapper:
+      messages_field: messages
+      trajectory_field: trajectory
   - audio_add_gaussian_noise_mapper:                        # Mapper to add Gaussian noise to audio.
       min_amplitude: 0.001                                    # Default: 0.001. Minimum noise amplification factor.
       max_amplitude: 0.015                                    # Default: 0.015. Maximum noise amplification factor.

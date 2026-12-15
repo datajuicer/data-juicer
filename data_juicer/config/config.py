@@ -693,6 +693,12 @@ def build_base_parser() -> ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--partition.max_rows",
+        type=Optional[PositiveInt],
+        default=None,
+        help="Maximum input rows per logical partition in manual mode.",
+    )
+    parser.add_argument(
         "--partition.num_of_partitions",
         type=Optional[Union[PositiveInt, Literal["auto"]]],
         default=None,
@@ -880,11 +886,20 @@ def _normalize_partition_size_config(cfg):
     if isinstance(partition_cfg, dict):
         mode = partition_cfg.get("mode", "auto")
         nested_size = partition_cfg.get("size")
+        max_rows = partition_cfg.get("max_rows")
         configured_count = partition_cfg.get("num_of_partitions")
     else:
         mode = getattr(partition_cfg, "mode", "auto")
         nested_size = getattr(partition_cfg, "size", None)
+        max_rows = getattr(partition_cfg, "max_rows", None)
         configured_count = getattr(partition_cfg, "num_of_partitions", None)
+
+    if max_rows is not None:
+        if mode != "manual":
+            raise ValueError("partition.max_rows requires partition.mode: manual")
+        count_settings = (flat_size, nested_size, configured_count, getattr(cfg, "num_partitions", None))
+        if any(value is not None for value in count_settings):
+            raise ValueError("partition.max_rows cannot be combined with a partition size target or count")
 
     manual_count_mode = mode == "manual" and configured_count != "auto"
     if manual_count_mode and nested_size is not None and configured_count is not None:
@@ -909,7 +924,9 @@ def _normalize_partition_size_config(cfg):
         elif nested_size is None:
             nested_size = flat_size
 
-    should_default_count = configured_count is None and not (mode == "manual" and nested_size is not None)
+    should_default_count = configured_count is None and not (
+        mode == "manual" and (nested_size is not None or max_rows is not None)
+    )
     if isinstance(partition_cfg, dict):
         partition_cfg["size"] = nested_size
         if should_default_count:

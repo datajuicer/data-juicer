@@ -1,6 +1,7 @@
 import argparse
 import math
 import random
+import re
 import shlex
 from itertools import repeat
 from pathlib import Path
@@ -110,6 +111,8 @@ def parse_args():
         parser.error("--shard_by_tokens requires a positive --token_budget")
     if args.publish_manifest and not args.shard_by_tokens:
         parser.error("--publish_manifest requires --shard_by_tokens and a .jsonl export path")
+    if args.shard_by_tokens and re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", args.export_path):
+        parser.error("--shard_by_tokens requires a local .jsonl export path")
     if args.shard_by_tokens and Path(args.export_path).suffix.lower() != ".jsonl":
         parser.error("--shard_by_tokens requires a .jsonl export path")
     if not math.isfinite(args.quality_weight) or args.quality_weight < 0:
@@ -196,7 +199,7 @@ def run_mixture():
         return
 
     written, count, tokens = write_streamed_jsonl_shards(
-        _iter_rows(dataset),
+        (Exporter._row_to_json_serializable(row) for row in _iter_rows(dataset)),
         args.export_path,
         budget=args.token_budget,
         token_counter=build_token_counter(args.tokenizer),

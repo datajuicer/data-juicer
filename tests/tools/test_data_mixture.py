@@ -10,9 +10,11 @@ import tempfile
 import unittest
 from collections import Counter
 from contextlib import redirect_stderr
+from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 
+import pyarrow as pa
 import pyarrow.parquet as pq
 from datasets import Dataset, concatenate_datasets
 
@@ -155,6 +157,48 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                     self.assertEqual(error.exception.code, 2)
                     self.assertIn("--shard_by_tokens requires a .jsonl export path", stderr.getvalue())
                     self.assertEqual(out.read_bytes(), b"existing output")
+
+    def test_token_shards_reject_remote_destination_before_loading(self):
+        argv = [
+            "data_mixture.py",
+            "--data_path",
+            "missing.jsonl",
+            "--export_path",
+            "s3://review-example/out.jsonl",
+            "--shard_by_tokens",
+            "--token_budget",
+            "10",
+        ]
+        with patch.object(sys, "argv", argv), redirect_stderr(io.StringIO()) as stderr:
+            with self.assertRaises(SystemExit) as error:
+                self.mixture.run_mixture()
+        self.assertEqual(error.exception.code, 2)
+        self.assertIn("local", stderr.getvalue())
+
+    def test_token_shards_match_regular_jsonl_for_parquet_dates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / "dates.parquet"
+            stamp = datetime(2024, 2, 29, 12, 30, tzinfo=timezone.utc)
+            row = {"text": "hello", "meta": {"day": date(2024, 2, 29)}, "timestamp": stamp}
+            pq.write_table(pa.Table.from_pylist([row]), source)
+            for name, flags in [("regular", []), ("tokens", ["--shard_by_tokens", "--token_budget", "10"])]:
+                output = source.with_name(f"{name}.jsonl")
+                argv = [
+                    "data_mixture.py",
+                    "--data_path",
+                    source.as_posix(),
+                    "--export_path",
+                    str(output),
+                    "--num_proc",
+                    "1",
+                    *flags,
+                ]
+                with patch.object(sys, "argv", argv):
+                    self.mixture.run_mixture()
+                self.assertEqual(
+                    json.loads(output.read_text(encoding="utf-8")),
+                    {"text": "hello", "meta": {"day": "2024-02-29"}, "timestamp": stamp.isoformat()},
+                )
 
     def test_token_budget_shards_respect_budget(self):
         rows = [{"text": f"r{i}"} for i in range(4)]

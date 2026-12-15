@@ -309,39 +309,31 @@ class AVReader(VideoReader):
 
         :return: Iterator of numpy objects within the specified time range.
         """
+        for frame, _ in self._decode_frames_in_span(start_time, end_time):
+            yield frame.reformat(format=self.frame_format).to_ndarray()
+
+    def _decode_frames_in_span(self, start_time, end_time):
+        """Seek using stream PTS and yield timestamps relative to the first frame."""
         self.check_time_span(start_time, end_time)
+        duration = self.metadata.duration
+        end_time = duration if end_time is None else min(end_time, duration)
+        if start_time >= end_time:
+            return
 
-        if end_time is None:
-            end_time = self.metadata.duration
-        elif end_time and end_time > self.metadata.duration:
-            end_time = self.metadata.duration
+        stream = self.video_stream
+        time_base = stream.time_base
+        origin_pts = stream.start_time or 0
+        seek_pts = origin_pts + math.floor(start_time / time_base)
+        self.container.seek(seek_pts, stream=stream)
 
-        time_base = self.video_stream.time_base
-        start_pts = int(start_time / time_base)
-        end_pts = int(end_time / time_base) if end_time is not None else None
-
-        # Seek to the start position
-        self.container.seek(start_pts, stream=self.video_stream)
-
-        # Decode and filter frames
         for frame in self.container.decode(video=self.video_stream_index):
-            frame_pts = frame.pts
-            if frame_pts is None:
-                continue  # Skip frames with invalid PTS
-
-            frame_time = frame_pts * time_base
-
-            # Skip frames before start_time (may occur due to keyframe seeking)
-            if frame_time < start_time:
+            if frame.pts is None:
                 continue
-
-            # Break if past end_time
-            if end_pts is not None and frame_pts >= end_pts:
+            frame_time = float((frame.pts - origin_pts) * time_base)
+            if frame_time >= end_time:
                 break
-
-            rgb_frame = frame.reformat(format=self.frame_format).to_ndarray()
-
-            yield rgb_frame
+            if frame_time >= start_time:
+                yield frame, frame_time
 
     def extract_keyframes(
         self, start_time: float = 0, end_time: Optional[float] = None, return_meta_only: bool = False
@@ -354,30 +346,13 @@ class AVReader(VideoReader):
 
         :return: Return a Frames object.
         """
-        self.check_time_span(start_time, end_time)
-
-        end_time = min(end_time, self.metadata.duration) if end_time is not None else self.metadata.duration
-        time_base = self.video_stream.time_base
-        stream_start_seconds = self.video_stream.start_time * time_base
-
         key_frames = []
         pts_time = []
-
-        self.container.seek(0)
-
-        for frame in self.container.decode(video=self.video_stream_index):
-            # Calculate absolute time in container's timeline
-            frame_abs_time = stream_start_seconds + frame.pts * time_base
-
-            # Stop if we've passed the end time
-            if frame_abs_time >= end_time:
-                break
-
-            # Collect keyframes within the target range
-            if frame.key_frame and frame_abs_time >= start_time:
+        for frame, frame_time in self._decode_frames_in_span(start_time, end_time):
+            if frame.key_frame:
                 if not return_meta_only:
                     key_frames.append(frame.reformat(format=self.frame_format).to_ndarray())
-                pts_time.append(float(stream_start_seconds + frame.pts * time_base))
+                pts_time.append(frame_time)
 
         frame_indices = [int(t * self.metadata.fps) for t in pts_time]
 
@@ -405,11 +380,14 @@ class AVReader(VideoReader):
         if (not to_numpy) or output_path:
             from data_juicer.utils.mm_utils import cut_video_by_seconds
 
+            stream = self.video_stream
+            origin = float((stream.start_time or 0) * stream.time_base)
+            clip_end = self.metadata.duration if end_time is None else end_time
             res = cut_video_by_seconds(
                 input_video=self.container,
                 output_video=output_path,
-                start_seconds=start_time,
-                end_seconds=end_time,
+                start_seconds=origin + start_time,
+                end_seconds=origin + clip_end,
                 video_stream_index=self.video_stream_index,
             )
             if output_path:

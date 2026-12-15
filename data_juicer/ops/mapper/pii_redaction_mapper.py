@@ -359,14 +359,21 @@ class PiiRedactionMapper(Mapper):
         if body[:1] not in ("{", "["):
             return self._redact_text(text)
         keys = set()
+        duplicates = []
 
         def collect_keys(pairs):
-            keys.update(key for key, _ in pairs)
+            names = [key for key, _ in pairs]
+            if len(set(names)) != len(names):
+                duplicates.append(True)
+            keys.update(names)
             return dict(pairs)
 
         try:
             data = json.loads(body, object_pairs_hook=collect_keys)
         except ValueError:
+            return self._redact_text(text)
+        if duplicates:
+            # Decoding would drop the repeated keys' values, so redact the raw text
             return self._redact_text(text)
         options = {"ensure_ascii": body.isascii()}
         for layout in ({"separators": (",", ":")}, {"indent": 2}, {"indent": 4}):

@@ -520,6 +520,13 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         )
         self.assertEqual(m._redact_text("user_id:\n  u-42"), "user_id:\n  [ID_REDACTED]")
 
+    def test_json_text_with_duplicate_keys_is_still_redacted(self):
+        m = self._m()
+        out = m._redact_json_text('{"x":"dev@example.com","x":"safe"}')
+        self.assertNotIn("dev@example.com", out)
+        out = m._redact_json_text('[{"a":1,"a":"dev@example.com"}]')
+        self.assertNotIn("dev@example.com", out)
+
 
 if __name__ == "__main__":
     unittest.main()

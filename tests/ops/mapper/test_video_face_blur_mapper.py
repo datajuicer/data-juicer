@@ -100,8 +100,13 @@ class VideoFaceBlurMapperTest(DataJuicerTestCaseBase):
     def _write_video_stored_turned(self, path, upright, rotation):
         # store the frames turned counter-clockwise by `rotation` degrees and add the
         # display matrix a phone writes, which tells players to turn them back clockwise
-        import av
         stored = upright.transpose(TURN_CLOCKWISE[360 - rotation])
+        w, h = stored.size
+        matrix = {90: (0, 1, -1, 0, h, 0), 180: (-1, 0, 0, -1, w, h), 270: (0, -1, 1, 0, 0, w)}[rotation]
+        self._write_video_with_matrix(path, stored, matrix)
+
+    def _write_video_with_matrix(self, path, stored, matrix):
+        import av
         container = av.open(path, 'w')
         stream = container.add_stream('mpeg4', rate=5)
         stream.width, stream.height = stored.size
@@ -113,8 +118,7 @@ class VideoFaceBlurMapperTest(DataJuicerTestCaseBase):
         container.close()
 
         # PyAV can't write a display matrix, so set it in the track header box
-        w, h = stored.size
-        a, b, c, d, x, y = {90: (0, 1, -1, 0, h, 0), 180: (-1, 0, 0, -1, w, h), 270: (0, -1, 1, 0, 0, w)}[rotation]
+        a, b, c, d, x, y = matrix
         with open(path, 'rb') as f:
             data = bytearray(f.read())
         tkhd = data.find(b'tkhd')
@@ -151,6 +155,39 @@ class VideoFaceBlurMapperTest(DataJuicerTestCaseBase):
                 res = op.process_single({'videos': [path]})['videos'][0]
                 self.assertNotEqual(res, path)
                 # the output has no display matrix, so it is written upright
+                res_frame = self._first_frame(res)
+                self.assertEqual(res_frame.size, upright.size)
+                res_face = np.asarray(res_frame.crop(box), dtype=float)
+                self.assertLess(np.abs(res_face - blurred_face).mean(), np.abs(res_face - face).mean())
+
+    def test_video_stored_mirrored_with_display_matrix(self):
+        # a mirrored display matrix must be undone too, not read as a rotation
+        op = VideoFaceBlurMapper(blur_type='gaussian', radius=10, save_dir=self.chk_path)
+        model = get_model(op.model_key)
+        upright = Image.new('RGB', (260, 200), 'gray')
+        upright.paste(Image.open(self.face_path).convert('RGB'), (30, 0))
+        w, h = upright.size
+        cases = {
+            'hflip': (Image.Transpose.FLIP_LEFT_RIGHT, (-1, 0, 0, 1, w, 0)),
+            'vflip': (Image.Transpose.FLIP_TOP_BOTTOM, (1, 0, 0, -1, 0, h)),
+            'transpose': (Image.Transpose.TRANSPOSE, (0, 1, 1, 0, 0, 0)),
+            'transverse': (Image.Transpose.TRANSVERSE, (0, -1, -1, 0, h, w)),
+        }
+        for name, (op_t, matrix) in cases.items():
+            with self.subTest(case=name):
+                path = os.path.join(self.chk_path, f'mirrored_{name}.mp4')
+                # these four transposes are their own inverse
+                self._write_video_with_matrix(path, upright.transpose(op_t), matrix)
+                shown = self._first_frame(path).transpose(op_t)
+                dets = detect_faces(shown, model, **op.extra_kwargs)
+                self.assertEqual(len(dets), 1)
+                x, y, fw, fh = dets[0]
+                box = (x, y, x + fw, y + fh)
+                face = np.asarray(shown.crop(box), dtype=float)
+                blurred_face = np.asarray(shown.crop(box).filter(op.blur), dtype=float)
+
+                res = op.process_single({'videos': [path]})['videos'][0]
+                self.assertNotEqual(res, path)
                 res_frame = self._first_frame(res)
                 self.assertEqual(res_frame.size, upright.size)
                 res_face = np.asarray(res_frame.crop(box), dtype=float)

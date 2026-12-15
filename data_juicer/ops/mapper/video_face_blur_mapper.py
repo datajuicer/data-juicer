@@ -1,6 +1,6 @@
 import os
 
-from PIL import Image, ImageFilter
+from PIL import ImageFilter
 
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.file_utils import transfer_filename
@@ -8,7 +8,7 @@ from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.mm_utils import (
     close_video,
     detect_faces,
-    get_video_frame_rotation,
+    get_video_frame_transpose,
     load_data_with_context,
     load_video,
     process_each_frame,
@@ -21,13 +21,6 @@ from ..op_fusion import LOADED_VIDEOS
 cv2 = LazyLoader("cv2", "opencv-contrib-python")
 
 OP_NAME = "video_face_blur_mapper"
-
-# transposes that turn a frame upright for each clockwise display rotation
-TO_UPRIGHT = {
-    90: Image.Transpose.ROTATE_270,
-    180: Image.Transpose.ROTATE_180,
-    270: Image.Transpose.ROTATE_90,
-}
 
 
 @UNFORKABLE.register_module(OP_NAME)
@@ -124,11 +117,11 @@ class VideoFaceBlurMapper(Mapper):
             nonlocal faces_found
             image = frame.to_image()
             # turn the frame upright as players show it: the frontal face
-            # classifier misses faces stored sideways, and the output video
+            # classifier misses faces stored sideways or mirrored, and the output video
             # can't keep the rotation tag, so it is written upright
-            rotation = get_video_frame_rotation(frame)
-            if rotation:
-                image = image.transpose(TO_UPRIGHT[rotation])
+            transpose = get_video_frame_transpose(frame)
+            if transpose is not None:
+                image = image.transpose(transpose)
             dets = detect_faces(image, model, **self.extra_kwargs)
             if len(dets) > 0:
                 faces_found = True
@@ -136,7 +129,7 @@ class VideoFaceBlurMapper(Mapper):
                     box = (x, y, x + w, y + h)
                     blured_roi = image.crop(box).filter(self.blur)
                     image.paste(blured_roi, box)
-            if len(dets) > 0 or rotation:
+            if len(dets) > 0 or transpose is not None:
                 frame = av.VideoFrame.from_image(image)
             return frame
 

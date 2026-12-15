@@ -527,26 +527,34 @@ def cut_video_by_seconds(
     return os.path.exists(output_video)
 
 
-def get_video_frame_rotation(frame) -> int:
+def get_video_frame_transpose(frame):
     """
-    Get the clockwise angle by which players turn a decoded video frame to
-    show it upright. Phones often store portrait videos sideways and add a
-    display matrix that tells players to turn the frames.
+    Get the transpose that turns a decoded video frame the way players show
+    it. Phones often store portrait videos sideways and add a display matrix
+    that tells players to turn (and sometimes mirror) the frames.
 
     :param frame: a decoded av.VideoFrame.
-    :return: 0, 90, 180 or 270.
+    :return: a PIL Image.Transpose value, or None if the frame is shown as stored.
     """
     display_matrix = frame.side_data.get("DISPLAYMATRIX")
     if display_matrix is None:
-        return 0
+        return None
     matrix = struct.unpack("=9i", bytes(display_matrix))
-    scale_x = math.hypot(matrix[0], matrix[3])
-    scale_y = math.hypot(matrix[1], matrix[4])
-    if scale_x == 0 or scale_y == 0:
-        return 0
-    # the negated av_display_rotation_get(), as ffmpeg uses for autorotate
-    angle = math.degrees(math.atan2(matrix[1] / scale_y, matrix[0] / scale_x))
-    return round(angle / 90) % 4 * 90
+    # the 2x2 part maps stored (x right, y down) to displayed coordinates
+    a, b, c, d = matrix[0], matrix[1], matrix[3], matrix[4]
+    if math.hypot(a, c) == 0 or math.hypot(b, d) == 0:
+        return None
+    key = tuple(round(v / max(abs(a), abs(b), abs(c), abs(d))) for v in (a, b, c, d))
+    transposes = {
+        (0, 1, -1, 0): PIL.Image.Transpose.ROTATE_270,
+        (-1, 0, 0, -1): PIL.Image.Transpose.ROTATE_180,
+        (0, -1, 1, 0): PIL.Image.Transpose.ROTATE_90,
+        (-1, 0, 0, 1): PIL.Image.Transpose.FLIP_LEFT_RIGHT,
+        (1, 0, 0, -1): PIL.Image.Transpose.FLIP_TOP_BOTTOM,
+        (0, 1, 1, 0): PIL.Image.Transpose.TRANSPOSE,
+        (0, -1, -1, 0): PIL.Image.Transpose.TRANSVERSE,
+    }
+    return transposes.get(key)
 
 
 def process_each_frame(input_video: Union[str, "av.container.InputContainer"], output_video: str, frame_func):

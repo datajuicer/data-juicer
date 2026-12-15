@@ -28,6 +28,21 @@ def overview():
                 "config_groups": ["input", "analysis"],
             },
         },
+        "observation": {
+            "directory": "Use the resolved work_dir including job_id. For a fresh local job, set both explicitly.",
+            "status": "observe.status(work_dir) gives the last recorded state, result, checkpoint and artifacts.",
+            "events": "observe.events(work_dir, limit=20) returns events and a cursor for after=cursor.",
+            "logs": "observe.logs(work_dir, tail=50) reads the main log. Pass log_dir for a custom event_log_dir.",
+            "metrics": "observe.metrics(work_dir, limit=20) reads timings. Set open_monitor for host samples.",
+            "traces": "observe.traces(work_dir, operator=name, limit=10) reads sensitive samples from open_tracer.",
+            "config_group": "observability",
+            "collection_flags": {
+                "events": "event_logging.enabled",
+                "host_samples": "open_monitor",
+                "traces": "open_tracer",
+            },
+            "command": "dj-observe {status,events,logs,metrics,traces} WORK_DIR",
+        },
         "groups": global_config.groups(),
         "examples": [
             'catalog.global_config.list("input")',

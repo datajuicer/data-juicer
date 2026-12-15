@@ -87,6 +87,45 @@ print(result["status"], result["issues"])
 
 Process a recipe with `recipe.run("recipe.yaml")` or analyze it with `recipe.analyze("recipe.yaml")`. Both accept recipe dictionaries, too. Execution checks the effective operator parameters once using the same rules as preflight.
 
+### Observe local processing and analysis
+
+Choose a fresh job ID. Run the first command in one terminal and the queries in another terminal with access to the same working directory.
+
+```bash
+dj-process --config recipe.yaml --work_dir jobs --job_id trial-01
+
+dj-observe status jobs/trial-01
+dj-observe events jobs/trial-01 --limit 10
+dj-observe logs jobs/trial-01 --tail 20
+dj-observe metrics jobs/trial-01 --limit 5
+dj-observe traces jobs/trial-01 --operator text_length_filter --limit 3
+```
+
+Each query reads files and returns JSON. In Python, use the resolved job directory including the job ID.
+
+```python
+from data_juicer import observe
+
+job = "jobs/trial-01"
+print(observe.status(job))
+page = observe.events(job, limit=10)
+print(page["events"])
+next_page = observe.events(job, after=page["cursor"])
+print(observe.logs(job, tail=20))
+print(observe.metrics(job, limit=5))
+print(observe.traces(job, operator="text_length_filter", limit=3))
+```
+
+Use the same queries for a local `dj-analyze` job. Check `observe.status(job)["artifacts"]` for statistics and the analysis report. Filter statistics are computed without removing rows. Look up observed checkpoint saves and loads with `dj-observe events jobs/trial-01 --kind checkpoint`. A recorded path alone cannot establish that recovery will work.
+
+- **Metrics.** Completed local operators report rows, elapsed seconds and input rows per second through the event log. To collect CPU, memory and GPU samples during execution, set `open_monitor: true` before starting. Samples describe the host and can include other processes. Utilization uses fractions, memory uses MiB and GPU arrays follow device order. The limit applies separately to samples and completed operators.
+- **Traces.** For local processing, enable `open_tracer: true` only when sample access is authorized. Select operators with `op_list_to_trace` and set `trace_num` to bound collection. Traces can contain original content, discarded rows or duplicate pairs. The status query lists trace paths without reading their contents. For analysis use the statistics report.
+- Both options default to off. In the metrics and traces responses, `enabled` reports the collection setting when known. Older directories without evidence return `null`. Distributed backends may provide only a subset of these signals.
+
+The status reflects the latest event stream. `unknown` means no recorded state. `started` can be stale after a crash. Check the host process and verify the output before accepting a completed job. Local step counts cover the operators actually run after fusion or checkpoint loading. Event indices start at zero. Unavailable counts are `null`. The reader never treats a partition index as global progress.
+
+Use `--after CURSOR` to read new events in order. A new stream requires a fresh cursor. For a custom `event_log_dir`, pass `--log-dir` or Python's `log_dir`. Logs can contain sensitive data. See the [Data-Juicer skill](.agents/skills/data-juicer/SKILL.md) for the agent workflow.
+
 ---
 
 ## ✨ Why Data-Juicer?

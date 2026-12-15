@@ -4,6 +4,7 @@
 
 import hashlib
 import struct
+from itertools import islice
 from typing import Optional
 
 import numpy as np
@@ -22,12 +23,46 @@ from ..base_op import OPERATORS, Deduplicator
 from ..common.helper_func import UnionFind, split_on_whitespace
 
 integrate = LazyLoader("scipy.integrate")
+special = LazyLoader("scipy.special")
 
 OP_NAME = "document_minhash_deduplicator"
 
 MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_WORD_SPLIT_BLOCK_CHARS = 1 << 16
+_WORD_SHINGLE_BLOCK_TOKENS = 1 << 13
+
+
+def _iter_literal_space_tokens(text):
+    """Yield nonempty tokens separated by ASCII spaces in bounded slices."""
+    start = 0
+    while start < len(text):
+        limit = start + _WORD_SPLIT_BLOCK_CHARS
+        if limit < len(text):
+            end = text.rfind(" ", start, limit)
+            if end < 0:
+                end = text.find(" ", limit)
+        else:
+            end = len(text)
+        if end < 0:
+            end = len(text)
+        for token in text[start:end].split(" "):
+            if token:
+                yield token
+        start = end + 1
+
+
+def _iter_word_shingles(tokens, window_size):
+    """Emit shingles with the original overlap between consecutive token blocks."""
+    tokens = iter(tokens)
+    carry = []
+    block_size = max(_WORD_SHINGLE_BLOCK_TOKENS, window_size)
+    while block := list(islice(tokens, block_size)):
+        words = carry + block
+        for start in range(len(words) - window_size + 1):
+            yield str.encode(" ".join(words[start : start + window_size]))
+        carry = words[-(window_size - 1) :] if window_size > 1 else []
 
 
 def _minhash_block_minima(hashes, perm_a, perm_b):
@@ -87,6 +122,29 @@ def optimal_param(
     :return: Tuple[int, int]. The optimal `b` and `r` parameters. The number of
         bands, and the number of rows per band respectively
     """
+
+    if 0 < threshold < 1 and num_perm > 0 and false_positive_weight > 0 and false_negative_weight > 0:
+        band_counts = np.arange(1, num_perm + 1)
+        rows_per_band = num_perm // band_counts
+        bands = np.repeat(band_counts, rows_per_band)
+        rows = np.concatenate([np.arange(1, count + 1) for count in rows_per_band])
+
+        # Substitute u = s**rows in the integral of (1 - s**rows)**bands.
+        # The full integral is Beta(1 / rows, bands + 1) / rows. Its
+        # lower part is the non-collision area below the threshold.
+        log_x = rows * np.log(threshold)
+        shape = 1 / rows
+        total = special.beta(shape, bands + 1) * shape
+        below = total * special.betainc(shape, bands + 1, np.exp(log_x))
+        above = total * special.betainc(bands + 1, shape, -np.expm1(log_x))
+        losses = false_positive_weight * np.maximum(threshold - below, 0) + false_negative_weight * above
+
+        best = int(np.argmin(losses))
+        # Keep the original evaluation when the two best candidates are
+        # within twice quad's default absolute tolerance on the weighted sum.
+        tolerance = 3e-8 * (false_positive_weight + false_negative_weight)
+        if np.count_nonzero(losses <= losses[best] + tolerance) == 1:
+            return int(bands[best]), int(rows[best])
 
     def false_positive_probability(th: float, band: int, rows: int):
         """Source: `datasketch.lsh`"""
@@ -267,13 +325,19 @@ class DocumentMinhashDeduplicator(Deduplicator):
             for i in range(len(text) - window_size + 1):
                 yield str.encode(text[i : i + window_size])
         elif self.tokenization == "punctuation":
-            tokens = self.punctuation_pattern.split(text)
-            for i in range(len(tokens) - window_size + 1):
-                yield str.encode(" ".join(tokens[i : i + window_size]))
+            if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
+                yield from _iter_word_shingles(self.punctuation_pattern.splititer(text), window_size)
+            else:
+                tokens = self.punctuation_pattern.split(text)
+                for i in range(len(tokens) - window_size + 1):
+                    yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "space":
-            tokens = split_on_whitespace(text)
-            for i in range(len(tokens) - window_size + 1):
-                yield str.encode(" ".join(tokens[i : i + window_size]))
+            if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
+                yield from _iter_word_shingles(_iter_literal_space_tokens(text), window_size)
+            else:
+                tokens = split_on_whitespace(text)
+                for i in range(len(tokens) - window_size + 1):
+                    yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "sentencepiece":
             tokens = self.tokenizer.encode(text, out_type=str)
             for i in range(len(tokens) - window_size + 1):

@@ -1,11 +1,80 @@
+import json
 import os
 import shutil
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
+from data_juicer.core.executor.event_logging_mixin import EventLogger
 from data_juicer.core.executor.ray_executor import RayExecutor
 from data_juicer.config import init_configs
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
+
+
+class RayTerminalEventTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.executor = RayExecutor.__new__(RayExecutor)
+        self.executor.work_dir = temp.name
+        self.executor.executor_type = "ray"
+        self.executor.event_logger = EventLogger(temp.name, job_id="terminal-test")
+        self.executor.cfg = SimpleNamespace(export_path="out.parquet")
+
+    def test_failure_event_preserves_exception_type_and_propagates_error(self):
+        error = ValueError("processing failed")
+        with patch.object(self.executor, "_run_pipeline", side_effect=error), self.assertRaises(ValueError) as raised:
+            self.executor.run()
+        self.assertIs(raised.exception, error)
+        with self.executor.event_logger.jsonl_file.open() as events:
+            [event] = [json.loads(line) for line in events]
+        self.assertEqual(event["event_type"], "job_failed")
+        self.assertEqual(event["error_message"], "processing failed")
+        self.assertEqual(event["metadata"]["error_type"], "ValueError")
+        self.assertGreaterEqual(event["duration"], 0)
+
+    def test_logging_failure_does_not_replace_the_pipeline_exception(self):
+        error = ValueError("processing failed")
+        with (
+            patch.object(self.executor, "_run_pipeline", side_effect=error),
+            patch.object(self.executor.event_logger, "log_event", side_effect=OSError("cannot write events")),
+            self.assertRaises(ValueError) as raised,
+        ):
+            self.executor.run()
+        self.assertIs(raised.exception, error)
+
+    def test_api_skip_export_does_not_claim_an_output(self):
+        dataset = object()
+        with patch.object(self.executor, "_run_pipeline", return_value=dataset):
+            self.assertIs(self.executor.run(skip_export=True), dataset)
+        with self.executor.event_logger.jsonl_file.open() as events:
+            [event] = [json.loads(line) for line in events]
+        self.assertEqual(event["event_type"], "job_complete")
+        self.assertNotIn("output_path", event["metadata"])
+
+    def test_tracer_failure_is_the_only_terminal_event(self):
+        executor = self.executor
+        executor.cfg.process = []
+        executor.cfg.strict_preflight = False
+        executor.cfg.op_fusion = False
+        executor.pipeline_dag = None
+        executor.datasetbuilder = MagicMock()
+        executor.exporter = MagicMock()
+        executor.tracer = MagicMock()
+        executor.op_env_manager = None
+        executor.tmp_dir = os.path.join(executor.work_dir, "temp")
+        with (
+            patch.object(executor, "_initialize_dag_execution"),
+            patch("data_juicer.core.executor.ray_executor.ray") as ray,
+            self.assertRaisesRegex(RuntimeError, "tracer failed"),
+        ):
+            ray.get.side_effect = RuntimeError("tracer failed")
+            executor.run()
+        executor.exporter.export.assert_called_once()
+        with executor.event_logger.jsonl_file.open() as events:
+            event_types = [json.loads(line)["event_type"] for line in events]
+        self.assertEqual(event_types, ["job_start", "job_failed"])
+
 
 class RayExecutorTest(DataJuicerTestCaseBase):
     root_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..', '..', '..')

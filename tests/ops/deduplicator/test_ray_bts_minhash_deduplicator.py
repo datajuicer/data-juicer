@@ -16,7 +16,9 @@ from data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator import (
     EdgeBuffer,
     RayBTSMinhashDeduplicator,
     RayBTSMinhashDeduplicatorWithUid,
+    _group_contiguous_uid_ranges,
     _group_edges_by_destination,
+    _group_uid_columns,
     _hash_pair_dtype,
     _parent_to_arrays,
     _union_edges,
@@ -131,6 +133,100 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
                 self.assertCountEqual(dataset.process(op).data.take_all(), expected)
                 self.assertEqual(attempts, [runtime_env, None])
                 self.assertEqual(op.runtime_env, runtime_env)
+
+    def test_contiguous_filter_ranges_match_tuple_queries(self):
+        cases = [
+            (pa.int64(), -1001),
+            (pa.int64(), (1 << 63) - 2004),
+            (pa.uint64(), (1 << 64) - 2004),
+        ]
+        for uid_type, first in cases:
+            with self.subTest(uid_type=uid_type, first=first):
+                uids = list(range(first, first + 2004))
+                column = pa.chunked_array([uids[:3], [], uids[3:1005], uids[1005:]], type=uid_type)
+                groups = _group_contiguous_uid_ranges(column, parallel_num=3)
+                for owner in range(3):
+                    pairs = [(uid, index) for index, uid in enumerate(uids) if uid // 1000 % 3 == owner]
+                    ranges = groups.get(owner, [])
+                    self.assertEqual(sum(length for _, _, length in ranges), len(pairs))
+                    union_find = BTSUnionFind(256, 3, owner, [], 20, 10)
+                    union_find.parent = set(uids[::7])
+                    self.assertEqual(union_find.dup_idx_ranges(ranges), union_find.dup_idx(pairs))
+
+    def test_contiguous_filter_ranges_validate_interior_and_chunks(self):
+        for chunks in ([[2, 4, 3, 5]], [[2, 4], [4, 5]], [[2, None, 4, 5]], [[2.0, 3.0]]):
+            with self.subTest(chunks=chunks):
+                self.assertIsNone(_group_contiguous_uid_ranges(pa.chunked_array(chunks), parallel_num=2))
+        self.assertEqual(_group_contiguous_uid_ranges(pa.chunked_array([[]], type=pa.uint64()), parallel_num=2), {})
+
+    def test_uid_column_queries_preserve_integer_values_and_offsets(self):
+        cases = (
+            (pa.int8(), [-128, 0, -2, 127]),
+            (pa.int64(), [-(1 << 63), 12, -1001, (1 << 63) - 1]),
+            (pa.uint64(), [(1 << 64) - 1, 7, 1 << 63, 1001]),
+        )
+        for dtype, values in cases:
+            with self.subTest(dtype=dtype):
+                column = pa.chunked_array([values[:1], [], values[1:]], type=dtype)
+                groups = _group_uid_columns(column, parallel_num=4)
+                actual = []
+                for owner, (uids, rows) in groups.items():
+                    self.assertEqual(uids.tolist(), [values[row] for row in rows])
+                    self.assertTrue(all(uid // 1000 % 4 == owner for uid in uids.tolist()))
+                    actor = BTSUnionFind(256, 4, owner, [], 20, 10)
+                    actor.parent = set(values[::2])
+                    actual.extend(actor.dup_idx_columns((uids, rows)).tolist())
+                self.assertEqual(sorted(actual), [0, 2])
+        self.assertIsNone(_group_uid_columns(pa.chunked_array([[2, None]], type=pa.int64()), parallel_num=4))
+        self.assertIsNone(_group_uid_columns(pa.chunked_array([[2.0, 4.0]]), parallel_num=4))
+
+    def test_rebalancing_uses_flat_roots_to_choose_shard_representatives(self):
+        actor = BTSUnionFind(256, 3, 0, [], 20, 10)
+        actor.parent = {
+            3500: 2501,
+            2501: 1004,
+            1004: -10,
+            1002: -10,
+            1066: 2501,
+            4002: -10,
+            3001: -10,
+            8001: 7001,
+            7001: 6001,
+        }
+        expected = {
+            3500: 3001,
+            2501: -10,
+            1004: 1002,
+            1002: -10,
+            1066: 1002,
+            4002: 1002,
+            3001: -10,
+            8001: 6001,
+            7001: 6001,
+        }
+        for _ in range(2):
+            actor.rebalancing()
+            self.assertEqual(actor.parent, expected)
+
+    def test_communication_keeps_full_snapshot_with_independent_owned_parents(self):
+        prior = {3: -1, 1004: -5, 2006: 3, 3007: 3}
+        for partitions, expected_local, expected_edges in (
+            (4, {3: -1}, [(1004, -5), (3007, 3)]),
+            (3, {3: -1, 3007: 3}, [(1004, -5), (3007, 3)]),
+            (1, prior, [(3007, 3)]),
+        ):
+            with self.subTest(partitions=partitions):
+                actor = BTSUnionFind(256, partitions, 0, [], 20, 10)
+                actor.parent = prior.copy()
+                actor.old_parent = prior | {3007: 3009}
+                with patch.object(actor, "set_edge_buffer") as set_edge_buffer:
+                    actor.communication()
+                uids, roots = set_edge_buffer.call_args.args
+                self.assertEqual(list(zip(uids.tolist(), roots.tolist())), expected_edges)
+                self.assertEqual(list(actor.parent.items()), list(expected_local.items()))
+                self.assertEqual(list(actor.old_parent.items()), list(prior.items()))
+                actor.parent[3] = -2
+                self.assertEqual(actor.old_parent, prior)
 
     def test_compact_edge_layout_and_partitioning(self):
         self.assertEqual(EDGE_DTYPE.itemsize, 16)

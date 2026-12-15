@@ -1,5 +1,6 @@
 import copy
 from abc import ABCMeta
+from collections.abc import Mapping
 from functools import wraps
 
 import numpy as np
@@ -408,11 +409,25 @@ class OP(metaclass=OPMetaClass):
                 return type(v)(converted)
             return v
 
+        def _sanitize_recipe(recipe):
+            # Loaded operators retain {name: arguments} for checkpoints.
+            # A fused operator retains a sequence of those recipe entries.
+            if not isinstance(recipe, Mapping):
+                return recipe
+            sanitized = {}
+            for name, arguments in recipe.items():
+                if isinstance(arguments, Mapping):
+                    arguments = {key: value for key, value in arguments.items() if key != "work_dir"}
+                elif isinstance(arguments, (list, tuple)):
+                    arguments = type(arguments)(_sanitize_recipe(child) for child in arguments)
+                sanitized[name] = arguments
+            return sanitized
+
         state = {}
         for k, v in self.__dict__.items():
             if k in self._NON_FINGERPRINT_ATTRS or callable(v):
                 continue
-            state[k] = _sanitize(v)
+            state[k] = _sanitize_recipe(v) if k == "_op_cfg" else _sanitize(v)
         return dill.dumps(state)
 
     def __init__(self, *args, **kwargs):

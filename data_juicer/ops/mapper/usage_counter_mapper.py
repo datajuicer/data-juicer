@@ -45,6 +45,9 @@ def _dedupe_usages_preserve_order(usages: List[dict]) -> List[dict]:
     return out
 
 
+_TOKEN_COUNT_KEYS = ("prompt_tokens", "completion_tokens", "input_tokens", "output_tokens")
+
+
 def _get_usage_from_obj(obj: Any) -> dict:
     """Extract prompt_tokens, completion_tokens, total_tokens from a dict.
     Supports: nested obj.usage / obj.usage_metadata, or obj as the usage dict.
@@ -54,10 +57,11 @@ def _get_usage_from_obj(obj: Any) -> dict:
     usage = obj.get("usage") or obj.get("usage_metadata") or {}
     if not isinstance(usage, dict):
         usage = {}
-    # Top-level usage (e.g. response_usage with prompt_tokens directly)
-    if usage and (usage.get("prompt_tokens") is not None or usage.get("completion_tokens") is not None):
+    # Top-level usage (e.g. response_usage with prompt_tokens directly, or an
+    # Anthropic / LangChain usage dict with input_tokens and output_tokens)
+    if any(usage.get(k) is not None for k in _TOKEN_COUNT_KEYS):
         pass
-    elif obj.get("prompt_tokens") is not None or obj.get("completion_tokens") is not None:
+    elif any(obj.get(k) is not None for k in _TOKEN_COUNT_KEYS):
         usage = obj
     p = usage.get("prompt_tokens") or usage.get("input_tokens", 0)
     c = usage.get("completion_tokens") or usage.get("output_tokens", 0)

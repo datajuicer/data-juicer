@@ -69,6 +69,46 @@ class TextFormatterTest(DataJuicerTestCaseBase):
         self.assertEqual(len(ds), 6)
         self.assertIn("text", list(ds.features.keys()))
 
+    def _load_docx_datasets(self, docs):
+        """Write .docx files under a temp dir and load each dataset dir in turn."""
+        try:
+            from docx import Document
+        except ImportError:
+            self.skipTest("python-docx not installed")
+
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")
+        ):
+            for rel_path, text in docs:
+                path = os.path.join(tmp, rel_path)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                doc = Document()
+                doc.add_paragraph(text)
+                doc.save(path)
+            dataset_dirs = sorted({rel_path.split(os.sep)[0] for rel_path, _ in docs})
+            return [
+                sorted(TextFormatter(os.path.join(tmp, d, "docs")).load_dataset(num_proc=1)["text"])
+                for d in dataset_dirs
+            ]
+
+    def test_docx_files_with_the_same_name(self):
+        (texts,) = self._load_docx_datasets(
+            [
+                (os.path.join("a", "docs", "ch1", "intro.docx"), "chapter one"),
+                (os.path.join("a", "docs", "ch2", "intro.docx"), "chapter two"),
+            ]
+        )
+        self.assertEqual(texts, ["chapter one", "chapter two"])
+
+    def test_docx_datasets_with_the_same_dir_name(self):
+        texts_a, texts_b = self._load_docx_datasets(
+            [
+                (os.path.join("a", "docs", "notes_a.docx"), "dataset a"),
+                (os.path.join("b", "docs", "notes_b.docx"), "dataset b"),
+            ]
+        )
+        self.assertEqual(texts_a, ["dataset a"])
+        self.assertEqual(texts_b, ["dataset b"])
 
 # ---------------------------------------------------------------------------
 # Tests for the decrypt_after_reading multiprocessing path

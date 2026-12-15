@@ -1200,20 +1200,11 @@ def _setup_resolved_config(cfg, load_configs_only):
 
     timestamp = time.strftime("%Y%m%d%H%M%S", time.localtime(time.time()))
     if not load_configs_only:
-        # For remote paths, use a simplified export path for log filename
-        if _is_remote:
-            # Extract path after scheme prefix for log filename. urlparse
-            # splits the URI case-insensitively; netloc is the bucket/host
-            # and path is the key, falling back to netloc when no key.
-            _parsed = urlparse(cfg.export_path)
-            export_rel_path = _parsed.path.lstrip("/") or _parsed.netloc
-        else:
-            export_rel_path = os.path.relpath(cfg.export_path, start=cfg.work_dir)
-
-        # Ensure event_log_dir (logs/) exists - this is where logs are actually saved
+        # Keep logs in event_log_dir even when the export lives several directories above it.
+        export_name = os.path.basename(urlparse(cfg.export_path).path if _is_remote else cfg.export_path)
         if not os.path.exists(cfg.event_log_dir):
             os.makedirs(cfg.event_log_dir, exist_ok=True)
-        logfile_name = f"export_{export_rel_path}_time_{timestamp}.txt"
+        logfile_name = f"export_{export_name}_time_{timestamp}.txt"
         setup_logger(
             save_dir=cfg.event_log_dir,
             filename=logfile_name,

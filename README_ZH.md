@@ -87,6 +87,45 @@ print(result["status"], result["issues"])
 
 用 `recipe.run("recipe.yaml")` 运行处理任务，用 `recipe.analyze("recipe.yaml")` 运行分析任务，也可以直接传入 recipe 字典。执行入口对本次生效的算子参数做一次预检，规则与 `recipe.validate()` 共用。
 
+### 观测本地处理和分析任务
+
+为新任务选择一个未用过的 ID。在一个终端启动任务，在能访问同一工作目录的另一个终端执行查询。
+
+```bash
+dj-process --config recipe.yaml --work_dir jobs --job_id trial-01
+
+dj-observe status jobs/trial-01
+dj-observe events jobs/trial-01 --limit 10
+dj-observe logs jobs/trial-01 --tail 20
+dj-observe metrics jobs/trial-01 --limit 5
+dj-observe traces jobs/trial-01 --operator text_length_filter --limit 3
+```
+
+每次查询直接读取文件并返回 JSON。Python 接口也使用包含任务 ID 的实际工作目录。
+
+```python
+from data_juicer import observe
+
+job = "jobs/trial-01"
+print(observe.status(job))
+page = observe.events(job, limit=10)
+print(page["events"])
+next_page = observe.events(job, after=page["cursor"])
+print(observe.logs(job, tail=20))
+print(observe.metrics(job, limit=5))
+print(observe.traces(job, operator="text_length_filter", limit=3))
+```
+
+本地 `dj-analyze` 任务也可以这样查询。通过 `observe.status(job)["artifacts"]` 定位统计文件和分析报告。分析时过滤算子只计算统计量，保留输入行。使用 `dj-observe events jobs/trial-01 --kind checkpoint` 查询已记录的保存和加载事件。仅凭路径无法判断能否成功恢复。
+
+- **性能与资源。** 事件日志记录已完成算子的行数、耗时和每秒输入行数。要在运行中读取 CPU、内存、GPU 和显存采样，请在启动前设置 `open_monitor: true`。采样范围是整台机器，可能包含其他进程。利用率用 0 至 1 的小数表示，内存单位为 MiB，GPU 按设备顺序返回数组。`limit` 分别限制最近的采样数和算子数。
+- **样本追踪。** 本地处理任务可在获准查看样本后设置 `open_tracer: true`。用 `op_list_to_trace` 选择算子，用 `trace_num` 限制采集量。追踪记录可能含原文、过滤掉的行或重复样本对。状态查询只列出追踪文件路径。分析任务请查看统计报告。
+- 两个开关默认关闭。查询结果中的 `enabled` 表示是否开启相应采集，无法从旧目录判断时返回 `null`。分布式后端可能只提供部分信号。
+
+状态来自最新的事件文件。`unknown` 表示尚无状态记录。进程异常退出后，最后的记录可能仍是 `started`。请从执行环境检查进程和退出码，任务完成后再核验实际输出。默认本地执行器按算子融合或加载 checkpoint 后实际执行的步骤计数，事件中的算子序号从 0 开始。未知计数为 `null`，分区内的算子序号不能代表全局进度。
+
+通过 `--after CURSOR` 按顺序读取增量事件。切换到新的事件文件后请重新获取游标。若自定义了 `event_log_dir`，读取日志时传入 `--log-dir` 或 Python 参数 `log_dir`。日志可能含敏感数据。通用 Agent 使用示例见 [Data-Juicer Skill](.agents/skills/data-juicer/SKILL.md)。
+
 ---
 
 ## ✨ 为什么选择 Data-Juicer？

@@ -201,8 +201,55 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         self.assertIn("conversations", m.redact_keys)
         # with the default messages_key the default keys are unchanged
         self.assertEqual(
-            self._m().redact_keys, ["text", "query", "response", "dialog_history", "messages"]
+            self._m().redact_keys,
+            ["text", "query", "response", "dialog_history", "messages", "choices", "response_choices"],
         )
+
+    def test_process_single_redacts_reply_in_choices(self):
+        reply = "Sent to alice@example.com, call 13800138000"
+        sample = {
+            "response": reply,
+            "response_choices": [
+                {"index": 0, "message": {"role": "assistant", "content": reply}, "finish_reason": "stop"}
+            ],
+            "choices": [
+                {
+                    "index": 0,
+                    "message": {
+                        "role": "assistant",
+                        "content": [
+                            {"type": "text", "text": "Mail bob@example.com"},
+                            {"type": "image_url", "image_url": {"url": "/data/img/a.png"}},
+                        ],
+                        "tool_calls": [
+                            {"id": "c1", "type": "function", "function": {"name": "send", "arguments": '{"to": "bob@example.com"}'}}
+                        ],
+                    },
+                },
+                {"index": 1, "delta": {"role": "assistant", "content": "user_id=u-42"}},
+                {"index": 2, "text": "password=hunter2"},
+                {"index": 3, "role": "assistant", "content": "Mail carol@example.com"},
+                "not-a-choice",
+            ],
+        }
+        out = self._m().process_single(sample)
+        self.assertEqual(out["response"], "Sent to [EMAIL_REDACTED], call [PHONE_REDACTED]")
+        self.assertEqual(out["response_choices"][0]["message"]["content"], out["response"])
+        self.assertEqual(out["response_choices"][0]["finish_reason"], "stop")
+        choice = out["choices"][0]["message"]
+        self.assertEqual(choice["content"][0]["text"], "Mail [EMAIL_REDACTED]")
+        # media paths in the reply are kept, like in messages
+        self.assertEqual(choice["content"][1]["image_url"]["url"], "/data/img/a.png")
+        self.assertNotIn("bob@example.com", choice["tool_calls"][0]["function"]["arguments"])
+        self.assertEqual(out["choices"][1]["delta"]["content"], "user_id=[ID_REDACTED]")
+        self.assertEqual(out["choices"][2]["text"], "password=[REDACTED]")
+        self.assertEqual(out["choices"][3]["content"], "Mail [EMAIL_REDACTED]")
+        self.assertEqual(out["choices"][4], "not-a-choice")
+
+    def test_choices_left_alone_when_not_in_redact_keys(self):
+        sample = {"choices": [{"message": {"role": "assistant", "content": "alice@example.com"}}]}
+        out = self._m(redact_keys=["text"]).process_single(sample)
+        self.assertEqual(out["choices"][0]["message"]["content"], "alice@example.com")
 
     def test_custom_messages_key_keeps_default_messages_redacted(self):
         sample = {

@@ -334,6 +334,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -353,6 +354,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -469,13 +471,10 @@
 <a class="viewcode-back" href="../../../api/data_juicer.utils.video_perception_utils.html#data_juicer.utils.video_perception_utils.get_video_frame_groups">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_video_frame_groups</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">frame_field</span><span class="p">,</span> <span class="n">video_key</span><span class="p">,</span> <span class="n">extractor</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Return ordered frame paths per video, using the extractor's actual output."""</span>
-    <span class="k">if</span> <span class="n">frame_field</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">:</span>
-        <span class="n">frames</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">frame_field</span><span class="p">]</span>
-    <span class="k">elif</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">video_key</span><span class="p">):</span>
+    <span class="n">frames</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">frame_field</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">video_key</span><span class="p">):</span>
         <span class="n">extracted</span> <span class="o">=</span> <span class="n">extractor</span><span class="o">.</span><span class="n">process_single</span><span class="p">({</span><span class="n">video_key</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">video_key</span><span class="p">])})</span>
         <span class="n">frames</span> <span class="o">=</span> <span class="n">extracted</span><span class="p">[</span><span class="n">frame_field</span><span class="p">]</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="k">return</span> <span class="p">[]</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="n">frames</span><span class="p">:</span>
         <span class="k">return</span> <span class="p">[]</span>
     <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">frames</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
@@ -497,6 +496,61 @@
     <span class="n">directory</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">operator</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_index</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">digest</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
     <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">directory</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
     <span class="k">return</span> <span class="n">directory</span></div>
+
+
+
+<div class="viewcode-block" id="get_video_output_features">
+<a class="viewcode-back" href="../../../api/data_juicer.utils.video_perception_utils.html#data_juicer.utils.video_perception_utils.get_video_output_features">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">get_video_output_features</span><span class="p">(</span><span class="n">input_features</span><span class="p">,</span> <span class="n">tag_field_name</span><span class="p">,</span> <span class="n">output_feature</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">numeric_casts</span><span class="o">=</span><span class="p">()):</span>
+<span class="w">    </span><span class="sd">"""Keep video result types stable when an HF writer sees empty samples first."""</span>
+    <span class="k">if</span> <span class="n">input_features</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">Features</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Value</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fields</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">merge</span><span class="p">(</span><span class="n">existing</span><span class="p">,</span> <span class="n">requested</span><span class="p">,</span> <span class="n">path</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">existing</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">existing</span> <span class="o">==</span> <span class="n">Value</span><span class="p">(</span><span class="s2">"null"</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">requested</span>
+        <span class="k">if</span> <span class="n">existing</span> <span class="o">==</span> <span class="n">requested</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">existing</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">existing</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">requested</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="k">return</span> <span class="p">{</span>
+                <span class="o">**</span><span class="n">existing</span><span class="p">,</span>
+                <span class="o">**</span><span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">merge</span><span class="p">(</span><span class="n">existing</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">),</span> <span class="n">value</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">requested</span><span class="o">.</span><span class="n">items</span><span class="p">()},</span>
+            <span class="p">}</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">existing</span><span class="p">,</span> <span class="n">List</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">requested</span><span class="p">,</span> <span class="n">List</span><span class="p">)</span> <span class="ow">and</span> <span class="n">existing</span><span class="o">.</span><span class="n">length</span> <span class="o">==</span> <span class="n">requested</span><span class="o">.</span><span class="n">length</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">List</span><span class="p">(</span><span class="n">merge</span><span class="p">(</span><span class="n">existing</span><span class="o">.</span><span class="n">feature</span><span class="p">,</span> <span class="n">requested</span><span class="o">.</span><span class="n">feature</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">[]"</span><span class="p">),</span> <span class="n">length</span><span class="o">=</span><span class="n">existing</span><span class="o">.</span><span class="n">length</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">existing</span><span class="p">,</span> <span class="n">Value</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">requested</span><span class="p">,</span> <span class="n">Value</span><span class="p">):</span>
+            <span class="k">if</span> <span class="p">(</span><span class="n">existing</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">requested</span><span class="o">.</span><span class="n">dtype</span><span class="p">)</span> <span class="ow">in</span> <span class="n">numeric_casts</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">requested</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"Incompatible cached video output at </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">: found </span><span class="si">{</span><span class="n">existing</span><span class="si">!r}</span><span class="s2">, expected </span><span class="si">{</span><span class="n">requested</span><span class="si">!r}</span><span class="s2">. "</span>
+            <span class="s2">"Keep the original output settings, convert the cached values, or use a different tag_field_name."</span>
+        <span class="p">)</span>
+
+    <span class="n">features</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">input_features</span><span class="p">)</span>
+    <span class="n">meta</span> <span class="o">=</span> <span class="n">features</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">,</span> <span class="p">{})</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">meta</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">tag_field_name</span><span class="si">}</span><span class="s2">"</span>
+    <span class="n">features</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">meta</span><span class="p">,</span> <span class="n">tag_field_name</span><span class="p">:</span> <span class="n">merge</span><span class="p">(</span><span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">tag_field_name</span><span class="p">),</span> <span class="n">output_feature</span><span class="p">,</span> <span class="n">path</span><span class="p">)}</span>
+    <span class="k">return</span> <span class="n">Features</span><span class="p">(</span><span class="n">features</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="nested_video_feature">
+<a class="viewcode-back" href="../../../api/data_juicer.utils.video_perception_utils.html#data_juicer.utils.video_perception_utils.nested_video_feature">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">nested_video_feature</span><span class="p">(</span><span class="n">dtype</span><span class="p">,</span> <span class="n">dimensions</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Describe a variable-size numeric/string result without fixed frame counts."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Value</span>
+
+    <span class="n">feature</span> <span class="o">=</span> <span class="n">Value</span><span class="p">(</span><span class="n">dtype</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">dimensions</span><span class="p">):</span>
+        <span class="n">feature</span> <span class="o">=</span> <span class="n">List</span><span class="p">(</span><span class="n">feature</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">feature</span></div>
 
 </pre></div>
 

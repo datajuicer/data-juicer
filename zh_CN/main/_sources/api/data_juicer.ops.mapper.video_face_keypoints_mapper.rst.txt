@@ -1,0 +1,7 @@
+data\_juicer.ops.mapper.video\_face\_keypoints\_mapper module
+=============================================================
+
+.. automodule:: data_juicer.ops.mapper.video_face_keypoints_mapper
+   :members:
+   :show-inheritance:
+   :undoc-members:

@@ -334,6 +334,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -353,6 +354,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -484,7 +486,7 @@
 
 
 <div class="viewcode-block" id="DocumentLineDeduplicator">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.DocumentLineDeduplicator">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.document_line_deduplicator.DocumentLineDeduplicator">[文档]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="s2">"document_line_deduplicator"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">DocumentLineDeduplicator</span><span class="p">(</span><span class="n">Deduplicator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Deduplicates at the line level across documents.</span>
@@ -501,7 +503,7 @@
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="DocumentLineDeduplicator.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.DocumentLineDeduplicator.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.document_line_deduplicator.DocumentLineDeduplicator.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">frequency_threshold</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">6</span><span class="p">,</span>
@@ -576,7 +578,7 @@
     <span class="c1"># ------------------------------------------------------------------</span>
 
 <div class="viewcode-block" id="DocumentLineDeduplicator.compute_hash">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.DocumentLineDeduplicator.compute_hash">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.document_line_deduplicator.DocumentLineDeduplicator.compute_hash">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_hash</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Compute per-line MD5 hashes for a single document.</span>
@@ -615,7 +617,7 @@
     <span class="c1"># ------------------------------------------------------------------</span>
 
 <div class="viewcode-block" id="DocumentLineDeduplicator.process">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.DocumentLineDeduplicator.process">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_line_deduplicator.html#data_juicer.ops.deduplicator.document_line_deduplicator.DocumentLineDeduplicator.process">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">show_num</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Remove high-frequency lines from the dataset.</span>

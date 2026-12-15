@@ -334,6 +334,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -353,6 +354,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -468,6 +470,12 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">MetaKeys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.lazy_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyLoader</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.model_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_model</span><span class="p">,</span> <span class="n">prepare_model</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.video_perception_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">get_video_frame_groups</span><span class="p">,</span>
+    <span class="n">get_video_output_features</span><span class="p">,</span>
+    <span class="n">get_video_visualization_dir</span><span class="p">,</span>
+    <span class="n">nested_video_feature</span><span class="p">,</span>
+<span class="p">)</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">..base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span><span class="p">,</span> <span class="n">TAGGING_OPS</span><span class="p">,</span> <span class="n">Mapper</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">..op_fusion</span><span class="w"> </span><span class="kn">import</span> <span class="n">LOADED_VIDEOS</span>
@@ -538,6 +546,7 @@
             <span class="s2">"duration"</span><span class="p">:</span> <span class="n">duration</span><span class="p">,</span>
             <span class="s2">"frame_dir"</span><span class="p">:</span> <span class="n">frame_dir</span><span class="p">,</span>
             <span class="s2">"frame_field"</span><span class="p">:</span> <span class="n">MetaKeys</span><span class="o">.</span><span class="n">video_frames</span><span class="p">,</span>
+            <span class="s2">"video_key"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">,</span>
             <span class="s2">"legacy_split_by_text_token"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>
             <span class="s2">"num_proc"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>  <span class="c1"># Disable multiprocessing to avoid nested process pool issue</span>
             <span class="s2">"auto_op_parallelism"</span><span class="p">:</span> <span class="kc">False</span><span class="p">,</span>  <span class="c1"># Disable auto parallelism to avoid nested process pool issue</span>
@@ -549,6 +558,7 @@
         <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">frame_num</span> <span class="o">=</span> <span class="n">frame_num</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span> <span class="o">=</span> <span class="n">MetaKeys</span><span class="o">.</span><span class="n">video_frames</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">duration</span> <span class="o">=</span> <span class="n">duration</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span> <span class="o">=</span> <span class="n">tag_field_name</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">frame_dir</span> <span class="o">=</span> <span class="n">frame_dir</span>
@@ -556,67 +566,58 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">save_visualization_dir</span> <span class="o">=</span> <span class="n">save_visualization_dir</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_output_features</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">input_features</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">input_features</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="n">name</span><span class="p">:</span> <span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"float64"</span><span class="p">,</span> <span class="mi">4</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"body_keypoints"</span><span class="p">,</span> <span class="s2">"foot_keypoints"</span><span class="p">,</span> <span class="s2">"faces_keypoints"</span><span class="p">,</span> <span class="s2">"hands_keypoints"</span><span class="p">]</span>
+        <span class="p">}</span>
+        <span class="n">fields</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+            <span class="n">bbox_results_list</span><span class="o">=</span><span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"float64"</span><span class="p">,</span> <span class="mi">3</span><span class="p">),</span>
+            <span class="n">frame_paths</span><span class="o">=</span><span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"string"</span><span class="p">),</span>
+            <span class="n">video_indices</span><span class="o">=</span><span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"int64"</span><span class="p">),</span>
+        <span class="p">)</span>
+        <span class="k">return</span> <span class="n">get_video_output_features</span><span class="p">(</span><span class="n">input_features</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">,</span> <span class="n">fields</span><span class="p">)</span>
+
 <div class="viewcode-block" id="VideoWholeBodyPoseEstimationMapper.process_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoWholeBodyPoseEstimationMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">NestedDataset</span>
-
-        <span class="n">metadata</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">metadata</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span> <span class="ow">in</span> <span class="n">metadata</span><span class="p">:</span>
+        <span class="n">meta</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">meta</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">meta</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">]</span> <span class="o">=</span> <span class="n">meta</span>
+        <span class="k">if</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">sample</span>
+        <span class="n">groups</span> <span class="o">=</span> <span class="n">get_video_frame_groups</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">fused_ops</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"body_keypoints"</span><span class="p">,</span> <span class="s2">"foot_keypoints"</span><span class="p">,</span> <span class="s2">"faces_keypoints"</span><span class="p">,</span> <span class="s2">"hands_keypoints"</span><span class="p">,</span> <span class="s2">"bbox_results_list"</span><span class="p">]</span>
+        <span class="n">tags</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="p">[]</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span><span class="p">}</span>
+        <span class="n">tags</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">frame_paths</span><span class="o">=</span><span class="p">[],</span> <span class="n">video_indices</span><span class="o">=</span><span class="p">[])</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">groups</span><span class="p">):</span>
+            <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">tags</span>
             <span class="k">return</span> <span class="n">sample</span>
 
-        <span class="c1"># there is no video in this sample</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">]:</span>
-            <span class="k">return</span> <span class="p">[]</span>
-
-        <span class="c1"># Pose tags describe the first video. Use the ordered paths reported</span>
-        <span class="c1"># by the extractor without scanning its output directory.</span>
-        <span class="n">video_path</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">NestedDataset</span><span class="o">.</span><span class="n">from_list</span><span class="p">([{</span><span class="s2">"videos"</span><span class="p">:</span> <span class="p">[</span><span class="n">video_path</span><span class="p">]}])</span>
-        <span class="n">result</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">fused_ops</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
-        <span class="n">frames_path</span> <span class="o">=</span> <span class="n">result</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="n">MetaKeys</span><span class="o">.</span><span class="n">video_frames</span><span class="p">][</span><span class="mi">0</span><span class="p">]</span>
-
         <span class="n">dwpose_model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model_key</span><span class="p">,</span> <span class="n">rank</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">())</span>
-
-        <span class="n">body_keypoints</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="n">foot_keypoints</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="n">faces_keypoints</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="n">hands_keypoints</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="n">bbox_results_list</span> <span class="o">=</span> <span class="p">[]</span>
-
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">if_save_visualization</span> <span class="ow">and</span> <span class="n">frames_path</span><span class="p">:</span>
-            <span class="n">frame_dir_name</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">basename</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">frames_path</span><span class="p">[</span><span class="mi">0</span><span class="p">]))</span>
-            <span class="n">frame_dir_for_temp_video</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">save_visualization_dir</span><span class="p">,</span> <span class="n">frame_dir_name</span> <span class="o">+</span> <span class="s2">"_pose_output"</span><span class="p">)</span>
-            <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">frame_dir_for_temp_video</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-
-        <span class="k">for</span> <span class="n">temp_frame_id</span><span class="p">,</span> <span class="n">temp_frame</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">frames_path</span><span class="p">):</span>
-            <span class="n">oriImg</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="n">temp_frame</span><span class="p">)</span>
-            <span class="n">body</span><span class="p">,</span> <span class="n">foot</span><span class="p">,</span> <span class="n">faces</span><span class="p">,</span> <span class="n">hands</span><span class="p">,</span> <span class="n">bbox_results</span><span class="p">,</span> <span class="n">draw_pose</span> <span class="o">=</span> <span class="n">dwpose_model</span><span class="p">(</span><span class="n">oriImg</span><span class="p">)</span>
-            <span class="c1"># Ray can store ragged, nested lists in an Arrow struct. Nested</span>
-            <span class="c1"># multidimensional ndarrays instead force a Python object column.</span>
-            <span class="n">body_keypoints</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">body</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-            <span class="n">foot_keypoints</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">foot</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-            <span class="n">faces_keypoints</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">faces</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-            <span class="n">hands_keypoints</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">hands</span><span class="o">.</span><span class="n">tolist</span><span class="p">())</span>
-            <span class="n">bbox_results_list</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">bbox_results</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">if</span> <span class="n">bbox_results</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
-
+        <span class="k">for</span> <span class="n">video_index</span><span class="p">,</span> <span class="n">paths</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">groups</span><span class="p">):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">paths</span><span class="p">:</span>
+                <span class="k">continue</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">if_save_visualization</span><span class="p">:</span>
-                <span class="n">plt</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"matplotlib.pyplot"</span><span class="p">)</span>
-                <span class="n">plt</span><span class="o">.</span><span class="n">imsave</span><span class="p">(</span>
-                    <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">frame_dir_for_temp_video</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"temp_frame_pose_</span><span class="si">{</span><span class="nb">str</span><span class="p">(</span><span class="n">temp_frame_id</span><span class="p">)</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">),</span> <span class="n">draw_pose</span>
+                <span class="n">visualization_dir</span> <span class="o">=</span> <span class="n">get_video_visualization_dir</span><span class="p">(</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">save_visualization_dir</span><span class="p">,</span> <span class="n">OP_NAME</span><span class="p">,</span> <span class="n">paths</span><span class="p">,</span> <span class="n">video_index</span>
                 <span class="p">)</span>
-
-        <span class="k">if</span> <span class="n">metadata</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">metadata</span> <span class="o">=</span> <span class="p">{}</span>
-            <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">]</span> <span class="o">=</span> <span class="n">metadata</span>
-        <span class="n">metadata</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
-            <span class="s2">"body_keypoints"</span><span class="p">:</span> <span class="n">body_keypoints</span><span class="p">,</span>
-            <span class="s2">"foot_keypoints"</span><span class="p">:</span> <span class="n">foot_keypoints</span><span class="p">,</span>
-            <span class="s2">"faces_keypoints"</span><span class="p">:</span> <span class="n">faces_keypoints</span><span class="p">,</span>
-            <span class="s2">"hands_keypoints"</span><span class="p">:</span> <span class="n">hands_keypoints</span><span class="p">,</span>
-            <span class="s2">"bbox_results_list"</span><span class="p">:</span> <span class="n">bbox_results_list</span><span class="p">,</span>
-        <span class="p">}</span>
-
+            <span class="k">for</span> <span class="n">frame_index</span><span class="p">,</span> <span class="n">path</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">paths</span><span class="p">):</span>
+                <span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">image</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Could not read video frame: </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                <span class="n">results</span> <span class="o">=</span> <span class="n">dwpose_model</span><span class="p">(</span><span class="n">image</span><span class="p">)</span>
+                <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">names</span><span class="p">,</span> <span class="n">results</span><span class="p">[:</span><span class="mi">5</span><span class="p">]):</span>
+                    <span class="n">tags</span><span class="p">[</span><span class="n">name</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">values</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">values</span><span class="p">,</span> <span class="s2">"tolist"</span><span class="p">)</span> <span class="k">else</span> <span class="n">values</span><span class="p">)</span>
+                <span class="n">tags</span><span class="p">[</span><span class="s2">"frame_paths"</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+                <span class="n">tags</span><span class="p">[</span><span class="s2">"video_indices"</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">video_index</span><span class="p">)</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">if_save_visualization</span><span class="p">:</span>
+                    <span class="n">plt</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"matplotlib.pyplot"</span><span class="p">)</span>
+                    <span class="n">plt</span><span class="o">.</span><span class="n">imsave</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">visualization_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"temp_frame_pose_</span><span class="si">{</span><span class="n">frame_index</span><span class="si">}</span><span class="s2">.jpg"</span><span class="p">),</span> <span class="n">results</span><span class="p">[</span><span class="mi">5</span><span class="p">])</span>
+        <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">tags</span>
         <span class="k">return</span> <span class="n">sample</span></div>
 </div>
 

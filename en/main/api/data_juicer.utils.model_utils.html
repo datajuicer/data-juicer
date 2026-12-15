@@ -335,6 +335,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -354,6 +355,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -759,6 +761,11 @@ or local path to the model</p></li>
 <dd></dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.model_utils.prepare_face_keypoints_ldeq_model">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.model_utils.</span></span><span class="sig-name descname"><span class="pre">prepare_face_keypoints_ldeq_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model_path</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">model_params</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/model_utils.html#prepare_face_keypoints_ldeq_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.model_utils.prepare_face_keypoints_ldeq_model" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="data_juicer.utils.model_utils.prepare_fastsam_model">
 <span class="sig-prename descclassname"><span class="pre">data_juicer.utils.model_utils.</span></span><span class="sig-name descname"><span class="pre">prepare_fastsam_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model_path</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">model_params</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/model_utils.html#prepare_fastsam_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.model_utils.prepare_fastsam_model" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
@@ -993,6 +1000,11 @@ otherwise, only the processor is returned.</p>
 <dd></dd></dl>
 
 <dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.model_utils.prepare_vitpose_animal_pose_model">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.model_utils.</span></span><span class="sig-name descname"><span class="pre">prepare_vitpose_animal_pose_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vitpose_config</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">model_params</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/model_utils.html#prepare_vitpose_animal_pose_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.model_utils.prepare_vitpose_animal_pose_model" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="data_juicer.utils.model_utils.prepare_vllm_model">
 <span class="sig-prename descclassname"><span class="pre">data_juicer.utils.model_utils.</span></span><span class="sig-name descname"><span class="pre">prepare_vllm_model</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">pretrained_model_name_or_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">return_processor</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">model_params</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/model_utils.html#prepare_vllm_model"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.model_utils.prepare_vllm_model" title="Link to this definition">¶</a></dt>
 <dd><p>Prepare and load a HuggingFace model with the corresponding processor.</p>
@@ -1218,6 +1230,7 @@ It is used to load a mmdeploy model and run inference on given images.</p>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_deepcalib_model"><code class="docutils literal notranslate"><span class="pre">prepare_deepcalib_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_diffusion_model"><code class="docutils literal notranslate"><span class="pre">prepare_diffusion_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_dwpose_model"><code class="docutils literal notranslate"><span class="pre">prepare_dwpose_model()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_face_keypoints_ldeq_model"><code class="docutils literal notranslate"><span class="pre">prepare_face_keypoints_ldeq_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_fastsam_model"><code class="docutils literal notranslate"><span class="pre">prepare_fastsam_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_fasttext_model"><code class="docutils literal notranslate"><span class="pre">prepare_fasttext_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_huggingface_model"><code class="docutils literal notranslate"><span class="pre">prepare_huggingface_model()</span></code></a></li>
@@ -1240,6 +1253,7 @@ It is used to load a mmdeploy model and run inference on given images.</p>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_video_depth_anything"><code class="docutils literal notranslate"><span class="pre">prepare_video_depth_anything()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_yolo_model"><code class="docutils literal notranslate"><span class="pre">prepare_yolo_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_vggt_model"><code class="docutils literal notranslate"><span class="pre">prepare_vggt_model()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_vitpose_animal_pose_model"><code class="docutils literal notranslate"><span class="pre">prepare_vitpose_animal_pose_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_vllm_model"><code class="docutils literal notranslate"><span class="pre">prepare_vllm_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_wilor_model"><code class="docutils literal notranslate"><span class="pre">prepare_wilor_model()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.model_utils.prepare_embedding_model"><code class="docutils literal notranslate"><span class="pre">prepare_embedding_model()</span></code></a></li>

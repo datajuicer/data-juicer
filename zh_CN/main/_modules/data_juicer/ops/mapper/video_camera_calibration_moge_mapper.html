@@ -334,6 +334,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -353,6 +354,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -476,6 +478,10 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">CameraCalibrationKeys</span><span class="p">,</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">MetaKeys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.lazy_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyLoader</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.model_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_model</span><span class="p">,</span> <span class="n">prepare_model</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.video_perception_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">get_video_output_features</span><span class="p">,</span>
+    <span class="n">nested_video_feature</span><span class="p">,</span>
+<span class="p">)</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">..base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span><span class="p">,</span> <span class="n">Mapper</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">..op_fusion</span><span class="w"> </span><span class="kn">import</span> <span class="n">LOADED_VIDEOS</span>
@@ -496,6 +502,7 @@
 <span class="sd">    than DeepCalib)."""</span>
 
     <span class="n">_accelerator</span> <span class="o">=</span> <span class="s2">"cuda"</span>
+    <span class="n">_file_outputs</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"points"</span><span class="p">,</span> <span class="s2">"depth"</span><span class="p">,</span> <span class="s2">"mask"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="VideoCameraCalibrationMogeMapper.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoCameraCalibrationMogeMapper.__init__">[文档]</a>
@@ -536,7 +543,8 @@
 <span class="sd">        :param save_dir: Directory to save large numpy arrays (depth, mask,</span>
 <span class="sd">            points) as .npy files instead of storing them inline. When set,</span>
 <span class="sd">            tag_dict stores file paths (strings) instead of numpy arrays,</span>
-<span class="sd">            which avoids memory limit.</span>
+<span class="sd">            which avoids memory limit. When reusing cached outputs, keep the</span>
+<span class="sd">            same storage format or choose a new tag_field_name.</span>
 <span class="sd">        :param args: extra args</span>
 <span class="sd">        :param kwargs: extra args</span>
 <span class="sd">        """</span>
@@ -587,12 +595,30 @@
             <span class="s2">"output_mask"</span><span class="p">:</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">mask</span><span class="p">,</span>
         <span class="p">}</span>
 
-        <span class="k">for</span> <span class="n">tag_dict</span> <span class="ow">in</span> <span class="n">existing_tags</span><span class="p">:</span>
-            <span class="n">missing_any</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">flag</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="ow">and</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tag_dict</span> <span class="k">for</span> <span class="n">flag</span><span class="p">,</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">requirements</span><span class="o">.</span><span class="n">items</span><span class="p">())</span>
-            <span class="k">if</span> <span class="n">missing_any</span><span class="p">:</span>
-                <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">return</span> <span class="nb">any</span><span class="p">(</span>
+            <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">flag</span><span class="p">)</span> <span class="ow">and</span> <span class="n">tag_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="k">for</span> <span class="n">tag_dict</span> <span class="ow">in</span> <span class="n">existing_tags</span>
+            <span class="k">for</span> <span class="n">flag</span><span class="p">,</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">requirements</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
+        <span class="p">)</span>
 
-        <span class="k">return</span> <span class="kc">False</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_validate_cached_storage</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">tags_list</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_file_outputs</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"output_"</span> <span class="o">+</span> <span class="n">name</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="n">key</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="p">,</span> <span class="n">name</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">tags</span> <span class="ow">in</span> <span class="n">tags_list</span><span class="p">:</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tags</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected a dictionary in </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+                <span class="n">values</span> <span class="o">=</span> <span class="n">tags</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">values</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span>
+                    <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">))</span> <span class="o">!=</span> <span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">save_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">)</span>
+                    <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">values</span>
+                    <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+                <span class="p">):</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"Incompatible cached video output at </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">. "</span>
+                        <span class="s2">"Keep the original save_dir storage mode or use a different tag_field_name."</span>
+                    <span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_save_numpy</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">arr</span><span class="p">:</span> <span class="n">np</span><span class="o">.</span><span class="n">ndarray</span><span class="p">,</span> <span class="n">prefix</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Save a numpy array to a .npy file and return the path."""</span>
@@ -621,12 +647,12 @@
 <span class="sd">        Same-resolution frames (within a single clip) are stacked and</span>
 <span class="sd">        inferred together for significantly better GPU utilization.</span>
 <span class="sd">        """</span>
-        <span class="n">need_K</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_intrinsics</span> <span class="ow">and</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">intrinsics</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tag_dict</span>
-        <span class="n">need_hfov</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_hfov</span> <span class="ow">and</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">hfov</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tag_dict</span>
-        <span class="n">need_vfov</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_vfov</span> <span class="ow">and</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">vfov</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tag_dict</span>
-        <span class="n">need_points</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_points</span> <span class="ow">and</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">points</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tag_dict</span>
-        <span class="n">need_depth</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_depth</span> <span class="ow">and</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">depth</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tag_dict</span>
-        <span class="n">need_mask</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_mask</span> <span class="ow">and</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">mask</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">tag_dict</span>
+        <span class="n">need_K</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_intrinsics</span> <span class="ow">and</span> <span class="n">tag_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">intrinsics</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="n">need_hfov</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_hfov</span> <span class="ow">and</span> <span class="n">tag_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">hfov</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="n">need_vfov</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_vfov</span> <span class="ow">and</span> <span class="n">tag_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">vfov</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="n">need_points</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_points</span> <span class="ow">and</span> <span class="n">tag_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">points</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="n">need_depth</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_depth</span> <span class="ow">and</span> <span class="n">tag_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">depth</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="n">need_mask</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_mask</span> <span class="ow">and</span> <span class="n">tag_dict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">mask</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span>
         <span class="n">need_intrinsics_related</span> <span class="o">=</span> <span class="n">need_K</span> <span class="ow">or</span> <span class="n">need_hfov</span> <span class="ow">or</span> <span class="n">need_vfov</span>
 
         <span class="c1"># Step 1: Decode all frames and record their dimensions</span>
@@ -740,44 +766,57 @@
                 <span class="c1"># Convert numpy arrays to standard Python lists for Ray/Arrow compatibility</span>
                 <span class="n">tag_dict</span><span class="p">[</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">mask</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">arr</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">for</span> <span class="n">arr</span> <span class="ow">in</span> <span class="n">final_mask_list</span><span class="p">]</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_output_features</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">input_features</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">input_features</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span>
+
+        <span class="n">fields</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">dimensions</span><span class="p">,</span> <span class="n">dtype</span> <span class="ow">in</span> <span class="p">[</span>
+            <span class="p">(</span><span class="s2">"intrinsics"</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"float64"</span><span class="p">),</span>
+            <span class="p">(</span><span class="s2">"hfov"</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"float64"</span><span class="p">),</span>
+            <span class="p">(</span><span class="s2">"vfov"</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"float64"</span><span class="p">),</span>
+            <span class="p">(</span><span class="s2">"points"</span><span class="p">,</span> <span class="mi">4</span><span class="p">,</span> <span class="s2">"float64"</span><span class="p">),</span>
+            <span class="p">(</span><span class="s2">"depth"</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"float64"</span><span class="p">),</span>
+            <span class="p">(</span><span class="s2">"mask"</span><span class="p">,</span> <span class="mi">3</span><span class="p">,</span> <span class="s2">"bool"</span><span class="p">),</span>
+        <span class="p">]:</span>
+            <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"output_"</span> <span class="o">+</span> <span class="n">name</span><span class="p">):</span>
+                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">save_dir</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">name</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_file_outputs</span><span class="p">:</span>
+                    <span class="n">fields</span><span class="p">[</span><span class="nb">getattr</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="p">,</span> <span class="n">name</span><span class="p">)]</span> <span class="o">=</span> <span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"string"</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">fields</span><span class="p">[</span><span class="nb">getattr</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="p">,</span> <span class="n">name</span><span class="p">)]</span> <span class="o">=</span> <span class="n">nested_video_feature</span><span class="p">(</span><span class="n">dtype</span><span class="p">,</span> <span class="n">dimensions</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">get_video_output_features</span><span class="p">(</span><span class="n">input_features</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">,</span> <span class="n">List</span><span class="p">(</span><span class="n">fields</span><span class="p">))</span>
+
 <div class="viewcode-block" id="VideoCameraCalibrationMogeMapper.process_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoCameraCalibrationMogeMapper.process_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-        <span class="c1"># there is no video in this sample</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">]:</span>
+        <span class="n">meta</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">,</span> <span class="p">{})</span>
+        <span class="n">frames</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">frames</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">sample</span>
-
-        <span class="k">if</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">sample</span>
-
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_need_anything</span><span class="p">(</span><span class="n">sample</span><span class="p">):</span>
-            <span class="k">return</span> <span class="n">sample</span>
-
-        <span class="n">model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model_key</span><span class="p">,</span> <span class="n">rank</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">())</span>
-
-        <span class="n">videos_frames</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span><span class="p">]</span>
-        <span class="n">num_videos</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">videos_frames</span><span class="p">)</span>
-
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">]:</span>
-            <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span> <span class="o">=</span> <span class="p">[{}</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_videos</span><span class="p">)]</span>
-
-        <span class="n">tags_list</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span>
-
+        <span class="k">if</span> <span class="n">frames</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">frames</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+            <span class="n">frames</span> <span class="o">=</span> <span class="p">[</span><span class="n">frames</span><span class="p">]</span>
+        <span class="n">num_videos</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span> <span class="o">=</span> <span class="p">[{}</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_videos</span><span class="p">)]</span>
+        <span class="n">tags_list</span> <span class="o">=</span> <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">tags_list</span><span class="p">)</span> <span class="o">!=</span> <span class="n">num_videos</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"The field </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="si">}</span><span class="s2"> in sample[Fields.meta] "</span>
                 <span class="s2">"should be a list of dict with the same length as the number of videos."</span>
             <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_validate_cached_storage</span><span class="p">(</span><span class="n">tags_list</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_need_anything</span><span class="p">(</span><span class="n">sample</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">sample</span>
 
-        <span class="k">if</span> <span class="n">rank</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">device</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"cuda:</span><span class="si">{</span><span class="n">rank</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"cpu"</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">device</span> <span class="o">=</span> <span class="s2">"cuda"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"cpu"</span>
-
-        <span class="k">for</span> <span class="n">video_idx</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">num_videos</span><span class="p">):</span>
-            <span class="n">tag_dict</span> <span class="o">=</span> <span class="n">tags_list</span><span class="p">[</span><span class="n">video_idx</span><span class="p">]</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_process_video_frames_batched</span><span class="p">(</span><span class="n">videos_frames</span><span class="p">[</span><span class="n">video_idx</span><span class="p">],</span> <span class="n">model</span><span class="p">,</span> <span class="n">device</span><span class="p">,</span> <span class="n">tag_dict</span><span class="p">)</span>
-
+        <span class="n">model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model_key</span><span class="p">,</span> <span class="n">rank</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">())</span>
+        <span class="n">device</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="sa">f</span><span class="s2">"cuda:</span><span class="si">{</span><span class="n">rank</span><span class="w"> </span><span class="o">%</span><span class="w"> </span><span class="n">torch</span><span class="o">.</span><span class="n">cuda</span><span class="o">.</span><span class="n">device_count</span><span class="p">()</span><span class="si">}</span><span class="s2">"</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">()</span> <span class="ow">and</span> <span class="n">rank</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="k">else</span> <span class="p">(</span><span class="s2">"cuda"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">()</span> <span class="k">else</span> <span class="s2">"cpu"</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">for</span> <span class="n">video_idx</span><span class="p">,</span> <span class="n">paths</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">frames</span><span class="p">):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_process_video_frames_batched</span><span class="p">(</span><span class="n">paths</span><span class="p">,</span> <span class="n">model</span><span class="p">,</span> <span class="n">device</span><span class="p">,</span> <span class="n">tags_list</span><span class="p">[</span><span class="n">video_idx</span><span class="p">])</span>
         <span class="k">return</span> <span class="n">sample</span></div>
 </div>
 

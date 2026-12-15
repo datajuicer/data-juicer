@@ -335,6 +335,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -354,6 +355,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -663,6 +665,16 @@
 <dl class="py attribute">
 <dt class="sig sig-object py" id="data_juicer.utils.constant.MetaKeys.video_audio_tags">
 <span class="sig-name descname"><span class="pre">video_audio_tags</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'video_audio_tags'</span></span><a class="headerlink" href="#data_juicer.utils.constant.MetaKeys.video_audio_tags" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.utils.constant.MetaKeys.video_animal_pose_tags">
+<span class="sig-name descname"><span class="pre">video_animal_pose_tags</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'video_animal_pose_tags'</span></span><a class="headerlink" href="#data_juicer.utils.constant.MetaKeys.video_animal_pose_tags" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.utils.constant.MetaKeys.video_face_keypoints_tags">
+<span class="sig-name descname"><span class="pre">video_face_keypoints_tags</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'video_face_keypoints_tags'</span></span><a class="headerlink" href="#data_juicer.utils.constant.MetaKeys.video_face_keypoints_tags" title="链接到此定义。">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py attribute">
@@ -1705,6 +1717,8 @@ print(res) # {&quot;AlphanumericFilter&quot;: [&quot;alnum_ratio&quot;, &quot;al
 <li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.query_topic_score"><code class="docutils literal notranslate"><span class="pre">MetaKeys.query_topic_score</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.video_frame_tags"><code class="docutils literal notranslate"><span class="pre">MetaKeys.video_frame_tags</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.video_audio_tags"><code class="docutils literal notranslate"><span class="pre">MetaKeys.video_audio_tags</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.video_animal_pose_tags"><code class="docutils literal notranslate"><span class="pre">MetaKeys.video_animal_pose_tags</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.video_face_keypoints_tags"><code class="docutils literal notranslate"><span class="pre">MetaKeys.video_face_keypoints_tags</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.video_frames"><code class="docutils literal notranslate"><span class="pre">MetaKeys.video_frames</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.video_object_segment_tags"><code class="docutils literal notranslate"><span class="pre">MetaKeys.video_object_segment_tags</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.constant.MetaKeys.video_depth_tags"><code class="docutils literal notranslate"><span class="pre">MetaKeys.video_depth_tags</span></code></a></li>

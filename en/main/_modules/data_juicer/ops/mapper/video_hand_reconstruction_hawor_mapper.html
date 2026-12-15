@@ -334,6 +334,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -353,6 +354,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -469,6 +471,10 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">CameraCalibrationKeys</span><span class="p">,</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">MetaKeys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.lazy_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyLoader</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.model_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_model</span><span class="p">,</span> <span class="n">prepare_model</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.video_perception_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">get_video_output_features</span><span class="p">,</span>
+    <span class="n">nested_video_feature</span><span class="p">,</span>
+<span class="p">)</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">..base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span><span class="p">,</span> <span class="n">Mapper</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">..op_fusion</span><span class="w"> </span><span class="kn">import</span> <span class="n">LOADED_VIDEOS</span>
@@ -833,10 +839,8 @@
 <span class="w">        </span><span class="sd">"""Decode raw frames (bytes or paths) to numpy arrays.</span>
 
 <span class="sd">        Returns:</span>
-<span class="sd">            images: list of decoded BGR numpy arrays (None entries skipped)</span>
+<span class="sd">            images: list of decoded BGR numpy arrays in the input order</span>
 <span class="sd">        """</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span> <span class="k">as</span> <span class="n">_logger</span>
-
         <span class="n">images</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">frame</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">raw_frames</span><span class="p">):</span>
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">):</span>
@@ -846,8 +850,7 @@
                 <span class="n">image</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
 
             <span class="k">if</span> <span class="n">image</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">_logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Frame </span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2"> decode failed, skipping."</span><span class="p">)</span>
-                <span class="k">continue</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Could not read video frame at index </span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
             <span class="n">images</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">image</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">images</span>
 
@@ -871,48 +874,33 @@
             <span class="n">file_paths</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">file_paths</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_output_features</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">input_features</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">input_features</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">None</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Value</span>
+
+        <span class="n">hand</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="p">:</span> <span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"float64"</span><span class="p">,</span> <span class="mi">2</span><span class="p">)</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="p">[</span><span class="s2">"global_orient"</span><span class="p">,</span> <span class="s2">"hand_pose"</span><span class="p">,</span> <span class="s2">"betas"</span><span class="p">,</span> <span class="s2">"transl"</span><span class="p">]}</span>
+        <span class="n">hand</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">frame_ids</span><span class="o">=</span><span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"int64"</span><span class="p">),</span> <span class="n">joints_cam</span><span class="o">=</span><span class="n">nested_video_feature</span><span class="p">(</span><span class="s2">"float64"</span><span class="p">,</span> <span class="mi">3</span><span class="p">))</span>
+        <span class="n">fields</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"fov_x"</span><span class="p">:</span> <span class="n">Value</span><span class="p">(</span><span class="s2">"float64"</span><span class="p">),</span> <span class="s2">"img_focal"</span><span class="p">:</span> <span class="n">Value</span><span class="p">(</span><span class="s2">"float64"</span><span class="p">),</span> <span class="s2">"left"</span><span class="p">:</span> <span class="n">hand</span><span class="p">,</span> <span class="s2">"right"</span><span class="p">:</span> <span class="n">hand</span><span class="p">}</span>
+        <span class="k">return</span> <span class="n">get_video_output_features</span><span class="p">(</span><span class="n">input_features</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">,</span> <span class="n">List</span><span class="p">(</span><span class="n">fields</span><span class="p">))</span>
+
 <div class="viewcode-block" id="VideoHandReconstructionHaworMapper.process_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoHandReconstructionHaworMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
-
-        <span class="c1"># check if it's generated already</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">]:</span>
+        <span class="n">meta</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">,</span> <span class="p">{})</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span> <span class="ow">in</span> <span class="n">meta</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">sample</span>
-
-        <span class="c1"># there is no video in this sample</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">]:</span>
+        <span class="n">videos_frames</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">videos_frames</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">sample</span>
-
-        <span class="n">hawor_model</span><span class="p">,</span> <span class="n">model_cfg</span><span class="p">,</span> <span class="n">mano_right</span><span class="p">,</span> <span class="n">mano_left</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model_key</span><span class="p">,</span> <span class="n">rank</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">())</span>
-        <span class="n">hand_det_model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">det_model_key</span><span class="p">,</span> <span class="n">rank</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">())</span>
-
-        <span class="n">videos_frames</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span><span class="p">]</span>
-        <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-
-        <span class="k">for</span> <span class="n">video_idx</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">videos_frames</span><span class="p">)):</span>
-            <span class="n">cur_camera_calibration</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">camera_calibration_field</span><span class="p">][</span><span class="n">video_idx</span><span class="p">]</span>
-            <span class="n">all_fov_x</span> <span class="o">=</span> <span class="n">cur_camera_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">hfov</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-
-            <span class="c1"># If horizontal FoV is not directly available, compute from intrinsics.</span>
-            <span class="c1"># K is in pixel coordinates: hfov = 2 * arctan(cx / fx),</span>
-            <span class="c1"># where cx ≈ width/2 (principal point convention).</span>
-            <span class="k">if</span> <span class="n">all_fov_x</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">intrinsics</span> <span class="o">=</span> <span class="n">cur_camera_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">intrinsics</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">intrinsics</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                    <span class="n">all_fov_x</span> <span class="o">=</span> <span class="p">[</span><span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan</span><span class="p">(</span><span class="n">k</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span> <span class="o">/</span> <span class="n">k</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">])</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">intrinsics</span><span class="p">]</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"The sample must include an '</span><span class="si">{</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">hfov</span><span class="si">}</span><span class="s2">' field or an '</span><span class="si">{</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">intrinsics</span><span class="si">}</span><span class="s2">' field in the camera calibration info to store the horizontal FoV for hand reconstruction."</span>
-                    <span class="p">)</span>
-
-            <span class="n">frames</span> <span class="o">=</span> <span class="n">videos_frames</span><span class="p">[</span><span class="n">video_idx</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">videos_frames</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">videos_frames</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="p">(</span><span class="nb">str</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">,</span> <span class="n">os</span><span class="o">.</span><span class="n">PathLike</span><span class="p">)):</span>
+            <span class="n">videos_frames</span> <span class="o">=</span> <span class="p">[</span><span class="n">videos_frames</span><span class="p">]</span>
+        <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">hawor_model</span> <span class="o">=</span> <span class="n">hand_det_model</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">for</span> <span class="n">video_idx</span><span class="p">,</span> <span class="n">frames</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">videos_frames</span><span class="p">):</span>
             <span class="n">images</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_decode_frames</span><span class="p">(</span><span class="n">frames</span><span class="p">)</span>
-
             <span class="n">N</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">images</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">N</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span> <span class="k">as</span> <span class="n">_logger</span>
-
-                <span class="n">_logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Video </span><span class="si">{</span><span class="n">video_idx</span><span class="si">}</span><span class="s2">: all frames decode failed, "</span> <span class="s2">"producing empty hand output."</span><span class="p">)</span>
                 <span class="n">empty_hand</span> <span class="o">=</span> <span class="p">{</span>
                     <span class="s2">"frame_ids"</span><span class="p">:</span> <span class="p">[],</span>
                     <span class="s2">"global_orient"</span><span class="p">:</span> <span class="p">[],</span>
@@ -921,7 +909,7 @@
                     <span class="s2">"transl"</span><span class="p">:</span> <span class="p">[],</span>
                     <span class="s2">"joints_cam"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
                 <span class="p">}</span>
-                <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
                     <span class="p">{</span>
                         <span class="s2">"fov_x"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span>
                         <span class="s2">"img_focal"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span>
@@ -930,6 +918,26 @@
                     <span class="p">}</span>
                 <span class="p">)</span>
                 <span class="k">continue</span>
+            <span class="n">calibrations</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">camera_calibration_field</span><span class="p">,</span> <span class="p">[])</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">calibrations</span><span class="p">)</span> <span class="o">!=</span> <span class="nb">len</span><span class="p">(</span><span class="n">videos_frames</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Camera calibration must contain one entry per video frame sequence."</span><span class="p">)</span>
+            <span class="n">cur_camera_calibration</span> <span class="o">=</span> <span class="n">calibrations</span><span class="p">[</span><span class="n">video_idx</span><span class="p">]</span>
+            <span class="n">all_fov_x</span> <span class="o">=</span> <span class="n">cur_camera_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">hfov</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">all_fov_x</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">intrinsics</span> <span class="o">=</span> <span class="n">cur_camera_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">intrinsics</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">intrinsics</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">all_fov_x</span> <span class="o">=</span> <span class="p">[</span><span class="mi">2</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">arctan</span><span class="p">(</span><span class="n">k</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">2</span><span class="p">]</span> <span class="o">/</span> <span class="n">k</span><span class="p">[</span><span class="mi">0</span><span class="p">][</span><span class="mi">0</span><span class="p">])</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">intrinsics</span><span class="p">]</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"The sample must include an '</span><span class="si">{</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">hfov</span><span class="si">}</span><span class="s2">' field or an "</span>
+                        <span class="sa">f</span><span class="s2">"'</span><span class="si">{</span><span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">intrinsics</span><span class="si">}</span><span class="s2">' field in the camera calibration info."</span>
+                    <span class="p">)</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">all_fov_x</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="n">N</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Camera calibration must provide one shared FoV or one FoV per input frame."</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">hawor_model</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">hawor_model</span><span class="p">,</span> <span class="n">model_cfg</span><span class="p">,</span> <span class="n">mano_right</span><span class="p">,</span> <span class="n">mano_left</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model_key</span><span class="p">,</span> <span class="n">rank</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">())</span>
+                <span class="n">hand_det_model</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">det_model_key</span><span class="p">,</span> <span class="n">rank</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_cuda</span><span class="p">())</span>
+
             <span class="n">H</span><span class="p">,</span> <span class="n">W</span> <span class="o">=</span> <span class="n">images</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>
 
             <span class="c1"># Use median FoV across all frames</span>
@@ -992,7 +1000,7 @@
                     <span class="s2">"joints_cam"</span><span class="p">:</span> <span class="n">joints_cam</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">if</span> <span class="n">joints_cam</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>  <span class="c1"># (T, 21, 3)</span>
                 <span class="p">}</span>
 
-            <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+            <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
                 <span class="p">{</span>
                     <span class="s2">"fov_x"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">fov_x</span><span class="p">),</span>
                     <span class="s2">"img_focal"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">img_focal</span><span class="p">),</span>
@@ -1001,6 +1009,7 @@
                 <span class="p">}</span>
             <span class="p">)</span>
 
+        <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">results</span>
         <span class="k">return</span> <span class="n">sample</span></div>
 </div>
 

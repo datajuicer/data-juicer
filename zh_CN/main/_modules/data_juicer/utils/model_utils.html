@@ -334,6 +334,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -353,6 +354,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -1399,6 +1401,50 @@
 
 
 
+<div class="viewcode-block" id="prepare_face_keypoints_ldeq_model">
+<a class="viewcode-back" href="../../../api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_face_keypoints_ldeq_model">[文档]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">prepare_face_keypoints_ldeq_model</span><span class="p">(</span><span class="n">model_path</span><span class="p">,</span> <span class="o">**</span><span class="n">model_params</span><span class="p">):</span>
+    <span class="n">device</span> <span class="o">=</span> <span class="n">model_params</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"device"</span><span class="p">,</span> <span class="s2">"cpu"</span><span class="p">)</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.common.ldeq_face_keypoints_func</span><span class="w"> </span><span class="kn">import</span> <span class="n">LDEQ</span>
+
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">model_path</span><span class="p">):</span>
+        <span class="n">model_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">DJMC</span><span class="p">,</span> <span class="s2">"final.pth.tar"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">model_path</span><span class="p">):</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">DJMC</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">LazyLoader</span><span class="o">.</span><span class="n">check_packages</span><span class="p">([</span><span class="s2">"gdown"</span><span class="p">])</span>
+            <span class="kn">import</span><span class="w"> </span><span class="nn">gdown</span>
+
+            <span class="n">gdown</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="s2">"https://drive.google.com/uc?id=1w73vFdN2IZf4AcNfIULx695ptj1LHe_J"</span><span class="p">,</span> <span class="n">model_path</span><span class="p">)</span>
+
+    <span class="n">ckpt</span> <span class="o">=</span> <span class="n">torch</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">model_path</span><span class="p">,</span> <span class="n">map_location</span><span class="o">=</span><span class="n">device</span><span class="p">,</span> <span class="n">weights_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">train_args</span> <span class="o">=</span> <span class="n">ckpt</span><span class="p">[</span><span class="s2">"args"</span><span class="p">]</span>
+    <span class="n">ldeq_model</span> <span class="o">=</span> <span class="n">LDEQ</span><span class="p">(</span><span class="n">train_args</span><span class="p">)</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">device</span><span class="p">)</span>
+    <span class="n">ldeq_model</span><span class="o">.</span><span class="n">load_state_dict</span><span class="p">(</span><span class="n">ckpt</span><span class="p">[</span><span class="s2">"state_dict"</span><span class="p">],</span> <span class="n">strict</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+    <span class="n">ldeq_model</span><span class="o">.</span><span class="n">eval</span><span class="p">()</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">filelock</span><span class="w"> </span><span class="kn">import</span> <span class="n">FileLock</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">insightface.app</span><span class="w"> </span><span class="kn">import</span> <span class="n">FaceAnalysis</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">insightface.utils.storage</span><span class="w"> </span><span class="kn">import</span> <span class="n">download</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">onnxruntime.capi.onnxruntime_pybind11_state</span><span class="w"> </span><span class="kn">import</span> <span class="n">InvalidProtobuf</span>
+
+    <span class="n">detector_root</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">expanduser</span><span class="p">(</span><span class="s2">"~/.insightface"</span><span class="p">)</span>
+    <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">detector_root</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+    <span class="n">detector_kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"name"</span><span class="p">:</span> <span class="s2">"buffalo_l"</span><span class="p">,</span> <span class="s2">"root"</span><span class="p">:</span> <span class="n">detector_root</span><span class="p">,</span> <span class="s2">"allowed_modules"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"detection"</span><span class="p">]}</span>
+    <span class="c1"># Workers can otherwise read the model package while another worker extracts it.</span>
+    <span class="k">with</span> <span class="n">FileLock</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">detector_root</span><span class="p">,</span> <span class="s2">"buffalo_l.lock"</span><span class="p">)):</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">detector</span> <span class="o">=</span> <span class="n">FaceAnalysis</span><span class="p">(</span><span class="o">**</span><span class="n">detector_kwargs</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">InvalidProtobuf</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Invalid ONNX model in the InsightFace buffalo_l cache. Downloading it again."</span><span class="p">)</span>
+            <span class="n">download</span><span class="p">(</span><span class="s2">"models"</span><span class="p">,</span> <span class="s2">"buffalo_l"</span><span class="p">,</span> <span class="n">force</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">root</span><span class="o">=</span><span class="n">detector_root</span><span class="p">)</span>
+            <span class="n">detector</span> <span class="o">=</span> <span class="n">FaceAnalysis</span><span class="p">(</span><span class="o">**</span><span class="n">detector_kwargs</span><span class="p">)</span>
+    <span class="n">detector</span><span class="o">.</span><span class="n">prepare</span><span class="p">(</span><span class="n">ctx_id</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">det_size</span><span class="o">=</span><span class="p">(</span><span class="mi">1280</span><span class="p">,</span> <span class="mi">1280</span><span class="p">))</span>
+
+    <span class="k">return</span> <span class="n">ldeq_model</span><span class="p">,</span> <span class="n">detector</span><span class="p">,</span> <span class="n">train_args</span></div>
+
+
+
 <div class="viewcode-block" id="prepare_fastsam_model">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_fastsam_model">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">prepare_fastsam_model</span><span class="p">(</span><span class="n">model_path</span><span class="p">,</span> <span class="o">**</span><span class="n">model_params</span><span class="p">):</span>
@@ -2205,6 +2251,40 @@
     <span class="n">model</span> <span class="o">=</span> <span class="n">VGGT</span><span class="o">.</span><span class="n">from_pretrained</span><span class="p">(</span><span class="n">check_model_home</span><span class="p">(</span><span class="n">model_path</span><span class="p">))</span><span class="o">.</span><span class="n">to</span><span class="p">(</span><span class="n">device</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">model</span></div>
+
+
+
+<div class="viewcode-block" id="prepare_vitpose_animal_pose_model">
+<a class="viewcode-back" href="../../../api/data_juicer.utils.model_utils.html#data_juicer.utils.model_utils.prepare_vitpose_animal_pose_model">[文档]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">prepare_vitpose_animal_pose_model</span><span class="p">(</span><span class="n">model_path</span><span class="p">,</span> <span class="n">vitpose_config</span><span class="p">,</span> <span class="o">**</span><span class="n">model_params</span><span class="p">):</span>
+    <span class="n">device</span> <span class="o">=</span> <span class="n">model_params</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"device"</span><span class="p">,</span> <span class="s2">"cpu"</span><span class="p">)</span>
+
+    <span class="n">vitpose_repo_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">DATA_JUICER_ASSETS_CACHE</span><span class="p">,</span> <span class="s2">"ViTPose"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">vitpose_repo_path</span><span class="p">):</span>
+        <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">(</span>
+            <span class="p">[</span>
+                <span class="s2">"git"</span><span class="p">,</span>
+                <span class="s2">"clone"</span><span class="p">,</span>
+                <span class="s2">"https://github.com/ViTAE-Transformer/ViTPose.git"</span><span class="p">,</span>
+                <span class="n">vitpose_repo_path</span><span class="p">,</span>
+            <span class="p">],</span>
+            <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">if</span> <span class="n">vitpose_repo_path</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sys</span><span class="o">.</span><span class="n">path</span><span class="p">:</span>
+        <span class="n">sys</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">vitpose_repo_path</span><span class="p">)</span>
+
+    <span class="k">try</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">mmpose.apis</span><span class="w"> </span><span class="kn">import</span> <span class="n">init_pose_model</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span><span class="s2">"Install the legacy ViTPose MMPose/MMCV dependencies before running animal pose."</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">model_path</span><span class="p">):</span>
+        <span class="n">model_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">DJMC</span><span class="p">,</span> <span class="s2">"vitpose_huge.pth"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">model_path</span><span class="p">):</span>
+            <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">DJMC</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">wget</span><span class="o">.</span><span class="n">download</span><span class="p">(</span><span class="s2">"https://download.cs.stanford.edu/viscam/AiM/ckpt/apt36k.pth"</span><span class="p">,</span> <span class="n">model_path</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">init_pose_model</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">vitpose_repo_path</span><span class="p">,</span> <span class="n">vitpose_config</span><span class="p">),</span> <span class="n">model_path</span><span class="p">,</span> <span class="n">device</span><span class="o">=</span><span class="n">device</span><span class="p">)</span></div>
 
 
 
@@ -3029,6 +3109,7 @@
     <span class="s2">"deepcalib"</span><span class="p">:</span> <span class="n">prepare_deepcalib_model</span><span class="p">,</span>
     <span class="s2">"diffusion"</span><span class="p">:</span> <span class="n">prepare_diffusion_model</span><span class="p">,</span>
     <span class="s2">"dwpose"</span><span class="p">:</span> <span class="n">prepare_dwpose_model</span><span class="p">,</span>
+    <span class="s2">"face_keypoints_ldeq"</span><span class="p">:</span> <span class="n">prepare_face_keypoints_ldeq_model</span><span class="p">,</span>
     <span class="s2">"fasttext"</span><span class="p">:</span> <span class="n">prepare_fasttext_model</span><span class="p">,</span>
     <span class="s2">"fastsam"</span><span class="p">:</span> <span class="n">prepare_fastsam_model</span><span class="p">,</span>
     <span class="s2">"hawor"</span><span class="p">:</span> <span class="n">prepare_hawor_model</span><span class="p">,</span>
@@ -3047,6 +3128,7 @@
     <span class="s2">"simple_aesthetics"</span><span class="p">:</span> <span class="n">prepare_simple_aesthetics_model</span><span class="p">,</span>
     <span class="s2">"spacy"</span><span class="p">:</span> <span class="n">prepare_spacy_model</span><span class="p">,</span>
     <span class="s2">"vggt"</span><span class="p">:</span> <span class="n">prepare_vggt_model</span><span class="p">,</span>
+    <span class="s2">"vitpose_animal_pose"</span><span class="p">:</span> <span class="n">prepare_vitpose_animal_pose_model</span><span class="p">,</span>
     <span class="s2">"video_blip"</span><span class="p">:</span> <span class="n">prepare_video_blip_model</span><span class="p">,</span>
     <span class="s2">"video_depth_anything"</span><span class="p">:</span> <span class="n">prepare_video_depth_anything</span><span class="p">,</span>
     <span class="s2">"vllm"</span><span class="p">:</span> <span class="n">prepare_vllm_model</span><span class="p">,</span>

@@ -335,6 +335,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/usage_counter_mapper.html">usage_counter_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/vggt_mapper.html">vggt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_active_speaker_detect_mapper.html">video_active_speaker_detect_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_animal_pose_mapper.html">video_animal_pose_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_atomic_action_segment_mapper.html">video_atomic_action_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_audio_ASR_mapper.html">video_audio_ASR_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_audio_detect_age_gender_mapper.html">video_audio_detect_age_gender_mapper</a></li>
@@ -354,6 +355,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_depth_estimation_mapper.html">video_depth_estimation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_extract_frames_mapper.html">video_extract_frames_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_face_blur_mapper.html">video_face_blur_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_face_keypoints_mapper.html">video_face_keypoints_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_ffmpeg_wrapped_mapper.html">video_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_hand_action_compute_mapper.html">video_hand_action_compute_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../docs/operators/mapper/video_hand_motion_smooth_mapper.html">video_hand_motion_smooth_mapper</a></li>
@@ -474,6 +476,18 @@
 <dd><p>Keep artifacts from different input sequences and operators separate.</p>
 </dd></dl>
 
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.video_perception_utils.get_video_output_features">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.video_perception_utils.</span></span><span class="sig-name descname"><span class="pre">get_video_output_features</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">input_features</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag_field_name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_feature</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">numeric_casts</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/video_perception_utils.html#get_video_output_features"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.video_perception_utils.get_video_output_features" title="Link to this definition">¶</a></dt>
+<dd><p>Keep video result types stable when an HF writer sees empty samples first.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.video_perception_utils.nested_video_feature">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.video_perception_utils.</span></span><span class="sig-name descname"><span class="pre">nested_video_feature</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dtype</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dimensions</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/video_perception_utils.html#nested_video_feature"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.utils.video_perception_utils.nested_video_feature" title="Link to this definition">¶</a></dt>
+<dd><p>Describe a variable-size numeric/string result without fixed frame counts.</p>
+</dd></dl>
+
 </section>
 
 
@@ -485,6 +499,8 @@
 <li><a class="reference internal" href="#">data_juicer.utils.video_perception_utils module</a><ul>
 <li><a class="reference internal" href="#data_juicer.utils.video_perception_utils.get_video_frame_groups"><code class="docutils literal notranslate"><span class="pre">get_video_frame_groups()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.video_perception_utils.get_video_visualization_dir"><code class="docutils literal notranslate"><span class="pre">get_video_visualization_dir()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.video_perception_utils.get_video_output_features"><code class="docutils literal notranslate"><span class="pre">get_video_output_features()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.video_perception_utils.nested_video_feature"><code class="docutils literal notranslate"><span class="pre">nested_video_feature()</span></code></a></li>
 </ul>
 </li>
 </ul>

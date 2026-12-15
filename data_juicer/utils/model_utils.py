@@ -870,6 +870,47 @@ def prepare_dwpose_model(onnx_det_model, onnx_pose_model, **model_params):
     return dwpose_model
 
 
+def prepare_face_keypoints_ldeq_model(model_path, **model_params):
+    device = model_params.pop("device", "cpu")
+
+    from data_juicer.ops.common.ldeq_face_keypoints_func import LDEQ
+
+    if not os.path.exists(model_path):
+        model_path = os.path.join(DJMC, "final.pth.tar")
+        if not os.path.exists(model_path):
+            os.makedirs(DJMC, exist_ok=True)
+            LazyLoader.check_packages(["gdown"])
+            import gdown
+
+            gdown.download("https://drive.google.com/uc?id=1w73vFdN2IZf4AcNfIULx695ptj1LHe_J", model_path)
+
+    ckpt = torch.load(model_path, map_location=device, weights_only=False)
+    train_args = ckpt["args"]
+    ldeq_model = LDEQ(train_args).to(device)
+    ldeq_model.load_state_dict(ckpt["state_dict"], strict=False)
+    ldeq_model.eval()
+
+    from filelock import FileLock
+    from insightface.app import FaceAnalysis
+    from insightface.utils.storage import download
+    from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf
+
+    detector_root = os.path.expanduser("~/.insightface")
+    os.makedirs(detector_root, exist_ok=True)
+    detector_kwargs = {"name": "buffalo_l", "root": detector_root, "allowed_modules": ["detection"]}
+    # Workers can otherwise read the model package while another worker extracts it.
+    with FileLock(os.path.join(detector_root, "buffalo_l.lock")):
+        try:
+            detector = FaceAnalysis(**detector_kwargs)
+        except InvalidProtobuf:
+            logger.warning("Invalid ONNX model in the InsightFace buffalo_l cache. Downloading it again.")
+            download("models", "buffalo_l", force=True, root=detector_root)
+            detector = FaceAnalysis(**detector_kwargs)
+    detector.prepare(ctx_id=0, det_size=(1280, 1280))
+
+    return ldeq_model, detector, train_args
+
+
 def prepare_fastsam_model(model_path, **model_params):
     device = model_params.pop("device", "cpu")
     model = ultralytics.FastSAM(check_model(model_path)).to(device)
@@ -1611,6 +1652,37 @@ def prepare_vggt_model(model_path, **model_params):
     model = VGGT.from_pretrained(check_model_home(model_path)).to(device)
 
     return model
+
+
+def prepare_vitpose_animal_pose_model(model_path, vitpose_config, **model_params):
+    device = model_params.pop("device", "cpu")
+
+    vitpose_repo_path = os.path.join(DATA_JUICER_ASSETS_CACHE, "ViTPose")
+    if not os.path.exists(vitpose_repo_path):
+        subprocess.run(
+            [
+                "git",
+                "clone",
+                "https://github.com/ViTAE-Transformer/ViTPose.git",
+                vitpose_repo_path,
+            ],
+            check=True,
+        )
+    if vitpose_repo_path not in sys.path:
+        sys.path.append(vitpose_repo_path)
+
+    try:
+        from mmpose.apis import init_pose_model
+    except ImportError as exc:
+        raise ImportError("Install the legacy ViTPose MMPose/MMCV dependencies before running animal pose.") from exc
+
+    if not os.path.exists(model_path):
+        model_path = os.path.join(DJMC, "vitpose_huge.pth")
+        if not os.path.exists(model_path):
+            os.makedirs(DJMC, exist_ok=True)
+            wget.download("https://download.cs.stanford.edu/viscam/AiM/ckpt/apt36k.pth", model_path)
+
+    return init_pose_model(os.path.join(vitpose_repo_path, vitpose_config), model_path, device=device)
 
 
 def prepare_vllm_model(pretrained_model_name_or_path, return_processor=False, **model_params):
@@ -2386,6 +2458,7 @@ MODEL_FUNCTION_MAPPING = {
     "deepcalib": prepare_deepcalib_model,
     "diffusion": prepare_diffusion_model,
     "dwpose": prepare_dwpose_model,
+    "face_keypoints_ldeq": prepare_face_keypoints_ldeq_model,
     "fasttext": prepare_fasttext_model,
     "fastsam": prepare_fastsam_model,
     "hawor": prepare_hawor_model,
@@ -2404,6 +2477,7 @@ MODEL_FUNCTION_MAPPING = {
     "simple_aesthetics": prepare_simple_aesthetics_model,
     "spacy": prepare_spacy_model,
     "vggt": prepare_vggt_model,
+    "vitpose_animal_pose": prepare_vitpose_animal_pose_model,
     "video_blip": prepare_video_blip_model,
     "video_depth_anything": prepare_video_depth_anything,
     "vllm": prepare_vllm_model,

@@ -3,6 +3,7 @@ import random
 import shutil
 import unittest
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 import numpy as np
@@ -34,6 +35,53 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 class RayBTSMinhashStorageTest(unittest.TestCase):
     # Each Ray container has its own /tmp. All nodes share the test checkout.
     checkpoint_parent = os.path.dirname(os.path.abspath(__file__))
+
+    def test_cpu_band_columns_match_tuple_messages_and_duplicate_roots(self):
+        operator = RayBTSMinhashDeduplicator(
+            tokenization="character", window_size=2, num_bands=3, num_rows_per_band=2, num_permutations=8
+        )
+        operator.union_find_parallel_num = 4
+        signature = np.array([7, 0, 1, 0, 255, 0, 999, 999], dtype=np.uint32)
+        empty_values = np.full(2, np.iinfo(np.uint32).max, dtype=np.uint32)
+        operator.empty_hash_value = bytes(4) + empty_values.tobytes()
+        operator.empty_hash_table_id = int(empty_values[0]) % 4
+        uid_values = [(1 << 64) - 1, -(1 << 63), 3, 12]
+        expected = {1: [], 3: []}
+        for uid, values in zip(uid_values, (signature, empty_values, signature, empty_values)):
+            for band, start in enumerate(range(0, min(len(values), 6), 2)):
+                key = band.to_bytes(4, "big") + values[start : start + 2].tobytes()
+                expected[int(values[start]) % 4].append((key, uid))
+
+        actual = {}
+
+        def remote(owner):
+            def receive(keys, uids):
+                actual[owner] = (keys, uids)
+
+            return SimpleNamespace(add_hash_pair_columns=SimpleNamespace(remote=receive))
+
+        operator.union_find_list = [remote(owner) for owner in range(4)]
+        module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
+        with patch(f"{module}._minhash_values_from_tokens", return_value=signature), patch("ray.get"):
+            operator.calc_minhash(pa.array(["abc", "", "abc", "a"]), uid_values)
+
+        self.assertEqual(set(actual), set(expected))
+        for owner, (keys, uids) in actual.items():
+            self.assertEqual(list(zip(keys.view(f"V{keys.itemsize}").tolist(), uids.tolist())), expected[owner])
+            columns, tuples = [BTSUnionFind(2, 4, owner, [], 20, 10) for _ in range(2)]
+            columns.add_hash_pair_columns(keys, uids)
+            tuples.add_key_value_pairs(expected[owner])
+            columns.flush_key_value_pairs()
+            tuples.flush_key_value_pairs()
+            self.assertEqual(columns.parent, tuples.parent)
+
+        actual.clear()
+        with patch("ray.get"):
+            operator.calc_minhash(pa.array([""] * 2049), range(2049))
+        self.assertEqual(set(actual), {operator.empty_hash_table_id})
+        keys, uids = actual[operator.empty_hash_table_id]
+        self.assertEqual(keys.tobytes(), operator.empty_hash_value * 2049)
+        np.testing.assert_array_equal(uids, np.arange(2049))
 
     @TEST_TAG("ray")
     def test_chained_auto_uid_runs_read_only_their_own_checkpoint(self):
@@ -485,6 +533,38 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
             union_find.add_key_value_pairs([("abcd", 1)])
         with self.assertRaisesRegex(ValueError, "must not be empty"):
             BTSUnionFind(256, 1, 0, [], 20, 10).add_key_value_pairs([(b"", 1)])
+
+    def test_flush_preserves_key_then_uid_order_across_blocks(self):
+        module = "data_juicer.ops.deduplicator.ray_bts_minhash_deduplicator"
+        key_a, key_b, key_c = b"a\x00\x00\x00", b"a\x00\x00\x01", b"\xff\x00\x00\x00"
+        low_uid = -(1 << 80)
+        high_uid = 1 << 80
+        pairs = [
+            (key_b, high_uid),
+            (key_a, 20),
+            (key_a, low_uid),
+            (key_c, 5),
+            (key_b, 4),
+            (key_a, 7),
+            (key_b, -12),
+            (key_b, 4),
+            (key_c, 2),
+        ]
+        union_find = BTSUnionFind(256, 2, 0, [], 20, 10)
+        union_find.hash_pair_dtype = _hash_pair_dtype(4, object)
+        blocks = [np.asarray(pairs[i : i + 3], dtype=union_find.hash_pair_dtype) for i in range(0, len(pairs), 3)]
+        union_find.hash_pair_blocks = blocks[:-1]
+        union_find.hash_pair_current = blocks[-1]
+        union_find.hash_pair_current_size = len(blocks[-1])
+        with (
+            patch(f"{module}.HASH_BOUNDARY_CHUNK_ROWS", 2),
+            patch(f"{module}._union_uid_run") as union_run,
+        ):
+            union_find.flush_key_value_pairs()
+        self.assertEqual(
+            [uids.tolist() for _, uids in (call.args for call in union_run.call_args_list)],
+            [[low_uid, 7, 20], [-12, 4, 4, high_uid], [2, 5]],
+        )
 
     def test_hash_pairs_preserve_large_integer_uids(self):
         uids = [-(1 << 63), (1 << 63) - 1, 1 << 63, -(1 << 63) - 1, 1 << 80, -(1 << 80)]

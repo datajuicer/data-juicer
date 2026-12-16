@@ -306,6 +306,35 @@ class EmbeddingAPIModel:
             return []
 
 
+def _responses_text(result, response_path, use_default_path):
+    if not use_default_path:
+        return nested_access(result, response_path) or ""
+
+    output = result.get("output") if isinstance(result, dict) else None
+    if not isinstance(output, list) or not output:
+        return ""
+
+    texts = []
+    for item in output:
+        if not isinstance(item, dict) or item.get("type") != "message":
+            continue
+        content = item.get("content")
+        if not isinstance(content, list):
+            continue
+        for part in content:
+            if isinstance(part, dict) and part.get("type") == "output_text":
+                value = part.get("text")
+                if isinstance(value, str):
+                    texts.append(value)
+
+    if texts:
+        return "".join(texts)
+    # Some compatible servers omit type tags on their response items.
+    if isinstance(output[0], dict) and "type" not in output[0]:
+        return nested_access(result, response_path) or ""
+    return ""
+
+
 class ResponsesAPIModel:
     def __init__(self, model=None, endpoint=None, response_path=None, *, raise_on_error=False, **kwargs):
         """
@@ -315,7 +344,7 @@ class ResponsesAPIModel:
             If it's None, use the first available model from the server.
         :param endpoint: API endpoint URL. Defaults to '/responses'.
         :param response_path: Path to extract content from response.
-            Defaults to 'output.0.content.0.text'.
+            By default, all output_text blocks from response messages are joined in order.
         :param raise_on_error: Propagate request errors to the caller when True.
         :param kwargs: Configuration for the OpenAI client.
         """
@@ -323,6 +352,7 @@ class ResponsesAPIModel:
         self.raise_on_error = raise_on_error
         self.endpoint = endpoint or "/responses"
         self.response_path = response_path or "output.0.content.0.text"
+        self._use_default_response_path = not response_path
 
         client_args = filter_arguments(openai.OpenAI, kwargs)
         if "base_url" not in client_args and os.environ.get("OPENAI_BASE_URL"):
@@ -353,7 +383,7 @@ class ResponsesAPIModel:
         try:
             response = self._client.post(self.endpoint, body=body, cast_to=httpx.Response)
             result = response.json()
-            return nested_access(result, self.response_path) or ""
+            return _responses_text(result, self.response_path, self._use_default_response_path)
         except Exception as e:
             if self.raise_on_error:
                 raise RuntimeError(f"{type(e).__name__}: {e}") from e
@@ -491,14 +521,14 @@ class LiteLLMResponsesAPIModel:
     Mirrors :class:`ResponsesAPIModel` but routes through LiteLLM, so a single
     provider/model string reaches every provider LiteLLM exposes through the
     OpenAI Responses API. LiteLLM returns a Responses-shaped object, so the
-    existing ``output.0.content.0.text`` extraction is unchanged.
+    same text extraction is used by both backends.
     """
 
     def __init__(self, model=None, endpoint=None, response_path=None, *, raise_on_error=False, **kwargs):
         """
         :param model: The LiteLLM model string. Required.
         :param endpoint: Kept for interface parity; unused by LiteLLM routing.
-        :param response_path: Defaults to ``output.0.content.0.text``.
+        :param response_path: Defaults to joining all output_text blocks from response messages.
         :param raise_on_error: Propagate request errors to the caller when True.
         :param kwargs: Credentials and default params (see the chat model).
         """
@@ -508,6 +538,7 @@ class LiteLLMResponsesAPIModel:
         self.raise_on_error = raise_on_error
         self.endpoint = endpoint or "/responses"
         self.response_path = response_path or "output.0.content.0.text"
+        self._use_default_response_path = not response_path
         self.last_response = None
         self.api_key, self.api_base, self.default_params = _split_litellm_credentials(kwargs)
 
@@ -529,7 +560,7 @@ class LiteLLMResponsesAPIModel:
             response = litellm.responses(**call_kwargs)
             result = response.model_dump()
             self.last_response = result
-            return nested_access(result, self.response_path) or ""
+            return _responses_text(result, self.response_path, self._use_default_response_path)
         except Exception as e:
             self.last_response = None
             if self.raise_on_error:

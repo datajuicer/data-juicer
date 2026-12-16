@@ -48,6 +48,7 @@ from .video_aesthetics_filter import VideoAestheticsFilter
 from .video_aspect_ratio_filter import VideoAspectRatioFilter
 from .video_duration_filter import VideoDurationFilter
 from .video_face_ratio_filter import VideoFaceRatioFilter
+from .video_fps_filter import VideoFpsFilter
 from .video_frames_text_similarity_filter import VideoFramesTextSimilarityFilter
 from .video_motion_score_filter import VideoMotionScoreFilter
 from .video_motion_score_ptlflow_filter import VideoMotionScorePtlflowFilter
@@ -107,6 +108,7 @@ __all__ = [
     "VideoAestheticsFilter",
     "VideoAspectRatioFilter",
     "VideoDurationFilter",
+    "VideoFpsFilter",
     "VideoFramesTextSimilarityFilter",
     "VideoMotionScoreFilter",
     "VideoMotionScorePtlflowFilter",

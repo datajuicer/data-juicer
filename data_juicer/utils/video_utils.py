@@ -267,9 +267,13 @@ class AVReader(VideoReader):
 
     def get_metadata(self) -> VideoMetadata:
         stream = self.video_stream
+        if stream.duration is not None and stream.time_base is not None:
+            duration = float(stream.duration * stream.time_base)
+        else:
+            duration = (self.container.duration or 0) / av.time_base
         metadata = VideoMetadata(
-            duration=float(stream.duration * stream.time_base),
-            fps=float(stream.average_rate),
+            duration=duration,
+            fps=float(stream.average_rate or 0),
             width=stream.width,
             height=stream.height,
             num_frames=stream.frames,

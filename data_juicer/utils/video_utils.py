@@ -1084,7 +1084,7 @@ class DecordReader(VideoReader):
             return False
 
 
-def create_video_reader(video_source: str, backend: str = "auto", **kwargs) -> VideoReader:
+def create_video_reader(video_source: Union[str, Path, bytes, IO[bytes]], backend: str = "auto", **kwargs) -> VideoReader:
     backends = {"ffmpeg": FFmpegReader, "decord": DecordReader, "av": AVReader}
 
     if backend != "auto":

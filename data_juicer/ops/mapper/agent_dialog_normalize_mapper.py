@@ -93,7 +93,7 @@ def _tool_calls_summary(
     names = []
     for tc in tool_calls:
         n = _get_tool_name_from_call(tc)
-        if n and n not in names:
+        if isinstance(n, str) and n.strip() and n not in names:
             names.append(n)
     if not names:
         return ""
@@ -269,8 +269,10 @@ def _messages_to_history(
             query = _apply_char_cap(content, history_max_user_chars, ratio, compressed_ref)
             continue
         if role == "assistant":
-            if not content and tool_calls:
-                content = _tool_calls_summary(tool_calls)
+            if tool_calls:
+                summary = _tool_calls_summary(tool_calls)
+                if summary and summary not in content:
+                    content = f"{content}\n{summary}" if content else summary
             if query is None:
                 query = ""
             if response_length and content:

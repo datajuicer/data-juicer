@@ -102,6 +102,53 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(_tool_calls_summary(calls, max_names=2), "[Tool calls: search, read_file, ...+2]")
         self.assertEqual(_tool_calls_summary([], max_names=2), "")
 
+    def test_process_single_keeps_tool_names_after_assistant_text(self):
+        messages = [
+            {"role": "user", "content": "Check my booking."},
+            {
+                "role": "assistant",
+                "content": "Checking.",
+                "tool_calls": [
+                    {"id": "call_1", "function": {"name": "lookup", "arguments": '{"ref":"private"}'}},
+                    {"function": {"name": "lookup"}},
+                ],
+            },
+            {"role": "tool", "content": "Confirmed."},
+        ]
+
+        out = AgentDialogNormalizeMapper().process_single({"messages": messages})
+
+        expected = "Checking.\n[Tool calls: lookup]\n[Tool result]\nConfirmed."
+        self.assertEqual(out["response"], expected)
+        self.assertEqual(out["dialog_history"], [("Check my booking.", expected)])
+        self.assertEqual(out["text"], f"User: Check my booking.\n\nAssistant: {expected}")
+
+    def test_messages_to_history_includes_tool_use_in_assistant_cap(self):
+        text = "a" * 760
+        message = {
+            "role": "assistant",
+            "content": [{"type": "text", "text": text}],
+            "tool_use": [{"name": "search", "input": {"query": "private"}}],
+        }
+        flag = [False]
+
+        history = _messages_to_history([message], history_max_assistant_trace_chars=768, compressed_ref=flag)
+
+        self.assertTrue(flag[0])
+        self.assertEqual(history, [("", _compress_head_tail(text + "\n[Tool calls: search]", 768))])
+
+    def test_messages_to_history_skips_existing_or_empty_tool_summary(self):
+        messages = [
+            {"role": "assistant", "content": "Checking.\n[Tool calls: lookup]", "tool_calls": [{"name": "lookup"}]},
+            {
+                "role": "assistant",
+                "content": "Done.",
+                "tool_calls": [{"function": {"arguments": "private"}}, {"name": " "}, {"name": 7}],
+            },
+        ]
+
+        self.assertEqual(_messages_to_history(messages), [("", "Checking.\n[Tool calls: lookup]\n\nDone.")])
+
     def test_messages_to_history_accumulates_multiple_assistant_turns(self):
         messages = [
             {"role": "user", "content": "List the folder"},

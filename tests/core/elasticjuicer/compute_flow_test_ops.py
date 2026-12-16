@@ -40,3 +40,21 @@ class ComputeFlowTestMapper(Mapper):
             with open(self.audit_path, "a") as stream:
                 stream.write("".join(f"{row_id} {self.scale}\n" for row_id in samples["id"]))
         return samples
+
+
+@OPERATORS.register_module("lazy_compute_flow_test_mapper")
+@TAGGING_OPS.register_module("lazy_compute_flow_test_mapper")
+class LazyComputeFlowTestMapper(ComputeFlowTestMapper):
+    """Logical-memory fixture with the explicit single-model lifecycle contract."""
+
+    elastic_juicer_lazy_model = True
+
+    def elastic_juicer_load_model(self):
+        self.loaded = True
+
+    def elastic_juicer_release_model(self):
+        self.loaded = False
+
+    def process_batched(self, samples):
+        assert getattr(self, "loaded", False), "model must be loaded by the resident worker"
+        return super().process_batched(samples)

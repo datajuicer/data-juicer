@@ -463,6 +463,14 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             num_of_partitions = max(1, int(num_of_partitions))
 
         self._partitions_per_node_cfg = partitions_per_node
+        self.gpu_probe_profile_configured_ops = ConfigAccessor.get(
+            partition_cfg, "gpu_probe_profile_configured_ops", True
+        )
+        if type(self.gpu_probe_profile_configured_ops) is not bool:
+            raise ValueError("partition.gpu_probe_profile_configured_ops must be a boolean")
+        self.gpu_probe_oom_policy = ConfigAccessor.get(partition_cfg, "gpu_probe_oom_policy", "fail")
+        if self.gpu_probe_oom_policy not in ("fail", "adaptive"):
+            raise ValueError("partition.gpu_probe_oom_policy must be fail or adaptive")
         self.partition_mode = mode
         self.num_partitions = num_of_partitions
         self.max_concurrent_partitions = max_concurrent_partitions
@@ -1535,8 +1543,13 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         probe_timeout = getattr(self, "gpu_probe_timeout_seconds", None)
         if fresh_probe and probe_timeout is None:
             probe_timeout = _COMPUTE_FLOW_PROBE_TIMEOUT_SECONDS
+        oom_policy = getattr(self, "gpu_probe_oom_policy", "fail")
+        if oom_policy == "adaptive" and not ConfigAccessor.get(cfg, "elastic_juicer_adaptive_batching", False):
+            raise ValueError("Adaptive preflight requires elastic_juicer_adaptive_batching=true")
         GPUMemoryProbe(
-            self.work_dir,
+            oom_policy=oom_policy,
+            profile_configured_ops=getattr(self, "gpu_probe_profile_configured_ops", True),
+            work_dir=self.work_dir,
             max_gpu_workers_per_device=getattr(
                 self,
                 "max_gpu_workers_per_device",

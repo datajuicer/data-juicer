@@ -8,9 +8,11 @@ import copy
 import gc
 import json
 import math
+import os
 import time
 from collections import deque
 from dataclasses import asdict, dataclass
+from functools import partial
 from pathlib import Path
 from uuid import uuid4
 
@@ -94,12 +96,52 @@ def pool_resources(ops, options, nodes):
 
 
 class _ResidentWorker:
-    def __init__(self, specs, max_batch_bytes):
-        self.max_batch_bytes = max_batch_bytes
-        self.runners = {spec["stage_id"]: RayAdaptiveMapperActor(**spec) for spec in specs}
 
-    def ready(self):
+    def __init__(self, specs, max_batch_bytes, max_resident_models=0, memory_limits=None):
+        self.max_batch_bytes = max_batch_bytes
+        self.max_resident_models = max_resident_models
+        self.active_stage = None
+        self.memory_limits = memory_limits or {}
+        self.measured_fraction = {}
+        self.runners = {spec["stage_id"]: RayAdaptiveMapperActor(**spec) for spec in specs}
+        for stage in self.memory_limits:
+            mapper = self.runners[stage].mapper
+            mapper.mapper = partial(self._checked_slice, stage, mapper.mapper)
+
+    def _checked_slice(self, stage, function, batch):
+        return self._checked_call(stage, lambda: function(batch), retryable=True)
+
+    def _checked_call(self, stage, function, *, retryable=False):
+        if stage not in self.memory_limits:
+            return function()
+        import torch
+
+        from data_juicer.core.executor.gpu_memory_probe import (
+            _measure_cuda_call,
+            calculate_resource_plan,
+        )
+
+        torch.cuda.reset_peak_memory_stats()
+        result, metrics = _measure_cuda_call(function)
+        fraction = calculate_resource_plan(metrics["measured_memory_mb"], metrics["total_mb"], 1)["memory_fraction"]
+        if fraction > self.memory_limits[stage]:
+            error = MemoryError if retryable else ComputeFlowError
+            raise error(
+                f"Resident stage {stage} needs a GPU memory fraction of {fraction:.2f}, limit {self.memory_limits[stage]:.2f}"
+            )
+        self.measured_fraction[stage] = fraction
+        return result
+
+    def ready(self, initial_stage=None):
+        started = time.perf_counter()
+        if initial_stage is not None:
+            self._checked_call(initial_stage, self.runners[initial_stage].op.elastic_juicer_load_model)
+            self.active_stage = initial_stage
         return {
+            "resident_stage": self.active_stage,
+            "initial_load_seconds": time.perf_counter() - started if initial_stage is not None else None,
+            "pid": os.getpid(),
+            "ray_actor_id": ray.get_runtime_context().get_actor_id(),
             "operators": {name: runner.actor_id for name, runner in self.runners.items()},
             "node_id": ray.get_runtime_context().get_node_id(),
             "gpu_ids": ray.get_gpu_ids(),
@@ -108,6 +150,16 @@ class _ResidentWorker:
     def process(self, stage, table, terminal):
         start = time.perf_counter()
         runner = self.runners[stage]
+        previous = self.active_stage
+        switched = self.max_resident_models == 1 and previous != stage
+        released_at = start
+        if switched:
+            if self.active_stage is not None:
+                self.runners[self.active_stage].op.elastic_juicer_release_model()
+                released_at = time.perf_counter()
+            self._checked_call(stage, runner.op.elastic_juicer_load_model)
+            self.active_stage = stage
+        service_start = time.perf_counter() if switched else start
         # Match RayDataset._run_single_op's metadata setup for tagging Mappers.
         if runner.op._name in TAGGING_OPS.modules and Fields.meta not in table.column_names:
             table = table.append_column(Fields.meta, pa.array([{} for _ in range(table.num_rows)]))
@@ -126,15 +178,26 @@ class _ResidentWorker:
             raise ComputeFlowError("resident output exceeded max_batch_bytes")
         if terminal:
             output = output.drop_columns([_ROW_COLUMN])
-        return output, {
+        end = time.perf_counter()
+        metadata = {
             "stage": stage,
+            "previous_resident": previous,
+            "model_switched": switched,
+            "switch_seconds": service_start - start,
+            "service_seconds": end - service_start,
             "rows": table.num_rows,
             "bytes": output.nbytes,
-            "seconds": time.perf_counter() - start,
+            "seconds": end - start,
             "operator_instance": runner.actor_id,
             "oom_retries": runner.mapper.oom_retries - retries,
             "batch": asdict(runner.controller.state),
         }
+        if switched:
+            metadata["release_seconds"] = released_at - start
+            metadata["load_seconds"] = service_start - released_at
+        if stage in self.measured_fraction:
+            metadata["runtime_memory_fraction"] = self.measured_fraction[stage]
+        return output, metadata
 
 
 class PartitionComputeFlowSession:

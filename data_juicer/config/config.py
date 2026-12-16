@@ -758,6 +758,26 @@ def build_base_parser() -> ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--partition.gpu_probe_profile_configured_ops",
+        type=bool,
+        default=True,
+        help=(
+            "Profile CUDA Mapper/Filter operators even when resource hints are supplied. "
+            "Set false to use explicit memory/num_gpus across non-replayable Pipeline stages; "
+            "operators without resource hints still require preflight."
+        ),
+    )
+    parser.add_argument(
+        "--partition.gpu_probe_oom_policy",
+        type=Literal["fail", "adaptive"],
+        default="fail",
+        help=(
+            "Preflight OOM policy. Adaptive retries eligible retry-safe CUDA Mappers at smaller "
+            "batches and caps runtime execution at the measured batch. Requires "
+            "elastic_juicer_adaptive_batching=true and skip_op_error=false."
+        ),
+    )
+    parser.add_argument(
         "--partition.gpu_probe_timeout_seconds",
         type=Optional[float],
         default=None,

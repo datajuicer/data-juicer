@@ -1109,12 +1109,16 @@ class Deduplicator(OP):
             self.compute_hash, num_proc=num_proc, with_rank=use_cuda, desc=self._name + "_compute_hash"
         )
         if reduce:
-            show_num = tracer.show_num if tracer else 0
-            new_dataset, dup_pairs = self.process(new_dataset, show_num)
-            if tracer:
-                tracer.trace_deduplicator(self._name, dup_pairs)
+            new_dataset = self._reduce(new_dataset, tracer)
         free_models()
         return new_dataset
+
+    def _reduce(self, dataset, tracer):
+        show_num = tracer.show_num if tracer else 0
+        dataset, dup_pairs = self.process(dataset, show_num)
+        if tracer:
+            tracer.trace_deduplicator(self._name, dup_pairs)
+        return dataset
 
 
 class Selector(OP):

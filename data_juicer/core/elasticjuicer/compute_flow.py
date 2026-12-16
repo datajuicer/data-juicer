@@ -6,7 +6,9 @@ changing a target never preempts a worker or unloads a resident model.
 
 import math
 from dataclasses import asdict, dataclass
-from typing import Literal, Union
+from typing import Literal, Optional, Union
+
+from .residency_dispatch import ResidencyDispatch
 
 
 class ComputeFlowError(ValueError):
@@ -25,7 +27,25 @@ class ComputeFlowConfig:
     hysteresis_workers: int = 1
     initial_slots: tuple = ()  # Optional (group_name, workers) pairs.
 
+    lookahead: bool = False
+    switch_policy: str = "legacy"
+    cold_switch_seconds: Optional[float] = None
+    reload_switch_seconds: Optional[float] = None
+    min_gain_seconds: float = 0.0
+
     def validate(self):
+        if type(self.lookahead) is not bool:
+            raise ComputeFlowError("lookahead must be boolean")
+        if self.switch_policy not in ("legacy", "affinity", "cost_aware", "periodic"):
+            raise ComputeFlowError("switch_policy must be legacy, affinity, cost_aware or periodic")
+        if self.mode == "static" and self.switch_policy != "legacy":
+            raise ComputeFlowError("switch_policy requires dynamic mode")
+        for name in ("cold_switch_seconds", "reload_switch_seconds", "min_gain_seconds"):
+            value = getattr(self, name)
+            if value is None and name != "min_gain_seconds":
+                continue
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ComputeFlowError(f"{name} must be nonnegative and finite")
         if self.mode not in ("dynamic", "static"):
             raise ComputeFlowError("compute flow mode must be dynamic or static")
         for value in (self.interval_seconds, self.starvation_seconds):
@@ -96,6 +116,7 @@ class ComputeFlowController:
         self.cost = {}  # EWMA seconds/input-row; a partial final batch is not a full batch.
         self.observations = {}
         self.last_group = {}
+        self.residency = ResidencyDispatch(config) if config.switch_policy != "legacy" else None
         self.last_plan_at = {p: -math.inf for p in self.pools}
         self.pool_epochs = {p: 0 for p in self.pools}
         self.epoch, self.reassignments, self.borrowed, self.dispatches = 0, 0, 0, 0
@@ -117,6 +138,13 @@ class ComputeFlowController:
         previous = self.cost.get(group, sample)
         self.cost[group] = previous + self.config.ewma_alpha * (sample - previous)
         self.rate_samples += 1
+
+    def observe_completion(self, group, key, metadata):
+        if self.residency is None:
+            self.observe(group, key, metadata["rows"], metadata["seconds"])
+            return
+        self.residency.observe(key, group, metadata)
+        self.observe(group, key, metadata["rows"], metadata["service_seconds"])
 
     def _cost(self, group):
         # An unknown group uses the mean observed cost, rather than an arbitrary
@@ -180,6 +208,17 @@ class ComputeFlowController:
                 if group in groups:
                     return key, group, "static"
             return None
+        if self.config.switch_policy == "periodic":
+            # Targets change only at a planning tick. Between ticks, fill vacancies
+            # up to that allocation, reusing a resident model when possible.
+            eligible = [g for g in groups if running_counts.get(g, 0) < self.targets[g]]
+            if not eligible:
+                return None
+            group = min(eligible, key=lambda g: ready[g][0].since)
+            key = next((k for k in idle_keys if self.last_group.get(k) == group), idle_keys[0])
+            return key, group, "periodic"
+        if self.residency is not None:
+            return self.residency.choose(self, idle_keys, groups, ready, running_counts, now)
         overdue = [g for g in groups if now - ready[g][0].since >= self.config.starvation_seconds]
         under = [g for g in groups if running_counts.get(g, 0) < self.targets[g]]
         if overdue:
@@ -199,11 +238,13 @@ class ComputeFlowController:
             reason = "target" if under else "borrow"
         return idle_keys[0], group, reason
 
-    def dispatched(self, key, group, reason):
+    def dispatched(self, key, group, reason, rows=0, now=0):
         previous = self.last_group.get(key)
+        if self.residency and self.residency.setup_priors:
+            self.residency.reserve(key, group, previous, rows, self._cost(group), now)
         moved = previous is not None and previous != group
         self.reassignments += int(moved)
-        self.borrowed += int(reason == "borrow")
+        self.borrowed += int(reason in ("borrow", "gain", "affinity_borrow"))
         self.dispatches += 1
         self.last_group[key] = group
         return dict(
@@ -215,6 +256,7 @@ class ComputeFlowController:
             previous_group=previous,
             reassigned=moved,
             reason=reason,
+            **(self.residency.decision if self.residency else {}),
         )
 
     def summary(self):
@@ -228,6 +270,7 @@ class ComputeFlowController:
             dispatches=self.dispatches,
             reassignments=self.reassignments,
             borrowed=self.borrowed,
+            **(self.residency.summary() if self.residency else {}),
             authority="idle actor group leases; actor-local batch state is untouched",
             live_actor_resize=False,
         )
@@ -238,18 +281,35 @@ class PartitionComputeFlowConfig:
     """Opt-in resident execution within ray_partitioned checkpoint intervals."""
 
     enabled: bool = False
-    workers: int = 1
+    workers: Union[int, Literal["auto"]] = 1
+    actors_per_gpu: int = 1
+    max_resident_models: int = 0
     batch_size: Union[int, Literal["auto"]] = "auto"
-    max_inflight_batches: int = 8
+    max_inflight_batches: Union[int, Literal["auto"]] = 8
     max_batch_bytes: int = 128 * 1024**2
     memory_fraction_limit: float = 0.8
     mode: str = "dynamic"
+    stage_slots: tuple = ()
     interval_seconds: float = 0.5
     ewma_alpha: float = 0.25
     starvation_seconds: float = 5.0
     hysteresis_workers: int = 1
     startup_timeout_seconds: float = 120
     task_timeout_seconds: float = 600
+
+    lookahead: bool = False
+    switch_policy: str = "legacy"
+    cold_switch_seconds: Optional[float] = None
+    reload_switch_seconds: Optional[float] = None
+    min_gain_seconds: float = 0.0
+
+    auto_plan: bool = False
+    max_gpus: Optional[int] = None
+    probe_rows: int = 32
+    probe_policy: Literal["auto", "always", "off"] = "auto"
+    probe_min_rows: int = 32768
+    profile_cache_dir: Optional[str] = None
+    account_for_donor: bool = True
 
     @classmethod
     def parse(cls, value):
@@ -259,15 +319,59 @@ class PartitionComputeFlowConfig:
             value = value.as_dict()
         if not isinstance(value, dict):
             raise ComputeFlowError("partition.compute_flow must be a mapping")
+        if value.get("auto_plan") is True:
+            defaults = dict(
+                enabled=True,
+                workers="auto",
+                max_inflight_batches="auto",
+                lookahead=True,
+                max_resident_models=1,
+                switch_policy="legacy" if value.get("mode") == "static" else "cost_aware",
+            )
+            value = {**defaults, **value}
         try:
             result = cls(**value)
         except TypeError as error:
             raise ComputeFlowError(f"invalid partition.compute_flow option: {error}") from error
         if type(result.enabled) is not bool:
             raise ComputeFlowError("partition.compute_flow.enabled must be a boolean")
+        if type(result.auto_plan) is not bool or (result.auto_plan and not result.enabled):
+            raise ComputeFlowError("auto_plan must be a boolean and requires enabled compute flow")
+        if result.max_gpus is not None and (
+            not result.auto_plan or type(result.max_gpus) is not int or result.max_gpus < 1
+        ):
+            raise ComputeFlowError("max_gpus requires auto_plan and a positive integer budget")
+        if type(result.probe_rows) is not int or result.probe_rows < 1:
+            raise ComputeFlowError("probe_rows must be a positive integer")
+        if result.probe_policy not in ("auto", "always", "off"):
+            raise ComputeFlowError("probe_policy must be auto, always or off")
+        if type(result.probe_min_rows) is not int or result.probe_min_rows < 0:
+            raise ComputeFlowError("probe_min_rows must be a nonnegative integer")
+        if not result.auto_plan and any(key in value for key in ("probe_policy", "probe_min_rows")):
+            raise ComputeFlowError("probe_policy and probe_min_rows require auto_plan")
+        if type(result.account_for_donor) is not bool:
+            raise ComputeFlowError("account_for_donor must be a boolean")
+        if result.profile_cache_dir is not None and (
+            not result.auto_plan
+            or not isinstance(result.profile_cache_dir, str)
+            or not result.profile_cache_dir.strip()
+        ):
+            raise ComputeFlowError("profile_cache_dir requires auto_plan and a directory path")
+        if result.auto_plan and result.max_resident_models != 1:
+            raise ComputeFlowError("automatic profiling requires the single-model lazy load/release contract")
+        if type(result.max_resident_models) is not int or result.max_resident_models not in (0, 1):
+            raise ComputeFlowError("max_resident_models must be 0 (all) or 1 (explicit lazy-model contract)")
+        if (
+            not isinstance(result.stage_slots, (tuple, list))
+            or any(type(n) is not int or n < 1 for n in result.stage_slots)
+            or (result.stage_slots and result.workers != "auto" and sum(result.stage_slots) != result.workers)
+        ):
+            raise ComputeFlowError("stage_slots must be positive integers summing to workers")
         if result.batch_size != "auto" and (type(result.batch_size) is not int or result.batch_size < 1):
             raise ComputeFlowError("partition.compute_flow.batch_size must be 'auto' or a positive integer")
-        for name in ("workers", "max_inflight_batches", "max_batch_bytes"):
+        for name in ("workers", "actors_per_gpu", "max_inflight_batches", "max_batch_bytes"):
+            if result.auto_plan and name in ("workers", "max_inflight_batches") and getattr(result, name) == "auto":
+                continue
             if type(getattr(result, name)) is not int or getattr(result, name) < 1:
                 raise ComputeFlowError(f"partition.compute_flow.{name} must be a positive integer")
         for name in ("memory_fraction_limit", "startup_timeout_seconds", "task_timeout_seconds"):
@@ -277,11 +381,18 @@ class PartitionComputeFlowConfig:
         if result.memory_fraction_limit > 1:
             raise ComputeFlowError("compute_flow.memory_fraction_limit must be at most 1")
         result.controller_config().validate()
+        if result.switch_policy != "legacy" and result.max_resident_models != 1:
+            raise ComputeFlowError("affinity and cost_aware require max_resident_models=1")
         return result
 
     def controller_config(self):
         return ComputeFlowConfig(
             mode=self.mode,
+            lookahead=self.lookahead,
+            switch_policy=self.switch_policy,
+            cold_switch_seconds=self.cold_switch_seconds,
+            reload_switch_seconds=self.reload_switch_seconds,
+            min_gain_seconds=self.min_gain_seconds,
             pools=("gpu",),
             interval_seconds=self.interval_seconds,
             ewma_alpha=self.ewma_alpha,
@@ -296,7 +407,7 @@ def partition_compute_flow_config(cfg):
     if result.enabled:
         if cfg.get("executor_type") != "ray_partitioned":
             raise ComputeFlowError("partition.compute_flow requires ray_partitioned")
-        if not cfg.get("elastic_juicer_adaptive_batching", False):
+        if not result.auto_plan and not cfg.get("elastic_juicer_adaptive_batching", False):
             raise ComputeFlowError("partition.compute_flow requires elastic_juicer_adaptive_batching=true")
         if cfg.get("op_fusion", False):
             raise ComputeFlowError("partition.compute_flow currently requires op_fusion=false")

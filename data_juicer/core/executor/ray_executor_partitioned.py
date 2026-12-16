@@ -875,6 +875,8 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
     def _process_execution_interval(self, dataset, ops):
         """Execute a whole dataset or an interval chosen by the executor."""
         session = getattr(self, "_compute_flow_session", None)
+        if session is not None and session.requested_options.auto_plan:
+            return self._process_auto_interval(session, dataset, ops)
         if session is not None:
             required = tuple(map(id, ops)) in getattr(self, "_resident_required_intervals", ())
             result = session.execute(dataset.data, ops, required=required)
@@ -882,6 +884,55 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                 return self._wrap_with_precomputed_parallelism(result)
             self._validate_compute_flow_fallback(ops)
         return dataset.process(ops)
+
+    def _process_auto_interval(self, session, dataset, ops):
+        """Plan each contiguous CUDA chain on its materialized input, never across a barrier."""
+        from itertools import groupby
+
+        from data_juicer.core.elasticjuicer.auto_plan import (
+            performance_probe_reason,
+            resolve_pool,
+        )
+        from data_juicer.core.elasticjuicer.compute_flow import ComputeFlowError
+
+        options = session.requested_options
+        for gpu, group in groupby(ops, key=lambda op: op.accelerator == "cuda"):
+            stages = list(group)
+            if not gpu:
+                session.release(before_replan=True)
+                dataset = dataset.process(stages)
+                continue
+            dataset.data = dataset.data.materialize()
+            rows = self._count_dataset_rows(dataset)
+            if rows == 0:
+                return dataset
+            # A probe needs an exclusive GPU. Do not hold the previous interval's
+            # reservations or reuse its measured batch sizes for different rows.
+            session.release(before_replan=True)
+            stages = self._clone_partition_operators(stages)
+            # Reject impossible requests before launching a GPU probe.
+            resolve_pool(options, stages, ray.nodes(), 1, rows)
+            decision = performance_probe_reason(options, rows)
+            probe = self._gpu_probe(options, fresh_probe=False)
+            started = time.monotonic()
+            if decision in ("off", "below_min_rows", "unknown_size"):
+                records = probe.resolve_admission(dataset, stages, allow_measurement=self.gpu_preflight_enabled)
+            else:
+                if not self.gpu_preflight_enabled:
+                    raise ComputeFlowError("Enable GPU preflight for auto_plan or set probe_policy=off")
+                records = probe.resolve(dataset, stages)
+            session.probe_summary = dict(
+                decision=decision,
+                source_rows=rows,
+                stages=len(records or []),
+                reused_stages=probe.reused_stages,
+                seconds=time.monotonic() - started,
+            )
+            self.cfg._resolved_resident_probe_summary = session.probe_summary
+            session.plan_pool(stages, rows)
+            result = session.execute(dataset.data, stages, required=True)
+            dataset = self._wrap_with_precomputed_parallelism(result)
+        return dataset
 
     def _start_stage_profiles(self, ops):
         if not self.cfg.get("elastic_juicer_profile_seed", False):
@@ -1112,6 +1163,8 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         )
 
         partition = self.cfg.get("partition") or {}
+        if partition_compute_flow_config(self.cfg).auto_plan:
+            return True
         if not self.cfg.get("elastic_juicer_adaptive_batching") or partition.get("compute_flow") is None:
             return False
         return segment_rejection(ops, partition_compute_flow_config(self.cfg)) is None
@@ -1513,42 +1566,31 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         self._auto_parallel_op_ids = {id(op) for op in auto_ops}
         calculate_ray_np(ops)
 
-    def _configure_pre_partition_resources(self, dataset, ops: List) -> None:
-        """Resolve worker resources before partition sizing and execution."""
-        self._resident_required_intervals = set()
-        if not getattr(self, "gpu_preflight_enabled", True):
-            logger.info(
-                "GPU preflight is disabled by partition.gpu_preflight_enabled=false; "
-                "using the configured operator resources and actor counts."
-            )
-            self._configure_operator_parallelism(ops)
-            self._resolve_max_concurrent_partitions(ops)
-            return
-
-        # Resource profiling is independent from the logical partition policy.
-        # Manual partition counts still need measured GPU memory and throughput
-        # for actor planning.
+    def _gpu_probe(self, options, fresh_probe):
         from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
 
-        cfg = getattr(self, "cfg", {})
-        options = partition_compute_flow_config(cfg if hasattr(cfg, "get") else vars(cfg))
-        fresh_probe = options.enabled and (
-            not getattr(self, "_is_resuming", False) or getattr(self, "_plan_on_resume", False)
-        )
-        consider_resident = (
-            fresh_probe
-            and all(isinstance(op, (Mapper, Filter)) for op in ops)
-            and not self._detect_convergence_points(self.cfg)
-        )
         probe_timeout = getattr(self, "gpu_probe_timeout_seconds", None)
-        if fresh_probe and probe_timeout is None:
+        if (fresh_probe or options.auto_plan) and probe_timeout is None:
             probe_timeout = _COMPUTE_FLOW_PROBE_TIMEOUT_SECONDS
         oom_policy = getattr(self, "gpu_probe_oom_policy", "fail")
-        if oom_policy == "adaptive" and not ConfigAccessor.get(cfg, "elastic_juicer_adaptive_batching", False):
+        if (
+            oom_policy == "adaptive"
+            and not options.auto_plan
+            and not ConfigAccessor.get(getattr(self, "cfg", {}), "elastic_juicer_adaptive_batching", False)
+        ):
             raise ValueError("Adaptive preflight requires elastic_juicer_adaptive_batching=true")
-        GPUMemoryProbe(
+        tuning = None
+        if options.auto_plan:
+            tuning = dict(
+                probe_rows=options.probe_rows,
+                actors_per_gpu=options.actors_per_gpu,
+                memory_fraction_limit=options.memory_fraction_limit,
+            )
+        return GPUMemoryProbe(
+            resident_tuning=tuning,
+            profile_cache_dir=options.profile_cache_dir,
             oom_policy=oom_policy,
-            profile_configured_ops=getattr(self, "gpu_probe_profile_configured_ops", True),
+            profile_configured_ops=options.auto_plan or getattr(self, "gpu_probe_profile_configured_ops", True),
             work_dir=self.work_dir,
             max_gpu_workers_per_device=getattr(
                 self,
@@ -1571,7 +1613,41 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             sample_offset=getattr(self, "gpu_probe_sample_offset", 0),
             sample_shuffle=getattr(self, "gpu_probe_sample_shuffle", False),
             sample_seed=getattr(self, "gpu_probe_sample_seed", _DEFAULT_GPU_PROBE_SAMPLE_SEED),
-        ).resolve(dataset, ops)
+        )
+
+    def _configure_pre_partition_resources(self, dataset, ops: List) -> None:
+        """Resolve worker resources before partition sizing and execution."""
+        self._resident_required_intervals = set()
+        cfg = getattr(self, "cfg", {})
+        options = partition_compute_flow_config(cfg if hasattr(cfg, "get") else vars(cfg))
+        if options.auto_plan:
+            if not all(isinstance(op, (Mapper, Filter)) for op in ops) or self._detect_convergence_points(cfg):
+                raise ValueError("auto_plan requires a linear Mapper/Filter pipeline")
+            # Plan on the actual input after CPU stages and checkpoint recovery.
+            self.max_concurrent_partitions = 1
+            self._configure_operator_parallelism([op for op in ops if op.accelerator != "cuda"])
+            return
+        if not getattr(self, "gpu_preflight_enabled", True):
+            logger.info(
+                "GPU preflight is disabled by partition.gpu_preflight_enabled=false; "
+                "using the configured operator resources and actor counts."
+            )
+            self._configure_operator_parallelism(ops)
+            self._resolve_max_concurrent_partitions(ops)
+            return
+
+        # Resource profiling is independent from the logical partition policy.
+        # Manual partition counts still need measured GPU memory and throughput
+        # for actor planning.
+        fresh_probe = options.enabled and (
+            not getattr(self, "_is_resuming", False) or getattr(self, "_plan_on_resume", False)
+        )
+        consider_resident = (
+            fresh_probe
+            and all(isinstance(op, (Mapper, Filter)) for op in ops)
+            and not self._detect_convergence_points(self.cfg)
+        )
+        self._gpu_probe(options, fresh_probe).resolve(dataset, ops)
 
         total_samples = self._count_dataset_rows(dataset)
         if total_samples is not None:

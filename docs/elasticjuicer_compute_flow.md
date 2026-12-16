@@ -12,7 +12,79 @@ workers to stages according to ready/in-flight rows, observed service cost and
 queue age. Each operator uses the existing `RayAdaptiveMapperActor`, including
 its independent local batch controller, OOM retries and recovery behavior.
 
-## Enable
+## Automatic planning for linear GPU stages
+
+For a single GPU node, use the following settings with retry-safe batched
+CUDA Mappers that support lazy loading. The default remains disabled.
+
+```yaml
+executor_type: ray_partitioned
+op_fusion: false
+skip_op_error: false
+partition:
+  compute_flow:
+    auto_plan: true
+    max_gpus: 2
+    probe_policy: auto
+```
+
+Each CUDA Mapper declares `_supports_adaptive_batching = True` and
+`elastic_juicer_lazy_model = True`. Its constructor must leave the model
+unloaded. Implement idempotent `elastic_juicer_load_model()` and
+`elastic_juicer_release_model()` hooks. The actor releases the previous model
+before loading the next one and retains a separate microbatch controller per
+stage. An optional `elastic_juicer_oom_cleanup()` hook clears backend state
+before a retry. Model code must preserve row order and allow sample replay.
+
+The executor plans each contiguous CUDA Mapper chain on its actual input.
+CPU Mapper and Filter stages run through Ray Data. Checkpoints separate
+chains, including after resume. Automatic mode requires a supported resident
+chain and fails if it cannot be admitted. This avoids running a lazy Mapper
+without loading its model. Remove the automatic settings to use manual mode.
+
+### Profiling and cache reuse
+
+With `probe_policy: auto`, a chain with at least `probe_min_rows` (32,768 by
+default) profiles up to `probe_rows` (32 by default) on a dedicated GPU.
+The probe measures cold loads, releases, reloads, peak memory and throughput
+at candidate microbatch sizes up to the configured limit. It selects the
+fastest feasible size. Use `always` to request profiling even for small inputs
+or `off` to skip throughput sampling. Without a profile, an exclusive worker
+starts an uncalibrated model at one row, checks actual memory during execution
+and grows batches up to the operator cap. Sharing a GPU still requires memory
+admission, even with performance sampling off.
+
+The job's `gpu_probe_results.json` records measurements. Automatic mode also
+stores reusable reports in `.ej-resident-profiles` beside the job directory.
+Set `profile_cache_dir` to a trusted directory to share reports across jobs.
+Reuse checks input contents, sample policy, operator code and configuration,
+model assets, runtime and GPU identity. Hashing inputs and weights costs I/O.
+Unknown identities disable reuse. Older report versions are remeasured.
+
+For ordinary GPU preflight, `partition.gpu_probe_oom_policy: adaptive` opts
+eligible retry-safe Mappers into smaller batches after OOM. The default is
+`fail`. Set `partition.gpu_probe_profile_configured_ops: false` to skip ordinary
+profiling for operators with explicit resources. Automatic planning needs its
+own memory checks regardless of this setting.
+
+### Worker allocation and switching
+
+The planner respects free CPU and GPU resources, reserves an input CPU and
+caps allocations at `max_gpus` when set. The default is one actor per GPU.
+With `actors_per_gpu: N`, each worker reserves 1/N GPU and the aggregate
+estimated memory must fit `memory_fraction_limit`. Ray fractions do not
+isolate physical memory. Explicit `workers`, `stage_slots` and
+`max_inflight_batches` override automatic sizing within the resource budget.
+
+Dynamic mode prefers idle workers that already hold the requested model.
+For extra workers, it compares estimated queue completion times with the
+cost of switching models and returning to a stage with incoming work.
+`min_gain_seconds` sets the required net saving. A stage without a worker
+can always receive its first worker. Use `mode: static` for fixed stage slots.
+Inspect the `auto_plan`, lease and completion events in `events.jsonl` for the
+resolved allocation, probe decisions, model switches and local OOM retries.
+
+## Manual configuration
 
 The feature is disabled when `partition.compute_flow` is null (the default) or
 its `enabled` option is false. Example settings to add to an existing recipe:
@@ -43,7 +115,7 @@ safety. Set `skip_op_error: false`. Operators must preserve the executor's
 internal routing columns and support multiple operator instances in one process.
 External side effects need operator-owned idempotency.
 
-The current implementation selects a whole checkpoint interval only when **all**
+Manual mode selects a whole checkpoint interval only when **all**
 its operators qualify. Filters, CPU operators, dataset-level operations,
 per-operator runtime environments and error-skipping use the existing Ray Data
 path. Selection happens before resident execution. A failure after resident work
@@ -78,7 +150,7 @@ multi-operator checkpoint interval (for example `every_n_ops`), batches can flow
 through those operators concurrently on different workers. Enabling compute flow
 does not change checkpoint frequency or merge existing boundaries.
 
-A pool is reused across consecutive logical execution groups when their operator
+In manual mode a pool is reused across consecutive logical execution groups when their operator
 interval, stage identities and resource requirements match. A different interval
 replaces the pool. The pool is released before a legacy/global-operation path,
 final export, and on all normal or exceptional exits from `run()`.
@@ -90,7 +162,7 @@ and plans each remaining interval on that partition's actual input, using the
 same shared-pool admission and fallback rules as the initial run. Partitions
 resume sequentially so each can use the configured GPU budget.
 
-## Resource admission
+## Manual resource admission
 
 For eligible grouped runs, GPU preflight measures the current input instead
 of reusing the saved report for admission. If no GPU probe timeout is set, each
@@ -103,14 +175,14 @@ capacity. If that resident pool cannot start, the executor fails the interval
 before submitting ordinary mapper work. Split the stages with checkpoints,
 reduce worker requirements, or add resources if this happens.
 
-Each resident worker reserves one whole GPU and the maximum CPU requirement of
+By default each resident worker reserves one whole GPU and the maximum CPU requirement of
 its operators. `workers` controls the **shared** worker count for a selected
 interval, replacing the separate per-operator actor counts there. Existing actor
 counts still apply to fallback intervals. The executor never allocates both kinds
 of GPU pool for the same interval. At least one CPU remains available for Ray Data
 metadata, input preparation and checkpoint/export tasks.
 
-GPU preflight must provide a measured memory fraction for every selected
+For the default co-resident policy, GPU preflight must provide a measured memory fraction for every selected
 operator. The sum of those complete per-operator peak estimates must be at most
 `memory_fraction_limit`. This conservative admission rule includes all models
 and sums activation estimates even though each actor runs only one stage at a
@@ -120,8 +192,7 @@ fractions alone are not treated as proof that models fit together.
 The first version supports a single GPU node with hardware matching the preflight
 measurements. Multiple GPU nodes use the existing path. Preflight estimates do
 not guarantee future inputs will fit: local adaptive retries remain necessary,
-and model-construction failures abort the interval. There is no live pool resize,
-model migration, preemption or eviction. Shared stage-profile seeding is rejected
+and model-construction failures abort the interval. The pool size stays fixed during each interval. Shared stage-profile seeding is rejected
 when compute flow is enabled because co-resident resource envelopes need separate
 compatibility validation.
 
@@ -170,6 +241,7 @@ failures; job state remains in the executor's existing event log.
 
 ```bash
 PYTHONPATH=.:tests python -m pytest -q \
+  tests/core/elasticjuicer/test_auto_plan.py \
   tests/core/elasticjuicer/test_compute_flow.py \
   tests/core/elasticjuicer/test_partition_compute_flow.py
 ```

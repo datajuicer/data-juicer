@@ -11,7 +11,7 @@ import math
 import os
 import time
 from collections import deque
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from functools import partial
 from pathlib import Path
 from uuid import uuid4
@@ -69,16 +69,39 @@ def segment_rejection(ops, options):
         if not 0 < float(op.num_gpus or 0) <= 1:
             return "GPU requests must be resolved before resident execution"
         fraction = getattr(op, "_gpu_memory_fraction", None)
+        if (
+            options.auto_plan
+            and options.actors_per_gpu == 1
+            and options.max_resident_models == 1
+            and getattr(op, "_ej_runtime_memory_limit", None) == options.memory_fraction_limit
+        ):
+            fractions.append(0)  # Isolated stage, measured on its own GPU by the resident worker.
+            continue
         if type(fraction) not in (int, float) or not math.isfinite(fraction) or fraction <= 0:
             return "co-residency requires measured GPU preflight memory fractions"
         fractions.append(fraction)
     # Sum complete per-operator peak estimates, including activation budgets.
     # This deliberately overestimates co-resident usage: only one stage runs
     # at a time on each worker. It remains an estimate, not an OOM guarantee.
-    if sum(fractions) > options.memory_fraction_limit:
+    if options.max_resident_models == 1:
+        if any(
+            not getattr(op, "elastic_juicer_lazy_model", False)
+            or not callable(getattr(op, "elastic_juicer_release_model", None))
+            or not callable(getattr(op, "elastic_juicer_load_model", None))
+            for op in ops
+        ):
+            return "single-model residency requires explicit lazy initialization and load/release hooks"
+        # Each actor retains all microbatch controllers, but holds only one GPU model.
+        # Fractions in this mode are independent single-stage peak estimates.
+        fraction = max(fractions)
+    else:
+        fraction = sum(fractions)
+    if fraction * options.actors_per_gpu > options.memory_fraction_limit:
         return "sum of measured operator memory fractions exceeds the co-residency limit"
-    if options.mode == "static" and options.workers < len(ops):
+    if options.mode == "static" and options.workers != "auto" and options.workers < len(ops):
         return "static allocation requires one worker per stage"
+    if options.stage_slots and len(options.stage_slots) != len(ops):
+        return "stage_slots must cover every stage in the resident interval"
     return None
 
 
@@ -88,7 +111,7 @@ def pool_resources(ops, options, nodes):
     if len(gpu_nodes) != 1:
         raise _PoolUnavailable("resident compute flow currently requires a single GPU node")
     cpus = max(float(op.num_cpus or 1) for op in ops)
-    required = {"CPU": cpus * options.workers, "GPU": options.workers}
+    required = {"CPU": cpus * options.workers, "GPU": options.workers / options.actors_per_gpu}
     total = gpu_nodes[0]
     if required["GPU"] > total["GPU"] or required["CPU"] + 1 > total.get("CPU", 0):
         raise _PoolUnavailable(f"compute-flow pool needs {required} plus one CPU for Ray Data/checkpoint tasks")
@@ -123,7 +146,12 @@ class _ResidentWorker:
 
         torch.cuda.reset_peak_memory_stats()
         result, metrics = _measure_cuda_call(function)
-        fraction = calculate_resource_plan(metrics["measured_memory_mb"], metrics["total_mb"], 1)["memory_fraction"]
+        try:
+            fraction = calculate_resource_plan(metrics["measured_memory_mb"], metrics["total_mb"], 1)["memory_fraction"]
+        except RuntimeError as error:
+            if retryable and metrics["measured_memory_mb"] > 0 and metrics["total_mb"] > 0:
+                raise MemoryError(str(error)) from error
+            raise
         if fraction > self.memory_limits[stage]:
             error = MemoryError if retryable else ComputeFlowError
             raise error(
@@ -204,7 +232,8 @@ class PartitionComputeFlowSession:
     """One run's optional execution service, called only by grouped partitions."""
 
     def __init__(self, options, work_dir):
-        self.options = options
+        self.options = self.requested_options = options
+        self.probe_summary = None
         self.root = Path(work_dir) / "compute_flow" / uuid4().hex
         self.root.mkdir(parents=True, exist_ok=True)
         self.events = (self.root / "events.jsonl").open("w")
@@ -225,6 +254,11 @@ class PartitionComputeFlowSession:
 
     def fallback(self, reason, *, required=False):
         self._close_pool()
+        if self.requested_options.auto_plan:
+            error = ComputeFlowError(f"Automatic resident execution unavailable: {reason}")
+            self.failure = {"type": type(error).__name__, "message": str(error)}
+            self._event(kind="admission_failure", reason=reason)
+            raise error
         if required:
             error = ComputeFlowError(
                 f"Resident execution is required because the Ray Data actor pools do not fit: {reason}. "
@@ -249,10 +283,41 @@ class PartitionComputeFlowSession:
             except ray.exceptions.RayError:
                 pass
 
+    def plan_pool(self, ops, rows):
+        """Wait for probe reservations to return before sizing the next interval."""
+        from .auto_plan import resolve_pool
+
+        options = self.requested_options
+        deadline = time.monotonic() + options.startup_timeout_seconds
+        nodes = ray.nodes()
+        minimum = len(ops) if options.mode == "static" else 1
+        if options.workers != "auto":
+            minimum = options.workers
+        elif options.stage_slots:
+            minimum = sum(options.stage_slots)
+        cpus = max(float(op.num_cpus or 1) for op in ops)
+        while True:
+            free = ray.available_resources()
+            if free.get("GPU", 0) * options.actors_per_gpu >= minimum and free.get("CPU", 0) >= 1 + cpus * minimum:
+                break
+            if time.monotonic() >= deadline:
+                raise ComputeFlowError("Insufficient free resources for the automatic resident pool")
+            time.sleep(0.05)
+        self.options = resolve_pool(options, ops, nodes, 1, rows, free)
+
     def _ensure_pool(self, ops):
         stages = tuple(stamped_stage_identity(op) for op in ops)
-        signature = tuple(
-            (stage, operator_fingerprint(op), op.batch_size, op.num_cpus, op.num_gpus, op._gpu_memory_fraction)
+        signature = (self.options.workers, self.options.stage_slots) + tuple(
+            (
+                stage,
+                operator_fingerprint(op),
+                op.batch_size,
+                getattr(op, "_ej_runtime_batch_ceiling", None),
+                getattr(op, "_ej_runtime_memory_limit", None),
+                op.num_cpus,
+                op.num_gpus,
+                getattr(op, "_gpu_memory_fraction", None),
+            )
             for stage, op in zip(stages, ops)
         )
         if signature == self.signature:
@@ -264,12 +329,13 @@ class PartitionComputeFlowSession:
         deadline = time.monotonic() + self.options.startup_timeout_seconds
         gc.collect()
         cpus, required = pool_resources(ops, self.options, ray.nodes())
+        gpu_per_worker = 1.0 / self.options.actors_per_gpu
         # Only one pool exists at a time. Allow Ray's asynchronous actor teardown
         # to finish before replacing it; never stop or take over another job.
         next_collection = time.monotonic() + 1
         while True:
             available = ray.available_resources()
-            if all(required[k] <= available.get(k, 0) for k in required):
+            if required["GPU"] <= available.get("GPU", 0) and required["CPU"] + 1 <= available.get("CPU", 0):
                 break
             now = time.monotonic()
             if now >= deadline:
@@ -287,23 +353,92 @@ class PartitionComputeFlowSession:
                 op_class=type(op),
                 op_args=copy.deepcopy(op._init_args),
                 op_kwargs=copy.deepcopy(op._init_kwargs),
-                max_batch_size=op.batch_size,
+                max_batch_size=(
+                    getattr(op, "_ej_runtime_batch_ceiling", op.batch_size)
+                    if getattr(op, "_ej_runtime_memory_limit", None)
+                    else op.batch_size
+                ),
+                initial_batch_size=op.batch_size,
                 stage_id=stage,
             )
             for stage, op in zip(stages, ops)
         ]
         self.pool_number += 1
-        self.flow = ComputeFlowController(_compiled(stages, self.options.workers), self.options.controller_config())
-        self.pools.append({"number": self.pool_number, "stages": stages, "workers": self.options.workers})
+        controller_config = self.options.controller_config()
+        if self.options.stage_slots:
+            if len(self.options.stage_slots) != len(stages):
+                raise ComputeFlowError("stage_slots must cover every stage in the resident interval")
+            controller_config = replace(controller_config, initial_slots=tuple(zip(stages, self.options.stage_slots)))
+        self.flow = ComputeFlowController(_compiled(stages, self.options.workers), controller_config)
+        if self.options.auto_plan:
+            for stage, op in zip(stages, ops):
+                profile = getattr(op, "_ej_resident_profile", None)
+                if not profile:
+                    continue
+                self.flow.cost[stage] = 1 / op._gpu_rows_per_second
+                if self.flow.residency:
+                    self.flow.residency.setup_priors[stage] = profile
+            self._event(
+                kind="auto_plan",
+                probe=self.probe_summary,
+                account_for_donor=self.options.account_for_donor,
+                workers=self.options.workers,
+                max_inflight_batches=self.options.max_inflight_batches,
+                stage_slots=list(self.options.stage_slots),
+                stages=[
+                    dict(
+                        stage=stage,
+                        batch=op.batch_size,
+                        rows_per_second=getattr(op, "_gpu_rows_per_second", None) or None,
+                        **(getattr(op, "_ej_resident_profile", None) or {}),
+                    )
+                    for stage, op in zip(stages, ops)
+                ],
+            )
+        self.pools.append(
+            {
+                "number": self.pool_number,
+                "stages": stages,
+                "workers": self.options.workers,
+                "actors_per_gpu": self.options.actors_per_gpu,
+                "gpu_per_worker": gpu_per_worker,
+                "max_resident_models": self.options.max_resident_models,
+            }
+        )
         try:
             remote = ray.remote(max_restarts=0, max_task_retries=0)(_ResidentWorker)
+            limits = {
+                stage: op._ej_runtime_memory_limit
+                for stage, op in zip(stages, ops)
+                if getattr(op, "_ej_runtime_memory_limit", None)
+            }
             for slot in range(self.options.workers):
-                self.actors[("gpu", slot)] = remote.options(num_cpus=cpus, num_gpus=1).remote(
-                    specs, self.options.max_batch_bytes
+                self.actors[("gpu", slot)] = remote.options(
+                    num_cpus=cpus, num_gpus=gpu_per_worker, scheduling_strategy="SPREAD"
+                ).remote(
+                    specs,
+                    self.options.max_batch_bytes,
+                    self.options.max_resident_models,
+                    **({"memory_limits": limits} if limits else {}),
                 )
-            identities = ray.get(
-                [actor.ready.remote() for actor in self.actors.values()], timeout=max(0, deadline - time.monotonic())
-            )
+            if self.options.auto_plan:
+                refs = [actor.ready.remote(self.flow.static_owner[key]) for key, actor in self.actors.items()]
+            else:
+                refs = [actor.ready.remote() for actor in self.actors.values()]
+            identities = ray.get(refs, timeout=max(0, deadline - time.monotonic()))
+            if self.options.auto_plan:
+                for key, info in zip(self.actors, identities):
+                    stage = info["resident_stage"]
+                    self.flow.last_group[key] = stage
+                    if self.flow.residency:
+                        self.flow.residency.seen.add((key, stage))
+                        # A probe-free run can still estimate a first switch from
+                        # the mandatory initial model placement. Observed switches
+                        # supersede this proxy as soon as they complete.
+                        seconds = info["initial_load_seconds"]
+                        self.flow.residency.setup_priors.setdefault(
+                            stage, dict(input_share=1, cold=seconds, reload=seconds, release=0.0)
+                        )
             self.pools[-1]["instances"] = identities
             self._event(kind="pool", stages=stages, instances=identities, resources=required)
         except ray.exceptions.GetTimeoutError as error:
@@ -363,6 +498,7 @@ class PartitionComputeFlowSession:
                 close()
 
     def _execute_batches(self, first, source, stages):
+        started = time.monotonic()
         idle = deque(self.actors)
         ready = {stage: deque() for stage in stages}
         payloads, pending, finished = {}, {}, {}
@@ -395,6 +531,17 @@ class PartitionComputeFlowSession:
             for event in self.flow.replan(ready, running, now):
                 self._event(**event)
             counts = {stage: len(rows) for stage, rows in running.items()}
+            residency = self.flow.residency
+            if residency and residency.setup_priors and self.options.account_for_donor:
+                upstream = 0
+                for stage in stages:
+                    residency.upstream_rows[stage] = upstream * residency.setup_priors.get(stage, {}).get(
+                        "input_share", 1
+                    )
+                    upstream += sum(w.rows for w in ready[stage]) + sum(running[stage])
+            if residency and self.options.lookahead and self.options.switch_policy == "cost_aware":
+                # This interval's row-preserving mappers have exactly one successor.
+                residency.forecast({a: {b: 1.0} for a, b in zip(stages, stages[1:])}, pending.values(), self.flow.cost)
             while idle:
                 choice = self.flow.choose("gpu", idle, ready, counts, now)
                 if choice is None:
@@ -402,17 +549,25 @@ class PartitionComputeFlowSession:
                 key, stage, reason = choice
                 work = ready[stage].popleft()
                 idle.remove(key)
+                submitted_at = time.monotonic()
                 output, metadata = (
                     self.actors[key]
                     .process.options(num_returns=2)
                     .remote(stage, payloads[work.unit], stage == stages[-1])
                 )
                 pending[metadata] = dict(
-                    unit=work.unit, stage=stage, key=key, output=output, rows=work.rows, submitted=time.monotonic()
+                    unit=work.unit, stage=stage, key=key, output=output, rows=work.rows, submitted=submitted_at
                 )
                 counts[stage] += 1
-                self._event(unit=work.unit, **self.flow.dispatched(key, stage, reason))
+                self._event(
+                    unit=work.unit,
+                    submitted_at=submitted_at,
+                    **self.flow.dispatched(key, stage, reason, work.rows, submitted_at),
+                )
             if not pending:
+                if self.options.switch_policy == "periodic" and any(ready.values()):
+                    time.sleep(min(0.05, self.options.interval_seconds))
+                    continue
                 raise ComputeFlowError("compute-flow scheduler made no progress")
             done, _ = ray.wait(list(pending), num_returns=1, timeout=0.2)
             for ref in done:
@@ -420,7 +575,7 @@ class PartitionComputeFlowSession:
                 metadata = ray.get(ref)
                 if time.monotonic() - task["submitted"] > self.options.task_timeout_seconds:
                     raise TimeoutError("compute-flow task exceeded its timeout")
-                self.flow.observe(task["stage"], task["key"], metadata["rows"], metadata["seconds"])
+                self.flow.observe_completion(task["stage"], task["key"], metadata)
                 self._event(kind="complete", unit=task["unit"], slot=task["key"][1], **metadata)
                 idle.append(task["key"])
                 if task["stage"] in next_stage:
@@ -438,17 +593,31 @@ class PartitionComputeFlowSession:
         # Reordering only references preserves the deterministic input order.
         # Final blocks belong to the materialized Dataset, outside the bounded
         # in-flight budget, just as in the executor's ordinary checkpoint path.
+        self._event(
+            kind="linear_summary",
+            input_rows=row_offset,
+            input_batches=unit,
+            processing_seconds=time.monotonic() - started,
+        )
         return ray.data.from_arrow_refs([finished[index] for index in range(unit)])
 
-    def release(self):
+    def release(self, *, before_replan=False):
         """Drain has finished; release reservations before another GPU path."""
+        returning_gpus = len(self.actors) * self.pools[-1]["gpu_per_worker"] if before_replan and self.actors else 0
         self._close_pool()
+        if before_replan and returning_gpus:
+            # Actor termination and the Ray resource heartbeat are asynchronous.
+            # Replanning against the stale snapshot can spuriously admit zero
+            # workers, even when the preceding interval owned the whole pool.
+            deadline = time.monotonic() + self.options.startup_timeout_seconds
+            while ray.available_resources().get("GPU", 0) < returning_gpus and time.monotonic() < deadline:
+                time.sleep(0.05)
 
     def finish(self):
         self.release()
         summary = {
             "artifact_dir": str(self.root),
-            "config": asdict(self.options),
+            "config": asdict(self.requested_options),
             "executed_intervals": self.executed,
             "fallbacks": self.fallbacks,
             "pools": self.pools,

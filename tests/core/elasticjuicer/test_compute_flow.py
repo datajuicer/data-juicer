@@ -125,3 +125,160 @@ def test_targets_stay_within_capacity(workers):
         assert all(0 <= n <= workers for n in c.targets.values())
         assert sum(c.targets.values()) <= workers
         assert all(c.targets[g] <= len(ready[g]) + len(running.get(g, ())) for g in ready)
+
+
+@pytest.mark.parametrize("policy", ["affinity", "cost_aware"])
+def test_hot_serves_immediately_and_first_server_unblocks_tail(policy):
+    c = controller(workers=2, switch_policy=policy, starvation_seconds=5)
+    a, b = ("gpu", 0), ("gpu", 1)
+    c.last_group.update({a: "screen", b: "features"})
+    ready = {"features": queue(1, rows=1)}
+    assert c.choose("gpu", [a, b], ready, {}, 0) == (b, "features", "resident")
+    assert c.choose("gpu", [a], ready, {}, 0) == (a, "features", "first_server")
+    both = dict(ready, screen=queue(1, since=4))
+    assert c.choose("gpu", [a], both, {}, 4) == (a, "screen", "resident")
+    assert c.choose("gpu", [a], both, {}, 5) == (a, "features", "first_server")
+
+
+def test_borrow_uses_remaining_seconds_and_counts_incoming():
+    c = controller(switch_policy="cost_aware", cold_switch_seconds=1, min_gain_seconds=0.7)
+    c.cost["features"] = 0.1
+    a, b = ("gpu", 0), ("gpu", 1)
+    c.last_group.update({a: "screen", b: "screen"})
+    counts = {"features": 2}
+    for n in (1, 12, 20):
+        assert c.choose("gpu", [a, b], {"features": queue(n, rows=1)}, counts, 10) is None
+    ready = {"features": queue(80, rows=1)}
+    assert c.choose("gpu", [a, b], ready, counts, 10) == (a, "features", "gain")
+    lease = c.dispatched(a, "features", "gain")
+    assert lease["estimated_gain_seconds"] == pytest.approx(1)
+    ready["features"].popleft()
+    counts["features"] += 1
+    assert c.choose("gpu", [b], ready, counts, 10) is None
+    assert c.choose("gpu", [b], {"features": queue(1, rows=1000)}, counts, 10) is None
+
+
+def test_switch_observations_price_direction_visit_and_separate_service():
+    c = controller(switch_policy="cost_aware", ewma_alpha=1, cold_switch_seconds=20)
+    a, b, d = ("gpu", 0), ("gpu", 1), ("gpu", 2)
+
+    def complete(key, previous, latency, seconds):
+        c.observe_completion(
+            "features",
+            key,
+            dict(
+                model_switched=True,
+                previous_resident=previous,
+                rows=10,
+                switch_seconds=latency,
+                service_seconds=seconds,
+                seconds=latency + seconds,
+            ),
+        )
+
+    complete(a, None, 8, 10)
+    complete(b, None, 8, 10)
+    complete(a, "screen", 1, 1)
+    complete(b, "screen", 3, 1)
+    c.last_group = dict.fromkeys([a, b, d], "screen")
+    assert c.cost["features"] == 0.1
+    assert c.residency._latency(a, "screen", "features") == (1, False)
+    assert c.residency._latency(b, "screen", "features") == (3, False)
+    assert c.residency._latency(d, "screen", "features") == (8, True)
+    assert c.choose("gpu", [b, d, a], {"features": queue(80, rows=1)}, {"features": 2}, 3)[0] == a
+    # The reverse direction starts unmeasured and cannot use the forward samples.
+    assert c.residency._latency(a, "features", "screen") == (20, True)
+
+
+def test_unknown_rates_wait_for_evidence_and_reverse_switch_needs_gain():
+    c = controller(switch_policy="cost_aware", reload_switch_seconds=1)
+    a = ("gpu", 1)
+    c.last_group[a] = "features"
+    ready = {"screen": queue(500, rows=1)}
+    assert c.choose("gpu", [a], ready, {"screen": 2}, 1) is None
+    c.cost["screen"] = 0.1
+    assert c.choose("gpu", [a], ready, {"screen": 2}, 1) is None
+    c.residency.seen.add((a, "screen"))
+    assert c.choose("gpu", [a], ready, {"screen": 2}, 1) == (a, "screen", "gain")
+    assert c.choose("gpu", [a], {"screen": queue(12, rows=1)}, {"screen": 2}, 100) is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"switch_policy": "bad"},
+        {"switch_policy": "affinity", "max_resident_models": 0},
+        {"mode": "static", "switch_policy": "cost_aware"},
+        {"cold_switch_seconds": -1},
+        {"reload_switch_seconds": True},
+        {"min_gain_seconds": float("nan")},
+    ],
+)
+def test_partition_switch_settings_validate(changes):
+    from data_juicer.core.elasticjuicer.compute_flow import PartitionComputeFlowConfig
+
+    with pytest.raises(ComputeFlowError):
+        PartitionComputeFlowConfig.parse({"max_resident_models": 1, **changes})
+
+
+def test_overdue_stage_uses_spare_before_taking_donors_last_hot_slot():
+    c = controller(workers=3, switch_policy="cost_aware", starvation_seconds=1)
+    warm, spare = ("gpu", 0), ("gpu", 1)
+    c.last_group[warm] = "screen"
+    ready = {"features": queue(1, since=0), "screen": queue(1, since=1)}
+    assert c.choose("gpu", [warm, spare], ready, {}, 2) == (spare, "features", "first_server")
+    c.dispatched(spare, "features", "first_server")
+    assert c.choose("gpu", [warm], ready, {"features": 1}, 2) == (warm, "screen", "resident")
+
+
+def test_gain_at_configured_margin_does_not_switch():
+    c = controller(switch_policy="cost_aware", cold_switch_seconds=1, min_gain_seconds=1)
+    c.cost["features"] = 0.1
+    key = ("gpu", 0)
+    assert c.choose("gpu", [key], {"features": queue(80, rows=1)}, {"features": 2}, 0) is None
+    wait = c.summary()["last_wait_by_group"]["features"]
+    assert wait["reason"] == "insufficient_gain"
+    assert wait["estimated_gain_seconds"] == 1
+    assert c.choose("gpu", [key], {"features": queue(81, rows=1)}, {"features": 2}, 0)[2] == "gain"
+
+
+def test_only_admitted_work_due_during_setup_can_tip_borrow():
+    c = controller(switch_policy="cost_aware", lookahead=True, cold_switch_seconds=1)
+    actor = ("gpu", 0)
+    c.last_group[actor] = "screen"
+    c.cost.update(screen=0.1, features=0.1)
+    ready = {"features": queue(9, rows=1)}
+    busy = {"features": 1}
+    assert c.choose("gpu", [actor], ready, busy, 10) is None
+    r = c.residency
+    source = [dict(stage="screen", key=("gpu", i), rows=16) for i in range(2, 5)]
+    for task in source:
+        r.reservations[task["key"]] = ("screen", 12)
+    r.forecast({"screen": {"features": 0.5}}, source, c.cost)
+    assert c.choose("gpu", [actor], ready, busy, 10) is None
+    for task in source:
+        r.reservations[task["key"]] = ("screen", 10.2)
+    r.forecast({"screen": {"features": 0.5}}, source, c.cost)
+    assert c.choose("gpu", [actor], {}, busy, 10) is None
+    assert c.choose("gpu", [actor], ready, busy, 10) == (actor, "features", "gain")
+    assert r.decision["forecast_worker_seconds"] == pytest.approx(2.4)
+    assert r.decision["forecast_needed_for_destination"]
+
+
+def test_observed_release_transfers_to_new_destination_without_charging_startup_twice():
+    r = controller(switch_policy="cost_aware").residency
+    r.setup_priors = {g: dict(cold=5, reload=2, release=0.0) for g in ("a", "b", "c")}
+    assert r._latency(("gpu", 2), "a", "c") == (5, True)
+    r.observe(
+        ("gpu", 0),
+        "b",
+        dict(model_switched=True, previous_resident="a", release_seconds=0.25, load_seconds=5.75, switch_seconds=6),
+    )
+    assert r._latency(("gpu", 2), "a", "c") == (5.25, True)
+    assert r._latency(("gpu", 2), "a", "b") == (6, True)
+    r.observe(
+        ("gpu", 1),
+        "a",
+        dict(model_switched=True, previous_resident="c", release_seconds=1.25, load_seconds=3, switch_seconds=4.25),
+    )
+    assert r._latency(("gpu", 2), "c", "b") == (7, True)

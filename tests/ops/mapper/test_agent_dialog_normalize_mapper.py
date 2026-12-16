@@ -123,6 +123,30 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(out["dialog_history"], [("Check my booking.", expected)])
         self.assertEqual(out["text"], f"User: Check my booking.\n\nAssistant: {expected}")
 
+    def test_process_single_keeps_repeated_tools_on_their_own_turns(self):
+        mapper = AgentDialogNormalizeMapper()
+        tools = ["get_reservation_details", "get_flight_status"]
+        for last_tool in tools:
+            with self.subTest(last_tool=last_tool):
+                messages = [
+                    {"role": "user", "content": "Check my booking."},
+                    {"role": "assistant", "content": "", "tool_calls": [{"name": "get_reservation_details"}]},
+                    {"role": "tool", "content": "Confirmed."},
+                    {"role": "user", "content": "Check my flight."},
+                    {"role": "assistant", "content": "", "tool_calls": [{"name": "get_flight_status"}]},
+                    {"role": "tool", "content": "On time."},
+                    {"role": "user", "content": "Check my booking again."},
+                    {"role": "assistant", "content": "Checking.", "tool_calls": [{"name": last_tool}]},
+                ]
+
+                out = mapper.process_single({"messages": messages})
+
+                self.assertEqual(out[Fields.meta][MetaKeys.agent_tool_types], tools)
+                expected = f"Checking.\n[Tool calls: {last_tool}]"
+                self.assertEqual(out["dialog_history"][-1], ("Check my booking again.", expected))
+                self.assertEqual(out["response"], expected)
+                self.assertTrue(out["text"].endswith(f"Assistant: {expected}"))
+
     def test_messages_to_history_includes_tool_use_in_assistant_cap(self):
         text = "a" * 760
         message = {

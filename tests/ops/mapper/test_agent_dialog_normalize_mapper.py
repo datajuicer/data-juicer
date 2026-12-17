@@ -3,6 +3,7 @@
 
 import unittest
 
+from data_juicer.core.data import NestedDataset
 from data_juicer.ops.mapper.agent_dialog_normalize_mapper import (
     AgentDialogNormalizeMapper,
     _choices_to_text,
@@ -23,6 +24,53 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
+
+    def test_empty_history_before_populated_history_in_worker(self):
+        rows = [
+            {"messages": [{"role": "user", "content": "First"}]},
+            {"messages": []},
+            {"messages": []},
+            {"messages": [{"role": "user", "content": "Last"}, {"role": "tool", "content": "Done"}]},
+        ]
+        options = dict(text_key="normalized.text", history_key="normalized.history", query_key="prompt")
+        dataset = NestedDataset.from_list(rows)
+        serial = AgentDialogNormalizeMapper(num_proc=1, **options).run(dataset)
+        parallel = AgentDialogNormalizeMapper(num_proc=2, **options).run(dataset)
+
+        self.assertEqual(parallel.to_list(), serial.to_list())
+        self.assertEqual(
+            list(parallel["normalized.history"]),
+            [[["First", ""]], [], [], [["Last", "[Tool result]\nDone"]]],
+        )
+
+    def test_schema_retains_existing_metadata_and_mapper_lineage(self):
+        rows = [
+            {"id": 1, "messages": [], Fields.meta: {"source": {"batch": 7}}},
+            {
+                "id": 2,
+                "messages": [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}],
+                "request_model": "local-model",
+                "pt": "20261203",
+                "total_cost_time": 2.5,
+                Fields.meta: {"source": {"batch": 8}},
+            },
+        ]
+        # from_list reads the input column names from the first row.
+        rows[0].update(request_model=None, pt=None, total_cost_time=None)
+        dataset = NestedDataset.from_list(rows)
+        serial = AgentDialogNormalizeMapper(num_proc=1).run(dataset)
+        parallel = AgentDialogNormalizeMapper(num_proc=2).run(dataset)
+        self.assertEqual(parallel.to_list(), serial.to_list())
+        empty, dialogue = parallel[Fields.meta]
+        self.assertEqual(empty["source"], {"batch": 7})
+        self.assertIsNone(empty[MetaKeys.agent_last_user_msg_idx])
+        self.assertEqual(dialogue["source"], {"batch": 8})
+        self.assertEqual(dialogue[MetaKeys.agent_request_id], "2")
+        self.assertEqual(dialogue[MetaKeys.agent_request_model], "local-model")
+        self.assertEqual(dialogue[MetaKeys.agent_pt], "20261203")
+        self.assertEqual(dialogue[MetaKeys.agent_total_cost_time_ms], 2.5)
+        self.assertEqual(dialogue[MetaKeys.agent_last_user_msg_idx], 0)
+        self.assertEqual(dialogue[MetaKeys.agent_last_assistant_msg_idx], 1)
 
     def test_content_to_text_handles_multimodal_nested_and_reasoning_blocks(self):
         content = [
@@ -78,6 +126,48 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertIn("Found file.txt.", r)
         self.assertIn("[Tool result]", r)
         self.assertIn("not found", r)
+
+    def test_messages_to_history_preserves_long_response_and_turn_boundaries(self):
+        messages = [{"role": "tool", "content": "no open turn"}, {"role": "user", "content": ""}]
+        response_parts = []
+        for index in range(256):
+            assistant = f"检查 {index}"
+            result = f"结果 {index}"
+            messages.extend(
+                [
+                    {"role": "assistant", "content": assistant},
+                    {"role": "assistant", "content": ""},
+                    {"role": "tool", "content": result},
+                ]
+            )
+            response_parts.append(f"{assistant}\n[Tool result]\n{result}")
+        messages.extend([{"role": "user", "content": "Next"}, {"role": "tool", "content": "Done"}])
+
+        self.assertEqual(
+            _messages_to_history(messages),
+            [("", "\n\n".join(response_parts)), ("Next", "[Tool result]\nDone")],
+        )
+
+    def test_messages_to_history_caps_each_fragment_before_the_next_append(self):
+        cap = 768
+        first, second, third = "a" * 900, "b" * 500, "c" * 120
+        before_tool = _compress_head_tail(first, cap)
+        before_assistant = _compress_head_tail(before_tool + "\n[Tool result]\n" + second, cap)
+        expected = _compress_head_tail(before_assistant + "\n\n" + third, cap)
+        flag = [False]
+
+        history = _messages_to_history(
+            [
+                {"role": "assistant", "content": first},
+                {"role": "tool", "content": second},
+                {"role": "assistant", "content": third},
+            ],
+            history_max_assistant_trace_chars=cap,
+            compressed_ref=flag,
+        )
+
+        self.assertEqual(history, [("", expected)])
+        self.assertTrue(flag[0])
 
     def test_messages_to_history_system_lone_assistant_tool_and_caps(self):
         flag = [False]

@@ -1,15 +1,63 @@
 import json
 import os
+from contextlib import ExitStack, contextmanager, nullcontext
+from copy import copy
 from datetime import date
-from multiprocessing import Pool
+from functools import partial
+from multiprocessing import Pool, get_start_method
+from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
+import pyarrow as pa
 from datasets import Dataset as HFDataset
+from datasets.table import InMemoryTable, MemoryMappedTable
 from loguru import logger
 
 from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.file_utils import Sizes, byte_size_to_size_str
 from data_juicer.utils.fs_utils import create_filesystem_for_path
+
+_SHARD_WRITER = None
+
+
+def _write_dataset_shard(dataset, export_method, num_shards, export_kwargs, index, filename):
+    shard = dataset.shard(num_shards=num_shards, index=index, contiguous=True)
+    export_method(shard, filename, **export_kwargs)
+
+
+def _init_shard_writer(dataset, export_method, num_shards, export_kwargs):
+    global _SHARD_WRITER
+    _SHARD_WRITER = partial(_write_dataset_shard, dataset, export_method, num_shards, export_kwargs)
+
+
+def _write_shard_job(job):
+    _SHARD_WRITER(*job)
+
+
+@contextmanager
+def _dataset_for_export_pool(dataset):
+    """Share an in-memory Arrow table with workers started without fork."""
+    if get_start_method() == "fork" or not isinstance(dataset.data, InMemoryTable):
+        yield dataset
+        return
+
+    with ExitStack() as resources:
+        try:
+            directory = resources.enter_context(TemporaryDirectory(prefix="dj-export-"))
+            path = os.path.join(directory, "input.arrow")
+            table = dataset.data.table
+            with pa.OSFile(path, "wb") as sink, pa.ipc.new_stream(sink, table.schema) as writer:
+                writer.write_table(table)
+        except OSError as exc:
+            logger.debug(f"Unable to stage the export dataset for worker sharing: {exc}")
+            yield dataset
+            return
+
+        worker_dataset = copy(dataset)
+        # Keep the original buffers in this process. Pickling MemoryMappedTable
+        # sends its path, and each worker maps the staged Arrow stream.
+        worker_dataset._data = MemoryMappedTable(table, path)
+        yield worker_dataset
 
 
 class Exporter:
@@ -310,7 +358,8 @@ class Exporter:
                     f"shards. Size of each shard <= "
                     f"{self.max_shard_size_str}"
                 )
-                shards = [dataset.shard(num_shards=num_shards, index=i, contiguous=True) for i in range(num_shards)]
+                if not num_shards:
+                    return
                 len_num = len(str(num_shards)) + 1
                 num_fmt = f"%0{len_num}d"
 
@@ -365,29 +414,24 @@ class Exporter:
 
                 # export dataset into multiple shards using multiprocessing
                 logger.info(f"Start to exporting to {num_shards} shards.")
-                pool = Pool(self.num_proc)
-                results = []
-                for i in range(num_shards):
-                    export_kwargs = {"num_proc": 1}  # Each shard export uses single process
-                    # Add storage_options if available (for S3/HDFS export)
-                    if self.storage_options is not None:
-                        export_kwargs["storage_options"] = self.storage_options
-                    results.append(
-                        pool.apply_async(
-                            export_method,
-                            args=(
-                                shards[i],
-                                filenames[i],
-                            ),
-                            kwds=export_kwargs,
-                        )
-                    )
-                pool.close()
-                pool.join()
-                # re-raise any error from a shard writer instead of reporting a
-                # successful export of empty or missing shards
-                for res in results:
-                    res.get()
+                export_kwargs = {"num_proc": 1}  # Each shard export uses single process
+                if self.storage_options is not None:
+                    export_kwargs["storage_options"] = self.storage_options
+                workers = min(self.num_proc, num_shards) if self.num_proc is not None else None
+                if workers == 1:
+                    for index, filename in enumerate(filenames):
+                        _write_dataset_shard(dataset, export_method, num_shards, export_kwargs, index, filename)
+                else:
+                    # Indexed shards share the original Arrow dataset. Keep it in
+                    # the worker, and send only a shard index and path for each job.
+                    if self.encrypt_before_export or self.storage_options is not None:
+                        dataset_context = nullcontext(dataset)
+                    else:
+                        dataset_context = _dataset_for_export_pool(dataset)
+                    with dataset_context as worker_dataset:
+                        writer_args = (worker_dataset, export_method, num_shards, export_kwargs)
+                        with Pool(workers, initializer=_init_shard_writer, initargs=writer_args) as pool:
+                            pool.map(_write_shard_job, enumerate(filenames), chunksize=1)
                 # Encrypt each local shard after all shards are written.
                 for fname in filenames:
                     self._encrypt_local_file(fname)

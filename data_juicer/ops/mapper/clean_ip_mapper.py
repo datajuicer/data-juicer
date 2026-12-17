@@ -42,7 +42,9 @@ class CleanIpMapper(Mapper):
             ipv4 += r"(?:25[0-5]\.)|(?:[1-9][0-9]\.)|(?:[0-9]\.))"
             ipv4 += r"{3}(?:(?:1[0-9][0-9])|(?:2[0-4][0-9])|"
             ipv4 += r"(?:25[0-5])|(?:[1-9][0-9])|(?:[0-9]))"
-            self.pattern = ipv4 + "|"
+            # no digit or dotted digit may touch an ipv4 address, so the
+            # 1.2.3.4567 or 3.10.12.1000 in a longer number is not cut apart
+            self.pattern = rf"(?<![0-9])(?<![0-9]\.){ipv4}(?![0-9])(?!\.[0-9])|"
             self.pattern += r"([\da-fA-F]{1,4}:){7}[\da-fA-F]{1,4}"  # ipv6
             # compressed ipv6 ("::"), not touching other ASCII word characters
             # or colons, so "std::cout" and partial matches are left alone

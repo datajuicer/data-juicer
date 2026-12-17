@@ -438,6 +438,26 @@ class RayExporterEncryptTest(DataJuicerTestCaseBase):
         # os.makedirs should NOT be called because is_remote_path returned True
         mock_makedirs.assert_not_called()
 
+    @patch("data_juicer.core.ray_exporter.os.makedirs")
+    @patch("data_juicer.core.ray_exporter.create_filesystem_for_path")
+    def test_empty_remote_export_uses_configured_writer(self, mock_create_filesystem, mock_makedirs):
+        from unittest.mock import sentinel
+
+        mock_create_filesystem.return_value = sentinel.filesystem, {}
+        dataset = MagicMock()
+        dataset.columns.return_value = None
+        dataset.count.return_value = 0
+        for path, writer_path in (
+            ("s3://bucket/output.parquet", "s3://bucket/output.parquet"),
+            ("hdfs://namenode:8020/output.parquet", "/output.parquet"),
+        ):
+            with self.subTest(path=path):
+                dataset.write_parquet.reset_mock()
+                exporter = RayExporter(path, export_shard_size=1024)
+                exporter.export(dataset)
+                dataset.write_parquet.assert_called_once_with(writer_path, filesystem=sentinel.filesystem)
+        mock_makedirs.assert_not_called()
+
 
     # ------------------------------------------------------------------
     # _export_impl – encrypt_file called for each file in the output dir

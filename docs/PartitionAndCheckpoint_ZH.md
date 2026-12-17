@@ -179,6 +179,19 @@ dj-process --config config.yaml --resume my_experiment_001
 
 `--job_id` 用于指定作业名称。恢复作业时，在原命令上添加 `--resume`，并使用首次运行的作业 ID。
 
+通过 Python 恢复时，将原来的配置文件和参数传给 `init_configs`，再运行
+`PartitionedRayExecutor`：
+
+```python
+from data_juicer.config import init_configs
+from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
+
+args = ["--config", "config.yaml", "--resume", "my_experiment_001"]
+PartitionedRayExecutor(init_configs(args)).run()
+```
+
+首次运行使用相同的 `ray_partitioned` 配方，省略 `--resume`。
+
 如果同时提供两个参数，它们的值必须相同：
 
 ```bash

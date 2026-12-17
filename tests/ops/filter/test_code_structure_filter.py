@@ -189,6 +189,23 @@ class CodeStructureFilterTest(DataJuicerTestCaseBase):
         lax_op = CodeStructureFilter(require_parse=False)
         self.assertTrue(lax_op.process_single({"text": CODE_WITH_DOCS, Fields.stats: {}}))
 
+    def test_inherited_closed_interval_settings_are_respected(self):
+        """Thresholds go through get_keep_boolean, so the inherited
+        min_closed_interval setting changes boundary behavior."""
+        stats = {
+            StatsKeys.code_parse_ok: True,
+            StatsKeys.code_comment_ratio: 0.5,
+            StatsKeys.code_avg_function_length: 1.0,
+            StatsKeys.code_docstring_ratio: 1.0,
+        }
+        sample = {Fields.stats: stats}
+
+        closed = CodeStructureFilter(min_comment_ratio=0.5)
+        self.assertTrue(closed.process_single(sample))
+
+        exclusive = CodeStructureFilter(min_comment_ratio=0.5, min_closed_interval=False)
+        self.assertFalse(exclusive.process_single(sample))
+
 
 if __name__ == "__main__":
     unittest.main()

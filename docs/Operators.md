@@ -46,7 +46,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
-| [mapper](#mapper) | 148 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
+| [mapper](#mapper) | 152 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
 | [selector](#selector) | 6 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
@@ -150,12 +150,12 @@ All the specific operators are listed below, each featured with several capabili
 | video_face_ratio_filter | 🎬Video 💻CPU 🟡Beta | Keep data samples whose videos' face-to-frame ratios are within a specified range. 保留视频的脸帧比在指定范围内的数据样本。 | [info](operators/filter/video_face_ratio_filter.md) | [HumanVBench](https://arxiv.org/abs/2412.17574) |
 | video_frames_text_similarity_filter | 🔮Multimodal 🚀GPU 🧩HF 🟢Stable | Filter to keep samples based on the similarity between video frame images and text within a specific range. 根据视频帧图像和文本之间的相似性进行过滤，以保持样本在特定范围内。 | [info](operators/filter/video_frames_text_similarity_filter.md) | - |
 | video_motion_score_filter | 🎬Video 💻CPU 🟢Stable | Filter to keep samples with video motion scores from OpenCV within a specific range. 过滤器将来自OpenCV的视频运动分数的样本保持在特定范围内。 | [info](operators/filter/video_motion_score_filter.md) | - |
-| video_motion_score_ptlflow_filter | 🚀GPU 🟡Beta | Filter to keep samples with video motion scores from ptlflow within a specified range. 过滤器以将来自ptlflow的具有视频运动分数的样本保持在指定范围内。 | [info](operators/filter/video_motion_score_ptlflow_filter.md) | - |
-| video_motion_score_raft_filter | 🚀GPU 🟢Stable | Filter to keep samples with video motion scores within a specified range. 过滤器将视频运动分数的样本保持在指定范围内。 | [info](operators/filter/video_motion_score_raft_filter.md) | [RAFT](https://arxiv.org/abs/2003.12039) |
+| video_motion_score_ptlflow_filter | 🎬Video 🚀GPU 🟡Beta | Filter to keep samples with video motion scores from ptlflow within a specified range. 过滤器以将来自ptlflow的具有视频运动分数的样本保持在指定范围内。 | [info](operators/filter/video_motion_score_ptlflow_filter.md) | - |
+| video_motion_score_raft_filter | 🎬Video 🚀GPU 🟢Stable | Filter to keep samples with video motion scores within a specified range. 过滤器将视频运动分数的样本保持在指定范围内。 | [info](operators/filter/video_motion_score_raft_filter.md) | [RAFT](https://arxiv.org/abs/2003.12039) |
 | video_nsfw_filter | 🎬Video 🚀GPU 🧩HF 🟢Stable | Filter to keep samples whose videos have nsfw scores in a specified range. 过滤器以保留其视频的nsfw分数在指定范围内的样本。 | [info](operators/filter/video_nsfw_filter.md) | - |
 | video_ocr_area_ratio_filter | 🎬Video 🚀GPU 🟢Stable | Keep data samples whose detected text area ratios for specified frames in the video are within a specified range. 保留检测到的视频中指定帧的文本面积比率在指定范围内的数据样本。 | [info](operators/filter/video_ocr_area_ratio_filter.md) | - |
 | video_resolution_filter | 🎬Video 💻CPU 🟢Stable | Keep data samples whose videos' resolutions are within a specified range. 保留视频分辨率在指定范围内的数据样本。 | [info](operators/filter/video_resolution_filter.md) | - |
-| video_tagging_from_frames_filter | 🚀GPU 🟢Stable | Filter to keep samples whose videos contain specified tags. 过滤器以保留其视频包含指定标签的样本。 | [info](operators/filter/video_tagging_from_frames_filter.md) | - |
+| video_tagging_from_frames_filter | 🎬Video 🚀GPU 🟢Stable | Filter to keep samples whose videos contain specified tags. 过滤器以保留其视频包含指定标签的样本。 | [info](operators/filter/video_tagging_from_frames_filter.md) | - |
 | video_watermark_filter | 🎬Video 🚀GPU 🧩HF 🟢Stable | Filter to keep samples whose videos have no watermark with high probability. 过滤器以保持其视频具有高概率没有水印的样本。 | [info](operators/filter/video_watermark_filter.md) | - |
 | word_repetition_filter | 🔤Text 💻CPU 🟢Stable | Filter to keep samples with word-level n-gram repetition ratio within a specific range. 过滤器将单词级n-gram重复比率的样本保持在特定范围内。 | [info](operators/filter/word_repetition_filter.md) | - |
 | words_num_filter | 🔤Text 💻CPU 🟢Stable | Filter to keep samples with a total word count within a specified range. 过滤器将样本的总字数保持在指定范围内。 | [info](operators/filter/words_num_filter.md) | - |
@@ -275,6 +275,7 @@ All the specific operators are listed below, each featured with several capabili
 | replace_content_mapper | 🔤Text 💻CPU 🟢Stable | Replaces content in the text that matches a specific regular expression pattern with a designated replacement string. 用指定的替换字符串替换与特定正则表达式模式匹配的文本中的内容。 | [info](operators/mapper/replace_content_mapper.md) | - |
 | robot_depth_estimation_mapper | 🚀GPU 🔴Alpha | Estimate every camera frame and persist aligned depth IR outside Arrow metadata. 估计每个相机帧，并在箭头元数据外保持对齐的深度IR。 | [info](operators/mapper/robot_depth_estimation_mapper.md) | - |
 | robot_destination_grounding_mapper | 💻CPU 🔴Alpha | Select a visible final view and ground the demonstrated target location. 选择可见的最终视图，并将演示的目标位置接地。 | [info](operators/mapper/robot_destination_grounding_mapper.md) | - |
+| robot_episode_alignment_mapper | 💻CPU 🟡Beta | Align timestamped robot observations to the actions of an episode. 将带时间戳的机器人观测与同一轨迹中的动作对齐。 | [info](operators/mapper/robot_episode_alignment_mapper.md) | - |
 | robot_gripper_anchor_mapper | 💻CPU 🔴Alpha | Extract an anchor on the gripper-state timeline. 在夹持器状态时间线上提取锚点。 | [info](operators/mapper/robot_gripper_anchor_mapper.md) | - |
 | robot_gripper_tracking_mapper | 🚀GPU 🔴Alpha | Segment the robot gripper and propagate its mask across all frames. 分割机器人抓手并在所有帧上传播其遮罩。 | [info](operators/mapper/robot_gripper_tracking_mapper.md) | - |
 | robot_interaction_geometry_mapper | 💻CPU 🔴Alpha | Compose tracked geometry, state anchors and synchronized views into episode IR. 将跟踪的几何图形，状态锚和同步视图组合到情节IR中。 | [info](operators/mapper/robot_interaction_geometry_mapper.md) | - |
@@ -290,7 +291,8 @@ All the specific operators are listed below, each featured with several capabili
 | usage_counter_mapper | 💻CPU 🟡Beta | Write token usage to meta from choices/usage (OpenAI/Anthropic-style). 从选择/用法 (OpenAI/Anthropic风格) 将令牌用法写入meta。 | [info](operators/mapper/usage_counter_mapper.md) | - |
 | vggt_mapper | 🎬Video 🚀GPU 🟡Beta | Input a video of a single scene, and use VGGT to extract information including Camera Pose, Depth Maps, Point Maps, and 3D Point Tracks. 输入单个场景的视频，并使用VGGT提取包括相机姿态、深度图、点图和3D点轨迹的信息。 | [info](operators/mapper/vggt_mapper.md) | - |
 | video_active_speaker_detect_mapper | 🎬Video 🚀GPU 🟡Beta | Detect active speakers in a video by analyzing visual face tracks and audio signals, including consistency checks for gender and age. 通过分析视觉面部轨迹和音频信号 (包括性别和年龄的一致性检查) 来检测视频中的活动说话者。 | [info](operators/mapper/video_active_speaker_detect_mapper.md) | [HumanVBench](https://arxiv.org/abs/2412.17574) |
-| video_atomic_action_segment_mapper | 💻CPU 🟡Beta | Segment a unified hand trajectory into atomic action clips. 将统一的手轨迹分割成原子动作片段。 | [info](operators/mapper/video_atomic_action_segment_mapper.md) | [arxiv 2510.21571](https://arxiv.org/abs/2510.21571) |
+| video_animal_pose_mapper | 🎬Video 🚀GPU 🟡Beta | Detect quadruped animal pose on the video. 检测视频中的四足动物姿态。 | [info](operators/mapper/video_animal_pose_mapper.md) | - |
+| video_atomic_action_segment_mapper | 🎬Video 💻CPU 🟡Beta | Segment a unified hand trajectory into atomic action clips. 将统一的手轨迹分割成原子动作片段。 | [info](operators/mapper/video_atomic_action_segment_mapper.md) | [arxiv 2510.21571](https://arxiv.org/abs/2510.21571) |
 | video_audio_ASR_mapper | 🎬Video 🚀GPU 🟡Beta | Mapper to generate video tags from audio streams extracted by video using the Audio Spectrogram Transformer. 映射器使用音频频谱图转换器从视频提取的音频流生成视频标签。 | [info](operators/mapper/video_audio_ASR_mapper.md) | [HumanVBench](https://arxiv.org/abs/2412.17574) |
 | video_audio_detect_age_gender_mapper | 🎬Video 🚀GPU 🟡Beta | Detect age and gender (male, female, child) from video audio signals using a pretrained wav2vec2 model. 使用预训练的wav2vec2模型从视频音频信号中检测年龄和性别 (男性，女性，儿童)。 | [info](operators/mapper/video_audio_detect_age_gender_mapper.md) | [HumanVBench](https://arxiv.org/abs/2412.17574) |
 | video_audio_speech_emotion_mapper | 🎬Video 🚀GPU 🟡Beta | Mapper to generate video tags from audio streams extracted by video using the Audio Spectrogram Transformer. 映射器使用音频频谱图转换器从视频提取的音频流生成视频标签。 | [info](operators/mapper/video_audio_speech_emotion_mapper.md) | [HumanVBench](https://arxiv.org/abs/2412.17574) |
@@ -309,9 +311,10 @@ All the specific operators are listed below, each featured with several capabili
 | video_depth_estimation_mapper | 🎬Video 🚀GPU 🟡Beta | Perform depth estimation on the video. 对视频进行深度估计。 | [info](operators/mapper/video_depth_estimation_mapper.md) | - |
 | video_extract_frames_mapper | 🔮Multimodal 💻CPU 🟢Stable | Mapper to extract frames from video files according to specified methods. 映射器根据指定的方法从视频文件中提取帧。 | [info](operators/mapper/video_extract_frames_mapper.md) | - |
 | video_face_blur_mapper | 🎬Video 💻CPU 🟢Stable | Mapper to blur faces detected in videos. 映射器模糊在视频中检测到的人脸。 | [info](operators/mapper/video_face_blur_mapper.md) | - |
+| video_face_keypoints_mapper | 🎬Video 🚀GPU 🟡Beta | Detect face keypoints (98 points) on the video. 检测视频中的98个人脸关键点。 | [info](operators/mapper/video_face_keypoints_mapper.md) | - |
 | video_ffmpeg_wrapped_mapper | 🎬Video 💻CPU 🟢Stable | Wraps FFmpeg video filters for processing video files in a dataset. 包装FFmpeg视频过滤器，用于处理数据集中的视频文件。 | [info](operators/mapper/video_ffmpeg_wrapped_mapper.md) | - |
-| video_hand_action_compute_mapper | 💻CPU 🟡Beta | Compute 7-DoF actions and 8-dim states from hand reconstruction and camera pose results. 根据手重建和相机姿态结果计算7自由度动作和8-dim状态。 | [info](operators/mapper/video_hand_action_compute_mapper.md) | - |
-| video_hand_motion_smooth_mapper | 💻CPU 🟡Beta | Apply smoothing to world-space hand motions and remove outliers. 对世界空间手部运动应用平滑并移除异常值。 | [info](operators/mapper/video_hand_motion_smooth_mapper.md) | [arxiv 2510.21571](https://arxiv.org/abs/2510.21571) |
+| video_hand_action_compute_mapper | 🎬Video 💻CPU 🟡Beta | Compute 7-DoF actions and 8-dim states from hand reconstruction and camera pose results. 根据手重建和相机姿态结果计算7自由度动作和8-dim状态。 | [info](operators/mapper/video_hand_action_compute_mapper.md) | - |
+| video_hand_motion_smooth_mapper | 🎬Video 💻CPU 🟡Beta | Apply smoothing to world-space hand motions and remove outliers. 对世界空间手部运动应用平滑并移除异常值。 | [info](operators/mapper/video_hand_motion_smooth_mapper.md) | [arxiv 2510.21571](https://arxiv.org/abs/2510.21571) |
 | video_hand_reconstruction_hawor_mapper | 🎬Video 🚀GPU 🟡Beta | Use HaWoR and MoGe-2 for hand reconstruction. 使用HaWoR和MoGe-2进行手部重建。 | [info](operators/mapper/video_hand_reconstruction_hawor_mapper.md) | - |
 | video_hand_reconstruction_mapper | 🎬Video 🚀GPU 🔴Alpha | Use the WiLoR model for hand localization and reconstruction. 使用WiLoR模型进行手部定位和重建。 | [info](operators/mapper/video_hand_reconstruction_mapper.md) | - |
 | video_human_3d_pose_mapper | 🎬Video 🚀GPU 🟡Beta | Extract 3D human pose with Human3R (SMPL-X). 使用Human3R (SMPL-X) 提取3D人体姿势。 | [info](operators/mapper/video_human_3d_pose_mapper.md) | - |
@@ -320,6 +323,7 @@ All the specific operators are listed below, each featured with several capabili
 | video_normal_map_mapper | 🎬Video 🚀GPU 🟡Beta | Generate normal maps for videos (with the Metric3D model). 为视频生成法线贴图 (使用Metric3D模型)。 | [info](operators/mapper/video_normal_map_mapper.md) | - |
 | video_object_segmenting_mapper | 🎬Video 🚀GPU 🧩HF 🟡Beta | Text-guided semantic segmentation of valid objects throughout the video (YOLOE + SAM2). 在整个视频中对有效对象进行文本引导的语义分割 (YOLOE SAM2)。 | [info](operators/mapper/video_object_segmenting_mapper.md) | - |
 | video_optical_flow_mapper | 🎬Video 🚀GPU 🟡Beta | Generate optical flow information for videos. 生成视频的光流信息。 | [info](operators/mapper/video_optical_flow_mapper.md) | - |
+| video_prediction_window_mapper | 🎬Video 💻CPU 🟡Beta | Build history and future frame windows for temporal prediction from videos. 从视频构建用于时序预测的历史帧与未来帧窗口。 | [info](operators/mapper/video_prediction_window_mapper.md) | - |
 | video_remove_watermark_mapper | 🎬Video 💻CPU 🟢Stable | Remove watermarks from videos based on specified regions. 根据指定区域从视频中删除水印。 | [info](operators/mapper/video_remove_watermark_mapper.md) | - |
 | video_resize_aspect_ratio_mapper | 🎬Video 💻CPU 🟢Stable | Resizes videos to fit within a specified aspect ratio range. 调整视频大小以适应指定的宽高比范围。 | [info](operators/mapper/video_resize_aspect_ratio_mapper.md) | - |
 | video_resize_resolution_mapper | 🎬Video 💻CPU 🟢Stable | Resizes video resolution based on specified width and height constraints. 根据指定的宽度和高度限制调整视频分辨率。 | [info](operators/mapper/video_resize_resolution_mapper.md) | - |

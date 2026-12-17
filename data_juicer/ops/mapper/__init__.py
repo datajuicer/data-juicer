@@ -95,6 +95,7 @@ from .remove_words_with_incorrect_substrings_mapper import (
 from .replace_content_mapper import ReplaceContentMapper
 from .robot_depth_estimation_mapper import RobotDepthEstimationMapper
 from .robot_destination_grounding_mapper import RobotDestinationGroundingMapper
+from .robot_episode_alignment_mapper import RobotEpisodeAlignmentMapper
 from .robot_gripper_anchor_mapper import RobotGripperAnchorMapper
 from .robot_gripper_tracking_mapper import RobotGripperTrackingMapper
 from .robot_interaction_geometry_mapper import RobotInteractionGeometryMapper
@@ -110,6 +111,7 @@ from .tool_success_tagger_mapper import ToolSuccessTaggerMapper
 from .usage_counter_mapper import UsageCounterMapper
 from .vggt_mapper import VggtMapper
 from .video_active_speaker_detect_mapper import VideoActiveSpeakerDetectMapper
+from .video_animal_pose_mapper import VideoAnimalPoseMapper
 from .video_atomic_action_segment_mapper import VideoAtomicActionSegmentMapper
 from .video_audio_ASR_mapper import VideoAudioASRMapper
 from .video_audio_detect_age_gender_mapper import VideoAudioDetectAgeGenderMapper
@@ -137,6 +139,7 @@ from .video_clip_reassembly_mapper import VideoClipReassemblyMapper
 from .video_depth_estimation_mapper import VideoDepthEstimationMapper
 from .video_extract_frames_mapper import VideoExtractFramesMapper
 from .video_face_blur_mapper import VideoFaceBlurMapper
+from .video_face_keypoints_mapper import VideoFaceKeypointsMapper
 from .video_ffmpeg_wrapped_mapper import VideoFFmpegWrappedMapper
 from .video_hand_action_compute_mapper import VideoHandActionComputeMapper
 from .video_hand_motion_smooth_mapper import VideoHandMotionSmoothMapper
@@ -150,6 +153,7 @@ from .video_human_tracks_face_demographic_mapper import (
 from .video_normal_map_mapper import VideoNormalMapMapper
 from .video_object_segmenting_mapper import VideoObjectSegmentingMapper
 from .video_optical_flow_mapper import VideoOpticalFlowMapper
+from .video_prediction_window_mapper import VideoPredictionWindowMapper
 from .video_remove_watermark_mapper import VideoRemoveWatermarkMapper
 from .video_resize_aspect_ratio_mapper import VideoResizeAspectRatioMapper
 from .video_resize_resolution_mapper import VideoResizeResolutionMapper
@@ -259,6 +263,7 @@ __all__ = [
     "ReplaceContentMapper",
     "RobotDepthEstimationMapper",
     "RobotDestinationGroundingMapper",
+    "RobotEpisodeAlignmentMapper",
     "RobotGripperAnchorMapper",
     "RobotGripperTrackingMapper",
     "RobotInteractionGeometryMapper",

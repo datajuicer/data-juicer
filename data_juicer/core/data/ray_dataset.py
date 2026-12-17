@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import posixpath
 from functools import partial
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
@@ -34,9 +35,9 @@ def _build_actor_pool_strategy(num_proc: Union[int, Tuple[int, int], List[int]])
 def get_abs_path(path, dataset_dir):
     if is_remote_path(path):
         return path
+    if is_remote_path(dataset_dir) and not os.path.isabs(path):
+        return posixpath.join(dataset_dir, path)
     path = os.path.join(dataset_dir, path)
-    if is_remote_path(path):
-        return path
     full_path = os.path.abspath(path)
     if os.path.exists(full_path):
         return full_path
@@ -79,7 +80,11 @@ def set_dataset_to_absolute_path(dataset, dataset_path, cfg):
         if key in columns:
             path_keys.append(key)
     if len(path_keys) > 0:
-        dataset_dir = os.path.dirname(dataset_path)
+        if is_remote_path(dataset_path):
+            scheme, remote_path = dataset_path.split("://", 1)
+            dataset_dir = f"{scheme}://{posixpath.dirname(remote_path) or remote_path}"
+        else:
+            dataset_dir = os.path.dirname(dataset_path)
         logger.info(f"dataset_dir: {dataset_dir}")
         dataset = dataset.map_batches(
             partial(convert_to_absolute_paths, dataset_dir=dataset_dir, path_keys=path_keys),
@@ -99,6 +104,10 @@ def preprocess_dataset(dataset: ray.data.Dataset, dataset_path, cfg) -> ray.data
 def filter_batch(batch, filter_func):
     mask = pyarrow.array(filter_func(batch.to_pydict()))
     return batch.filter(mask)
+
+
+def _serialize_block_schema(batch):
+    return {"schema": [batch.schema.serialize().to_pybytes()]}
 
 
 class RayDataset(DJDataset):
@@ -263,6 +272,24 @@ class RayDataset(DJDataset):
         try:
             batch_size = getattr(op, "batch_size", 1) if op.is_batched_op() else 1
             if isinstance(op, Mapper):
+                fn_kwargs = None
+                if op._requires_shared_arrow_schema:
+                    # Read the physical block schemas. Dataset.schema() can report
+                    # the first block's types even after materialization.
+                    self.data = self.data.materialize()
+                    block_schemas = self.data.map_batches(
+                        _serialize_block_schema, batch_format="pyarrow", zero_copy_batch=True
+                    )
+                    serialized = dict.fromkeys(row["schema"] for row in block_schemas.iter_rows())
+                    if not serialized:
+                        return cached_columns
+                    input_schema = pyarrow.unify_schemas(
+                        [pyarrow.ipc.read_schema(pyarrow.BufferReader(data)) for data in serialized],
+                        promote_options="permissive",
+                    )
+                    output_schema = op._get_arrow_output_schema(input_schema)
+                    fn_kwargs = {"_output_schema": output_schema}
+
                 # Wrap process method with tracer for sample-level collection
                 original_process = None
                 if tracer and should_trace_op(tracer, op._name):
@@ -294,7 +321,7 @@ class RayDataset(DJDataset):
                         self.data = self.data.map_batches(
                             actor_class,
                             fn_args=None,
-                            fn_kwargs=None,
+                            fn_kwargs=fn_kwargs,
                             fn_constructor_args=actor_args,
                             fn_constructor_kwargs=actor_kwargs,
                             batch_size=batch_size,
@@ -308,6 +335,7 @@ class RayDataset(DJDataset):
                         compute = TaskPoolStrategy(size=op.num_proc)
                         self.data = self.data.map_batches(
                             op.process,
+                            fn_kwargs=fn_kwargs,
                             batch_size=batch_size,
                             batch_format="pyarrow",
                             num_cpus=op.num_cpus,

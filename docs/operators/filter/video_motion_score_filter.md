@@ -26,6 +26,7 @@ Tags 标签: cpu, video
 | `any_or_all` | <class 'str'> | `'any'` | keep this sample with 'any' or 'all' strategy of all videos. 'any': keep this sample if any videos meet the condition. 'all': keep this sample only if all videos meet the condition. |
 | `if_output_optical_flow` | <class 'bool'> | `False` | Determines whether to output the computed optical flows into the metas. The optical flows for each video will be stored in the shape of (num_frame, H, W, 2) |
 | `optical_flow_key` | <class 'str'> | `'video_optical_flow'` | The field name to store the optical flows. It's "video_optical_flow" in default. |
+| `prefer_sequential_decode` | <class 'bool'> | `False` | Decode through short forward gaps with OpenCV's FFmpeg backend. Enable for constant-frame-rate files. For variable-frame-rate files, keep the default seek sampling because the two methods may select different frames. 固定帧率视频可开启顺序跳帧。可变帧率视频请保留默认定位方式，两种方式可能选到不同的帧。 |
 | `args` |  | `''` | extra args |
 | `kwargs` |  | `''` | extra args |
 

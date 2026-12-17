@@ -1,8 +1,10 @@
+import io
 import os
 import shutil
 import unittest
 
 import numpy as np
+from PIL import Image, ImageOps
 
 from data_juicer.core.data import NestedDataset as Dataset
 
@@ -125,6 +127,25 @@ class ImageFaceBlurMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(face.shape, np.array(load_image(img_bytes[0])).shape)
         self.assertFalse((face == np.array(load_image(img_bytes[0]))).all())
         np.testing.assert_array_equal(no_face, np.array(load_image(img_bytes[1])))
+
+    def test_image_bytes_with_exif_orientation(self):
+        # phone photos are often stored sideways with an EXIF tag that tells viewers to
+        # turn them upright; the face must be blurred as if the photo was stored upright
+        exif = Image.Exif()
+        exif[0x0112] = 6  # Orientation: rotate 90 degrees clockwise to display
+        rotated = io.BytesIO()
+        Image.open(self.img2_path).transpose(Image.Transpose.ROTATE_90).save(rotated, format='JPEG', exif=exif)
+        shown = ImageOps.exif_transpose(Image.open(rotated)).convert('RGB')
+        upright = io.BytesIO()
+        shown.save(upright, format='PNG')
+
+        op = ImageFaceBlurMapper()
+        res, expected = (op.process_single({
+            'images': ['https://example.com/photo.jpg'],
+            'image_bytes': [b.getvalue()],
+        })['image_bytes'][0] for b in (rotated, upright))
+        self.assertFalse((np.array(load_image(expected)) == np.array(shown)).all())
+        np.testing.assert_array_equal(np.array(load_image(res)), np.array(load_image(expected)))
 
 if __name__ == '__main__':
     unittest.main()

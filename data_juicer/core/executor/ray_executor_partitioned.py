@@ -955,8 +955,6 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         """
         Internal implementation of the run method.
         """
-        job_start_time = time.time()
-
         # Check if user provided a job_id (indicating resumption attempt)
         user_provided_job_id = getattr(self.cfg, "_user_provided_job_id", False)
         resume_requested = getattr(self.cfg, "_resume_requested", False)
@@ -989,6 +987,27 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                     f"Rerun the original command with --resume {self.job_id} to resume this job."
                 )
 
+        # Resume validation can reject a request against a historical job.
+        # Only record failures once this attempt has entered processing.
+        with self._record_job_failures() as started:
+            final_dataset = self._process_job(load_data_np, is_resuming, user_provided_job_id, resume_requested)
+
+        job_duration = time.monotonic() - started
+        logger.info(f"✅ Job completed successfully in {job_duration:.2f}s")
+        logger.info(f"📁 Output saved to: {self.cfg.export_path}")
+
+        self.log_job_complete(job_duration, self.cfg.export_path)
+        if skip_return:
+            return None
+        return final_dataset
+
+    def _process_job(
+        self,
+        load_data_np: Optional[PositiveInt],
+        is_resuming: bool,
+        user_provided_job_id: bool,
+        resume_requested: bool,
+    ):
         self._is_resuming = is_resuming
 
         if not is_resuming:
@@ -1049,7 +1068,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         # Profile unresolved GPU resources and plan per-operator parallelism
         # only after the generic schema/environment validation has succeeded.
         self._dag_ops = ops
-        convergence_points = self._detect_convergence_points(self.cfg)
+        convergence_points = self._execution_boundaries(ops)
         self._plan_on_resume = (
             is_resuming
             and self.ckpt_manager.checkpoint_enabled
@@ -1144,17 +1163,13 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         logger.info("Exporting final dataset...")
         self.exporter.export(final_dataset.data, columns=columns)
 
-        job_duration = time.time() - job_start_time
-        logger.info(f"✅ Job completed successfully in {job_duration:.2f}s")
-        logger.info(f"📁 Output saved to: {self.cfg.export_path}")
-
-        # Log job completion with DAG context
-        self.log_job_complete(job_duration, self.cfg.export_path)
-
-        if skip_return:
-            return None
-
         return final_dataset
+
+    def _execution_boundaries(self, ops):
+        # A Mapper inferring one Arrow schema across blocks must see all partitions.
+        points = set(self._detect_convergence_points(self.cfg))
+        points.update(i for i, op in enumerate(ops) if isinstance(op, Mapper) and op._requires_shared_arrow_schema)
+        return sorted(points)
 
     def _whole_dataset_mapper_chain(self, ops):
         """Allow an explicitly configured linear strategy to consume the input directly."""
@@ -1621,7 +1636,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         cfg = getattr(self, "cfg", {})
         options = partition_compute_flow_config(cfg if hasattr(cfg, "get") else vars(cfg))
         if options.auto_plan:
-            if not all(isinstance(op, (Mapper, Filter)) for op in ops) or self._detect_convergence_points(cfg):
+            if not all(isinstance(op, (Mapper, Filter)) for op in ops) or self._execution_boundaries(ops):
                 raise ValueError("auto_plan requires a linear Mapper/Filter pipeline")
             # Plan on the actual input after CPU stages and checkpoint recovery.
             self.max_concurrent_partitions = 1
@@ -1645,7 +1660,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         consider_resident = (
             fresh_probe
             and all(isinstance(op, (Mapper, Filter)) for op in ops)
-            and not self._detect_convergence_points(self.cfg)
+            and not self._execution_boundaries(ops)
         )
         self._gpu_probe(options, fresh_probe).resolve(dataset, ops)
 

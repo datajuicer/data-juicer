@@ -8,8 +8,14 @@ _DJ_ENCRYPTION_KEY_ENV = "DJ_ENCRYPTION_KEY"
 
 
 def load_fernet_key(key_path=None):
+    from cryptography.fernet import Fernet
+
+    return Fernet(load_fernet_key_bytes(key_path))
+
+
+def load_fernet_key_bytes(key_path=None):
     """
-    Load a Fernet key from a file or environment variable.
+    Load validated Base64 Fernet key bytes from a file or environment variable.
 
     Priority order:
     1. ``key_path`` file (if provided and exists)
@@ -18,8 +24,7 @@ def load_fernet_key(key_path=None):
     :param key_path: path to a file containing the Fernet key as a
         base64 url-safe string.  Pass ``None`` to fall back to the
         environment variable.
-    :return: a :class:`cryptography.fernet.Fernet` instance ready for
-        encryption / decryption.
+    :return: the validated Base64-encoded key bytes.
     :raises ValueError: if no key can be found or the key is invalid.
     """
     from cryptography.fernet import Fernet
@@ -45,9 +50,10 @@ def load_fernet_key(key_path=None):
         )
 
     try:
-        return Fernet(raw_key)
+        Fernet(raw_key)
     except Exception as e:
         raise ValueError(f"Invalid Fernet key: {e}") from e
+    return raw_key
 
 
 def encrypt_file(src_path, dst_path, fernet):

@@ -228,7 +228,9 @@ class Adapter:
         """
         work_dir = os.path.join(self.cfg.work_dir, "insight_mining")
         res_order = [d for d in os.listdir(work_dir) if os.path.isdir(os.path.join(work_dir, d))]
-        res_order.sort()
+        # the dirs are named "{op_idx}_{op_name}": sort them by the OP index,
+        # since a string sort puts "10_xxx" before "1_xxx" and "2_xxx"
+        res_order.sort(key=lambda d: int(d.split("_", 1)[0]))
 
         # collect analysis results
         analysis_results = {}

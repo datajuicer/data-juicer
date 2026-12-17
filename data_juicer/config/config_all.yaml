@@ -278,7 +278,7 @@ process:
       query_entities: ["孙悟空", "猪八戒"]                      # Entity list to be queried.
       query_attributes: ["人物性格"]                            # Attribute list to be queried.
       entity_key: 'entity'                                    # The key name in the meta field to store the given main entity for attribute extraction.
-      entity_attribute_key: 'attribute'                       # The key name in the meta field to store the given attribute to be extracted.
+      attribute_key: 'attribute'                              # The key name in the meta field to store the given attribute to be extracted.
       attribute_desc_key: 'attribute_description'             # The key name in the meta field to store the extracted attribute description.
       support_text_key: 'support_text'                        # The key name in the meta field to store the attribute support text extracted from the raw text.
       api_endpoint: null                                      # URL endpoint for the API.
@@ -391,6 +391,10 @@ process:
       max_num: null                                           # The max num of returned QA sample for each text. Not limit if it is None.
       output_pattern: null                                    # Regular expression pattern to extract questions and answers from model response.
       enable_vllm: false                                      # Whether to use vllm for inference acceleration.
+      api_model: null                                         # Set an API model name to use API inference.
+      api_endpoint: null                                      # API URL or path. Defaults to /chat/completions.
+      response_path: null                                     # Dot-separated path to text in the API response.
+      system_prompt: null                                     # Optional instructions. API mode uses a QA format prompt by default.
       model_params: {}                                        # Parameters for initializing the model.
       sampling_params: {}                                     # Sampling parameters for text generation. e.g {'temperature': 0.9, 'top_p': 0.95}
       memory: '31GB'                                    # This operation (Op) utilizes deep neural network models that consume a significant amount of memory for computation, hence the system's available memory might constrain the maximum number of processes that can be launched
@@ -478,7 +482,8 @@ process:
       swap_random_char: false                                 # whether to open the augmentation method of swapping random contiguous characters in the original texts. e.g. "这里一共有5种不同的数据增强方法" --> "这里一共有5种不同的数据强增方法"
       replace_equivalent_num: false                           # whether to open the augmentation method of replacing random numbers with their equivalent representations in the original texts. **Notice**: Only for numbers for now. e.g. "这里一共有5种不同的数据增强方法" --> "这里一共有伍种不同的数据增强方法"
   - optimize_qa_mapper:                                     # optimize question-answer pairs.
-      hf_model: 'Qwen/Qwen2.5-7B-Instruct'                    # model name on huggingface.
+      api_or_hf_model: 'Qwen/Qwen2.5-7B-Instruct'             # API or huggingface model name.
+      is_hf_model: true                                       # If true, use huggingface model. Otherwise, use API.
       system_prompt: null                                     # System prompt for guiding the optimization task.
       input_template: null                                    # Template for building the input for the model.
       qa_pair_template: null                                  # Template for formatting the question and answer pair.
@@ -566,6 +571,7 @@ process:
   - remove_table_text_mapper:                               # remove possible table texts from text.
       min_col: 2                                              # the min num of columns in tables to remove
       max_col: 20                                             # the max num of columns in tables to remove
+      remove_boundary_tables: false                           # whether to also remove tables at the very start or end of the text
   - remove_words_with_incorrect_substrings_mapper:          # remove words with incorrect substrings from text.
       lang: en                                                # sample in which language
       tokenization: false                                     # whether to use model to tokenize documents
@@ -573,6 +579,10 @@ process:
   - replace_content_mapper:                                 # replace all content in the text that matches a specific regular expression pattern with a designated replacement string.
       pattern: null                                           # regular expression pattern(s) to search for within text
       repl: ''                                                # replacement string(s), default is empty string
+  - robot_episode_alignment_mapper:                         # align timestamped robot observations to episode actions
+      episode_field: episode                                  # input field containing timestamped actions, states, and cameras
+      steps_field: steps                                      # output field containing aligned steps
+      max_delay_ms: 50                                        # maximum delay from observation to action in milliseconds
   - sdxl_prompt2prompt_mapper:                              # use the generative model SDXL and image editing technique Prompt-to-Prompt to generate pairs of similar images.
       hf_diffusion: 'stabilityai/stable-diffusion-xl-base-1.0' # model name of the SDXL model on huggingface
       num_inference_steps: 50                                 # the larger the value, the better the image generation quality
@@ -805,6 +815,13 @@ process:
       force_original_aspect_ratio: 'increase'                 # Enable decreasing or increasing output video width or height if necessary to keep the original aspect ratio
       force_divisible_by: 4                                   # Ensures that both the output dimensions, width and height, are divisible by the given integer when used together with force_original_aspect_ratio
       save_dir: null                                          # The directory where generated files will be stored. If not specified, outputs will be saved in the same directory as their corresponding input files. This path can alternatively be defined by setting the `DJ_PRODUCED_DATA_DIR` environment variable.
+  - video_prediction_window_mapper:                         # Build history and future frame references for video prediction.
+      history_length: 4                                      # Number of conditioning frames.
+      prediction_length: 4                                   # Number of future target frames.
+      frame_step: 1                                          # Distance in decoded frames between selected frames.
+      stride: 4                                              # Distance in decoded frames between window starts.
+      max_gap_seconds: null                                  # Optional maximum elapsed time between selected frames.
+      output_field: "video_prediction_windows"                # Top-level output field.
   - video_split_by_duration_mapper:                         # Mapper to split video by duration.
       split_duration: 10                                      # duration of each video split in seconds.
       min_last_split_duration: 0.1                            # the minimum allowable duration in seconds for the last video split. If the duration of the last split is less than this value, it will be discarded.
@@ -834,6 +851,19 @@ process:
       camera_calibration_field: 'camera_calibration'        # The field name where the camera calibration info is stored.
       batch_size_each_video: 1000                           # Number of frames to process and save per temporary TS file batch.
       crf: 22                                               # Constant Rate Factor (CRF) for FFmpeg encoding quality.
+  - video_animal_pose_mapper:                              # Detect quadruped animal pose.
+      vitpose_model_path: 'apt36k.pth'
+      vitpose_config: 'configs/animal/2d_kpt_sview_rgb_img/topdown_heatmap/apt36k/ViTPose_huge_apt36k_256x192.py'
+      yoloe_model_path: 'yoloe-26x-seg.pt'
+      animal_class: []
+      if_save_visualization: True
+      frame_num: 3
+      duration: 0
+  - video_face_keypoints_mapper:                           # Detect 98 face keypoints.
+      ldeq_model_path: 'final.pth.tar'
+      if_save_visualization: False
+      frame_num: 3
+      duration: 0
   - video_whole_body_pose_estimation_mapper:            # Input a video containing people, and use the DWPose model to extract the body, hand, feet, and face keypoints of the human subjects in the video, i.e., 2D Whole-body Pose Estimation.
       onnx_det_model: 'yolox_l.onnx'                          # The path to 'yolox_l.onnx'.
       onnx_pose_model: 'dw-ll_ucoco_384.onnx'                 # The path to 'dw-ll_ucoco_384.onnx'.
@@ -917,8 +947,8 @@ process:
       nmf_iter_num: 500                                       # the max number of iterations to run NMF. It's 500 in default.
       any_or_all: any                                         # keep this sample when any/all audios meet the filter condition
   - audio_size_filter:                                      # keep data samples whose audios' sizes are within a specified range.
-      min_duration: "0"                                       # the min audio size of filter range
-      max_duration: "1TB"                                     # the max audio size of filter range
+      min_size: "0"                                           # the min audio size of filter range
+      max_size: "1TB"                                         # the max audio size of filter range
       any_or_all: any                                         # keep this sample when any/all audios meet the filter condition
   - average_line_length_filter:                             # filter text with the average length of lines out of specific range.
       min_len: 10                                             # the min length of filter range
@@ -1324,7 +1354,6 @@ process:
       max_pending_filter_tasks: 20                            # max number of pending filter ray tasks.
       num_filter_task_returns: 10                             # number of filter tasks for `ray.wait` to return.
       merge_batch_size: 1000                                  # batch size for BTS operations.
-      tmp_file_name: './outputs/ray-dedup-tmp/'               # the temporary folder name for deduplication.
 
   # Selector ops
   - frequency_specified_field_selector:                     # selector to select samples based on the sorted frequency of specified field value

@@ -141,6 +141,8 @@ dj-process --config demos/process_on_ray/configs/demo.yaml
 
 Data-Juicer will process the demo dataset with the demo config file and export the result datasets to the directory specified by the `export_path` argument in the config file.
 
+For cluster-side driver logs, submit the processing command through [Ray Jobs](https://docs.ray.io/en/latest/cluster/running-applications/job-submission/index.html) and keep `ray_address: auto` in the recipe. With event logging enabled, the `ray` executor also records `job_failed` with the exception type and message in the job directory's `events_*.jsonl` if pipeline execution raises an exception. It records `job_complete` after export and trace finalization finish.
+
 ### Running Example of Distributed Deduplication
 
 In the `dedup.yaml` config file, we set the executor type to "ray" and specify an automatic Ray address.

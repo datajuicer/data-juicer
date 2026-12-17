@@ -154,6 +154,7 @@ dev = [
     "pytest-cov",  # coverage reporting
     "yacs>=0.1.8",  # configuration nodes used by HaWoR CPU tests
     "build",  # package building
+    "hatchling",
     "black>=25.1.0",
     "flake8-black",
     "docstring-parser>=0.16",
@@ -211,6 +212,7 @@ path = "data_juicer/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["data_juicer", "tools"]
 include = ["uv.lock", "pyproject.toml"]
+exclude = ["**/*.so", "**/*.pyd"]
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 path = "hatch_build.py"
@@ -226,6 +228,16 @@ include = [
     "/README_ZH.md",
     "/LICENSE",
 ]
+
+[tool.cibuildwheel]
+build = "cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64 cp313-manylinux_x86_64"
+archs = ["x86_64"]
+build-frontend = "build"
+environment = { CC = "gcc", CXX = "g++" }
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+environment-pass = ["RELEASE_TAG"]
 
 [tool.hatch.build]
 include = ["uv.lock", "pyproject.toml"]

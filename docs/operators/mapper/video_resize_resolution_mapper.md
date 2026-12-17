@@ -8,6 +8,10 @@ This operator resizes videos to fit within the provided minimum and maximum widt
 
 此算子调整视频尺寸以适应提供的最小和最大宽度和高度限制。它可以选择性地通过相应调整尺寸来保持原始宽高比。调整后的视频保存在指定目录中，如果没有提供保存目录，则保存在与输入文件相同的目录中。调整的关键指标是视频的宽度和高度，它们会根据约束进行调整，并在配置时保持宽高比。`force_divisible_by` 参数确保输出尺寸可以被指定的整数整除，当与宽高比调整一起使用时，该整数必须是正偶数。
 
+Repeated references to the same local source can reuse a completed resize with the same output dimensions. Changes to the source file or output dimensions produce a separate file.
+
+同一个本地视频可以复用相同输出尺寸的缩放结果。源文件或输出尺寸变化后，算子会生成新的文件。
+
 Type 算子类型: **mapper**
 
 Tags 标签: cpu, video

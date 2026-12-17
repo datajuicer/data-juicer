@@ -1,4 +1,4 @@
-"""Small-sample GPU memory preflight for partitioned Ray execution."""
+"""Small-sample GPU memory preflight for Ray execution."""
 
 from __future__ import annotations
 
@@ -822,7 +822,7 @@ def _run_probe_stage(
 
 
 class GPUMemoryProbe:
-    """Resolve missing GPU resources before formal partitioned execution."""
+    """Resolve GPU resources before running a Ray operator interval."""
 
     def __init__(
         self,
@@ -990,7 +990,7 @@ class GPUMemoryProbe:
         for path in (self.report_path, self.shared_report):
             matches = self._select_reusable_records(candidates, self._load_report(path))
             if set(matches) == set(candidates) and all(
-                r.get("resident_profile", {}).get("trials") for r in matches.values()
+                (r.get("resident_profile") or {}).get("trials") for r in matches.values()
             ):
                 return matches
         return {}

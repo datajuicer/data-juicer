@@ -17,9 +17,7 @@ import yaml
 from data_juicer.config import init_configs
 from data_juicer.config.config import build_base_parser
 from data_juicer.core.data.ray_dataset import RayDataset
-from data_juicer.core.elasticjuicer import (
-    partition_compute_flow as compute_flow_runtime,
-)
+from data_juicer.core.elasticjuicer import ray_compute_flow as compute_flow_runtime
 from data_juicer.core.elasticjuicer.compute_flow import (
     ComputeFlowError,
     PartitionComputeFlowConfig,

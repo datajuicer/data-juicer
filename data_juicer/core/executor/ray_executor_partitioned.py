@@ -30,7 +30,7 @@ from data_juicer.core.data.dataset_builder import (
     deprecated_load_data_np_kwargs,
 )
 from data_juicer.core.data.ray_dataset import RayDataset
-from data_juicer.core.elasticjuicer.compute_flow import partition_compute_flow_config
+from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 from data_juicer.core.elasticjuicer.stage_identity import (
     assign_stage_identities,
     stamped_stage_identity,
@@ -38,6 +38,16 @@ from data_juicer.core.elasticjuicer.stage_identity import (
 from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin, EventType
+from data_juicer.core.executor.ray_gpu_resources import (
+    _DEFAULT_GPU_PROBE_SAMPLE_SEED,
+    _DEFAULT_GPU_PROBE_STEADY_BATCHES,
+    _DEFAULT_GPU_PROBE_WARMUP_BATCHES,
+    _DEFAULT_MAX_GPU_WORKERS_PER_DEVICE,
+    _IntervalResourceError,
+    gpu_actor_requests_fit,
+    make_gpu_probe,
+    validate_ray_fallback,
+)
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, load_ops
 from data_juicer.ops.op_fusion import fuse_operators
@@ -51,11 +61,6 @@ ray = LazyLoader("ray")
 _AUTO_CPU_PARTITION_CAP = 4
 _AUTO_GPU_PIPELINE_CPU_FRACTION = 0.80
 _AUTO_GPU_PIPELINE_MEMORY_FRACTION = 0.90
-_DEFAULT_MAX_GPU_WORKERS_PER_DEVICE = 5
-_DEFAULT_GPU_PROBE_WARMUP_BATCHES = 1
-_DEFAULT_GPU_PROBE_STEADY_BATCHES = 3
-_DEFAULT_GPU_PROBE_SAMPLE_SEED = 42
-_COMPUTE_FLOW_PROBE_TIMEOUT_SECONDS = 600
 _DEFAULT_MAX_INITIALIZATION_OVERHEAD_RATIO = 0.10
 _LOGICAL_PARTITION_COLUMN = "__data_juicer_logical_partition_id__"
 _PARTITION_CONTENT_HASH_ALGORITHM = "sha256-sequence-v1"
@@ -119,10 +124,6 @@ def _add_logical_partition_id(batch, partition_id: int):
 
 def _matches_logical_partition(row: Dict, partition_id: int) -> bool:
     return row[_LOGICAL_PARTITION_COLUMN] == partition_id
-
-
-class _IntervalResourceError(RuntimeError):
-    """Ordinary Ray actor minimums exceed the available resources."""
 
 
 class TempDirManager:
@@ -863,76 +864,22 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                         self._stage_profile_session = None
 
     def _start_compute_flow(self):
-        options = partition_compute_flow_config(self.cfg)
+        options = compute_flow_config(self.cfg)
         self._compute_flow_session = None
         if options.enabled:
-            from data_juicer.core.elasticjuicer.partition_compute_flow import (
-                PartitionComputeFlowSession,
+            from data_juicer.core.elasticjuicer.ray_compute_flow import (
+                RayComputeFlowSession,
             )
 
-            self._compute_flow_session = PartitionComputeFlowSession(options, self.work_dir)
+            self._compute_flow_session = RayComputeFlowSession(options, self.work_dir, cfg=self.cfg, settings=self)
 
     def _process_execution_interval(self, dataset, ops):
-        """Execute a whole dataset or an interval chosen by the executor."""
+        """The partition executor owns grouping and checkpoint boundaries."""
         session = getattr(self, "_compute_flow_session", None)
-        if session is not None and session.requested_options.auto_plan:
-            return self._process_auto_interval(session, dataset, ops)
-        if session is not None:
-            required = tuple(map(id, ops)) in getattr(self, "_resident_required_intervals", ())
-            result = session.execute(dataset.data, ops, required=required)
-            if result is not None:
-                return self._wrap_with_precomputed_parallelism(result)
-            self._validate_compute_flow_fallback(ops)
-        return dataset.process(ops)
-
-    def _process_auto_interval(self, session, dataset, ops):
-        """Plan each contiguous CUDA chain on its materialized input, never across a barrier."""
-        from itertools import groupby
-
-        from data_juicer.core.elasticjuicer.auto_plan import (
-            performance_probe_reason,
-            resolve_pool,
-        )
-        from data_juicer.core.elasticjuicer.compute_flow import ComputeFlowError
-
-        options = session.requested_options
-        for gpu, group in groupby(ops, key=lambda op: op.accelerator == "cuda"):
-            stages = list(group)
-            if not gpu:
-                session.release(before_replan=True)
-                dataset = dataset.process(stages)
-                continue
-            dataset.data = dataset.data.materialize()
-            rows = self._count_dataset_rows(dataset)
-            if rows == 0:
-                return dataset
-            # A probe needs an exclusive GPU. Do not hold the previous interval's
-            # reservations or reuse its measured batch sizes for different rows.
-            session.release(before_replan=True)
-            stages = self._clone_partition_operators(stages)
-            # Reject impossible requests before launching a GPU probe.
-            resolve_pool(options, stages, ray.nodes(), 1, rows)
-            decision = performance_probe_reason(options, rows)
-            probe = self._gpu_probe(options, fresh_probe=False)
-            started = time.monotonic()
-            if decision in ("off", "below_min_rows", "unknown_size"):
-                records = probe.resolve_admission(dataset, stages, allow_measurement=self.gpu_preflight_enabled)
-            else:
-                if not self.gpu_preflight_enabled:
-                    raise ComputeFlowError("Enable GPU preflight for auto_plan or set probe_policy=off")
-                records = probe.resolve(dataset, stages)
-            session.probe_summary = dict(
-                decision=decision,
-                source_rows=rows,
-                stages=len(records or []),
-                reused_stages=probe.reused_stages,
-                seconds=time.monotonic() - started,
-            )
-            self.cfg._resolved_resident_probe_summary = session.probe_summary
-            session.plan_pool(stages, rows)
-            result = session.execute(dataset.data, stages, required=True)
-            dataset = self._wrap_with_precomputed_parallelism(result)
-        return dataset
+        if session is None:
+            return dataset.process(ops)
+        required = tuple(map(id, ops)) in getattr(self, "_resident_required_intervals", ())
+        return session.process(dataset, ops, required=required)
 
     def _start_stage_profiles(self, ops):
         if not self.cfg.get("elastic_juicer_profile_seed", False):
@@ -1072,7 +1019,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         self._plan_on_resume = (
             is_resuming
             and self.ckpt_manager.checkpoint_enabled
-            and partition_compute_flow_config(self.cfg).enabled
+            and compute_flow_config(self.cfg).enabled
             and not convergence_points
             and all(isinstance(op, (Mapper, Filter)) for op in ops)
         )
@@ -1148,7 +1095,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         elif whole_dataset:
             # One dataset is also the ordinary Ray Data control for the same recipe.
             if self._compute_flow_session is None:
-                self._validate_compute_flow_fallback(ops)
+                validate_ray_fallback(ops, self)
             final_dataset = self._process_execution_interval(self._wrap_with_precomputed_parallelism(dataset.data), ops)
             final_dataset.data = final_dataset.data.materialize()
         else:
@@ -1173,16 +1120,19 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
     def _whole_dataset_mapper_chain(self, ops):
         """Allow an explicitly configured linear strategy to consume the input directly."""
-        from data_juicer.core.elasticjuicer.partition_compute_flow import (
-            segment_rejection,
-        )
+        from data_juicer.core.elasticjuicer.ray_compute_flow import segment_rejection
 
         partition = self.cfg.get("partition") or {}
-        if partition_compute_flow_config(self.cfg).auto_plan:
-            return True
-        if not self.cfg.get("elastic_juicer_adaptive_batching") or partition.get("compute_flow") is None:
+        # Only legacy recipes opted into collapsing partitions without checkpoints.
+        # Top-level scheduling never overrides the requested data layout.
+        if partition.get("compute_flow") is None:
             return False
-        return segment_rejection(ops, partition_compute_flow_config(self.cfg)) is None
+        options = compute_flow_config(self.cfg)
+        if options.auto_plan:
+            return True
+        if not self.cfg.get("elastic_juicer_adaptive_batching"):
+            return False
+        return segment_rejection(ops, options) is None
 
     def cleanup_temp_files(self):
         """Manually clean up temporary files from previous runs."""
@@ -1227,7 +1177,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             return self._process_partition_execution_groups(partitions, partitioning_info, ops)
 
         compute_flow = getattr(self, "_compute_flow_session", None)
-        if compute_flow is not None:
+        if compute_flow is not None and any(op.accelerator == "cuda" for op in ops):
             compute_flow.fallback("resume or non-groupable operators use the existing per-partition path")
 
         # Process partitions concurrently. Each worker thread drives one Ray
@@ -1582,59 +1532,13 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         calculate_ray_np(ops)
 
     def _gpu_probe(self, options, fresh_probe):
-        from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
-
-        probe_timeout = getattr(self, "gpu_probe_timeout_seconds", None)
-        if (fresh_probe or options.auto_plan) and probe_timeout is None:
-            probe_timeout = _COMPUTE_FLOW_PROBE_TIMEOUT_SECONDS
-        oom_policy = getattr(self, "gpu_probe_oom_policy", "fail")
-        if (
-            oom_policy == "adaptive"
-            and not options.auto_plan
-            and not ConfigAccessor.get(getattr(self, "cfg", {}), "elastic_juicer_adaptive_batching", False)
-        ):
-            raise ValueError("Adaptive preflight requires elastic_juicer_adaptive_batching=true")
-        tuning = None
-        if options.auto_plan:
-            tuning = dict(
-                probe_rows=options.probe_rows,
-                actors_per_gpu=options.actors_per_gpu,
-                memory_fraction_limit=options.memory_fraction_limit,
-            )
-        return GPUMemoryProbe(
-            resident_tuning=tuning,
-            profile_cache_dir=options.profile_cache_dir,
-            oom_policy=oom_policy,
-            profile_configured_ops=options.auto_plan or getattr(self, "gpu_probe_profile_configured_ops", True),
-            work_dir=self.work_dir,
-            max_gpu_workers_per_device=getattr(
-                self,
-                "max_gpu_workers_per_device",
-                _DEFAULT_MAX_GPU_WORKERS_PER_DEVICE,
-            ),
-            max_concurrent_probes=getattr(self, "max_concurrent_gpu_probes", None),
-            probe_timeout_seconds=probe_timeout,
-            reuse_report=not fresh_probe,
-            warmup_batches=getattr(
-                self,
-                "gpu_probe_warmup_batches",
-                _DEFAULT_GPU_PROBE_WARMUP_BATCHES,
-            ),
-            steady_batches=getattr(
-                self,
-                "gpu_probe_steady_batches",
-                _DEFAULT_GPU_PROBE_STEADY_BATCHES,
-            ),
-            sample_offset=getattr(self, "gpu_probe_sample_offset", 0),
-            sample_shuffle=getattr(self, "gpu_probe_sample_shuffle", False),
-            sample_seed=getattr(self, "gpu_probe_sample_seed", _DEFAULT_GPU_PROBE_SAMPLE_SEED),
-        )
+        return make_gpu_probe(getattr(self, "cfg", {}), self.work_dir, self, options, fresh_probe=fresh_probe)
 
     def _configure_pre_partition_resources(self, dataset, ops: List) -> None:
         """Resolve worker resources before partition sizing and execution."""
         self._resident_required_intervals = set()
         cfg = getattr(self, "cfg", {})
-        options = partition_compute_flow_config(cfg if hasattr(cfg, "get") else vars(cfg))
+        options = compute_flow_config(cfg)
         if options.auto_plan:
             if not all(isinstance(op, (Mapper, Filter)) for op in ops) or self._execution_boundaries(ops):
                 raise ValueError("auto_plan requires a linear Mapper/Filter pipeline")
@@ -1658,9 +1562,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             not getattr(self, "_is_resuming", False) or getattr(self, "_plan_on_resume", False)
         )
         consider_resident = (
-            fresh_probe
-            and all(isinstance(op, (Mapper, Filter)) for op in ops)
-            and not self._execution_boundaries(ops)
+            fresh_probe and all(isinstance(op, (Mapper, Filter)) for op in ops) and not self._execution_boundaries(ops)
         )
         self._gpu_probe(options, fresh_probe).resolve(dataset, ops)
 
@@ -1684,7 +1586,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
     def _configure_compute_flow_resources(self, ops, options, total_samples):
         """Plan the ordinary fallback separately for eligible resident intervals."""
-        from data_juicer.core.elasticjuicer.partition_compute_flow import (
+        from data_juicer.core.elasticjuicer.ray_compute_flow import (
             _PoolUnavailable,
             pool_resources,
             segment_rejection,
@@ -1705,7 +1607,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             try:
                 self._configure_ray_data_resources(interval, total_samples)
                 if can_use_resident:
-                    self._validate_compute_flow_fallback(interval)
+                    validate_ray_fallback(interval, self)
             except (RayActorResourceError, _IntervalResourceError):
                 if not can_use_resident:
                     raise
@@ -1724,102 +1626,11 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             self.cfg._resolved_throughput_actor_plan = None
         return True
 
-    def _validate_compute_flow_fallback(self, ops):
-        """Reject an ordinary fallback with unschedulable minimum actor pools."""
-        from data_juicer.utils.ray_cluster_utils import detect_cluster_topology
-
-        specs, counts, cpus = [], [], 0.0
-        for op in ops:
-            if not op.use_ray_actor():
-                continue
-            count = op.num_proc[0] if isinstance(op.num_proc, (tuple, list)) else op.num_proc
-            minimum = max(1, int(count or 1))
-            cpus += minimum * float(op.num_cpus or 1)
-            if getattr(op, "accelerator", None) != "cuda":
-                continue
-            counts.append(minimum)
-            gpu_fraction = float(op.num_gpus or 1)
-            specs.append(
-                {
-                    "num_gpus": gpu_fraction,
-                    "memory_fraction": float(getattr(op, "_gpu_memory_fraction", 0) or gpu_fraction),
-                    "max_per_device": getattr(self, "max_gpu_workers_per_device", _DEFAULT_MAX_GPU_WORKERS_PER_DEVICE),
-                }
-            )
-        if not specs:
-            return
-        topology = detect_cluster_topology()
-        if cpus + 1 > topology.total_cpus or not self._gpu_actor_requests_fit(
-            specs, counts, topology.total_gpus, getattr(topology, "gpu_devices_per_node", ()) or None
-        ):
-            raise _IntervalResourceError("Ray Data actor minimums plus one input CPU exceed the cluster budget.")
-
     def _configure_auto_operator_parallelism(self, ops: List) -> None:
         """Compatibility wrapper for the former auto-only planner."""
         self._configure_operator_parallelism(ops)
 
-    @staticmethod
-    def _gpu_actor_requests_fit(
-        stage_specs: List[Dict[str, Any]], counts: List[int], total_gpus: float, gpu_devices_per_node=None
-    ) -> bool:
-        """Check scheduling and measured-memory fractions on individual GPUs.
-
-        Requests are processed largest first and placed with a best-fit policy,
-        preserving the largest remaining contiguous shares for later requests.
-        """
-        device_count = int(math.floor(total_gpus + 1e-9))
-        if device_count < 1:
-            return False
-        requests = []
-        for spec, count in zip(stage_specs, counts):
-            requests.extend([(spec["num_gpus"], spec["memory_fraction"], spec["max_per_device"])] * count)
-        requests.sort(key=lambda item: (max(item[0], item[1]), item[1]), reverse=True)
-        node_sizes = gpu_devices_per_node if gpu_devices_per_node is not None else (device_count,)
-        devices = [
-            {"gpu": 0.0, "memory": 0.0, "workers": 0, "node": node}
-            for node, size in enumerate(node_sizes)
-            for _ in range(size)
-        ]
-        for gpu_fraction, memory_fraction, max_per_device in requests:
-            if gpu_fraction > 1:
-                if not float(gpu_fraction).is_integer():
-                    return False
-                # Ray reserves whole, same-node devices for integer requests.
-                for node in range(len(node_sizes)):
-                    free = [device for device in devices if device["node"] == node and device["workers"] == 0]
-                    if len(free) >= int(gpu_fraction):
-                        for device in free[: int(gpu_fraction)]:
-                            device.update(gpu=1.0, memory=1.0, workers=1)
-                        break
-                else:
-                    return False
-                continue
-            eligible = [
-                device
-                for device in devices
-                if (
-                    device["gpu"] + gpu_fraction <= 1.0 + 1e-9
-                    and device["memory"] + memory_fraction <= 1.0 + 1e-9
-                    and device["workers"] < max_per_device
-                )
-            ]
-            if not eligible:
-                return False
-
-            # Best fit avoids fragmenting devices by putting the request in the
-            # eligible device with the least remaining dominant resource share.
-            device = min(
-                eligible,
-                key=lambda item: (
-                    max(1.0 - item["gpu"] - gpu_fraction, 1.0 - item["memory"] - memory_fraction),
-                    2.0 - item["gpu"] - gpu_fraction - item["memory"] - memory_fraction,
-                    max_per_device - item["workers"] - 1,
-                ),
-            )
-            device["gpu"] += gpu_fraction
-            device["memory"] += memory_fraction
-            device["workers"] += 1
-        return True
+    _gpu_actor_requests_fit = staticmethod(gpu_actor_requests_fit)
 
     def _configure_throughput_aware_gpu_parallelism(
         self,

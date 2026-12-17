@@ -827,10 +827,16 @@ def build_base_parser() -> ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--compute_flow",
+        type=Optional[Dict],
+        default=None,
+        help="Resident GPU scheduling for ray and ray_partitioned. See docs/elasticjuicer_compute_flow.md.",
+    )
+    parser.add_argument(
         "--partition.compute_flow",
         type=Optional[Dict],
         default=None,
-        help="Optional resident GPU compute-flow settings for ray_partitioned; see docs/elasticjuicer_compute_flow.md.",
+        help="Legacy ray_partitioned settings with manual planning by default. Use compute_flow for new jobs.",
     )
     parser.add_argument(
         "--partition.execution_group_size",
@@ -1109,11 +1115,9 @@ def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
     :param cfg: an updated cfg
     """
 
-    from data_juicer.core.elasticjuicer.compute_flow import (
-        partition_compute_flow_config,
-    )
+    from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 
-    partition_compute_flow_config(cfg)
+    compute_flow_config(cfg)
 
     if cfg.get("elastic_juicer_adaptive_batching", False):
         if cfg.get("executor_type", "default") not in ("ray", "ray_partitioned"):

@@ -1,3 +1,5 @@
+import json
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -140,3 +142,12 @@ def test_resident_profiles_reused_across_job_dirs_and_invalidated_on_changed_row
         assert probe.reused_stages == reused
         assert (tmp_path / job / "gpu_probe_results.json").is_file()
     assert len(calls) == 3
+
+    # The job-local and shared files can independently lose their profile.
+    # Corruption must trigger a fresh measurement, never a partial plan.
+    for path in (Path(probe.report_path), Path(probe.shared_report)):
+        report = json.loads(path.read_text())
+        report["operators"][0]["resident_profile"] = None
+        path.write_text(json.dumps(report))
+    probe.resolve(FakeDataset([dict(text="a")]), [FakeOp("gpu", accelerator="cuda")])
+    assert len(calls) == 4 and probe.reused_stages == 0

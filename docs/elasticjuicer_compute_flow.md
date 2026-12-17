@@ -1,11 +1,12 @@
-# Compute flow inside `ray_partitioned`
+# Compute Flow for Ray
 
-Compute flow is an optional execution policy of `PartitionedRayExecutor`.
-Continue using `executor_type: ray_partitioned`, the existing `process` recipe,
-partition settings, checkpoint manager and resume command. There is no additional
-executor type or user-authored DAG.
+`RayExecutor` and `PartitionedRayExecutor` use the same optional scheduling
+module. Set `compute_flow` at the top level, alongside `partition` and
+`checkpoint`. The executor owns data layout, checkpoint boundaries, recovery
+and export. Compute Flow schedules the operators in each eligible interval
+using one job-wide GPU budget.
 
-For eligible checkpoint intervals, a fixed pool of GPU workers keeps the
+For eligible intervals, a fixed pool of GPU workers keeps the
 interval's operator instances resident. Different input batches can be at
 different stages of the original operator sequence. The driver assigns idle
 workers to stages according to ready/in-flight rows, observed service cost and
@@ -22,11 +23,37 @@ executor_type: ray_partitioned
 op_fusion: false
 skip_op_error: false
 partition:
-  compute_flow:
-    auto_plan: true
-    max_gpus: 2
-    probe_policy: auto
+  mode: manual
+  num_of_partitions: 4
+compute_flow:
+  enabled: true
+  max_gpus: 2
 ```
+
+This recipe keeps four logical partitions and uses at most two GPUs across
+the job. For a single ordered dataset, use the same policy with `ray`.
+
+```yaml
+executor_type: ray
+op_fusion: false
+skip_op_error: false
+compute_flow:
+  enabled: true
+  max_gpus: 2
+```
+
+Top-level `enabled: true` defaults to automatic planning. Supply the mapping
+on the CLI with `--compute_flow='{"enabled":true,"max_gpus":2}'`.
+Set `enabled: false` or omit the section to keep the usual execution path.
+Sample tracing, operator fusion and shared stage-profile seeding are unsupported
+while Compute Flow is active. Automatic planning requires a linear sequence
+of Mappers and Filters without global convergence or shared-schema barriers.
+
+Older `ray_partitioned` recipes can continue using `partition.compute_flow`.
+That spelling keeps its original manual default and whole-dataset optimization
+when checkpoints are off. To migrate a manual recipe, move the options to
+the top level and add `auto_plan: false`. Choose one location per recipe.
+Resume an existing job with its original recipe and CLI arguments.
 
 Each CUDA Mapper declares `_supports_adaptive_batching = True` and
 `elastic_juicer_lazy_model = True`. Its constructor must leave the model
@@ -40,7 +67,7 @@ The executor plans each contiguous CUDA Mapper chain on its actual input.
 CPU Mapper and Filter stages run through Ray Data. Checkpoints separate
 chains, including after resume. Automatic mode requires a supported resident
 chain and fails if it cannot be admitted. This avoids running a lazy Mapper
-without loading its model. Remove the automatic settings to use manual mode.
+without loading its model. Use `auto_plan: false` for manual mode.
 
 ### Profiling and cache reuse
 
@@ -60,6 +87,18 @@ Set `profile_cache_dir` to a trusted directory to share reports across jobs.
 Reuse checks input contents, sample policy, operator code and configuration,
 model assets, runtime and GPU identity. Hashing inputs and weights costs I/O.
 Unknown identities disable reuse. Older report versions are remeasured.
+Set `compute_flow.reuse_profile: false` to measure a fresh profile without
+fingerprinting the dataset or model files. In this mode omit `profile_cache_dir`.
+The same scans are skipped for unseeded random samples, `probe_policy: off`
+and automatic probes below the row threshold.
+
+Ordinary partitioned GPU preflight first checks the job-local report against
+operator configuration, hardware and probe settings. A hit needs no input
+reads. Only missing measurements require a bounded sample. This lightweight
+cache assumes that input and model contents are stable within a job. It is
+kept separate from the strict reusable profiles. Partition integrity checks
+for checkpoint recovery remain independent of GPU profiling.
+Ordinary `ray` jobs continue to use Ray Data without adding a GPU probe.
 
 For ordinary GPU preflight, `partition.gpu_probe_oom_policy: adaptive` opts
 eligible retry-safe Mappers into smaller batches after OOM. The default is
@@ -86,26 +125,28 @@ resolved allocation, probe decisions, model switches and local OOM retries.
 
 ## Manual configuration
 
-The feature is disabled when `partition.compute_flow` is null (the default) or
-its `enabled` option is false. Example settings to add to an existing recipe:
+Manual mode requires adaptive batching. The following example keeps two
+workers resident and uses each operator’s configured batch limit.
 
 ```yaml
 executor_type: ray_partitioned
 op_fusion: false
+skip_op_error: false
 elastic_juicer_adaptive_batching: true
 elastic_juicer_profile_seed: false
 partition:
   # Keep the existing partition mode, size and execution_group_size settings.
   gpu_preflight_enabled: true
-  compute_flow:
-    enabled: true
-    workers: 2
-    batch_size: auto
-    max_inflight_batches: 8
-    max_batch_bytes: 134217728
-    memory_fraction_limit: 0.8
-    interval_seconds: 0.5
-    starvation_seconds: 5.0
+compute_flow:
+  enabled: true
+  auto_plan: false
+  workers: 2
+  batch_size: auto
+  max_inflight_batches: 8
+  max_batch_bytes: 134217728
+  memory_fraction_limit: 0.8
+  interval_seconds: 0.5
+  starvation_seconds: 5.0
 ```
 
 Each selected operator must be a batched CUDA Mapper supporting Ray actors and
@@ -132,11 +173,12 @@ stopped to make room.
 
 ## Partitions, checkpoint barriers and resume
 
-When checkpointing is off, an eligible linear Mapper chain runs once on the
-entire Ray Dataset in input order. The executor skips logical partition
-splitting, tagging and merging. To compare ordinary Ray Data on the same input,
-set `partition.compute_flow.enabled: false` in the same recipe and keep the
-other settings. Global operations keep their existing execution barriers.
+With `ray`, the execution interval is the full pipeline. With
+`ray_partitioned`, top-level scheduling honors the requested partition layout
+even when checkpointing is off. Execution groups can share a worker pool.
+The executor processes groups sequentially so increasing the partition count
+does not multiply the GPU budget. Global operations retain their existing
+barriers in manual mode.
 
 Logical partition IDs remain attached to every row until the existing checkpoint
 manager saves each partition. Internal sequence IDs additionally check row order
@@ -243,10 +285,11 @@ failures; job state remains in the executor's existing event log.
 PYTHONPATH=.:tests python -m pytest -q \
   tests/core/elasticjuicer/test_auto_plan.py \
   tests/core/elasticjuicer/test_compute_flow.py \
+  tests/core/elasticjuicer/test_ray_compute_flow.py \
   tests/core/elasticjuicer/test_partition_compute_flow.py
 ```
 
-The transport tests run the public `PartitionedRayExecutor.run()` with real local
+The transport tests run both public Ray executors with real local
 Ray workers, logical GPU reservations, injected preflight estimates and injected
 OOMs. They check output/order equality with the disabled path, model-instance
 reuse, reassignment, local retry isolation, checkpoint barriers, completed and

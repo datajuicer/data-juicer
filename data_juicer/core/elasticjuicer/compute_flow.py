@@ -277,8 +277,8 @@ class ComputeFlowController:
 
 
 @dataclass(frozen=True)
-class PartitionComputeFlowConfig:
-    """Opt-in resident execution within ray_partitioned checkpoint intervals."""
+class ComputeFlowOptions:
+    """Resident execution settings shared by both Ray executors."""
 
     enabled: bool = False
     workers: Union[int, Literal["auto"]] = 1
@@ -308,6 +308,7 @@ class PartitionComputeFlowConfig:
     probe_rows: int = 32
     probe_policy: Literal["auto", "always", "off"] = "auto"
     probe_min_rows: int = 32768
+    reuse_profile: bool = True
     profile_cache_dir: Optional[str] = None
     account_for_donor: bool = True
 
@@ -318,7 +319,7 @@ class PartitionComputeFlowConfig:
         if hasattr(value, "as_dict"):
             value = value.as_dict()
         if not isinstance(value, dict):
-            raise ComputeFlowError("partition.compute_flow must be a mapping")
+            raise ComputeFlowError("compute_flow must be a mapping")
         if value.get("auto_plan") is True:
             defaults = dict(
                 enabled=True,
@@ -332,9 +333,9 @@ class PartitionComputeFlowConfig:
         try:
             result = cls(**value)
         except TypeError as error:
-            raise ComputeFlowError(f"invalid partition.compute_flow option: {error}") from error
+            raise ComputeFlowError(f"invalid compute_flow option: {error}") from error
         if type(result.enabled) is not bool:
-            raise ComputeFlowError("partition.compute_flow.enabled must be a boolean")
+            raise ComputeFlowError("compute_flow.enabled must be a boolean")
         if type(result.auto_plan) is not bool or (result.auto_plan and not result.enabled):
             raise ComputeFlowError("auto_plan must be a boolean and requires enabled compute flow")
         if result.max_gpus is not None and (
@@ -351,6 +352,10 @@ class PartitionComputeFlowConfig:
             raise ComputeFlowError("probe_policy and probe_min_rows require auto_plan")
         if type(result.account_for_donor) is not bool:
             raise ComputeFlowError("account_for_donor must be a boolean")
+        if type(result.reuse_profile) is not bool or ("reuse_profile" in value and not result.auto_plan):
+            raise ComputeFlowError("reuse_profile requires auto_plan and a boolean")
+        if result.profile_cache_dir is not None and not result.reuse_profile:
+            raise ComputeFlowError("profile_cache_dir requires reuse_profile=true")
         if result.profile_cache_dir is not None and (
             not result.auto_plan
             or not isinstance(result.profile_cache_dir, str)
@@ -368,16 +373,16 @@ class PartitionComputeFlowConfig:
         ):
             raise ComputeFlowError("stage_slots must be positive integers summing to workers")
         if result.batch_size != "auto" and (type(result.batch_size) is not int or result.batch_size < 1):
-            raise ComputeFlowError("partition.compute_flow.batch_size must be 'auto' or a positive integer")
+            raise ComputeFlowError("compute_flow.batch_size must be 'auto' or a positive integer")
         for name in ("workers", "actors_per_gpu", "max_inflight_batches", "max_batch_bytes"):
             if result.auto_plan and name in ("workers", "max_inflight_batches") and getattr(result, name) == "auto":
                 continue
             if type(getattr(result, name)) is not int or getattr(result, name) < 1:
-                raise ComputeFlowError(f"partition.compute_flow.{name} must be a positive integer")
+                raise ComputeFlowError(f"compute_flow.{name} must be a positive integer")
         for name in ("memory_fraction_limit", "startup_timeout_seconds", "task_timeout_seconds"):
             number = getattr(result, name)
             if type(number) not in (int, float) or not math.isfinite(number) or number <= 0:
-                raise ComputeFlowError(f"partition.compute_flow.{name} must be positive and finite")
+                raise ComputeFlowError(f"compute_flow.{name} must be positive and finite")
         if result.memory_fraction_limit > 1:
             raise ComputeFlowError("compute_flow.memory_fraction_limit must be at most 1")
         result.controller_config().validate()
@@ -401,16 +406,42 @@ class PartitionComputeFlowConfig:
         )
 
 
-def partition_compute_flow_config(cfg):
-    partition = cfg.get("partition") or {}
-    result = PartitionComputeFlowConfig.parse(partition.get("compute_flow"))
+def compute_flow_config(cfg):
+    """Normalize at the point of use, leaving the original recipe intact for resume."""
+    from data_juicer.utils.config_utils import ConfigAccessor
+
+    get = ConfigAccessor.get
+    top = get(cfg, "compute_flow")
+    legacy = get(get(cfg, "partition"), "compute_flow")
+    if top is not None and legacy is not None:
+        raise ComputeFlowError("Specify only one of compute_flow and partition.compute_flow")
+    if hasattr(top, "as_dict"):
+        top = top.as_dict()
+    if isinstance(top, dict) and top.get("enabled") is False:
+        # Keep the budget and other settings in the recipe for easy A/B runs.
+        # Validate their types, but expose no active planning or probe policy.
+        ComputeFlowOptions.parse({"auto_plan": True, **top, "enabled": True})
+        return ComputeFlowOptions()
+    if isinstance(top, dict) and top.get("enabled") is True:
+        top = {"auto_plan": True, **top}
+    result = ComputeFlowOptions.parse(top if top is not None else legacy)
     if result.enabled:
-        if cfg.get("executor_type") != "ray_partitioned":
+        executor = get(cfg, "executor_type")
+        if legacy is not None and executor != "ray_partitioned":
             raise ComputeFlowError("partition.compute_flow requires ray_partitioned")
-        if not result.auto_plan and not cfg.get("elastic_juicer_adaptive_batching", False):
-            raise ComputeFlowError("partition.compute_flow requires elastic_juicer_adaptive_batching=true")
-        if cfg.get("op_fusion", False):
-            raise ComputeFlowError("partition.compute_flow currently requires op_fusion=false")
-        if cfg.get("elastic_juicer_profile_seed", False):
-            raise ComputeFlowError("partition.compute_flow does not yet support shared stage-profile seeding")
+        if executor not in ("ray", "ray_partitioned"):
+            raise ComputeFlowError("compute_flow requires ray or ray_partitioned")
+        if not result.auto_plan and not get(cfg, "elastic_juicer_adaptive_batching", False):
+            raise ComputeFlowError("manual compute_flow requires elastic_juicer_adaptive_batching=true")
+        if get(cfg, "op_fusion", False):
+            raise ComputeFlowError("compute_flow currently requires op_fusion=false")
+        if get(cfg, "elastic_juicer_profile_seed", False):
+            raise ComputeFlowError("compute_flow does not yet support shared stage-profile seeding")
+        if get(cfg, "open_tracer", False):
+            raise ComputeFlowError("compute_flow does not support sample tracing")
     return result
+
+
+# Existing Python callers and partition.compute_flow recipes retain their defaults.
+PartitionComputeFlowConfig = ComputeFlowOptions
+partition_compute_flow_config = compute_flow_config

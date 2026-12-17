@@ -31,7 +31,7 @@ def recipe(upstream="a", work_dir="work-a", model=None):
     return [cpu, gpu]
 
 
-def run(directory, rows, ops):
+def run(directory, rows, ops, strict=True):
     calls = []
 
     def runner(op, sample, measure):
@@ -39,7 +39,10 @@ def run(directory, rows, ops):
         return {"rows": sample, "metrics": metrics()}
 
     probe = GPUMemoryProbe(
-        str(directory), stage_runner=runner, hardware_reader=lambda: {"gpu_name": "Fake GPU", "total_mb": 1000}
+        str(directory),
+        strict_cache=strict,
+        stage_runner=runner,
+        hardware_reader=lambda: {"gpu_name": "Fake GPU", "total_mb": 1000},
     )
     probe.resolve(FakeDataset(rows), ops)
     return calls
@@ -127,3 +130,40 @@ def test_ray_input_identity_is_independent_of_block_layout(local_ray):
         assert input_fingerprint(a) != input_fingerprint(c)
     finally:
         context.execution_options.preserve_order = old
+
+
+def test_light_and_strict_reports_are_not_interchangeable(tmp_path):
+    rows = [{"id": 1}, {"id": 2}]
+    for strict in (False, True, False):
+        assert run(tmp_path, rows, recipe(), strict)
+        assert not run(tmp_path, rows, recipe(), strict)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {},
+        {"strict_cache": True, "reuse_report": False},
+        {"strict_cache": True, "sample_shuffle": True, "sample_seed": None},
+    ],
+)
+def test_light_or_nonreusable_probe_never_scans_the_dataset(tmp_path, monkeypatch, options):
+    from unittest.mock import Mock
+
+    from data_juicer.core.executor import probe_fingerprint
+
+    fingerprint = Mock(side_effect=AssertionError("unexpected full scan"))
+    monkeypatch.setattr(probe_fingerprint, "cache_contexts", fingerprint)
+    for attempt in range(2):
+        dataset = FakeDataset([{"id": i} for i in range(10000)])
+        dataset.data = Mock(spec=["materialize"])
+        probe = GPUMemoryProbe(
+            str(tmp_path),
+            **options,
+            hardware_reader=metrics,
+            stage_runner=lambda op, rows, measure: {"rows": rows, "metrics": metrics()},
+        )
+        probe.resolve(dataset, recipe())
+        assert dataset.requested == ([] if attempt and not options else [2])
+        dataset.data.materialize.assert_not_called()
+    fingerprint.assert_not_called()

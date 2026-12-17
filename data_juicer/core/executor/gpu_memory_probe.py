@@ -832,6 +832,7 @@ class GPUMemoryProbe:
         max_concurrent_probes: Optional[int] = None,
         probe_timeout_seconds: Optional[float] = None,
         reuse_report: bool = True,
+        strict_cache: bool = False,
         oom_policy: str = "fail",
         profile_configured_ops: bool = True,
         warmup_batches: int = 1,
@@ -870,6 +871,8 @@ class GPUMemoryProbe:
         if type(profile_configured_ops) is not bool:
             raise ValueError("gpu_probe_profile_configured_ops must be a boolean")
         self.reuse_report = reuse_report
+        # Shared resident measurements must never rely on a job-local config match.
+        self.strict_cache = strict_cache or resident_tuning is not None
         self.resident_tuning = resident_tuning
         self.profile_cache_dir = profile_cache_dir or os.path.join(os.path.dirname(work_dir), ".ej-resident-profiles")
         self.shared_report = None
@@ -931,6 +934,67 @@ class GPUMemoryProbe:
         self._save_report(records)
         return records
 
+    def _probe_input(self, dataset, ops, targets):
+        barriers = [
+            getattr(op, "_name", type(op).__name__) for op in ops[: max(targets) + 1] if isinstance(op, Pipeline)
+        ]
+        if barriers:
+            raise RuntimeError(
+                "GPU preflight cannot replay recipe stages across Pipeline operator(s): "
+                f"{', '.join(barriers)}. Configure downstream GPU operators' memory and num_gpus "
+                "explicitly and set partition.gpu_probe_profile_configured_ops=false. "
+                "To disable all probing instead, also configure actor counts and set "
+                "partition.gpu_preflight_enabled=false. Explicit resources alone do not disable profiling."
+            )
+
+        count = (
+            self.resident_tuning["probe_rows"] if self.resident_tuning else probe_sample_count(list(targets.values()))
+        )
+        rows, source = self._collect_probe_rows(dataset, count)
+        if not rows:
+            raise RuntimeError("GPU preflight cannot run because the input dataset is empty.")
+        return rows, source
+
+    def _strict_records(self, dataset, ops, candidates, rows):
+        """Validate expensive identities only for explicitly requested, reusable measurements."""
+        from data_juicer.core.executor.probe_fingerprint import cache_contexts
+
+        try:
+            self._cache_contexts = cache_contexts(
+                dataset, ops, rows, extra_runtime=("resident_probe.py",) if self.resident_tuning else ()
+            )
+        except Exception as error:
+            logger.warning(f"GPU probe cache disabled: input/dependency identity unavailable: {error}")
+            return {}
+        if not set(candidates) <= self._cache_contexts.keys():
+            return {}
+        if not self.resident_tuning:
+            return self._select_reusable_records(candidates, self._load_report())
+
+        # The job report may describe a different interval. Look up the shared
+        # report by identity even when a previous interval wrote a local report.
+        identity = [self._cache_contexts[i] for i in candidates]
+        key = json.dumps(
+            [
+                identity,
+                self.resident_tuning,
+                self._sample_policy(),
+                self.warmup_batches,
+                self.steady_batches,
+                self.max_gpu_workers_per_device,
+                self.oom_policy,
+            ],
+            sort_keys=True,
+        )
+        self.shared_report = os.path.join(self.profile_cache_dir, hashlib.sha256(key.encode()).hexdigest() + ".json")
+        for path in (self.report_path, self.shared_report):
+            matches = self._select_reusable_records(candidates, self._load_report(path))
+            if set(matches) == set(candidates) and all(
+                r.get("resident_profile", {}).get("trials") for r in matches.values()
+            ):
+                return matches
+        return {}
+
     def resolve(self, dataset, ops: Sequence) -> List[Dict[str, Any]]:
         """Load reusable measurements, then probe all remaining target ops."""
         candidates = {
@@ -953,67 +1017,26 @@ class GPUMemoryProbe:
                 "Configure their memory and num_gpus explicitly."
             )
 
-        barriers = [
-            getattr(op, "_name", type(op).__name__) for op in ops[: max(candidates) + 1] if isinstance(op, Pipeline)
-        ]
-        if barriers:
-            raise RuntimeError(
-                "GPU preflight cannot replay recipe stages across Pipeline operator(s): "
-                f"{', '.join(barriers)}. Configure downstream GPU operators' memory and num_gpus "
-                "explicitly and set partition.gpu_probe_profile_configured_ops=false. "
-                "To disable all probing instead, also configure actor counts and set "
-                "partition.gpu_preflight_enabled=false. Explicit resources alone do not disable profiling."
-            )
+        self._cache_contexts = {}
+        self.shared_report = None
+        self.reused_stages = 0
+        rows = None
+        reusable = {}
+        if self.reuse_report and self._sample_is_reproducible():
+            if self.strict_cache:
+                # Use the same snapshot for sampling and validation.
+                if callable(getattr(getattr(dataset, "data", None), "materialize", None)):
+                    dataset.data = dataset.data.materialize()
+                rows, sample_source = self._probe_input(dataset, ops, candidates)
+                reusable = self._strict_records(dataset, ops, candidates, rows)
+            else:
+                # Preserve ordinary preflight: a local hit needs no dataset reads.
+                reusable = self._select_reusable_records(candidates, self._load_report())
 
-        if self.reuse_report and callable(getattr(getattr(dataset, "data", None), "materialize", None)):
-            dataset.data = dataset.data.materialize()
-        sample_count = probe_sample_count(list(candidates.values()))
-        if self.resident_tuning:
-            sample_count = self.resident_tuning["probe_rows"]
-        rows, sample_source = self._collect_probe_rows(dataset, sample_count)
-        if not rows:
-            raise RuntimeError("GPU preflight cannot run because the input dataset is empty.")
-
-        from data_juicer.core.executor.probe_fingerprint import cache_contexts
-
-        # Take identities before applying any measured resource overrides.
-        # Unknown representations disable reuse, never the actual preflight.
-        try:
-            self._cache_contexts = (
-                {}
-                if not self.reuse_report
-                else cache_contexts(
-                    dataset, ops, rows, **({"extra_runtime": ("resident_probe.py",)} if self.resident_tuning else {})
-                )
-            )
-        except Exception as error:
-            self._cache_contexts = {}
-            logger.warning(f"GPU probe cache disabled: input/dependency identity unavailable: {error}")
-        existing_records = self._load_report() if self.reuse_report else []
-        if self.resident_tuning and self._sample_is_reproducible() and set(candidates) <= self._cache_contexts.keys():
-            identity = [self._cache_contexts[i] for i in candidates]
-            key = json.dumps(
-                [
-                    identity,
-                    self.resident_tuning,
-                    self._sample_policy(),
-                    self.warmup_batches,
-                    self.steady_batches,
-                    self.max_gpu_workers_per_device,
-                    self.oom_policy,
-                ],
-                sort_keys=True,
-            )
-            self.shared_report = os.path.join(
-                self.profile_cache_dir, hashlib.sha256(key.encode()).hexdigest() + ".json"
-            )
-            if self.reuse_report and not existing_records:
-                existing_records = self._load_report(self.shared_report)
-        reusable = self._select_reusable_records(candidates, existing_records)
-        if self.resident_tuning and (
-            set(reusable) != set(candidates)
-            or not all(r.get("resident_profile", {}).get("trials") for r in reusable.values())
-        ):
+        pending = {index: op for index, op in candidates.items() if index not in reusable}
+        if pending and rows is None:
+            rows, sample_source = self._probe_input(dataset, ops, pending)
+        if self.resident_tuning and pending:
             from .resident_probe import run_resident_probe
 
             records = run_resident_probe(self, ops, candidates, rows)
@@ -1022,16 +1045,11 @@ class GPUMemoryProbe:
             self._save_report(records)
             return records
         self.reused_stages = len(reusable)
-        if self.resident_tuning and reusable and not os.path.isfile(self.report_path):
+        if self.resident_tuning and reusable:
             self._save_report(list(reusable.values()))
         for index, record in reusable.items():
             self._apply_record(ops[index], record)
-            logger.info(
-                f"Reusing GPU preflight result for Op[{record['op_name']}]: "
-                f"memory={record['memory']:.4f} GB, num_gpus={record['num_gpus']:.2f}"
-            )
-
-        pending = {index: op for index, op in candidates.items() if index not in reusable}
+            logger.info(f"Reusing GPU preflight result for Op[{record['op_name']}]")
         if not pending:
             return [reusable[index] for index in sorted(reusable)]
 
@@ -1669,8 +1687,13 @@ class GPUMemoryProbe:
             and by_index[index].get("op_name") == getattr(op, "_name", type(op).__name__)
             and by_index[index].get("op_class") == f"{type(op).__module__}.{type(op).__qualname__}"
             and by_index[index].get("config_hash") == _config_hash(op)
-            and isinstance(by_index[index].get("cache_context"), str)
-            and by_index[index]["cache_context"] == getattr(self, "_cache_contexts", {}).get(index)
+            and (
+                not self.strict_cache
+                or (
+                    isinstance(by_index[index].get("cache_context"), str)
+                    and by_index[index]["cache_context"] == self._cache_contexts.get(index)
+                )
+            )
             and self._valid_cached_record(by_index[index])
         }
         if not matches:
@@ -1764,6 +1787,7 @@ class GPUMemoryProbe:
                 report = json.load(stream)
             if (
                 report.get("version") != _REPORT_VERSION
+                or report.get("strict_cache") is not self.strict_cache
                 or report.get("resident_tuning") != self.resident_tuning
                 or report.get("memory_headroom") != _MEMORY_HEADROOM
                 or report.get("max_gpu_workers_per_device") != self.max_gpu_workers_per_device
@@ -1790,6 +1814,7 @@ class GPUMemoryProbe:
         report = {
             "version": _REPORT_VERSION,
             "observability_version": _OBSERVABILITY_VERSION,
+            "strict_cache": self.strict_cache,
             "resident_tuning": self.resident_tuning,
             "profile_configured_ops": self.profile_configured_ops,
             "oom_policy": self.oom_policy,

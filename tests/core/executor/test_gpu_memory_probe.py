@@ -997,7 +997,7 @@ def test_matching_report_is_reused_without_replaying_samples(tmp_path):
         hardware_reader=lambda: {"gpu_name": "Fake GPU", "total_mb": 1000},
     ).resolve(fresh_dataset, [fresh_op])
 
-    assert fresh_dataset.requested == [2]
+    assert fresh_dataset.requested == []
     assert len(records) == 1
     assert fresh_op.num_gpus == 0.2
     assert fresh_op._gpu_memory_fraction == 0.12

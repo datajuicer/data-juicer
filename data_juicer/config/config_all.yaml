@@ -589,6 +589,17 @@ process:
       episode_field: episode                                  # input field containing timestamped actions, states, and cameras
       steps_field: steps                                      # output field containing aligned steps
       max_delay_ms: 50                                        # maximum delay from observation to action in milliseconds
+  - scaffold_question_mapper:                               # Generate and verify easier steps before the original question.
+      api_model: 'my-chat-model'
+      review_model: null
+      question_key: 'question'
+      options_key: 'options'
+      answer_key: 'answer'
+      context_key: null
+      output_key: 'scaffold_steps'
+      status_key: 'scaffold_status'
+      max_attempts: 3
+      allow_remote: false
   - sdxl_prompt2prompt_mapper:                              # use the generative model SDXL and image editing technique Prompt-to-Prompt to generate pairs of similar images.
       hf_diffusion: 'stabilityai/stable-diffusion-xl-base-1.0' # model name of the SDXL model on huggingface
       num_inference_steps: 50                                 # the larger the value, the better the image generation quality

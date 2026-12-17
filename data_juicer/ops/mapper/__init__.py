@@ -103,6 +103,7 @@ from .robot_interaction_geometry_mapper import RobotInteractionGeometryMapper
 from .robot_object_tracking_mapper import RobotObjectTrackingMapper
 from .s3_download_file_mapper import S3DownloadFileMapper
 from .s3_upload_file_mapper import S3UploadFileMapper
+from .scaffold_question_mapper import ScaffoldQuestionMapper
 from .sdxl_prompt2prompt_mapper import SDXLPrompt2PromptMapper
 from .sentence_augmentation_mapper import SentenceAugmentationMapper
 from .sentence_split_mapper import SentenceSplitMapper
@@ -273,6 +274,7 @@ __all__ = [
     "S3DownloadFileMapper",
     "LLMExtractMapper",
     "S3UploadFileMapper",
+    "ScaffoldQuestionMapper",
     "SDXLPrompt2PromptMapper",
     "SentenceAugmentationMapper",
     "SentenceSplitMapper",

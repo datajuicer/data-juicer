@@ -21,6 +21,7 @@ dependencies = [
     "fsspec==2023.5.0", # file system operations
     "pandas", # data manipulation
     "numpy>=1.26.4,<2.0.0", # numerical operations
+    "pyarrow<26", # PyArrow 26+ requires NumPy 2.x
     "loguru", # logging
     "tqdm", # progress bars
     "jsonargparse[signatures]", # configuration

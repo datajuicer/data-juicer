@@ -492,6 +492,7 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.file_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">expand_outdir_and_mkdir</span><span class="p">,</span>
     <span class="n">get_all_files_paths_under</span><span class="p">,</span>
+    <span class="n">safe_extract_tar</span><span class="p">,</span>
 <span class="p">)</span>
 
 <span class="c1"># The iterator and extractor code are in large part taken</span>
@@ -557,7 +558,7 @@
         <span class="c1"># with (tempfile...), yapf spits lib2to3.pgen2.parse.ParseError</span>
         <span class="k">with</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">TemporaryDirectory</span><span class="p">(</span><span class="nb">dir</span><span class="o">=</span><span class="n">download_dir</span><span class="p">)</span> <span class="k">as</span> <span class="n">tmpdir</span><span class="p">:</span>
             <span class="k">with</span> <span class="n">tarfile</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">file_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">tf</span><span class="p">:</span>
-                <span class="n">tf</span><span class="o">.</span><span class="n">extractall</span><span class="p">(</span><span class="n">members</span><span class="o">=</span><span class="n">tf</span><span class="o">.</span><span class="n">getmembers</span><span class="p">(),</span> <span class="n">path</span><span class="o">=</span><span class="n">tmpdir</span><span class="p">)</span>
+                <span class="n">safe_extract_tar</span><span class="p">(</span><span class="n">tf</span><span class="p">,</span> <span class="n">tmpdir</span><span class="p">)</span>
                 <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">item</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">get_all_files_paths_under</span><span class="p">(</span><span class="n">tmpdir</span><span class="p">)):</span>
                     <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cnt</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_cnt</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">_log_freq</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
                         <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Extracted </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">_cnt</span><span class="si">}</span><span class="s2"> papers from </span><span class="si">{</span><span class="n">file_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -595,8 +596,11 @@
             <span class="c1"># if it is a directory, open it as a tarfile</span>
             <span class="k">with</span> <span class="n">tarfile</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">file_or_dir_path</span><span class="p">)</span> <span class="k">as</span> <span class="n">sub_tf</span><span class="p">:</span>
                 <span class="k">for</span> <span class="n">member</span> <span class="ow">in</span> <span class="n">sub_tf</span><span class="o">.</span><span class="n">getmembers</span><span class="p">():</span>
-                    <span class="k">if</span> <span class="n">member</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">".tex"</span><span class="p">):</span>
-                        <span class="n">file_content</span> <span class="o">=</span> <span class="n">sub_tf</span><span class="o">.</span><span class="n">extractfile</span><span class="p">(</span><span class="n">member</span><span class="p">)</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+                    <span class="k">if</span> <span class="n">member</span><span class="o">.</span><span class="n">isfile</span><span class="p">()</span> <span class="ow">and</span> <span class="n">member</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">".tex"</span><span class="p">):</span>
+                        <span class="n">extracted</span> <span class="o">=</span> <span class="n">sub_tf</span><span class="o">.</span><span class="n">extractfile</span><span class="p">(</span><span class="n">member</span><span class="p">)</span>
+                        <span class="k">if</span> <span class="n">extracted</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                            <span class="k">continue</span>
+                        <span class="n">file_content</span> <span class="o">=</span> <span class="n">extracted</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
 
                         <span class="k">try</span><span class="p">:</span>
                             <span class="n">file_content</span> <span class="o">=</span> <span class="n">file_content</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="s2">"utf-8"</span><span class="p">)</span>

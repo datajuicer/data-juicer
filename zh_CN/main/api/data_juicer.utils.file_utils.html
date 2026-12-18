@@ -770,6 +770,15 @@ number of files.</p>
 </dl>
 </dd></dl>
 
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.file_utils.safe_extract_tar">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.file_utils.</span></span><span class="sig-name descname"><span class="pre">safe_extract_tar</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">TarFile</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dest_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">PathLike</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/utils/file_utils.html#safe_extract_tar"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.file_utils.safe_extract_tar" title="链接到此定义。">¶</a></dt>
+<dd><p>Safely extract regular files and directories from <code class="docutils literal notranslate"><span class="pre">tf</span></code> into <code class="docutils literal notranslate"><span class="pre">dest_dir</span></code>.</p>
+<p>Rejects path traversal, absolute/drive-prefixed paths, NUL bytes, and
+non-regular/non-directory members (symlinks, hardlinks, devices, FIFOs)
+before extraction, and passes <code class="docutils literal notranslate"><span class="pre">filter=&quot;data&quot;</span></code> when supported by Python.</p>
+</dd></dl>
+
 </section>
 
 
@@ -803,6 +812,7 @@ number of files.</p>
 <li><a class="reference internal" href="#data_juicer.utils.file_utils.read_single_partition"><code class="docutils literal notranslate"><span class="pre">read_single_partition()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.file_utils.get_all_files_paths_under"><code class="docutils literal notranslate"><span class="pre">get_all_files_paths_under()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.file_utils.download_file"><code class="docutils literal notranslate"><span class="pre">download_file()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.file_utils.safe_extract_tar"><code class="docutils literal notranslate"><span class="pre">safe_extract_tar()</span></code></a></li>
 </ul>
 </li>
 </ul>

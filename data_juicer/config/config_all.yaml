@@ -395,6 +395,15 @@ process:
       model_params: {}                                        # Parameters for initializing the model.
       sampling_params: {}                                     # Sampling parameters for text generation. e.g {'temperature': 0.9, 'top_p': 0.95}
       memory: '31GB'                                    # This operation (Op) utilizes deep neural network models that consume a significant amount of memory for computation, hence the system's available memory might constrain the maximum number of processes that can be launched
+  - harden_choice_mapper:                                  # Rewrite distractors and verify the answer in a fresh chat.
+      api_model: 'my-chat-model'                           # Model served at OPENAI_BASE_URL.
+      review_model: null                                   # Defaults to the generation model on the same server.
+      question_key: 'question'
+      options_key: 'options'                               # List of texts or a mapping from option IDs to texts.
+      answer_key: 'answer'                                 # Zero-based list index or mapping key.
+      context_key: null                                    # Only include context if explicitly requested.
+      output_key: 'hardened_options'                        # Copy of the original options on failure.
+      status_key: 'hardening_status'
   - image_blur_mapper:                                      # mapper to blur images.
       p: 0.2                                                  # probability of the image being blurred
       blur_type: 'gaussian'                                   # type of blur kernel, including ['mean', 'box', 'gaussian']
@@ -580,6 +589,17 @@ process:
       episode_field: episode                                  # input field containing timestamped actions, states, and cameras
       steps_field: steps                                      # output field containing aligned steps
       max_delay_ms: 50                                        # maximum delay from observation to action in milliseconds
+  - scaffold_question_mapper:                               # Generate and verify easier steps before the original question.
+      api_model: 'my-chat-model'
+      review_model: null
+      question_key: 'question'
+      options_key: 'options'
+      answer_key: 'answer'
+      context_key: null
+      output_key: 'scaffold_steps'
+      status_key: 'scaffold_status'
+      max_attempts: 3
+      allow_remote: false
   - sdxl_prompt2prompt_mapper:                              # use the generative model SDXL and image editing technique Prompt-to-Prompt to generate pairs of similar images.
       hf_diffusion: 'stabilityai/stable-diffusion-xl-base-1.0' # model name of the SDXL model on huggingface
       num_inference_steps: 50                                 # the larger the value, the better the image generation quality

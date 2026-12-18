@@ -14,12 +14,18 @@ def _break_on_sentence_punct(match):
     of a domain, URL or file name (example.com, setup.py). Treating either as
     a sentence end makes the piece after the dot its own sentence, so a later
     different sentence that shares that piece loses it.
+
+    A run of sentence punctuation ("?!", "!!", "...") ends the sentence once,
+    after the whole run. Breaking inside the run left a fragment such as "!"
+    that is too short to deduplicate, so removing a repeated "What?!" kept its
+    "!" and glued it to the previous sentence. A run of dots between two ASCII
+    letters or digits ("One...two") stays inside the sentence, like a single dot.
     """
     punct = match.group(1)
     nxt = match.group(2)
     prev = match.string[match.start() - 1] if match.start() else ""
-    if punct == ".":
-        if prev.isdigit() and nxt.isdigit():
+    if set(punct) == {"."}:
+        if punct == "." and prev.isdigit() and nxt.isdigit():
             return match.group(0)
         if (prev + nxt).isascii() and prev.isalnum() and nxt.isalnum():
             return match.group(0)
@@ -27,7 +33,7 @@ def _break_on_sentence_punct(match):
 
 
 def split_sentence(text):
-    text = re.sub(r"([.。！!？\?])([^’”])", _break_on_sentence_punct, text)  # noqa
+    text = re.sub(r"([.。！!？\?]+)([^’”])", _break_on_sentence_punct, text)  # noqa
     text = re.sub(r"(\.{6})([^’”])", r"\1\n\2", text)  # noqa
     text = re.sub("(\…{2})([^’”])", r"\1\n\2", text)  # noqa
     text = re.sub(r"([.。!！？\?…][’”])([^’”])", r"\1\n\2", text)  # noqa

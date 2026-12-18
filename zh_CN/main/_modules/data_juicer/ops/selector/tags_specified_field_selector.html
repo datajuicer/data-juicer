@@ -373,6 +373,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_remove_watermark_mapper.html">video_remove_watermark_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_resize_aspect_ratio_mapper.html">video_resize_aspect_ratio_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_resize_resolution_mapper.html">video_resize_resolution_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_speech_grounding_mapper.html">video_speech_grounding_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_split_by_duration_mapper.html">video_split_by_duration_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_split_by_key_frame_mapper.html">video_split_by_key_frame_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_split_by_scene_mapper.html">video_split_by_scene_mapper</a></li>
@@ -481,7 +482,7 @@
 
 
 <div class="viewcode-block" id="TagsSpecifiedFieldSelector">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.html#data_juicer.ops.selector.TagsSpecifiedFieldSelector">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.tags_specified_field_selector.html#data_juicer.ops.selector.TagsSpecifiedFieldSelector">[文档]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="s2">"tags_specified_field_selector"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">TagsSpecifiedFieldSelector</span><span class="p">(</span><span class="n">Selector</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Selector to filter samples based on the tags of a specified field.</span>
@@ -500,7 +501,7 @@
 <span class="sd">      returned unchanged."""</span>
 
 <div class="viewcode-block" id="TagsSpecifiedFieldSelector.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.html#data_juicer.ops.selector.TagsSpecifiedFieldSelector.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.tags_specified_field_selector.html#data_juicer.ops.selector.TagsSpecifiedFieldSelector.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">field_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span> <span class="n">target_tags</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Initialization method.</span>
@@ -519,7 +520,7 @@
 
 
 <div class="viewcode-block" id="TagsSpecifiedFieldSelector.process">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.html#data_juicer.ops.selector.TagsSpecifiedFieldSelector.process">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.tags_specified_field_selector.html#data_juicer.ops.selector.TagsSpecifiedFieldSelector.process">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">field_key</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">dataset</span>

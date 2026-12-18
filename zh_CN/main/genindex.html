@@ -373,6 +373,7 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_remove_watermark_mapper.html">video_remove_watermark_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_resize_aspect_ratio_mapper.html">video_resize_aspect_ratio_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_resize_resolution_mapper.html">video_resize_resolution_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_speech_grounding_mapper.html">video_speech_grounding_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_split_by_duration_mapper.html">video_split_by_duration_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_split_by_key_frame_mapper.html">video_split_by_key_frame_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/video_split_by_scene_mapper.html">video_split_by_scene_mapper</a></li>
@@ -1188,10 +1189,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.CalibrateQAMapper.__init__">__init__() （data_juicer.ops.mapper.CalibrateQAMapper 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.chinese_convert_mapper.html#data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper.__init__">__init__() （data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ChineseConvertMapper.__init__">__init__() （data_juicer.ops.mapper.ChineseConvertMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.clean_copyright_mapper.html#data_juicer.ops.mapper.clean_copyright_mapper.CleanCopyrightMapper.__init__">__init__() （data_juicer.ops.mapper.clean_copyright_mapper.CleanCopyrightMapper 方法）</a>
@@ -1616,6 +1617,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_resize_resolution_mapper.html#data_juicer.ops.mapper.video_resize_resolution_mapper.VideoResizeResolutionMapper.__init__">__init__() （data_juicer.ops.mapper.video_resize_resolution_mapper.VideoResizeResolutionMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.video_speech_grounding_mapper.html#data_juicer.ops.mapper.video_speech_grounding_mapper.VideoSpeechGroundingMapper.__init__">__init__() （data_juicer.ops.mapper.video_speech_grounding_mapper.VideoSpeechGroundingMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.video_split_by_duration_mapper.html#data_juicer.ops.mapper.video_split_by_duration_mapper.VideoSplitByDurationMapper.__init__">__init__() （data_juicer.ops.mapper.video_split_by_duration_mapper.VideoSplitByDurationMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_split_by_key_frame_mapper.html#data_juicer.ops.mapper.video_split_by_key_frame_mapper.VideoSplitByKeyFrameMapper.__init__">__init__() （data_juicer.ops.mapper.video_split_by_key_frame_mapper.VideoSplitByKeyFrameMapper 方法）</a>
@@ -1701,6 +1704,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoResizeAspectRatioMapper.__init__">__init__() （data_juicer.ops.mapper.VideoResizeAspectRatioMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoResizeResolutionMapper.__init__">__init__() （data_juicer.ops.mapper.VideoResizeResolutionMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoSpeechGroundingMapper.__init__">__init__() （data_juicer.ops.mapper.VideoSpeechGroundingMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoSplitByDurationMapper.__init__">__init__() （data_juicer.ops.mapper.VideoSplitByDurationMapper 方法）</a>
 </li>
@@ -5305,8 +5310,6 @@
         <li><a href="api/data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper.html#module-data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_action_compute_mapper
 
@@ -5314,6 +5317,8 @@
         <li><a href="api/data_juicer.ops.mapper.video_hand_action_compute_mapper.html#module-data_juicer.ops.mapper.video_hand_action_compute_mapper">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_motion_smooth_mapper
 
@@ -5403,6 +5408,13 @@
 
       <ul>
         <li><a href="api/data_juicer.ops.mapper.video_resize_resolution_mapper.html#module-data_juicer.ops.mapper.video_resize_resolution_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
+    data_juicer.ops.mapper.video_speech_grounding_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.video_speech_grounding_mapper.html#module-data_juicer.ops.mapper.video_speech_grounding_mapper">module</a>
 </li>
       </ul></li>
       <li>
@@ -9445,6 +9457,8 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.video_resize_resolution_mapper.html#module-data_juicer.ops.mapper.video_resize_resolution_mapper">data_juicer.ops.mapper.video_resize_resolution_mapper</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.video_speech_grounding_mapper.html#module-data_juicer.ops.mapper.video_speech_grounding_mapper">data_juicer.ops.mapper.video_speech_grounding_mapper</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.video_split_by_duration_mapper.html#module-data_juicer.ops.mapper.video_split_by_duration_mapper">data_juicer.ops.mapper.video_split_by_duration_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.video_split_by_key_frame_mapper.html#module-data_juicer.ops.mapper.video_split_by_key_frame_mapper">data_juicer.ops.mapper.video_split_by_key_frame_mapper</a>
@@ -10682,10 +10696,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveWordsWithIncorrectSubstringsMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveWordsWithIncorrectSubstringsMapper 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.replace_content_mapper.html#data_juicer.ops.mapper.replace_content_mapper.ReplaceContentMapper.process_batched">process_batched() （data_juicer.ops.mapper.replace_content_mapper.ReplaceContentMapper 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ReplaceContentMapper.process_batched">process_batched() （data_juicer.ops.mapper.ReplaceContentMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.process_batched">process_batched() （data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper 方法）</a>
@@ -11266,6 +11280,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_resize_resolution_mapper.html#data_juicer.ops.mapper.video_resize_resolution_mapper.VideoResizeResolutionMapper.process_single">process_single() （data_juicer.ops.mapper.video_resize_resolution_mapper.VideoResizeResolutionMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.video_speech_grounding_mapper.html#data_juicer.ops.mapper.video_speech_grounding_mapper.VideoSpeechGroundingMapper.process_single">process_single() （data_juicer.ops.mapper.video_speech_grounding_mapper.VideoSpeechGroundingMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.video_split_by_scene_mapper.html#data_juicer.ops.mapper.video_split_by_scene_mapper.VideoSplitBySceneMapper.process_single">process_single() （data_juicer.ops.mapper.video_split_by_scene_mapper.VideoSplitBySceneMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_tagging_from_audio_mapper.html#data_juicer.ops.mapper.video_tagging_from_audio_mapper.VideoTaggingFromAudioMapper.process_single">process_single() （data_juicer.ops.mapper.video_tagging_from_audio_mapper.VideoTaggingFromAudioMapper 方法）</a>
@@ -11337,6 +11353,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoResizeAspectRatioMapper.process_single">process_single() （data_juicer.ops.mapper.VideoResizeAspectRatioMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoResizeResolutionMapper.process_single">process_single() （data_juicer.ops.mapper.VideoResizeResolutionMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoSpeechGroundingMapper.process_single">process_single() （data_juicer.ops.mapper.VideoSpeechGroundingMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoSplitBySceneMapper.process_single">process_single() （data_juicer.ops.mapper.VideoSplitBySceneMapper 方法）</a>
 </li>
@@ -12950,10 +12968,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.video_depth_estimation_mapper.html#data_juicer.ops.mapper.video_depth_estimation_mapper.VideoDepthEstimationMapper">VideoDepthEstimationMapper（data_juicer.ops.mapper.video_depth_estimation_mapper 中的类）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.VideoDurationFilter">VideoDurationFilter（data_juicer.ops.filter 中的类）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.filter.video_duration_filter.html#data_juicer.ops.filter.video_duration_filter.VideoDurationFilter">VideoDurationFilter（data_juicer.ops.filter.video_duration_filter 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoExtractFramesMapper">VideoExtractFramesMapper（data_juicer.ops.mapper 中的类）</a>
@@ -13061,6 +13079,10 @@
       <li><a href="api/data_juicer.ops.filter.html#data_juicer.ops.filter.VideoResolutionFilter">VideoResolutionFilter（data_juicer.ops.filter 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.filter.video_resolution_filter.html#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter">VideoResolutionFilter（data_juicer.ops.filter.video_resolution_filter 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoSpeechGroundingMapper">VideoSpeechGroundingMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.video_speech_grounding_mapper.html#data_juicer.ops.mapper.video_speech_grounding_mapper.VideoSpeechGroundingMapper">VideoSpeechGroundingMapper（data_juicer.ops.mapper.video_speech_grounding_mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoSplitByDurationMapper">VideoSplitByDurationMapper（data_juicer.ops.mapper 中的类）</a>
 </li>

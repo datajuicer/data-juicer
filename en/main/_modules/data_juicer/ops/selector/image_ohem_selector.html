@@ -373,6 +373,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_remove_watermark_mapper.html">video_remove_watermark_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_resize_aspect_ratio_mapper.html">video_resize_aspect_ratio_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_resize_resolution_mapper.html">video_resize_resolution_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_speech_grounding_mapper.html">video_speech_grounding_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_split_by_duration_mapper.html">video_split_by_duration_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_split_by_key_frame_mapper.html">video_split_by_key_frame_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/video_split_by_scene_mapper.html">video_split_by_scene_mapper</a></li>
@@ -486,7 +487,7 @@
 
 
 <div class="viewcode-block" id="ImageOHEMSelector">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.image_ohem_selector.html#data_juicer.ops.selector.image_ohem_selector.ImageOHEMSelector">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.image_ohem_selector.html#data_juicer.ops.selector.ImageOHEMSelector">[docs]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="s2">"image_ohem_selector"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ImageOHEMSelector</span><span class="p">(</span><span class="n">Selector</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Keep the highest-loss image samples (Online Hard Example Mining).</span>
@@ -500,7 +501,7 @@
     <span class="n">_accelerator</span> <span class="o">=</span> <span class="s2">"cuda"</span>
 
 <div class="viewcode-block" id="ImageOHEMSelector.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.image_ohem_selector.html#data_juicer.ops.selector.image_ohem_selector.ImageOHEMSelector.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.image_ohem_selector.html#data_juicer.ops.selector.ImageOHEMSelector.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">score_fn</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
@@ -613,7 +614,7 @@
         <span class="k">return</span> <span class="n">images</span>
 
 <div class="viewcode-block" id="ImageOHEMSelector.process">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.image_ohem_selector.html#data_juicer.ops.selector.image_ohem_selector.ImageOHEMSelector.process">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.image_ohem_selector.html#data_juicer.ops.selector.ImageOHEMSelector.process">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">):</span>
             <span class="k">return</span> <span class="n">dataset</span>

@@ -117,6 +117,7 @@ def find_files_with_suffix(
     if isinstance(suffixes, str):
         suffixes = [suffixes]
 
+    filename_suffixes = {x.lower() for x in suffixes if not x.startswith(".")}
     suffixes = [x.lower() if x.startswith(".") else "." + x.lower() for x in suffixes]
 
     if path.is_file():
@@ -145,6 +146,12 @@ def find_files_with_suffix(
             # just like '.jsonl.gz'
             file_suffixes = [suffix.lower() for suffix in file.suffixes]
             suffix = "".join(file_suffixes[-2:])
+
+        # A suffix entry without a leading dot (e.g. "Dockerfile" or
+        # "Makefile") names a whole file, so match it against the filename
+        # when the file has no extension.
+        if not suffix and file.name.lower() in filename_suffixes:
+            suffix = "." + file.name.lower()
 
         if not suffixes or (suffix in suffixes):
             if suffix not in file_dict:

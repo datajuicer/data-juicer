@@ -53,6 +53,22 @@ class TextFormatterTest(DataJuicerTestCaseBase):
         self.assertIn("text", list(ds.features.keys()))
         self.assertIn("__dj__suffix__", list(ds.features.keys()))
 
+    def test_text_path_with_dotless_suffixes(self):
+        files = {
+            "Dockerfile": "FROM python:3.12",
+            "Makefile": "all: echo ok",
+            "notes.txt": "hello",
+        }
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for name, content in files.items():
+                with open(os.path.join(tmp_dir, name), "w") as f:
+                    f.write(content)
+            formatter = TextFormatter(tmp_dir, suffixes=["Dockerfile", "Makefile", ".txt"], add_suffix=True)
+            ds = formatter.load_dataset()
+            self.assertEqual(len(ds), len(files))
+            self.assertEqual(set(ds["text"]), set(files.values()))
+            self.assertEqual(set(ds["__dj__suffix__"]), {".dockerfile", ".makefile", ".txt"})
+
     def test_load_formatter_with_file(self):
         """Test load_formatter with a direct text file path"""
         formatter = load_formatter(self._file)

@@ -142,6 +142,83 @@ class ArxivIteratorTest(DataJuicerTestCaseBase):
         self.assertTrue(all(metadata["source_id"] == "snapshot.tar" for metadata, _ in rows))
         self.assertIn("Extracted", output.getvalue())
 
+    @TEST_TAG("standalone")
+    def test_iterate_rejects_unsafe_tar_members(self):
+        cases = []
+        # Path traversal
+        m_trav = tarfile.TarInfo(name="../escaped.txt")
+        m_trav.size = 5
+        cases.append(("traversal", m_trav, b"pwned"))
+        # Parent traversal component resolving inside destination (exercises explicit '..' guard)
+        m_bounce = tarfile.TarInfo(name="nested/../escaped.txt")
+        m_bounce.size = 5
+        cases.append(("parent_component", m_bounce, b"pwned"))
+        # Absolute path
+        m_abs = tarfile.TarInfo(name="/tmp/escaped.txt")
+        m_abs.size = 5
+        cases.append(("absolute", m_abs, b"pwned"))
+        # Drive-prefixed path (must be rejected on POSIX as well as Windows)
+        m_drv = tarfile.TarInfo(name="C:/escaped.txt")
+        m_drv.size = 5
+        cases.append(("drive_prefix", m_drv, b"pwned"))
+        # Symlink member
+        m_sym = tarfile.TarInfo(name="link.gz")
+        m_sym.type = tarfile.SYMTYPE
+        m_sym.linkname = "/etc/passwd"
+        cases.append(("symlink", m_sym, None))
+        # Hardlink member
+        m_lnk = tarfile.TarInfo(name="hard.gz")
+        m_lnk.type = tarfile.LNKTYPE
+        m_lnk.linkname = "../outside.txt"
+        cases.append(("hardlink", m_lnk, None))
+
+        filter_modes = (True, False) if hasattr(tarfile, "data_filter") else (False,)
+        for use_data_filter in filter_modes:
+            with patch("data_juicer.utils.file_utils._HAS_TARFILE_DATA_FILTER", use_data_filter):
+                for label, info, payload in cases:
+                    with (
+                        self.subTest(case=label, data_filter=use_data_filter),
+                        tempfile.TemporaryDirectory() as tmpdir,
+                    ):
+                        tar_path = os.path.join(tmpdir, f"{label}.tar")
+                        with tarfile.open(tar_path, "w") as archive:
+                            if payload is not None:
+                                archive.addfile(info, io.BytesIO(payload))
+                            else:
+                                archive.addfile(info)
+                        with self.assertRaises(ValueError):
+                            list(ArxivIterator().iterate(tar_path))
+                        self.assertFalse(os.path.lexists(os.path.join(tmpdir, "escaped.txt")))
+
+    @TEST_TAG("standalone")
+    def test_iterate_allows_benign_dot_prefixed_archive_and_skips_tex_dirs(self):
+        filter_modes = (True, False) if hasattr(tarfile, "data_filter") else (False,)
+        for use_data_filter in filter_modes:
+            with self.subTest(data_filter=use_data_filter):
+                with (
+                    patch("data_juicer.utils.file_utils._HAS_TARFILE_DATA_FILTER", use_data_filter),
+                    tempfile.TemporaryDirectory() as tmpdir,
+                ):
+                    inner_tar = os.path.join(tmpdir, "2401.99999.gz")
+                    with tarfile.open(inner_tar, "w:gz") as sub:
+                        dir_info = tarfile.TarInfo(name="nested.tex")
+                        dir_info.type = tarfile.DIRTYPE
+                        sub.addfile(dir_info)
+                        tex_bytes = b"\\section{Safe} body"
+                        file_info = tarfile.TarInfo(name="nested.tex/main.tex")
+                        file_info.size = len(tex_bytes)
+                        sub.addfile(file_info, io.BytesIO(tex_bytes))
+
+                    outer_tar = os.path.join(tmpdir, "benign.tar")
+                    with tarfile.open(outer_tar, "w") as archive:
+                        archive.add(inner_tar, arcname="./2401/2401.99999.gz")
+
+                    rows = list(ArxivIterator().iterate(outer_tar))
+
+                self.assertEqual(len(rows), 1)
+                self.assertEqual(rows[0][0]["id"], "2401.99999")
+                self.assertEqual(rows[0][1], ["\\section{Safe} body"])
+
 
 class ArxivExtractorTest(DataJuicerTestCaseBase):
 

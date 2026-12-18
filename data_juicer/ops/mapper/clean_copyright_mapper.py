@@ -31,16 +31,21 @@ class CleanCopyrightMapper(Mapper):
         self.cpat = re.compile("copyright", re.IGNORECASE)
 
     def _process_single_sample(self, sample):
-        r = self.pat.search(sample)
-        if r:
-            # found one, now see if it contains "copyright", if so strip it
-            span = r.span()
-            sub = sample[span[0] : span[1]]
-            if self.cpat.search(sub):
-                # cut it
-                sample = sample[: span[0]] + sample[span[1] :]
-
-            return sample
+        matches = list(self.pat.finditer(sample))
+        if matches:
+            # Strip every block comment that contains "copyright", not
+            # just the first one: a sample built from several files can
+            # carry a header per file, and a non-copyright block in
+            # front of one must not shield it. Other block comments
+            # stay exactly as they are.
+            parts = []
+            start = 0
+            for match in matches:
+                if self.cpat.search(match.group()):
+                    parts.append(sample[start : match.start()])
+                    start = match.end()
+            parts.append(sample[start:])
+            return "".join(parts)
 
         # Skip leading empty or comment lines without splitting the file body.
         start = 0

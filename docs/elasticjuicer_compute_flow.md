@@ -49,12 +49,6 @@ Sample tracing, operator fusion and shared stage-profile seeding are unsupported
 while Compute Flow is active. Automatic planning requires a linear sequence
 of Mappers and Filters without global convergence or shared-schema barriers.
 
-Older `ray_partitioned` recipes can continue using `partition.compute_flow`.
-That spelling keeps its original manual default and whole-dataset optimization
-when checkpoints are off. To migrate a manual recipe, move the options to
-the top level and add `auto_plan: false`. Choose one location per recipe.
-Resume an existing job with its original recipe and CLI arguments.
-
 Each CUDA Mapper declares `_supports_adaptive_batching = True` and
 `elastic_juicer_lazy_model = True`. Its constructor must leave the model
 unloaded. Implement idempotent `elastic_juicer_load_model()` and
@@ -194,7 +188,7 @@ does not change checkpoint frequency or merge existing boundaries.
 
 In manual mode a pool is reused across consecutive logical execution groups when their operator
 interval, stage identities and resource requirements match. A different interval
-replaces the pool. The pool is released before a legacy/global-operation path,
+replaces the pool. The pool is released before Ray Data fallback or global operations,
 final export, and on all normal or exceptional exits from `run()`.
 
 On resume, the executor validates the saved partition boundaries and input
@@ -228,7 +222,7 @@ For the default co-resident policy, GPU preflight must provide a measured memory
 operator. The sum of those complete per-operator peak estimates must be at most
 `memory_fraction_limit`. This conservative admission rule includes all models
 and sums activation estimates even though each actor runs only one stage at a
-time. Missing estimates or an excessive sum select the legacy path. Scheduling
+time. Missing estimates or an excessive sum select Ray Data. Scheduling
 fractions alone are not treated as proof that models fit together.
 
 The first version supports a single GPU node with hardware matching the preflight
@@ -286,7 +280,7 @@ PYTHONPATH=.:tests python -m pytest -q \
   tests/core/elasticjuicer/test_auto_plan.py \
   tests/core/elasticjuicer/test_compute_flow.py \
   tests/core/elasticjuicer/test_ray_compute_flow.py \
-  tests/core/elasticjuicer/test_partition_compute_flow.py
+  tests/core/elasticjuicer/test_partitioned_ray_compute_flow.py
 ```
 
 The transport tests run both public Ray executors with real local

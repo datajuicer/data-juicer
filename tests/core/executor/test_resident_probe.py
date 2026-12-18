@@ -57,7 +57,7 @@ def test_inband_memory_budget_retries_without_publishing_failed_slice(monkeypatc
 
     from data_juicer.core.elasticjuicer.adaptive_mapper import OOMSafeAdaptiveMapper
     from data_juicer.core.elasticjuicer.batch_controller import AdaptiveBatchController
-    from data_juicer.core.elasticjuicer.partition_compute_flow import _ResidentWorker
+    from data_juicer.core.elasticjuicer.ray_compute_flow import _ResidentWorker
     from data_juicer.core.executor import gpu_memory_probe
 
     def measure(call):

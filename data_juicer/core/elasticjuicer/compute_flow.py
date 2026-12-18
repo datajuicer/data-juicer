@@ -412,9 +412,6 @@ def compute_flow_config(cfg):
 
     get = ConfigAccessor.get
     top = get(cfg, "compute_flow")
-    legacy = get(get(cfg, "partition"), "compute_flow")
-    if top is not None and legacy is not None:
-        raise ComputeFlowError("Specify only one of compute_flow and partition.compute_flow")
     if hasattr(top, "as_dict"):
         top = top.as_dict()
     if isinstance(top, dict) and top.get("enabled") is False:
@@ -424,11 +421,9 @@ def compute_flow_config(cfg):
         return ComputeFlowOptions()
     if isinstance(top, dict) and top.get("enabled") is True:
         top = {"auto_plan": True, **top}
-    result = ComputeFlowOptions.parse(top if top is not None else legacy)
+    result = ComputeFlowOptions.parse(top)
     if result.enabled:
         executor = get(cfg, "executor_type")
-        if legacy is not None and executor != "ray_partitioned":
-            raise ComputeFlowError("partition.compute_flow requires ray_partitioned")
         if executor not in ("ray", "ray_partitioned"):
             raise ComputeFlowError("compute_flow requires ray or ray_partitioned")
         if not result.auto_plan and not get(cfg, "elastic_juicer_adaptive_batching", False):
@@ -440,8 +435,3 @@ def compute_flow_config(cfg):
         if get(cfg, "open_tracer", False):
             raise ComputeFlowError("compute_flow does not support sample tracing")
     return result
-
-
-# Existing Python callers and partition.compute_flow recipes retain their defaults.
-PartitionComputeFlowConfig = ComputeFlowOptions
-partition_compute_flow_config = compute_flow_config

@@ -5,7 +5,7 @@ import pytest
 from data_juicer.core.elasticjuicer.auto_plan import resolve_pool
 from data_juicer.core.elasticjuicer.compute_flow import (
     ComputeFlowError,
-    PartitionComputeFlowConfig,
+    ComputeFlowOptions,
 )
 
 
@@ -18,7 +18,7 @@ def op(rate, share=1):
 
 
 def test_resource_and_rate_aware_initial_allocation():
-    base = PartitionComputeFlowConfig.parse({"auto_plan": True, "max_gpus": 6})
+    base = ComputeFlowOptions.parse({"auto_plan": True, "max_gpus": 6})
     assert base.switch_policy == "cost_aware"
     with pytest.raises(ComputeFlowError, match="single GPU node"):
         resolve_pool(base, [op(10)], [node(4, 1), node(4, 1)], 1)
@@ -32,16 +32,14 @@ def test_resource_and_rate_aware_initial_allocation():
 
 
 def test_fixed_constraints_and_infeasible_requests():
-    options = PartitionComputeFlowConfig.parse(
-        dict(auto_plan=True, workers=3, stage_slots=[1, 2], max_inflight_batches=1)
-    )
+    options = ComputeFlowOptions.parse(dict(auto_plan=True, workers=3, stage_slots=[1, 2], max_inflight_batches=1))
     result = resolve_pool(options, [op(10), op(10)], [node(8, 4)], 1)
     assert result.stage_slots == (1, 2) and result.max_inflight_batches == 1
     with pytest.raises(ComputeFlowError):
         resolve_pool(options, [op(10), op(10)], [node(3, 2)], 1)
-    pinned = PartitionComputeFlowConfig.parse(dict(auto_plan=True, mode="static", stage_slots=[1, 2]))
+    pinned = ComputeFlowOptions.parse(dict(auto_plan=True, mode="static", stage_slots=[1, 2]))
     assert resolve_pool(pinned, [op(10), op(10)], [node(16, 8)], 1, 1).workers == 3
-    static = PartitionComputeFlowConfig.parse(dict(auto_plan=True, mode="static"))
+    static = ComputeFlowOptions.parse(dict(auto_plan=True, mode="static"))
     with pytest.raises(ComputeFlowError, match="one available worker"):
         resolve_pool(static, [op(10), op(10)], [node(8, 1)], 1)
 
@@ -59,7 +57,7 @@ def test_fixed_constraints_and_infeasible_requests():
 def test_performance_probe_gate(policy, rows, reason):
     from data_juicer.core.elasticjuicer.auto_plan import performance_probe_reason
 
-    options = PartitionComputeFlowConfig.parse(dict(auto_plan=True, probe_policy=policy))
+    options = ComputeFlowOptions.parse(dict(auto_plan=True, probe_policy=policy))
     assert performance_probe_reason(options, rows) == reason
 
 
@@ -81,7 +79,7 @@ def test_performance_probe_gate(policy, rows, reason):
 )
 def test_invalid_auto_options(settings):
     with pytest.raises(ComputeFlowError):
-        PartitionComputeFlowConfig.parse(settings)
+        ComputeFlowOptions.parse(settings)
 
 
 def test_seeded_cost_accounts_for_donor_release_and_busy_remaining_time():
@@ -90,7 +88,7 @@ def test_seeded_cost_accounts_for_donor_release_and_busy_remaining_time():
         ComputeFlowController,
         ReadyWork,
     )
-    from data_juicer.core.elasticjuicer.partition_compute_flow import _compiled
+    from data_juicer.core.elasticjuicer.ray_compute_flow import _compiled
 
     c = ComputeFlowController(_compiled(("a", "b"), 2), ComputeFlowConfig(switch_policy="cost_aware"))
     a, b = ("gpu", 0), ("gpu", 1)
@@ -111,7 +109,7 @@ def test_last_donor_with_visible_followup_can_wait_until_return_is_worthwhile():
         ComputeFlowController,
         ReadyWork,
     )
-    from data_juicer.core.elasticjuicer.partition_compute_flow import _compiled
+    from data_juicer.core.elasticjuicer.ray_compute_flow import _compiled
 
     c = ComputeFlowController(_compiled(("a", "b"), 2), ComputeFlowConfig(switch_policy="cost_aware"))
     a, b = ("gpu", 0), ("gpu", 1)
@@ -137,7 +135,7 @@ def test_public_executor_uses_measured_plan_and_preserves_rows(tmp_path, monkeyp
         PartitionedRayExecutor,
     )
 
-    from .test_partition_compute_flow import assert_rows, recipe
+    from .test_partitioned_ray_compute_flow import assert_rows, recipe
 
     def resolve(_self, dataset, ops):
         for op in ops:
@@ -150,7 +148,7 @@ def test_public_executor_uses_measured_plan_and_preserves_rows(tmp_path, monkeyp
     names = ["lazy_compute_flow_test_mapper"] * 2
     cfg.process = [{name: next(iter(item.values()))} for name, item in zip(names, cfg.process)]
     cfg.elastic_juicer_adaptive_batching = False
-    cfg.partition.compute_flow = dict(auto_plan=True, max_gpus=1, probe_policy="always")
+    cfg.compute_flow = dict(enabled=True, max_gpus=1, probe_policy="always")
     ray.init(address="local", num_cpus=6, num_gpus=2, object_store_memory=160 * 1024**2, include_dashboard=False)
     try:
         result = PartitionedRayExecutor(cfg).run()
@@ -165,7 +163,7 @@ def test_public_executor_uses_measured_plan_and_preserves_rows(tmp_path, monkeyp
 
 
 def test_short_transports_can_amortize_switches_without_raising_model_batch():
-    options = PartitionComputeFlowConfig.parse(dict(auto_plan=True))
+    options = ComputeFlowOptions.parse(dict(auto_plan=True))
     ops = [op(5), op(5), op(5)]
     for stage in ops:
         stage.batch_size = 1
@@ -177,7 +175,7 @@ def test_short_transports_can_amortize_switches_without_raising_model_batch():
 def test_single_model_switch_releases_previous_stage_and_retains_controllers():
     import pyarrow as pa
 
-    from data_juicer.core.elasticjuicer.partition_compute_flow import (
+    from data_juicer.core.elasticjuicer.ray_compute_flow import (
         _ROW_COLUMN,
         _ResidentWorker,
     )

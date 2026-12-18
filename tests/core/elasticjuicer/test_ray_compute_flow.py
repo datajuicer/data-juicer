@@ -14,7 +14,12 @@ from data_juicer.core.executor.ray_executor import RayExecutor
 from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
 from data_juicer.core.executor.ray_gpu_resources import make_gpu_probe
 
-from .test_partition_compute_flow import assert_rows, init_cli, recipe, wait_for_gpus
+from .test_partitioned_ray_compute_flow import (
+    assert_rows,
+    init_cli,
+    recipe,
+    wait_for_gpus,
+)
 
 
 @pytest.mark.parametrize("executor", ["ray", "ray_partitioned"])
@@ -26,24 +31,52 @@ def test_top_level_defaults_and_cli(executor):
     options = compute_flow_config(parsed)
     assert options.enabled and options.auto_plan and options.workers == "auto" and options.max_gpus == 2
     assert "auto_plan" not in parsed.compute_flow
-    assert parsed.partition.compute_flow is None
     assert not compute_flow_config(
         {"executor_type": executor, "compute_flow": {"enabled": False, "max_gpus": 2}}
     ).enabled
+
+
+def test_manual_cli_keeps_explicit_worker_count():
+    cfg = build_base_parser().parse_args(
+        [
+            "--auto",
+            "--executor_type",
+            "ray_partitioned",
+            "--elastic_juicer_adaptive_batching=true",
+            '--compute_flow={"enabled":true,"auto_plan":false,"workers":2}',
+        ]
+    )
+    options = compute_flow_config(cfg)
+    assert options.enabled and not options.auto_plan
+    assert options.workers == 2 and options.batch_size == "auto"
+
+
+@pytest.mark.parametrize("source", ["cli", "yaml"])
+def test_parser_rejects_nested_compute_flow(source, tmp_path, capsys):
+    if source == "cli":
+        args = ["--auto", '--partition.compute_flow={"enabled":true}']
+    else:
+        path = tmp_path / "invalid.yaml"
+        path.write_text(
+            yaml.safe_dump({"executor_type": "ray_partitioned", "partition": {"compute_flow": {"enabled": True}}})
+        )
+        args = ["--config", str(path)]
+    with pytest.raises(SystemExit):
+        build_base_parser().parse_args(args)
+    assert "compute_flow" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(
     "patch",
     [
         {"executor_type": "default"},
-        {"partition": {"compute_flow": {"enabled": False}}},
         {"open_tracer": True},
         {"op_fusion": True},
         {"compute_flow": {"enabled": True, "reuse_profile": "yes"}},
         {"compute_flow": {"enabled": True, "reuse_profile": False, "profile_cache_dir": "/unused"}},
     ],
 )
-def test_top_level_rejects_ambiguous_or_unsupported_settings(patch):
+def test_top_level_rejects_unsupported_settings(patch):
     cfg = {"executor_type": "ray", "compute_flow": {"enabled": True}, **patch}
     with pytest.raises(ComputeFlowError):
         compute_flow_config(cfg)
@@ -79,13 +112,10 @@ def top_recipe(tmp_path, executor, *, manual=False, failure=None, failure_file=N
     path = tmp_path / "recipe.yaml"
     spec = yaml.safe_load(path.read_text())
     spec["executor_type"] = executor
-    previous = spec["partition"].pop("compute_flow")
     if executor == "ray":
         del spec["partition"]
         del spec["checkpoint"]
-    if manual:
-        spec["compute_flow"] = dict(previous, auto_plan=False)
-    else:
+    if not manual:
         del spec["elastic_juicer_adaptive_batching"]
         spec["compute_flow"] = dict(enabled=True, max_gpus=1)
         spec["process"] = [{"lazy_compute_flow_test_mapper": next(iter(item.values()))} for item in spec["process"]]

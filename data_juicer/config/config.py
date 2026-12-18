@@ -833,12 +833,6 @@ def build_base_parser() -> ArgumentParser:
         help="Resident GPU scheduling for ray and ray_partitioned. See docs/elasticjuicer_compute_flow.md.",
     )
     parser.add_argument(
-        "--partition.compute_flow",
-        type=Optional[Dict],
-        default=None,
-        help="Legacy ray_partitioned settings with manual planning by default. Use compute_flow for new jobs.",
-    )
-    parser.add_argument(
         "--partition.execution_group_size",
         type=Union[PositiveInt, Literal["auto"]],
         default="auto",

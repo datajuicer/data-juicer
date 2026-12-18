@@ -15,17 +15,16 @@ import ray
 import yaml
 
 from data_juicer.config import init_configs
-from data_juicer.config.config import build_base_parser
 from data_juicer.core.data.ray_dataset import RayDataset
 from data_juicer.core.elasticjuicer import ray_compute_flow as compute_flow_runtime
 from data_juicer.core.elasticjuicer.compute_flow import (
     ComputeFlowError,
-    PartitionComputeFlowConfig,
-    partition_compute_flow_config,
+    ComputeFlowOptions,
+    compute_flow_config,
 )
-from data_juicer.core.elasticjuicer.partition_compute_flow import (
+from data_juicer.core.elasticjuicer.ray_compute_flow import (
     _ROW_COLUMN,
-    PartitionComputeFlowSession,
+    RayComputeFlowSession,
     _PoolUnavailable,
     segment_rejection,
 )
@@ -38,7 +37,7 @@ from .compute_flow_test_ops import ComputeFlowTestMapper
 
 
 def options(**kw):
-    return PartitionComputeFlowConfig.parse(dict(enabled=True, workers=2, batch_size=4, **kw))
+    return ComputeFlowOptions.parse(dict(enabled=True, workers=2, batch_size=4, **kw))
 
 
 def init_cli(args):
@@ -87,23 +86,12 @@ def operator(**kw):
 )
 def test_invalid_options(value):
     with pytest.raises(ComputeFlowError):
-        PartitionComputeFlowConfig.parse(value)
-
-
-def test_parser_default_and_cli():
-    parser = build_base_parser()
-    assert parser.parse_args(["--auto"]).partition.compute_flow is None
-    parsed = parser.parse_args(["--auto", '--partition.compute_flow={"enabled":true,"workers":2}'])
-    assert PartitionComputeFlowConfig.parse(parsed.partition.compute_flow).workers == 2
-    assert PartitionComputeFlowConfig.parse(parsed.partition.compute_flow).batch_size == "auto"
-    parsed = parser.parse_args(["--auto", '--partition.compute_flow={"batch_size":"auto"}'])
-    assert PartitionComputeFlowConfig.parse(parsed.partition.compute_flow).batch_size == "auto"
+        ComputeFlowOptions.parse(value)
 
 
 @pytest.mark.parametrize(
     "patch",
     [
-        {"executor_type": "ray"},
         {"elastic_juicer_adaptive_batching": False},
         {"op_fusion": True},
         {"elastic_juicer_profile_seed": True},
@@ -113,11 +101,11 @@ def test_invalid_public_combinations(patch):
     cfg = {
         "executor_type": "ray_partitioned",
         "elastic_juicer_adaptive_batching": True,
-        "partition": {"compute_flow": {"enabled": True}},
+        "compute_flow": {"enabled": True, "auto_plan": False},
     }
     cfg.update(patch)
     with pytest.raises(ComputeFlowError):
-        partition_compute_flow_config(cfg)
+        compute_flow_config(cfg)
 
 
 def test_eligibility_uses_measured_joint_memory_and_strict_mapper_contract():
@@ -152,7 +140,7 @@ def test_single_resident_model_requires_lazy_contract_and_accounts_for_all_proce
 
 def test_fractional_resident_pool_runs_more_actors_than_gpus(cluster, measured_probe, tmp_path):
     cfg = recipe(tmp_path)
-    cfg.partition.compute_flow = dict(enabled=True, workers=4, actors_per_gpu=2, batch_size=4, max_inflight_batches=8)
+    cfg.compute_flow.update(workers=4, actors_per_gpu=2)
     result = PartitionedRayExecutor(cfg).run()
     assert_rows(result)
     summary = cfg._resolved_compute_flow_summary
@@ -223,7 +211,9 @@ def recipe(tmp_path, *, enabled=True, checkpoint=True, every_op=False, failure=N
             execution_group_size=2,
             max_concurrent_partitions=1,
             gpu_preflight_enabled=True,
-            compute_flow=dict(enabled=enabled, workers=2, batch_size=4, max_inflight_batches=8, interval_seconds=0.01),
+        ),
+        compute_flow=dict(
+            enabled=enabled, auto_plan=False, workers=2, batch_size=4, max_inflight_batches=8, interval_seconds=0.01
         ),
         checkpoint=dict(enabled=checkpoint, strategy="every_op" if every_op else "every_n_ops", n_ops=2),
         process=[
@@ -277,7 +267,7 @@ def test_public_run_reuses_workers_and_preserves_checkpoints(cluster, measured_p
         raise AssertionError("Completed checkpoint rows must never be reprocessed")
 
     monkeypatch.setattr(RayDataset, "process", forbidden)
-    monkeypatch.setattr(PartitionComputeFlowSession, "execute", forbidden)
+    monkeypatch.setattr(RayComputeFlowSession, "execute", forbidden)
     cfg._resume_requested = True
     executor._is_resuming = True
     ops = executor._prepare_operators()
@@ -300,14 +290,14 @@ def test_shared_pool_can_run_when_ordinary_actor_minimums_do_not_fit(
     executor = PartitionedRayExecutor(cfg)
     if pool_starts:
         assert_rows(executor.run())
-        assert cfg._resolved_compute_flow_summary["executed_intervals"] == 1
+        assert cfg._resolved_compute_flow_summary["executed_intervals"] == 2
         wait_for_gpus()
     else:
 
         def fail_start(*args):
             raise _PoolUnavailable("injected startup failure")
 
-        monkeypatch.setattr(PartitionComputeFlowSession, "_ensure_pool", fail_start)
+        monkeypatch.setattr(RayComputeFlowSession, "_ensure_pool", fail_start)
         with pytest.raises(ComputeFlowError, match="Resident execution is required.*injected startup failure"):
             executor.run()
         assert cfg._resolved_compute_flow_summary["failure"]["type"] == "ComputeFlowError"
@@ -474,7 +464,7 @@ def test_public_resume_skips_empty_filtered_partition(cluster, measured_probe, t
 def test_restored_empty_checkpoint_finishes_next_boundary(cluster, tmp_path):
     executor = PartitionedRayExecutor(recipe(tmp_path, every_op=True))
     executor._plan_on_resume = True
-    executor._compute_flow_session = Mock(spec=PartitionComputeFlowSession)
+    executor._compute_flow_session = Mock(spec=RayComputeFlowSession)
     ops = executor._prepare_operators()
     executor._initialize_dag_execution(executor.cfg, ops=ops)
     manager = executor.ckpt_manager
@@ -500,7 +490,7 @@ def test_restored_empty_checkpoint_finishes_next_boundary(cluster, tmp_path):
 
 
 def test_empty_and_reserved_input_do_not_create_pool(cluster, tmp_path):
-    session = PartitionComputeFlowSession(options(), tmp_path)
+    session = RayComputeFlowSession(options(), tmp_path)
     try:
         empty = ray.data.from_arrow(pa.table({"id": [], "value": []}))
         assert session.execute(empty, [operator()]).count() == 0
@@ -517,7 +507,7 @@ def test_runtime_limits_close_owned_pool(cluster, tmp_path, limit):
     ops = [operator(threshold=8, delay=0.1)]
     assign_stage_identities(ops)
     kw = {"max_batch_bytes": 1} if limit == "bytes" else {"task_timeout_seconds": 0.01}
-    session = PartitionComputeFlowSession(options(**kw), tmp_path)
+    session = RayComputeFlowSession(options(**kw), tmp_path)
     data = ray.data.from_items([{"id": i, "value": i, Fields.meta: {"calls": 0}} for i in range(4)])
     try:
         with pytest.raises((ComputeFlowError, TimeoutError), match="max_batch_bytes|time"):
@@ -533,7 +523,7 @@ def test_tagging_mapper_metadata_setup_matches_ray_data(cluster, measured_probe,
     source.write_text("".join(json.dumps({"id": i, "value": i + 1, "text": str(i)}) + "\n" for i in range(36)))
     cfg = recipe(tmp_path, checkpoint=False)
     assert_rows(PartitionedRayExecutor(cfg).run())
-    assert cfg._resolved_compute_flow_summary["executed_intervals"] == 1
+    assert cfg._resolved_compute_flow_summary["executed_intervals"] == 2
     wait_for_gpus()
 
 
@@ -542,11 +532,9 @@ def exported_rows(path):
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_no_checkpoint_executes_one_ordered_dataset(cluster, measured_probe, tmp_path, monkeypatch, enabled):
+def test_no_checkpoint_preserves_partition_layout_and_order(cluster, measured_probe, tmp_path, monkeypatch, enabled):
     cfg = recipe(tmp_path, checkpoint=False, enabled=enabled)
     executor = PartitionedRayExecutor(cfg)
-    for method in ("_split_dataset_deterministic", "_tag_execution_partition", "_process_partition_execution_groups"):
-        monkeypatch.setattr(executor, method, lambda *args: pytest.fail("unexpected logical partition processing"))
     load = executor.datasetbuilder.load_dataset
 
     def multi_block_input(**kwargs):
@@ -560,19 +548,18 @@ def test_no_checkpoint_executes_one_ordered_dataset(cluster, measured_probe, tmp
     assert [(row["id"], row["value"]) for row in exported_rows(cfg.export_path)] == [
         (row["id"], row["value"]) for row in rows
     ]
-    assert execute.call_count == 1
+    assert executor.num_partitions == 4
+    assert cfg._resolved_execution_group_plan["logical_partitions"] == 4
+    assert execute.call_count == 2
     if enabled:
-        assert cfg._resolved_compute_flow_summary["executed_intervals"] == 1
+        assert cfg._resolved_compute_flow_summary["executed_intervals"] == 2
     wait_for_gpus()
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_ordinary_execution_validates_minimums_before_mapper_work(
-    cluster, measured_probe, tmp_path, monkeypatch, enabled
-):
-    cfg = recipe(tmp_path, checkpoint=False, enabled=enabled)
+def test_ray_data_fallback_validates_minimums_before_mapper_work(cluster, measured_probe, tmp_path, monkeypatch):
+    cfg = recipe(tmp_path, checkpoint=False)
     for entry in cfg.process:
-        entry["compute_flow_test_mapper"].update(num_proc=2, num_gpus=1, adaptive_batching=not enabled)
+        entry["compute_flow_test_mapper"].update(num_proc=2, num_gpus=1, adaptive_batching=False)
     monkeypatch.setattr(RayDataset, "process", lambda *args, **kwargs: pytest.fail("unschedulable actor pools"))
     with pytest.raises(RuntimeError, match="Ray Data actor minimums"):
         PartitionedRayExecutor(cfg).run()
@@ -633,7 +620,7 @@ def test_resource_wait_respects_configured_timeout_beyond_five_seconds(tmp_path,
             exceptions=ray.exceptions,
         ),
     )
-    session = PartitionComputeFlowSession(options(startup_timeout_seconds=8), tmp_path)
+    session = RayComputeFlowSession(options(startup_timeout_seconds=8), tmp_path)
     try:
         with pytest.raises(RuntimeError, match="resource admission succeeded"):
             session._ensure_pool(ops)
@@ -646,9 +633,9 @@ def test_resource_wait_respects_configured_timeout_beyond_five_seconds(tmp_path,
 def test_pool_admission_failure_uses_ray_data(cluster, measured_probe, tmp_path, monkeypatch, reason):
     cfg = recipe(tmp_path)
     if reason == "capacity":
-        cfg.partition.compute_flow["workers"] = 3
+        cfg.compute_flow["workers"] = 3
     elif reason == "busy":
-        cfg.partition.compute_flow["startup_timeout_seconds"] = 0.2
+        cfg.compute_flow["startup_timeout_seconds"] = 0.2
     held_actor = None
     if reason == "busy":
 
@@ -710,7 +697,7 @@ def test_pool_creation_errors_are_not_silently_replayed(cluster, tmp_path, monke
     )
     ops = [operator()]
     assign_stage_identities(ops)
-    session = PartitionComputeFlowSession(options(), tmp_path)
+    session = RayComputeFlowSession(options(), tmp_path)
     try:
         with pytest.raises(type(failure)):
             session.execute(ray.data.from_items([{"id": 0, "value": 1}]), ops)
@@ -732,7 +719,7 @@ def test_transport_batch_preserves_operator_caps_by_default(cluster, tmp_path, m
     assign_stage_identities(ops)
     warnings = []
     monkeypatch.setattr(compute_flow_runtime.logger, "warning", warnings.append)
-    session = PartitionComputeFlowSession(PartitionComputeFlowConfig.parse(settings), tmp_path)
+    session = RayComputeFlowSession(ComputeFlowOptions.parse(settings), tmp_path)
     data = ray.data.from_arrow(pa.table({"id": list(range(2000)), "value": list(range(1, 2001))}))
     try:
         result = session.execute(data, ops)

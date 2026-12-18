@@ -8,7 +8,7 @@ from data_juicer.core.elasticjuicer.compute_flow import (
     ComputeFlowError,
     ReadyWork,
 )
-from data_juicer.core.elasticjuicer.partition_compute_flow import _compiled
+from data_juicer.core.elasticjuicer.ray_compute_flow import _compiled
 
 
 def controller(workers=8, **kwargs):
@@ -215,10 +215,10 @@ def test_unknown_rates_wait_for_evidence_and_reverse_switch_needs_gain():
     ],
 )
 def test_partition_switch_settings_validate(changes):
-    from data_juicer.core.elasticjuicer.compute_flow import PartitionComputeFlowConfig
+    from data_juicer.core.elasticjuicer.compute_flow import ComputeFlowOptions
 
     with pytest.raises(ComputeFlowError):
-        PartitionComputeFlowConfig.parse({"max_resident_models": 1, **changes})
+        ComputeFlowOptions.parse({"max_resident_models": 1, **changes})
 
 
 def test_overdue_stage_uses_spare_before_taking_donors_last_hot_slot():

@@ -3069,6 +3069,48 @@ Assistant: 冰岛的首都是雷克雅未克（Reykjavik）。
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.HardenChoiceMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">HardenChoiceMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/harden_choice_mapper.html#HardenChoiceMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.HardenChoiceMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Propose harder distractors and retain only independently verified changes.</p>
+<p>Input is one text question per row. The original fields are never overwritten.
+An OpenAI-compatible chat server must be explicitly configured via OPENAI_BASE_URL.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.HardenChoiceMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">api_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">review_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">question_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'question'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">options_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'options'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">answer_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'answer'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hardened_options'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">status_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hardening_status'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/harden_choice_mapper.html#HardenChoiceMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.HardenChoiceMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>api_model</strong> -- Chat model used to propose replacements.</p></li>
+<li><p><strong>review_model</strong> -- Blind reviewer on the same server. Defaults to api_model.</p></li>
+<li><p><strong>question_key</strong> -- Column containing the question text.</p></li>
+<li><p><strong>options_key</strong> -- Column containing a list of texts or an ID-to-text mapping.</p></li>
+<li><p><strong>answer_key</strong> -- Column containing a zero-based list index or the correct option ID.</p></li>
+<li><p><strong>context_key</strong> -- Optional column containing supporting text.</p></li>
+<li><p><strong>output_key</strong> -- New column containing verified options or the original options.</p></li>
+<li><p><strong>status_key</strong> -- New column indicating whether the rewrite was accepted.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.HardenChoiceMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/harden_choice_mapper.html#HardenChoiceMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.HardenChoiceMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.HumanPreferenceAnnotationMapper">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">HumanPreferenceAnnotationMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/annotation/human_preference_annotation_mapper.html#HumanPreferenceAnnotationMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.HumanPreferenceAnnotationMapper" title="链接到此定义。">¶</a></dt>
 <dd><p>基类：<a class="reference internal" href="data_juicer.ops.mapper.annotation.annotation_mapper.html#data_juicer.ops.mapper.annotation.annotation_mapper.LabelStudioAnnotationMapper" title="data_juicer.ops.mapper.annotation.annotation_mapper.LabelStudioAnnotationMapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">LabelStudioAnnotationMapper</span></code></a></p>
@@ -5732,6 +5774,48 @@ in the output.</p>
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.S3UploadFileMapper.process_batched">
 <span class="sig-name descname"><span class="pre">process_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/s3_upload_file_mapper.html#S3UploadFileMapper.process_batched"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.S3UploadFileMapper.process_batched" title="链接到此定义。">¶</a></dt>
 <dd><p>Process a batch of samples.</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.ScaffoldQuestionMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">ScaffoldQuestionMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/scaffold_question_mapper.html#ScaffoldQuestionMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.ScaffoldQuestionMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Generate and verify progressively harder prerequisites for a single-answer choice question.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.ScaffoldQuestionMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">api_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">review_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">question_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'question'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">options_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'options'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">answer_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'answer'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'scaffold_steps'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">status_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'scaffold_status'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_attempts</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">allow_remote</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/scaffold_question_mapper.html#ScaffoldQuestionMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.ScaffoldQuestionMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>api_model</strong> -- Name of the model generating prerequisite questions.</p></li>
+<li><p><strong>review_model</strong> -- Optional second model on the same server for blind review.</p></li>
+<li><p><strong>question_key</strong> -- Text of the original question.</p></li>
+<li><p><strong>options_key</strong> -- List of texts or mapping from option IDs to texts.</p></li>
+<li><p><strong>answer_key</strong> -- Zero-based answer index or option ID, used only locally.</p></li>
+<li><p><strong>context_key</strong> -- Optional supporting passage, sent only when explicitly selected.</p></li>
+<li><p><strong>output_key</strong> -- New column for ordered, verified steps.</p></li>
+<li><p><strong>status_key</strong> -- New column for the outcome.</p></li>
+<li><p><strong>max_attempts</strong> -- Maximum number of generation rounds, from one to three.</p></li>
+<li><p><strong>allow_remote</strong> -- Explicitly allow a trusted remote HTTPS endpoint.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.ScaffoldQuestionMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/scaffold_question_mapper.html#ScaffoldQuestionMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.ScaffoldQuestionMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
 </dd></dl>
 
 </dd></dl>
@@ -9046,6 +9130,11 @@ to generate caption</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.GenerateQAFromTextMapper.process_batched"><code class="docutils literal notranslate"><span class="pre">GenerateQAFromTextMapper.process_batched()</span></code></a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.HardenChoiceMapper"><code class="docutils literal notranslate"><span class="pre">HardenChoiceMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.HardenChoiceMapper.__init__"><code class="docutils literal notranslate"><span class="pre">HardenChoiceMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.HardenChoiceMapper.process_single"><code class="docutils literal notranslate"><span class="pre">HardenChoiceMapper.process_single()</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.HumanPreferenceAnnotationMapper"><code class="docutils literal notranslate"><span class="pre">HumanPreferenceAnnotationMapper</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.HumanPreferenceAnnotationMapper.DEFAULT_LABEL_CONFIG"><code class="docutils literal notranslate"><span class="pre">HumanPreferenceAnnotationMapper.DEFAULT_LABEL_CONFIG</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.HumanPreferenceAnnotationMapper.__init__"><code class="docutils literal notranslate"><span class="pre">HumanPreferenceAnnotationMapper.__init__()</span></code></a></li>
@@ -9337,6 +9426,11 @@ to generate caption</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.S3UploadFileMapper.upload_files_async"><code class="docutils literal notranslate"><span class="pre">S3UploadFileMapper.upload_files_async()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.S3UploadFileMapper.upload_nested_paths"><code class="docutils literal notranslate"><span class="pre">S3UploadFileMapper.upload_nested_paths()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.S3UploadFileMapper.process_batched"><code class="docutils literal notranslate"><span class="pre">S3UploadFileMapper.process_batched()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.ScaffoldQuestionMapper"><code class="docutils literal notranslate"><span class="pre">ScaffoldQuestionMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.ScaffoldQuestionMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ScaffoldQuestionMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.ScaffoldQuestionMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ScaffoldQuestionMapper.process_single()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.SDXLPrompt2PromptMapper"><code class="docutils literal notranslate"><span class="pre">SDXLPrompt2PromptMapper</span></code></a><ul>

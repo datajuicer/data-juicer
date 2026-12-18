@@ -271,6 +271,7 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/general_fused_op.html">general_fused_op</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/generate_qa_from_examples_mapper.html">generate_qa_from_examples_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/generate_qa_from_text_mapper.html">generate_qa_from_text_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/harden_choice_mapper.html">harden_choice_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/human_preference_annotation_mapper.html">human_preference_annotation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/image_blur_mapper.html">image_blur_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/image_captioning_mapper.html">image_captioning_mapper</a></li>
@@ -325,6 +326,7 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_object_tracking_mapper.html">robot_object_tracking_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_download_file_mapper.html">s3_download_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_upload_file_mapper.html">s3_upload_file_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/scaffold_question_mapper.html">scaffold_question_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/sdxl_prompt2prompt_mapper.html">sdxl_prompt2prompt_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/sentence_augmentation_mapper.html">sentence_augmentation_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/sentence_split_mapper.html">sentence_split_mapper</a></li>
@@ -1300,6 +1302,10 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.GenerateQAFromTextMapper.__init__">(data_juicer.ops.mapper.GenerateQAFromTextMapper method)</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.harden_choice_mapper.html#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.__init__">(data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.HardenChoiceMapper.__init__">(data_juicer.ops.mapper.HardenChoiceMapper method)</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.HumanPreferenceAnnotationMapper.__init__">(data_juicer.ops.mapper.HumanPreferenceAnnotationMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.image_blur_mapper.html#data_juicer.ops.mapper.image_blur_mapper.ImageBlurMapper.__init__">(data_juicer.ops.mapper.image_blur_mapper.ImageBlurMapper method)</a>
@@ -1501,6 +1507,10 @@
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.S3DownloadFileMapper.__init__">(data_juicer.ops.mapper.S3DownloadFileMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.S3UploadFileMapper.__init__">(data_juicer.ops.mapper.S3UploadFileMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.scaffold_question_mapper.html#data_juicer.ops.mapper.scaffold_question_mapper.ScaffoldQuestionMapper.__init__">(data_juicer.ops.mapper.scaffold_question_mapper.ScaffoldQuestionMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ScaffoldQuestionMapper.__init__">(data_juicer.ops.mapper.ScaffoldQuestionMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.html#data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper.__init__">(data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper method)</a>
 </li>
@@ -4920,6 +4930,13 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.ops.mapper.harden_choice_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.harden_choice_mapper.html#module-data_juicer.ops.mapper.harden_choice_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.ops.mapper.image_blur_mapper
 
       <ul>
@@ -5284,6 +5301,13 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.ops.mapper.scaffold_question_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.scaffold_question_mapper.html#module-data_juicer.ops.mapper.scaffold_question_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.ops.mapper.sdxl_prompt2prompt_mapper
 
       <ul>
@@ -5500,6 +5524,8 @@
         <li><a href="api/data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper.html#module-data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_action_compute_mapper
 
@@ -5507,8 +5533,6 @@
         <li><a href="api/data_juicer.ops.mapper.video_hand_action_compute_mapper.html#module-data_juicer.ops.mapper.video_hand_action_compute_mapper">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_motion_smooth_mapper
 
@@ -8334,6 +8358,12 @@
 </li>
       <li><a href="api/data_juicer.core.elasticjuicer.batch_controller.html#data_juicer.core.elasticjuicer.batch_controller.BatchControllerState.hard_limit">hard_limit (data_juicer.core.elasticjuicer.batch_controller.BatchControllerState attribute)</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.HardenChoiceMapper">HardenChoiceMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.harden_choice_mapper.html#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper">(class in data_juicer.ops.mapper.harden_choice_mapper)</a>
+</li>
+      </ul></li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.HashKeys.hash">hash (data_juicer.utils.constant.HashKeys attribute)</a>
 </li>
       <li><a href="api/data_juicer.utils.fingerprint_utils.html#data_juicer.utils.fingerprint_utils.Hasher.hash">hash() (data_juicer.utils.fingerprint_utils.Hasher class method)</a>
@@ -8350,14 +8380,14 @@
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.HAWOR">HAWOR (class in data_juicer.ops.common.hawor_func)</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.html#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.hawor_motion_estimation">hawor_motion_estimation() (data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper method)</a>
 
       <ul>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoHandReconstructionHaworMapper.hawor_motion_estimation">(data_juicer.ops.mapper.VideoHandReconstructionHaworMapper method)</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.common.ldeq_face_keypoints_func.html#data_juicer.ops.common.ldeq_face_keypoints_func.HeatmapsToKeypoints">HeatmapsToKeypoints (class in data_juicer.ops.common.ldeq_face_keypoints_func)</a>
 </li>
       <li><a href="api/data_juicer.ops.common.ldeq_face_keypoints_func.html#data_juicer.ops.common.ldeq_face_keypoints_func.HeatmapsToKeypointsNoSum">HeatmapsToKeypointsNoSum (class in data_juicer.ops.common.ldeq_face_keypoints_func)</a>
@@ -9990,6 +10020,8 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.generate_qa_from_text_mapper.html#module-data_juicer.ops.mapper.generate_qa_from_text_mapper">data_juicer.ops.mapper.generate_qa_from_text_mapper</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.harden_choice_mapper.html#module-data_juicer.ops.mapper.harden_choice_mapper">data_juicer.ops.mapper.harden_choice_mapper</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.image_blur_mapper.html#module-data_juicer.ops.mapper.image_blur_mapper">data_juicer.ops.mapper.image_blur_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.image_captioning_mapper.html#module-data_juicer.ops.mapper.image_captioning_mapper">data_juicer.ops.mapper.image_captioning_mapper</a>
@@ -10093,6 +10125,8 @@
         <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#module-data_juicer.ops.mapper.s3_download_file_mapper">data_juicer.ops.mapper.s3_download_file_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.s3_upload_file_mapper.html#module-data_juicer.ops.mapper.s3_upload_file_mapper">data_juicer.ops.mapper.s3_upload_file_mapper</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.scaffold_question_mapper.html#module-data_juicer.ops.mapper.scaffold_question_mapper">data_juicer.ops.mapper.scaffold_question_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.html#module-data_juicer.ops.mapper.sdxl_prompt2prompt_mapper">data_juicer.ops.mapper.sdxl_prompt2prompt_mapper</a>
 </li>
@@ -11924,6 +11958,10 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.GenerateQAFromExamplesMapper.process_single">(data_juicer.ops.mapper.GenerateQAFromExamplesMapper method)</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.harden_choice_mapper.html#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.process_single">(data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.HardenChoiceMapper.process_single">(data_juicer.ops.mapper.HardenChoiceMapper method)</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.image_blur_mapper.html#data_juicer.ops.mapper.image_blur_mapper.ImageBlurMapper.process_single">(data_juicer.ops.mapper.image_blur_mapper.ImageBlurMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.image_detection_yolo_mapper.html#data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper.process_single">(data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper method)</a>
@@ -12031,6 +12069,10 @@
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.process_single">(data_juicer.ops.mapper.RobotInteractionGeometryMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.process_single">(data_juicer.ops.mapper.RobotObjectTrackingMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.scaffold_question_mapper.html#data_juicer.ops.mapper.scaffold_question_mapper.ScaffoldQuestionMapper.process_single">(data_juicer.ops.mapper.scaffold_question_mapper.ScaffoldQuestionMapper method)</a>
+</li>
+        <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ScaffoldQuestionMapper.process_single">(data_juicer.ops.mapper.ScaffoldQuestionMapper method)</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.html#data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper.process_single">(data_juicer.ops.mapper.sdxl_prompt2prompt_mapper.SDXLPrompt2PromptMapper method)</a>
 </li>
@@ -13053,6 +13095,12 @@
 </li>
       <li><a href="api/data_juicer.utils.robot_utils.html#data_juicer.utils.robot_utils.save_rgb_image">save_rgb_image() (in module data_juicer.utils.robot_utils)</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ScaffoldQuestionMapper">ScaffoldQuestionMapper (class in data_juicer.ops.mapper)</a>
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.scaffold_question_mapper.html#data_juicer.ops.mapper.scaffold_question_mapper.ScaffoldQuestionMapper">(class in data_juicer.ops.mapper.scaffold_question_mapper)</a>
+</li>
+      </ul></li>
       <li><a href="api/data_juicer.ops.common.ldeq_face_keypoints_func.html#data_juicer.ops.common.ldeq_face_keypoints_func.scalar_search_armijo">scalar_search_armijo() (in module data_juicer.ops.common.ldeq_face_keypoints_func)</a>
 </li>
       <li><a href="api/data_juicer.core.executor.dag_execution_strategies.html#data_juicer.core.executor.dag_execution_strategies.DAGNodeType.SCATTER_GATHER">SCATTER_GATHER (data_juicer.core.executor.dag_execution_strategies.DAGNodeType attribute)</a>

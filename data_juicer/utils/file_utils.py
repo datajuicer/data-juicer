@@ -1,9 +1,11 @@
 import ast
 import asyncio
 import copy
+import ntpath
 import os
 import re
 import shutil
+import tarfile
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
@@ -505,3 +507,42 @@ async def download_file(
             return response, content
 
         return response
+
+
+_HAS_TARFILE_DATA_FILTER = hasattr(tarfile, "data_filter")
+
+
+def safe_extract_tar(tf: tarfile.TarFile, dest_dir: Union[str, os.PathLike]) -> None:
+    """Safely extract regular files and directories from ``tf`` into ``dest_dir``.
+
+    Rejects path traversal, absolute/drive-prefixed paths, NUL bytes, and
+    non-regular/non-directory members (symlinks, hardlinks, devices, FIFOs)
+    before extraction, and passes ``filter="data"`` when supported by Python.
+    """
+    dest_real = os.path.realpath(os.fspath(dest_dir))
+    members = tf.getmembers()
+    for member in members:
+        name = member.name
+        if "\x00" in name:
+            raise ValueError(f"Refusing to extract tar member with NUL byte: {name!r}")
+        if not (member.isfile() or member.isdir()):
+            raise ValueError(f"Refusing to extract non-file/non-directory tar member: {name!r}")
+        if os.path.isabs(name) or ntpath.splitdrive(name)[0] or name.startswith(("/", "\\")):
+            raise ValueError(f"Refusing to extract absolute tar member path: {name!r}")
+        if ".." in name.replace("\\", "/").split("/"):
+            raise ValueError(f"Refusing to extract tar member with parent traversal: {name!r}")
+        target_real = os.path.realpath(os.path.join(dest_real, name))
+        try:
+            common = os.path.commonpath([dest_real, target_real])
+        except ValueError as exc:
+            raise ValueError(f"Refusing to extract tar member outside destination: {name!r}") from exc
+        if common != dest_real:
+            raise ValueError(f"Refusing to extract tar member outside destination: {name!r}")
+
+    if _HAS_TARFILE_DATA_FILTER:
+        try:
+            tf.extractall(path=dest_real, members=members, filter="data")
+        except tarfile.FilterError as exc:
+            raise ValueError(f"Refusing unsafe tar extraction: {exc}") from exc
+    else:
+        tf.extractall(path=dest_real, members=members)

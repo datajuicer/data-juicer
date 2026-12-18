@@ -52,6 +52,16 @@ class SpecialCharactersFilterTest(DataJuicerTestCaseBase):
         op = SpecialCharactersFilter(min_ratio=0.0, max_ratio=0.25, batch_size=2)
         self._run_special_characters_filter(dataset, tgt_list, op)
 
+    def test_letters_of_other_scripts(self):
+        ds_list = [{
+            'text': 'هذه هي المدينة التي ولد فيها والده وعاش فيها حتى نهاية حياته'
+        }, {
+            'text': 'भारत एक विशाल देश है और इसकी संस्कृति बहुत पुरानी है'
+        }]
+        dataset = Dataset.from_list(ds_list)
+        op = SpecialCharactersFilter(min_ratio=0.0, max_ratio=0.25, batch_size=2)
+        self._run_special_characters_filter(dataset, ds_list, op)
+
 
 if __name__ == '__main__':
     unittest.main()

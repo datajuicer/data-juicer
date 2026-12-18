@@ -119,20 +119,25 @@ class DocumentSimhashDeduplicator(Deduplicator):
             text = self.ignore_pattern.sub("", text)
 
         # get tokens for different tokenization method
+        # A text with fewer units than window_size is one shingle of the whole
+        # text; without it there are no shingles and every such text gets the
+        # same SimHash 0, so unrelated short documents are removed as duplicates.
         tokens = []
         if self.tokenization == "character":
-            tokens = [str.encode(text[i : i + self.window_size]) for i in range(len(text) - self.window_size + 1)]
+            tokens = [
+                str.encode(text[i : i + self.window_size]) for i in range(max(len(text) - self.window_size + 1, 1))
+            ]
         elif self.tokenization == "punctuation":
             tokens = self.punctuation_pattern.split(text)
             tokens = [
                 str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
+                for i in range(max(len(tokens) - self.window_size + 1, 1))
             ]
         elif self.tokenization == "space":
             tokens = split_on_whitespace(text)
             tokens = [
                 str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
+                for i in range(max(len(tokens) - self.window_size + 1, 1))
             ]
         else:
             raise NotImplementedError(f"Unimplemented tokenization method [{self.tokenization}]")

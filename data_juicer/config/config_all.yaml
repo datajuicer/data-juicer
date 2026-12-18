@@ -149,6 +149,9 @@ debug: false                                               # enable debug loggin
 # process schedule: a list of several process operators with their arguments
 process:
   # Mapper ops. Most of these ops need no arguments.
+  - agent_trace_to_trajectory_mapper:
+      messages_field: messages
+      trajectory_field: trajectory
   - audio_add_gaussian_noise_mapper:                        # Mapper to add Gaussian noise to audio.
       min_amplitude: 0.001                                    # Default: 0.001. Minimum noise amplification factor.
       max_amplitude: 0.015                                    # Default: 0.015. Maximum noise amplification factor.
@@ -839,6 +842,11 @@ process:
       stride: 4                                              # Distance in decoded frames between window starts.
       max_gap_seconds: null                                  # Optional maximum elapsed time between selected frames.
       output_field: "video_prediction_windows"                # Top-level output field.
+  - video_speech_grounding_mapper:
+      speech_field: speech_segments
+      visual_field: visual_intervals
+      output_field: speech_grounding
+      min_speech_overlap: 1.0
   - video_split_by_duration_mapper:                         # Mapper to split video by duration.
       split_duration: 10                                      # duration of each video split in seconds.
       min_last_split_duration: 0.1                            # the minimum allowable duration in seconds for the last video split. If the duration of the last split is less than this value, it will be discarded.

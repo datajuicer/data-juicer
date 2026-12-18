@@ -5,6 +5,7 @@ from .agent_skill_insight_mapper import AgentSkillInsightMapper
 from .agent_tool_relevance_mapper import AgentToolRelevanceMapper
 from .agent_tool_type_mapper import AgentToolTypeMapper
 from .agent_trace_coherence_mapper import AgentTraceCoherenceMapper
+from .agent_trace_to_trajectory_mapper import AgentTraceToTrajectoryMapper
 from .annotation.human_preference_annotation_mapper import (
     HumanPreferenceAnnotationMapper,
 )
@@ -159,6 +160,7 @@ from .video_prediction_window_mapper import VideoPredictionWindowMapper
 from .video_remove_watermark_mapper import VideoRemoveWatermarkMapper
 from .video_resize_aspect_ratio_mapper import VideoResizeAspectRatioMapper
 from .video_resize_resolution_mapper import VideoResizeResolutionMapper
+from .video_speech_grounding_mapper import VideoSpeechGroundingMapper
 from .video_split_by_duration_mapper import VideoSplitByDurationMapper
 from .video_split_by_key_frame_mapper import VideoSplitByKeyFrameMapper
 from .video_split_by_scene_mapper import VideoSplitBySceneMapper
@@ -182,6 +184,7 @@ __all__ = [
     "AgentToolTypeMapper",
     "AgentToolRelevanceMapper",
     "AgentTraceCoherenceMapper",
+    "AgentTraceToTrajectoryMapper",
     "AudioAddGaussianNoiseMapper",
     "AudioFFmpegWrappedMapper",
     "CalibrateQAMapper",
@@ -307,6 +310,7 @@ __all__ = [
     "VideoRemoveWatermarkMapper",
     "VideoResizeAspectRatioMapper",
     "VideoResizeResolutionMapper",
+    "VideoSpeechGroundingMapper",
     "VideoSplitByDurationMapper",
     "VideoSplitByKeyFrameMapper",
     "VideoSplitBySceneMapper",

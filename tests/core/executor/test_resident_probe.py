@@ -29,7 +29,8 @@ def test_corrupt_resident_cache_cannot_supply_dispatch_costs():
 
 def test_probe_free_memory_admission(tmp_path):
     from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
-    from tests.core.elasticjuicer.compute_flow_test_ops import LazyComputeFlowTestMapper
+
+    from ..elasticjuicer.compute_flow_test_ops import LazyComputeFlowTestMapper
 
     op = LazyComputeFlowTestMapper(batch_size=4, skip_op_error=False)
     probe = GPUMemoryProbe(
@@ -101,7 +102,8 @@ def test_resident_probe_accepts_arrow_mapper_results_without_mutating_inputs():
 def test_resident_profiles_reused_across_job_dirs_and_invalidated_on_changed_rows(tmp_path, monkeypatch):
     from data_juicer.core.executor import resident_probe
     from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
-    from tests.core.executor.test_gpu_memory_probe import FakeDataset, FakeOp
+
+    from .test_gpu_memory_probe import FakeDataset, FakeOp
 
     calls = []
     hardware = dict(total_mb=4096, gpu_name="test")

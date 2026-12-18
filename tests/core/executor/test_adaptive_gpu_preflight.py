@@ -5,7 +5,8 @@ import pytest
 from data_juicer.config.config import build_base_parser
 from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
 from data_juicer.ops import Mapper
-from tests.core.executor.test_gpu_memory_probe import FakeDataset, metrics
+
+from .test_gpu_memory_probe import FakeDataset, metrics
 
 
 class AdaptiveProbeMapper(Mapper):

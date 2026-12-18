@@ -2,8 +2,9 @@ import pytest
 
 from data_juicer.config.config import build_base_parser
 from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
-from tests.core.executor.test_adaptive_gpu_preflight import mapper
-from tests.core.executor.test_gpu_memory_probe import FakeGPUPipeline
+
+from .test_adaptive_gpu_preflight import mapper
+from .test_gpu_memory_probe import FakeGPUPipeline
 
 
 class UnreadableInput:

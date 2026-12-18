@@ -4,7 +4,8 @@ import pytest
 
 from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
 from data_juicer.core.executor.probe_fingerprint import input_fingerprint
-from tests.core.executor.test_gpu_memory_probe import FakeDataset, FakeOp, metrics
+
+from .test_gpu_memory_probe import FakeDataset, FakeOp, metrics
 
 
 @pytest.fixture

@@ -488,9 +488,26 @@
 <span class="n">PLACEHOLDER_JWT</span> <span class="o">=</span> <span class="s2">"[JWT_REDACTED]"</span>
 <span class="n">PLACEHOLDER_PEM</span> <span class="o">=</span> <span class="s2">"[PEM_REDACTED]"</span>
 <span class="n">PLACEHOLDER_MAC</span> <span class="o">=</span> <span class="s2">"[MAC_REDACTED]"</span>
+<span class="n">PLACEHOLDER_BANK_CARD</span> <span class="o">=</span> <span class="s2">"[BANK_CARD_REDACTED]"</span>
 
 <span class="c1"># Keys that often hold paths/emails/PII; redact when found in any nested dict</span>
 <span class="n">PII_VALUE_KEYS</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"file_path"</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">,</span> <span class="s2">"file"</span><span class="p">,</span> <span class="s2">"arguments"</span><span class="p">,</span> <span class="s2">"file_paths"</span><span class="p">)</span>
+
+<span class="c1"># Card issuer prefixes: Visa, Mastercard (51-55, 2221-2720), Amex, JCB, Discover, UnionPay.</span>
+<span class="n">_BANK_CARD_PREFIX</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"4|5[1-5]|222[1-9]|22[3-9]|2[3-6]|27[01]|2720|3[47]|352[89]|35[3-8]|6011|64[4-9]|65|62"</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_is_bank_card</span><span class="p">(</span><span class="n">number</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Whether ``number`` starts with a card issuer prefix and passes the Luhn check."""</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">_BANK_CARD_PREFIX</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="n">number</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">total</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">c</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">reversed</span><span class="p">([</span><span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">number</span> <span class="k">if</span> <span class="n">c</span> <span class="ow">in</span> <span class="s2">"0123456789"</span><span class="p">])):</span>
+        <span class="n">d</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">c</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">i</span> <span class="o">%</span> <span class="mi">2</span><span class="p">:</span>
+            <span class="n">d</span> <span class="o">=</span> <span class="n">d</span> <span class="o">*</span> <span class="mi">2</span> <span class="o">-</span> <span class="mi">9</span> <span class="k">if</span> <span class="n">d</span> <span class="o">&gt;</span> <span class="mi">4</span> <span class="k">else</span> <span class="n">d</span> <span class="o">*</span> <span class="mi">2</span>
+        <span class="n">total</span> <span class="o">+=</span> <span class="n">d</span>
+    <span class="k">return</span> <span class="n">total</span> <span class="o">%</span> <span class="mi">10</span> <span class="o">==</span> <span class="mi">0</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_compile_patterns</span><span class="p">()</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
@@ -571,6 +588,16 @@
             <span class="sa">r</span><span class="s2">"[1-9](?&lt;![0-9A-Za-z][1-9])\d</span><span class="si">{5}</span><span class="s2">(?:19|20)\d</span><span class="si">{2}</span><span class="s2">(?:0[1-9]|1[0-2])"</span>
             <span class="sa">r</span><span class="s2">"(?:0[1-9]|[12]\d|3[01])\d</span><span class="si">{3}</span><span class="s2">[\dXx](?![0-9A-Za-z])"</span>
         <span class="p">),</span>
+        <span class="c1"># Bank card numbers: 13-19 digits, compact or in groups split by one kind of</span>
+        <span class="c1"># space or hyphen (4-4-4-4, 4-4-4-4-3, 4-6-5). Only numbers that pass</span>
+        <span class="c1"># _is_bank_card are redacted, so order numbers and timestamps stay.</span>
+        <span class="s2">"bank_card"</span><span class="p">:</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
+            <span class="sa">r</span><span class="s2">"(?&lt;![0-9A-Za-z])"</span>
+            <span class="sa">r</span><span class="s2">"(?:[0-9]{13,19}"</span>
+            <span class="sa">r</span><span class="s2">"|[0-9]</span><span class="si">{4}</span><span class="s2">([ -])[0-9]</span><span class="si">{4}</span><span class="s2">\1[0-9]</span><span class="si">{4}</span><span class="s2">\1[0-9]{1,4}(?:\1[0-9]{1,3})?"</span>
+            <span class="sa">r</span><span class="s2">"|[0-9]</span><span class="si">{4}</span><span class="s2">([ -])[0-9]</span><span class="si">{6}</span><span class="s2">\2[0-9]{4,5})"</span>
+            <span class="sa">r</span><span class="s2">"(?![0-9A-Za-z])"</span>
+        <span class="p">),</span>
         <span class="c1"># PEM / SSH keys &amp; certs (strip whole block first)</span>
         <span class="s2">"pem_block"</span><span class="p">:</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span>
             <span class="sa">r</span><span class="s2">"-----BEGIN [A-Z0-9 -]+-----[\s\S]*?-----END [A-Z0-9 -]+-----"</span><span class="p">,</span>
@@ -600,8 +627,9 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">PiiRedactionMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Redact PII in text and optionally in messages/query/response.</span>
 
-<span class="sd">    Covers paths (Unix/Windows), emails, secrets, IDs, phones, agent channel</span>
-<span class="sd">    identifiers (飞书/钉钉/企业微信 open_id, channel: feishu|dingtalk|email).</span>
+<span class="sd">    Covers paths (Unix/Windows), emails, secrets, IDs, phones, bank card</span>
+<span class="sd">    numbers, agent channel identifiers (飞书/钉钉/企业微信 open_id, channel:</span>
+<span class="sd">    feishu|dingtalk|email).</span>
 <span class="sd">    Optional: PEM blocks, JWT-shaped tokens, http(s) URLs, IPv4, bracketed</span>
 <span class="sd">    IPv6, MAC addresses (see ``mask_extended_pii`` or individual flags).</span>
 <span class="sd">    Use redact_keys to apply to text, query, response, and/or messages (recursive).</span>
@@ -624,6 +652,7 @@
         <span class="n">mask_urls</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="n">mask_ips</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
         <span class="n">mask_macs</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+        <span class="n">mask_bank_cards</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
         <span class="n">path_replacement</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">PLACEHOLDER_PATH</span><span class="p">,</span>
         <span class="n">email_replacement</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">PLACEHOLDER_EMAIL</span><span class="p">,</span>
         <span class="n">secret_replacement</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">PLACEHOLDER_SECRET</span><span class="p">,</span>
@@ -636,6 +665,7 @@
         <span class="n">url_replacement</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">PLACEHOLDER_URL</span><span class="p">,</span>
         <span class="n">ip_replacement</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">PLACEHOLDER_IP</span><span class="p">,</span>
         <span class="n">mac_replacement</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">PLACEHOLDER_MAC</span><span class="p">,</span>
+        <span class="n">bank_card_replacement</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="n">PLACEHOLDER_BANK_CARD</span><span class="p">,</span>
         <span class="n">extra_patterns</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Tuple</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">text_key</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"text"</span><span class="p">,</span>
         <span class="n">redact_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -656,6 +686,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">mask_urls</span> <span class="o">=</span> <span class="n">mask_urls</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">mask_ips</span> <span class="o">=</span> <span class="n">mask_ips</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">mask_macs</span> <span class="o">=</span> <span class="n">mask_macs</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">mask_bank_cards</span> <span class="o">=</span> <span class="n">mask_bank_cards</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">path_replacement</span> <span class="o">=</span> <span class="n">path_replacement</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">email_replacement</span> <span class="o">=</span> <span class="n">email_replacement</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">secret_replacement</span> <span class="o">=</span> <span class="n">secret_replacement</span>
@@ -668,6 +699,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">url_replacement</span> <span class="o">=</span> <span class="n">url_replacement</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">ip_replacement</span> <span class="o">=</span> <span class="n">ip_replacement</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">mac_replacement</span> <span class="o">=</span> <span class="n">mac_replacement</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">bank_card_replacement</span> <span class="o">=</span> <span class="n">bank_card_replacement</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">extra_patterns</span> <span class="o">=</span> <span class="n">extra_patterns</span> <span class="ow">or</span> <span class="p">[]</span>
         <span class="k">if</span> <span class="n">redact_keys</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">redact_keys</span> <span class="o">=</span> <span class="n">redact_keys</span>
@@ -704,6 +736,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_ipv4_re</span> <span class="o">=</span> <span class="n">patterns</span><span class="p">[</span><span class="s2">"ipv4"</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_ipv6_re</span> <span class="o">=</span> <span class="n">patterns</span><span class="p">[</span><span class="s2">"ipv6"</span><span class="p">]</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_mac_re</span> <span class="o">=</span> <span class="n">patterns</span><span class="p">[</span><span class="s2">"mac"</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_bank_card_re</span> <span class="o">=</span> <span class="n">patterns</span><span class="p">[</span><span class="s2">"bank_card"</span><span class="p">]</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_extra_compiled</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">pat_str</span><span class="p">,</span> <span class="n">repl</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">extra_patterns</span><span class="p">:</span>
@@ -791,9 +824,16 @@
             <span class="n">substitute</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_phone_intl</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">phone_replacement</span><span class="p">,</span> <span class="p">(</span><span class="s2">"+"</span><span class="p">,))</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">mask_id_cards</span><span class="p">:</span>
             <span class="n">substitute</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_id_card_cn</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">id_card_replacement</span><span class="p">,</span> <span class="p">(</span><span class="s2">"19"</span><span class="p">,</span> <span class="s2">"20"</span><span class="p">))</span>
+        <span class="c1"># After ID cards: an 18-digit ID number can start with 62 and pass Luhn.</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">mask_bank_cards</span><span class="p">:</span>
+            <span class="n">substitute</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_bank_card_re</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_redact_bank_card</span><span class="p">,</span> <span class="p">(</span><span class="s2">"2"</span><span class="p">,</span> <span class="s2">"3"</span><span class="p">,</span> <span class="s2">"4"</span><span class="p">,</span> <span class="s2">"5"</span><span class="p">,</span> <span class="s2">"6"</span><span class="p">))</span>
         <span class="k">for</span> <span class="n">pat</span><span class="p">,</span> <span class="n">repl</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_extra_compiled</span><span class="p">:</span>
             <span class="n">text</span> <span class="o">=</span> <span class="n">pat</span><span class="o">.</span><span class="n">sub</span><span class="p">(</span><span class="n">repl</span><span class="p">,</span> <span class="n">text</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">text</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_redact_bank_card</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">match</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+        <span class="n">number</span> <span class="o">=</span> <span class="n">match</span><span class="o">.</span><span class="n">group</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">bank_card_replacement</span> <span class="k">if</span> <span class="n">_is_bank_card</span><span class="p">(</span><span class="n">number</span><span class="p">)</span> <span class="k">else</span> <span class="n">number</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_names_secret_or_id</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pattern</span><span class="p">,</span> <span class="n">key</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Whether ``key=x`` would have x redacted as a whole by secret_kv or id_kv."""</span>

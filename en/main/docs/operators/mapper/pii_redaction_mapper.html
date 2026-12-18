@@ -464,13 +464,14 @@
   <section id="pii-redaction-mapper">
 <h1>pii_redaction_mapper<a class="headerlink" href="#pii-redaction-mapper" title="Link to this heading">¶</a></h1>
 <p>Redact PII in text and optionally in messages/query/response.</p>
-<p>Covers paths (Unix/Windows), emails, secrets, IDs, phones, agent channel
-identifiers (飞书/钉钉/企业微信 open_id, channel: feishu|dingtalk|email).
+<p>Covers paths (Unix/Windows), emails, secrets, IDs, phones, bank card
+numbers, agent channel identifiers (飞书/钉钉/企业微信 open_id, channel:
+feishu|dingtalk|email).
 Optional: PEM blocks, JWT-shaped tokens, http(s) URLs, IPv4, bracketed
 IPv6, MAC addresses (see <code class="docutils literal notranslate"><span class="pre">mask_extended_pii</span></code> or individual flags).
 Use redact_keys to apply to text, query, response, and/or messages (recursive).</p>
 <p>对文本中的 PII 进行脱敏，并可选地对 messages/query/response 进行脱敏。</p>
-<p>涵盖路径（Unix/Windows）、电子邮件、密钥、ID、电话号码、Agent 渠道标识符（飞书/钉钉/企业微信 open_id，channel: feishu|dingtalk|email）。可选项：PEM 块、JWT 格式的 token、http(s) URL、IPv4、带括号的 IPv6、MAC 地址（参见 <code class="docutils literal notranslate"><span class="pre">mask_extended_pii</span></code> 或各个独立标志）。使用 redact_keys 应用于 text、query、response 和/或 messages（递归）。</p>
+<p>涵盖路径（Unix/Windows）、电子邮件、密钥、ID、电话号码、银行卡号、Agent 渠道标识符（飞书/钉钉/企业微信 open_id，channel: feishu|dingtalk|email）。可选项：PEM 块、JWT 格式的 token、http(s) URL、IPv4、带括号的 IPv6、MAC 地址（参见 <code class="docutils literal notranslate"><span class="pre">mask_extended_pii</span></code> 或各个独立标志）。使用 redact_keys 应用于 text、query、response 和/或 messages（递归）。</p>
 <p>Type 算子类型: <strong>mapper</strong></p>
 <p>Tags 标签: cpu</p>
 <section id="parameter-configuration">
@@ -549,64 +550,74 @@ Use redact_keys to apply to text, query, response, and/or messages (recursive).<
 <td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">path_replacement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mask_bank_cards</span></code></p></td>
+<td><p>&lt;class ‘bool’&gt;</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">True</span></code></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">path_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[PATH_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">email_replacement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">email_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[EMAIL_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">secret_replacement</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">secret_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">id_replacement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">id_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[ID_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">phone_replacement</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">phone_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[PHONE_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">id_card_replacement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">id_card_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[ID_CARD_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">channel_id_replacement</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">channel_id_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[CHANNEL_ID_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">pem_replacement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">pem_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[PEM_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">jwt_replacement</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">jwt_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[JWT_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">url_replacement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">url_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[URL_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">ip_replacement</span></code></p></td>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">ip_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[IP_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
-<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">mac_replacement</span></code></p></td>
+<tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">mac_replacement</span></code></p></td>
 <td><p>&lt;class ‘str’&gt;</p></td>
 <td><p><code class="docutils literal notranslate"><span class="pre">'[MAC_REDACTED]'</span></code></p></td>
+<td><p></p></td>
+</tr>
+<tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">bank_card_replacement</span></code></p></td>
+<td><p>&lt;class ‘str’&gt;</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">'[BANK_CARD_REDACTED]'</span></code></p></td>
 <td><p></p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">extra_patterns</span></code></p></td>

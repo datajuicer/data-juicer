@@ -465,6 +465,8 @@
 <h1>video_undistort_mapper<a class="headerlink" href="#video-undistort-mapper" title="Link to this heading">¶</a></h1>
 <p>Undistort raw videos with corresponding camera intrinsics and distortion coefficients.</p>
 <p>使用对应的相机内参和畸变系数对原始视频进行去畸变处理。</p>
+<p>Each processed video gets a unique file in <code class="docutils literal notranslate"><span class="pre">output_video_dir</span></code>. The returned paths identify the corrected videos. The filename prefix is shortened when necessary to fit the filesystem limit. If processing a sample fails, the mapper removes outputs created for that sample before propagating the error.</p>
+<p>每次去畸变都会在 <code class="docutils literal notranslate"><span class="pre">output_video_dir</span></code> 生成独立文件。可按算子返回的路径读取结果。文件名前缀会根据文件系统的长度限制进行截断。若样本处理失败，算子会清理本次样本生成的输出文件，再抛出原始异常。</p>
 <p>Type 算子类型: <strong>mapper</strong></p>
 <p>Tags 标签: cpu, video</p>
 <section id="parameter-configuration">

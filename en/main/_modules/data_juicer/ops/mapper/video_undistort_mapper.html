@@ -463,8 +463,12 @@
   <h1>Source code for data_juicer.ops.mapper.video_undistort_mapper</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">chain</span><span class="p">,</span> <span class="n">islice</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">uuid4</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">CameraCalibrationKeys</span><span class="p">,</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">MetaKeys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.ffmpeg_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">run_ffmpeg</span>
@@ -561,27 +565,22 @@
 
 <div class="viewcode-block" id="VideoUndistortMapper.concatenate_ts_files">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUndistortMapper.concatenate_ts_files">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">concatenate_ts_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">video_name</span><span class="p">,</span> <span class="n">batch_counts</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">concatenate_ts_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">batch_counts</span><span class="p">,</span> <span class="n">output_path</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Concatenate batch TS files into final mp4."""</span>
         <span class="n">inputs_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="s2">"inputs.txt"</span><span class="p">)</span>
 
         <span class="c1"># Create a file list for ffmpeg</span>
         <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">inputs_path</span><span class="p">,</span> <span class="s2">"w"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
             <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">batch_counts</span><span class="p">):</span>
-                <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="sa">f</span><span class="s2">"file '</span><span class="si">{</span><span class="n">video_name</span><span class="si">}</span><span class="s2">_b</span><span class="si">{</span><span class="n">i</span><span class="si">:</span><span class="s2">04d</span><span class="si">}</span><span class="s2">.ts'</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+                <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="sa">f</span><span class="s2">"file 'batch_</span><span class="si">{</span><span class="n">i</span><span class="si">:</span><span class="s2">04d</span><span class="si">}</span><span class="s2">.ts'</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
 
         <span class="c1"># Merge using ffmpeg concat demuxer</span>
         <span class="n">stream</span> <span class="o">=</span> <span class="n">ffmpeg</span><span class="o">.</span><span class="n">input</span><span class="p">(</span><span class="n">inputs_path</span><span class="p">,</span> <span class="nb">format</span><span class="o">=</span><span class="s2">"concat"</span><span class="p">,</span> <span class="n">safe</span><span class="o">=</span><span class="mi">0</span><span class="p">)</span><span class="o">.</span><span class="n">output</span><span class="p">(</span>
-            <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_name</span><span class="si">}</span><span class="s2">.mp4"</span><span class="p">),</span>
+            <span class="n">output_path</span><span class="p">,</span>
             <span class="n">c</span><span class="o">=</span><span class="s2">"copy"</span><span class="p">,</span>
             <span class="n">movflags</span><span class="o">=</span><span class="s2">"frag_keyframe+empty_moov"</span><span class="p">,</span>
         <span class="p">)</span>
-        <span class="n">run_ffmpeg</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="n">overwrite_output</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">capture_stderr</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-
-        <span class="c1"># Cleanup temporary TS files and list file</span>
-        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">batch_counts</span><span class="p">):</span>
-            <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_name</span><span class="si">}</span><span class="s2">_b</span><span class="si">{</span><span class="n">i</span><span class="si">:</span><span class="s2">04d</span><span class="si">}</span><span class="s2">.ts"</span><span class="p">))</span>
-        <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">inputs_path</span><span class="p">)</span></div>
+        <span class="n">run_ffmpeg</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="n">overwrite_output</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">capture_stderr</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="VideoUndistortMapper.create_ffmpeg_writer">
@@ -613,6 +612,62 @@
         <span class="p">)</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_read_frames</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">capture</span><span class="p">):</span>
+        <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
+            <span class="n">ok</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">capture</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">ok</span><span class="p">:</span>
+                <span class="k">return</span>
+            <span class="k">yield</span> <span class="n">frame</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_undistort_video</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">video_path</span><span class="p">,</span> <span class="n">K</span><span class="p">,</span> <span class="n">D</span><span class="p">,</span> <span class="n">xi</span><span class="p">,</span> <span class="n">R</span><span class="p">,</span> <span class="n">new_K</span><span class="p">):</span>
+        <span class="n">video_name</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">splitext</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">basename</span><span class="p">(</span><span class="n">video_path</span><span class="p">))[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">suffix</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"__dj_hash_#</span><span class="si">{</span><span class="n">uuid4</span><span class="p">()</span><span class="o">.</span><span class="n">hex</span><span class="si">}</span><span class="s2">#.mp4"</span>
+        <span class="n">name_max</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">pathconf</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_video_dir</span><span class="p">,</span> <span class="s2">"PC_NAME_MAX"</span><span class="p">)</span> <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">os</span><span class="p">,</span> <span class="s2">"pathconf"</span><span class="p">)</span> <span class="k">else</span> <span class="mi">255</span>
+        <span class="n">prefix_budget</span> <span class="o">=</span> <span class="p">(</span><span class="n">name_max</span> <span class="k">if</span> <span class="n">name_max</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="k">else</span> <span class="mi">255</span><span class="p">)</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fsencode</span><span class="p">(</span><span class="n">suffix</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">prefix_budget</span> <span class="o">&lt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Output filesystem filename limit is too small for the undistorted video suffix"</span><span class="p">)</span>
+        <span class="c1"># Truncate by encoded byte length without splitting a multibyte character.</span>
+        <span class="n">video_name</span> <span class="o">=</span> <span class="n">video_name</span><span class="p">[:</span><span class="n">prefix_budget</span><span class="p">]</span>
+        <span class="k">while</span> <span class="nb">len</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">fsencode</span><span class="p">(</span><span class="n">video_name</span><span class="p">))</span> <span class="o">&gt;</span> <span class="n">prefix_budget</span><span class="p">:</span>
+            <span class="n">video_name</span> <span class="o">=</span> <span class="n">video_name</span><span class="p">[:</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span>
+        <span class="n">output_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_video_dir</span><span class="p">,</span> <span class="n">video_name</span> <span class="o">+</span> <span class="n">suffix</span><span class="p">)</span>
+        <span class="n">capture</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">VideoCapture</span><span class="p">(</span><span class="n">video_path</span><span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">height</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">capture</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_HEIGHT</span><span class="p">))</span>
+            <span class="n">width</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">capture</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_WIDTH</span><span class="p">))</span>
+            <span class="n">fps</span> <span class="o">=</span> <span class="n">capture</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">CAP_PROP_FPS</span><span class="p">)</span>
+            <span class="n">map1</span><span class="p">,</span> <span class="n">map2</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">omnidir</span><span class="o">.</span><span class="n">initUndistortRectifyMap</span><span class="p">(</span>
+                <span class="n">K</span><span class="p">,</span> <span class="n">D</span><span class="p">,</span> <span class="n">xi</span><span class="p">,</span> <span class="n">R</span><span class="p">,</span> <span class="n">new_K</span><span class="p">,</span> <span class="p">(</span><span class="n">width</span><span class="p">,</span> <span class="n">height</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">CV_16SC2</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">omnidir</span><span class="o">.</span><span class="n">RECTIFY_PERSPECTIVE</span>
+            <span class="p">)</span>
+            <span class="n">frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_frames</span><span class="p">(</span><span class="n">capture</span><span class="p">)</span>
+            <span class="k">with</span> <span class="n">TemporaryDirectory</span><span class="p">(</span><span class="n">prefix</span><span class="o">=</span><span class="s2">".undistort-"</span><span class="p">,</span> <span class="nb">dir</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">output_video_dir</span><span class="p">)</span> <span class="k">as</span> <span class="n">folder</span><span class="p">:</span>
+                <span class="n">batch_count</span> <span class="o">=</span> <span class="mi">0</span>
+                <span class="k">for</span> <span class="n">first_frame</span> <span class="ow">in</span> <span class="n">frames</span><span class="p">:</span>
+                    <span class="n">batch_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"batch_</span><span class="si">{</span><span class="n">batch_count</span><span class="si">:</span><span class="s2">04d</span><span class="si">}</span><span class="s2">.ts"</span><span class="p">)</span>
+                    <span class="n">writer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">create_ffmpeg_writer</span><span class="p">(</span><span class="n">batch_path</span><span class="p">,</span> <span class="n">width</span><span class="p">,</span> <span class="n">height</span><span class="p">,</span> <span class="n">fps</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">crf</span><span class="p">)</span>
+                    <span class="k">try</span><span class="p">:</span>
+                        <span class="k">with</span> <span class="n">writer</span><span class="o">.</span><span class="n">stdin</span> <span class="k">as</span> <span class="n">stdin</span><span class="p">:</span>
+                            <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="n">chain</span><span class="p">((</span><span class="n">first_frame</span><span class="p">,),</span> <span class="n">islice</span><span class="p">(</span><span class="n">frames</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">batch_size_each_video</span> <span class="o">-</span> <span class="mi">1</span><span class="p">)):</span>
+                                <span class="n">undistorted</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">remap</span><span class="p">(</span>
+                                    <span class="n">frame</span><span class="p">,</span> <span class="n">map1</span><span class="p">,</span> <span class="n">map2</span><span class="p">,</span> <span class="n">interpolation</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">INTER_CUBIC</span><span class="p">,</span> <span class="n">borderMode</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">BORDER_CONSTANT</span>
+                                <span class="p">)</span>
+                                <span class="n">rgb</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cvtColor</span><span class="p">(</span><span class="n">undistorted</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">COLOR_BGR2RGB</span><span class="p">)</span>
+                                <span class="n">stdin</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">rgb</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>
+                    <span class="k">finally</span><span class="p">:</span>
+                        <span class="n">return_code</span> <span class="o">=</span> <span class="n">writer</span><span class="o">.</span><span class="n">wait</span><span class="p">()</span>
+                    <span class="k">if</span> <span class="n">return_code</span><span class="p">:</span>
+                        <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"FFmpeg failed to encode batch </span><span class="si">{</span><span class="n">batch_count</span><span class="si">}</span><span class="s2"> for </span><span class="si">{</span><span class="n">video_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                    <span class="n">batch_count</span> <span class="o">+=</span> <span class="mi">1</span>
+
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">batch_count</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No frames decoded from </span><span class="si">{</span><span class="n">video_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                <span class="n">temporary_output</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="s2">"video.mp4"</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">concatenate_ts_files</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="n">batch_count</span><span class="p">,</span> <span class="n">temporary_output</span><span class="p">)</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="n">temporary_output</span><span class="p">,</span> <span class="n">output_path</span><span class="p">)</span>
+        <span class="k">finally</span><span class="p">:</span>
+            <span class="n">capture</span><span class="o">.</span><span class="n">release</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">output_path</span>
+
 <div class="viewcode-block" id="VideoUndistortMapper.process_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUndistortMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
@@ -631,129 +686,75 @@
         <span class="n">rotation_matrix_field</span> <span class="o">=</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">rectify_R</span>
         <span class="n">new_intrinsics_field</span> <span class="o">=</span> <span class="n">CameraCalibrationKeys</span><span class="o">.</span><span class="n">new_intrinsics</span>
 
-        <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">undistorted_video_field</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-
-        <span class="k">for</span> <span class="n">video_idx</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">])):</span>
-            <span class="n">cur_video_calibration</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="n">camera_calibration_field</span><span class="p">][</span><span class="n">video_idx</span><span class="p">]</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">intrinsics_field</span><span class="p">):</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"The sample must include an '</span><span class="si">{</span><span class="n">intrinsics_field</span><span class="si">}</span><span class="s2">' field to store the 3x3 camera intrinsics matrix."</span>
-                <span class="p">)</span>
-
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">xi_field</span><span class="p">):</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"The sample must include an '</span><span class="si">{</span><span class="n">xi_field</span><span class="si">}</span><span class="s2">' field to store the parameter xi in CMei's model."</span>
-                <span class="p">)</span>
-
-            <span class="n">video_path</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">][</span><span class="n">video_idx</span><span class="p">]</span>
-            <span class="n">cap</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">VideoCapture</span><span class="p">(</span><span class="n">video_path</span><span class="p">)</span>
-            <span class="n">video_name</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">splitext</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">basename</span><span class="p">(</span><span class="n">video_path</span><span class="p">))[</span><span class="mi">0</span><span class="p">]</span>
-
-            <span class="c1"># Get video properties</span>
-            <span class="n">height</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_HEIGHT</span><span class="p">))</span>
-            <span class="n">width</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_WIDTH</span><span class="p">))</span>
-            <span class="n">fps</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">CAP_PROP_FPS</span><span class="p">)</span>
-
-            <span class="n">K</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">intrinsics_field</span><span class="p">)</span>  <span class="c1"># 3x3 camera intrinsics.</span>
-            <span class="n">xi</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">xi_field</span><span class="p">)</span>  <span class="c1"># The parameter xi for CMei's model.</span>
-
-            <span class="n">D</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
-                <span class="n">dist_coeffs_field</span><span class="p">,</span> <span class="kc">None</span>
-            <span class="p">)</span>  <span class="c1"># Distortion coefficients (k1,k2,p1,p2). If D is None then zero distortion is used.</span>
-            <span class="n">R</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
-                <span class="n">rotation_matrix_field</span><span class="p">,</span> <span class="kc">None</span>
-            <span class="p">)</span>  <span class="c1"># Rotation transform between the original and object space. If it is None, there is no rotation.</span>
-            <span class="n">new_K</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
-                <span class="n">new_intrinsics_field</span><span class="p">,</span> <span class="kc">None</span>
-            <span class="p">)</span>  <span class="c1"># New camera intrinsics. if new_K is empty then identity intrinsics are used.</span>
-
-            <span class="n">K</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">K</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-            <span class="n">xi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">xi</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-
-            <span class="c1"># frames k</span>
-            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">K</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>
-                <span class="n">K</span> <span class="o">=</span> <span class="n">get_global_intrinsics</span><span class="p">(</span><span class="n">K</span><span class="p">)</span>
-            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">xi</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-
-                <span class="n">xi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="n">xi</span><span class="p">)</span>
-
-            <span class="n">xi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">xi</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
-
-            <span class="k">if</span> <span class="n">D</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">D</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">D</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">D</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-
-            <span class="k">if</span> <span class="n">R</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">R</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">R</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-
-            <span class="k">if</span> <span class="n">new_K</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="n">new_K</span> <span class="o">=</span> <span class="n">K</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">new_K</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">new_K</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-
-            <span class="n">map1</span><span class="p">,</span> <span class="n">map2</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">omnidir</span><span class="o">.</span><span class="n">initUndistortRectifyMap</span><span class="p">(</span>
-                <span class="n">K</span><span class="p">,</span> <span class="n">D</span><span class="p">,</span> <span class="n">xi</span><span class="p">,</span> <span class="n">R</span><span class="p">,</span> <span class="n">new_K</span><span class="p">,</span> <span class="p">(</span><span class="n">width</span><span class="p">,</span> <span class="n">height</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">CV_16SC2</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">omnidir</span><span class="o">.</span><span class="n">RECTIFY_PERSPECTIVE</span>
-            <span class="p">)</span>
-
-            <span class="c1"># Initialize the first batch ffmpeg writer</span>
-            <span class="n">batch_number</span> <span class="o">=</span> <span class="mi">0</span>
-            <span class="n">writer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">create_ffmpeg_writer</span><span class="p">(</span>
-                <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_video_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_name</span><span class="si">}</span><span class="s2">_b</span><span class="si">{</span><span class="n">batch_number</span><span class="si">:</span><span class="s2">04d</span><span class="si">}</span><span class="s2">.ts"</span><span class="p">),</span>
-                <span class="n">width</span><span class="p">,</span>
-                <span class="n">height</span><span class="p">,</span>
-                <span class="n">fps</span><span class="p">,</span>
-                <span class="bp">self</span><span class="o">.</span><span class="n">crf</span><span class="p">,</span>
-            <span class="p">)</span>
-
-            <span class="n">idx</span> <span class="o">=</span> <span class="mi">0</span>
-            <span class="c1"># Read and process frames</span>
-            <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
-                <span class="n">ret</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="n">ret</span><span class="p">:</span>
-                    <span class="c1"># End of video stream: close the last writer</span>
-                    <span class="n">writer</span><span class="o">.</span><span class="n">stdin</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-                    <span class="n">writer</span><span class="o">.</span><span class="n">wait</span><span class="p">()</span>
-                    <span class="k">break</span>
-
-                <span class="c1"># Undistort the frame</span>
-                <span class="n">undistorted_frame</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">remap</span><span class="p">(</span>
-                    <span class="n">frame</span><span class="p">,</span> <span class="n">map1</span><span class="p">,</span> <span class="n">map2</span><span class="p">,</span> <span class="n">interpolation</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">INTER_CUBIC</span><span class="p">,</span> <span class="n">borderMode</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">BORDER_CONSTANT</span>
-                <span class="p">)</span>
-
-                <span class="c1"># Convert BGR to RGB before writing to ffmpeg (FFmpeg expects RGB)</span>
-                <span class="n">undistorted_frame</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cvtColor</span><span class="p">(</span><span class="n">undistorted_frame</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">COLOR_BGR2RGB</span><span class="p">)</span>
-
-                <span class="c1"># Write to ffmpeg stdin</span>
-                <span class="n">writer</span><span class="o">.</span><span class="n">stdin</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">undistorted_frame</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>
-
-                <span class="c1"># Check if the current batch is complete (for idx + 1)</span>
-                <span class="k">if</span> <span class="p">(</span><span class="n">idx</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span> <span class="o">%</span> <span class="bp">self</span><span class="o">.</span><span class="n">batch_size_each_video</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-                    <span class="c1"># Finalize the current batch writer</span>
-                    <span class="n">writer</span><span class="o">.</span><span class="n">stdin</span><span class="o">.</span><span class="n">close</span><span class="p">()</span>
-                    <span class="n">writer</span><span class="o">.</span><span class="n">wait</span><span class="p">()</span>
-
-                    <span class="c1"># Start the next batch writer</span>
-                    <span class="n">batch_number</span> <span class="o">+=</span> <span class="mi">1</span>
-                    <span class="n">writer</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">create_ffmpeg_writer</span><span class="p">(</span>
-                        <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_video_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_name</span><span class="si">}</span><span class="s2">_b</span><span class="si">{</span><span class="n">batch_number</span><span class="si">:</span><span class="s2">04d</span><span class="si">}</span><span class="s2">.ts"</span><span class="p">),</span>
-                        <span class="n">width</span><span class="p">,</span>
-                        <span class="n">height</span><span class="p">,</span>
-                        <span class="n">fps</span><span class="p">,</span>
-                        <span class="bp">self</span><span class="o">.</span><span class="n">crf</span><span class="p">,</span>
+        <span class="n">outputs</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">video_idx</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">])):</span>
+                <span class="n">cur_video_calibration</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">][</span><span class="n">camera_calibration_field</span><span class="p">][</span><span class="n">video_idx</span><span class="p">]</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">intrinsics_field</span><span class="p">):</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"The sample must include an '</span><span class="si">{</span><span class="n">intrinsics_field</span><span class="si">}</span><span class="s2">' field to store the 3x3 camera intrinsics matrix."</span>
                     <span class="p">)</span>
 
-                <span class="n">idx</span> <span class="o">+=</span> <span class="mi">1</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">xi_field</span><span class="p">):</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"The sample must include an '</span><span class="si">{</span><span class="n">xi_field</span><span class="si">}</span><span class="s2">' field to store the parameter xi in CMei's model."</span>
+                    <span class="p">)</span>
 
-            <span class="n">cap</span><span class="o">.</span><span class="n">release</span><span class="p">()</span>
+                <span class="n">video_path</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">][</span><span class="n">video_idx</span><span class="p">]</span>
 
-            <span class="c1"># Merge all temporary TS chunks into the final MP4 file</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">concatenate_ts_files</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_video_dir</span><span class="p">,</span> <span class="n">video_name</span><span class="p">,</span> <span class="n">batch_number</span> <span class="o">+</span> <span class="mi">1</span><span class="p">)</span>
-            <span class="n">out_video</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_video_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">video_name</span><span class="si">}</span><span class="s2">.mp4"</span><span class="p">)</span>
+                <span class="n">K</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">intrinsics_field</span><span class="p">)</span>  <span class="c1"># 3x3 camera intrinsics.</span>
+                <span class="n">xi</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">xi_field</span><span class="p">)</span>  <span class="c1"># The parameter xi for CMei's model.</span>
 
-            <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">undistorted_video_field</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">out_video</span><span class="p">)</span>
+                <span class="n">D</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+                    <span class="n">dist_coeffs_field</span><span class="p">,</span> <span class="kc">None</span>
+                <span class="p">)</span>  <span class="c1"># Distortion coefficients (k1,k2,p1,p2). If D is None then zero distortion is used.</span>
+                <span class="n">R</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+                    <span class="n">rotation_matrix_field</span><span class="p">,</span> <span class="kc">None</span>
+                <span class="p">)</span>  <span class="c1"># Rotation transform between the original and object space. If it is None, there is no rotation.</span>
+                <span class="n">new_K</span> <span class="o">=</span> <span class="n">cur_video_calibration</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+                    <span class="n">new_intrinsics_field</span><span class="p">,</span> <span class="kc">None</span>
+                <span class="p">)</span>  <span class="c1"># New camera intrinsics. if new_K is empty then identity intrinsics are used.</span>
+
+                <span class="n">K</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">K</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+                <span class="n">xi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">xi</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+
+                <span class="c1"># frames k</span>
+                <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">K</span><span class="o">.</span><span class="n">shape</span><span class="p">)</span> <span class="o">==</span> <span class="mi">3</span><span class="p">:</span>
+                    <span class="n">K</span> <span class="o">=</span> <span class="n">get_global_intrinsics</span><span class="p">(</span><span class="n">K</span><span class="p">)</span>
+                <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">xi</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+
+                    <span class="n">xi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">median</span><span class="p">(</span><span class="n">xi</span><span class="p">)</span>
+
+                <span class="n">xi</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="n">xi</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float64</span><span class="p">)</span>
+
+                <span class="k">if</span> <span class="n">D</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">D</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">D</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">D</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+
+                <span class="k">if</span> <span class="n">R</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">R</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">eye</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">R</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">R</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+
+                <span class="k">if</span> <span class="n">new_K</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">new_K</span> <span class="o">=</span> <span class="n">K</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">new_K</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">new_K</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+
+                <span class="n">output_path</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_undistort_video</span><span class="p">(</span><span class="n">video_path</span><span class="p">,</span> <span class="n">K</span><span class="p">,</span> <span class="n">D</span><span class="p">,</span> <span class="n">xi</span><span class="p">,</span> <span class="n">R</span><span class="p">,</span> <span class="n">new_K</span><span class="p">)</span>
+                <span class="n">outputs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">output_path</span> <span class="ow">in</span> <span class="n">outputs</span><span class="p">:</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span>
+                <span class="k">except</span> <span class="ne">FileNotFoundError</span><span class="p">:</span>
+                    <span class="k">pass</span>
+                <span class="k">except</span> <span class="ne">OSError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to remove undistorted video </span><span class="si">{</span><span class="n">output_path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">raise</span>
+
+        <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">undistorted_video_field</span><span class="p">]</span> <span class="o">=</span> <span class="n">outputs</span>
 
         <span class="k">return</span> <span class="n">sample</span></div>
 </div>

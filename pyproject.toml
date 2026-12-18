@@ -23,7 +23,7 @@ dependencies = [
     "numpy>=1.26.4", # numerical operations
     "loguru", # logging
     "tqdm", # progress bars
-    "rank-bm25>=0.2.2", # catalog operator search
+    "rank-bm25>=0.2.2", # operator search
     "jsonargparse[signatures]", # configuration
     "jsonlines", # JSONL handling
     "zstandard", # compression
@@ -193,7 +193,6 @@ all = [
 [project.scripts]
 dj-process = "data_juicer.tools.process_data:main"
 dj-analyze = "data_juicer.tools.analyze_data:main"
-dj-observe = "data_juicer.tools.observe:main"
 dj-install = "data_juicer.tools.dj_install:main"
 dj-mcp = "data_juicer.tools.mcp_server:main"
 

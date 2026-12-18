@@ -82,6 +82,14 @@ def fuse_operators(ops, probe_res=None, mapper_fusion=True, mapper_fusion_vram_l
     return fused_ops
 
 
+def _filter_fusion_group(op):
+    """The first matching registry selects a filter's shared intermediate data."""
+    cls = op if isinstance(op, type) else type(op)
+    if not issubclass(cls, Filter):
+        return None
+    return next((group for group in ALL_INTER_VARS if op._name in group.modules), None)
+
+
 def fuse_filter_group(original_filter_group):
     """
     Fuse single filter group and return the fused filter group.
@@ -96,11 +104,9 @@ def fuse_filter_group(original_filter_group):
     all_fused_filters = {inter_vars: [] for inter_vars in all_intermediate_vars}
     # group these filters by their intermediate vars
     for op, probe_res in original_filter_group:
-        op_name = op._name
-        for inter_vars in all_intermediate_vars:
-            if op_name in inter_vars.modules:
-                all_fused_filters[inter_vars].append((op, probe_res))
-                break
+        group = _filter_fusion_group(op)
+        if group is not None:
+            all_fused_filters[group].append((op, probe_res))
         else:
             # first apply other filters to decrease the number of samples, so
             # we add them into the fused_group list directly

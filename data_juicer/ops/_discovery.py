@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 from threading import RLock
+from typing import Literal
 
 
 def _registry():
@@ -20,28 +21,45 @@ def _searcher(registrations):
 _search_lock = RLock()
 
 
-def search(
-    query=None, *, mode="bm25", tags=None, op_type=None, fields=None, match_all=True, top_k=None, score_threshold=0.0
-):
-    """Return names using BM25 ranking, regex matching, or tag/type filters alone.
+def _make_search(names=None):
+    """Bind an optional set of candidates before filtering and ranking."""
 
-    Searchable text fields include name, desc and param_desc. BM25 returns the
-    best ten matches by default. With no arguments, return all registered names.
-    Filter-only and regex queries return all matches.
-    """
-    if query is None and mode == "bm25" and not tags and not op_type and (top_k is None or top_k >= 0):
-        return sorted(_registry())[:top_k]
-    records = _search_records(
-        query,
-        mode=mode,
-        tags=tags,
-        op_type=op_type,
-        fields=fields,
-        match_all=match_all,
-        top_k=top_k,
-        score_threshold=score_threshold,
-    )
-    return [record.name for record in records]
+    def search(
+        query: str | None = None,
+        *,
+        mode: Literal["bm25", "regex"] = "bm25",
+        tags: list[str] | None = None,
+        op_type: str | None = None,
+        fields: list[str] | None = None,
+        match_all: bool = True,
+        top_k: int | None = None,
+        score_threshold: float = 0.0,
+    ) -> list[str]:
+        """Return names using BM25 ranking, regex matching, or tag/type filters alone.
+
+        Searchable text fields include name, desc and param_desc. BM25 returns the
+        best ten matches by default. With no arguments, return all registered names.
+        Filter-only and regex queries return all matches.
+        """
+        if query is None and mode == "bm25" and not tags and not op_type and (top_k is None or top_k >= 0):
+            return sorted(_registry() if names is None else names)[:top_k]
+        records = _search_records(
+            query,
+            names=names,
+            mode=mode,
+            tags=tags,
+            op_type=op_type,
+            fields=fields,
+            match_all=match_all,
+            top_k=top_k,
+            score_threshold=score_threshold,
+        )
+        return [record.name for record in records]
+
+    return search
+
+
+search = _make_search()
 
 
 def _search_records(query, *, mode, tags, op_type, match_all, top_k, fields=None, score_threshold=0.0, names=None):
@@ -76,7 +94,7 @@ def _search_records(query, *, mode, tags, op_type, match_all, top_k, fields=None
     return [searcher.all_ops[record["name"]] for record in records[:top_k]]
 
 
-def describe(name, *, include_common=False):
+def describe(name: str, *, include_common: bool = False) -> dict[str, object]:
     """Look up a single operator with the same metadata used by the search engine."""
     from data_juicer.tools.op_search import OPRecord
 

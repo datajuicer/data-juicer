@@ -77,7 +77,9 @@ def _public_event(record):
     return event
 
 
-def events(work_dir, *, limit=20, after=None, kind=None):
+def events(
+    work_dir: str | Path, *, limit: int = 20, after: str | None = None, kind: str | None = None
+) -> dict[str, object]:
     """Tail the newest event stream, or read forward from a previous response's opaque cursor."""
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
@@ -127,7 +129,7 @@ def _resource_file(root, enabled):
             return path
 
 
-def traces(work_dir, *, operator=None, limit=10):
+def traces(work_dir: str | Path, *, operator: str | None = None, limit: int = 10) -> dict[str, object]:
     """Read up to limit raw sample changes or duplicate pairs. Trace data may be sensitive."""
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
@@ -170,7 +172,7 @@ def _sample(record):
     }
 
 
-def metrics(work_dir, *, limit=20):
+def metrics(work_dir: str | Path, *, limit: int = 20) -> dict[str, object]:
     """Recent host samples and local operator performance. Utilization is a fraction, memory is in MiB."""
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
@@ -217,7 +219,7 @@ def metrics(work_dir, *, limit=20):
     return {"enabled": enabled, "scope": "host", "samples": list(samples), "operators": list(operators)}
 
 
-def status(work_dir):
+def status(work_dir: str | Path) -> dict[str, object]:
     """Last recorded execution state. A started job can be stale. Only local steps have global progress."""
     root = Path(work_dir)
     if not root.is_dir():
@@ -280,7 +282,7 @@ def status(work_dir):
     return result
 
 
-def logs(work_dir, *, tail=50, log_dir=None):
+def logs(work_dir: str | Path, *, tail: int = 50, log_dir: str | Path | None = None) -> dict[str, object]:
     """Return the last lines of the most recent main log, including Loguru's compressed files."""
     if not 1 <= tail <= 1000:
         raise ValueError("tail must be between 1 and 1000")

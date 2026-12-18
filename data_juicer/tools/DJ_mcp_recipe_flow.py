@@ -2,7 +2,8 @@ import argparse
 import os
 from typing import Dict, List, Optional
 
-from data_juicer import catalog
+from data_juicer import config
+from data_juicer.ops._discovery import _search_records
 from data_juicer.tools.mcp_tool import execute_analyze, execute_op
 from data_juicer.utils.lazy_loader import LazyLoader
 
@@ -36,12 +37,12 @@ def get_global_config_schema() -> dict:
     :returns: A dict mapping config parameter names to their schema info
     """
     schema = {}
-    for key in catalog.global_config.list():
-        field = catalog.global_config.describe(key)
+    for key in config.list():
+        field = config.describe(key)
         if "options" in field:
             field["choices"] = field["options"]
         for option_key in field.get("option_keys", ()):
-            field["details"] = catalog.global_config.describe(option_key)["options"]
+            field["details"] = config.describe(option_key)["options"]
         schema[key] = field
         # Older MCP clients address the longest CLI flag, including list-append aliases.
         legacy = max(field["cli_flags"], key=len).lstrip("-")
@@ -71,7 +72,7 @@ def get_dataset_load_strategies() -> dict:
     :returns: A dict mapping strategy identifiers to their configuration info
     """
     strategies = {}
-    for kind, rows in catalog.global_config.describe("dataset.configs[].type")["options"].items():
+    for kind, rows in config.describe("dataset.configs[].type")["options"].items():
         for row in rows:
             entry = row.copy()
             executor = entry.pop("executor")
@@ -156,7 +157,7 @@ def search_ops(
     """
     if search_mode in ("regex", "bm25") and not query:
         return {"error": f"query is required for {search_mode} search mode"}
-    op_results = catalog.operators._search_records(
+    op_results = _search_records(
         query if search_mode in ("regex", "bm25") else None,
         mode="regex" if search_mode == "regex" else "bm25",
         tags=tags,

@@ -82,215 +82,30 @@ curl -X POST \
 
 ## MCP服务器
 
-### 概览
-
-Data-Juicer MCP 服务器提供数据处理算子，以协助完成数据清洗、过滤、去重等任务。为了适应不同的使用场景，我们提供两种服务器供选用：
-
-- **Recipe-Flow（数据菜谱）**：允许根据算子的类型和标签进行筛选，并支持将多个算子组合成一个数据菜谱来运行。
-- **Granular-Operators（细粒度算子）**：将每个算子作为一个独立的工具提供，可以灵活地通过环境变量指定需要使用的算子列表，从而构建定制化的数据处理管道。
-
-请注意，Data-Juicer MCP 服务器的功能和可用工具可能会随着我们继续开发和改进服务器而发生变化和扩展。
-
-支持两种部署方式：stdio 和 streamable-http。stdio 方法不支持多进程。如果需要多进程或多线程功能，则必须使用 streamable-http 部署方法。以下提供了每种方法的配置详细信息。
-
-### Recipe-Flow
-
-Recipe-Flow 模式提供以下 MCP 工具：
-
-#### 1. search_ops
-- 搜索可用的数据处理算子，支持多种搜索模式
-- 输入：
-  - `query` (str, optional): 搜索查询字符串。"keyword" 和 "bm25" 模式下必填
-  - `op_type` (str, optional): 要检索的数据处理算子类型（aggregator / deduplicator / filter / grouper / mapper / selector / pipeline）
-  - `tags` (List[str], optional): 用于过滤算子的标签列表（模态标签：text / image / audio / video / multimodal；资源标签：cpu / gpu；模型标签：api / vllm / hf）
-  - `match_all` (bool): 是否所有指定的标签都必须匹配。默认为 True
-  - `search_mode` (str): 搜索策略，可选 "tags"（按类型和标签过滤，默认）、"regex"（正则表达式匹配）、"bm25"（BM25 文本相关性排序）
-  - `top_k` (int): "bm25" 模式下返回的最大结果数。默认为 10
-- 返回：包含匹配算子详细信息的字典
-
-#### 2. get_global_config_schema
-- 动态获取 Data-Juicer 所有可用的全局配置项的元信息（参数名、类型、默认值、描述）
-- 无需输入参数
-- 返回：配置项 schema 字典，可用于了解 `run_data_recipe` 和 `analyze_dataset` 的 `extra_config` 参数支持哪些配置选项
-
-#### 3. get_dataset_load_strategies
-- 动态获取 Data-Juicer 支持的所有数据集加载策略及其配置规则
-- 无需输入参数
-- 返回：各策略的 executor_type、data_type、data_source、必填/可选字段等信息，可用于了解 `run_data_recipe` 和 `analyze_dataset` 的 `dataset` 参数如何配置不同数据源（本地文件、HuggingFace、S3 等）
-
-#### 4. run_data_recipe
-- 执行数据处理菜谱（等价于 `dj-process`）
-- 输入：
-  - `process` (List[Dict]): 要执行的处理步骤列表，字典包含算子名称和参数字典
-  - `dataset_path` (str, optional): 要处理的数据集路径（本地文件的简单模式）
-  - `dataset` (Dict, optional): 高级数据集配置，支持多种数据源。格式：`{"configs": [{"type": "local", "path": "..."}], "max_sample_num": 10000}`。可通过 `get_dataset_load_strategies` 了解可用选项
-  - `export_path` (str, optional): 导出数据集的路径，默认为 None，导出到 './outputs'
-  - `np` (int): 使用的进程数。默认为 1
-  - `extra_config` (Dict, optional): 额外的全局配置选项。可通过 `get_global_config_schema` 了解所有可用选项。例如：`{"open_tracer": true, "trace_num": 20, "op_fusion": true}`
-- 返回：执行结果的字符串
-
-#### 5. analyze_dataset
-- 分析数据集的质量分布（等价于 `dj-analyze`）
-- 对指定的 filter/tagging 算子计算统计信息，执行整体分析、列分析和相关性分析，生成统计表和分布图
-- 输入：
-  - `process` (List[Dict]): 要计算统计信息的 filter/tagging 算子列表
-  - `dataset_path` (str, optional): 要分析的数据集路径
-  - `dataset` (Dict, optional): 高级数据集配置（同 `run_data_recipe`）
-  - `export_path` (str, optional): 导出分析结果的路径
-  - `np` (int): 使用的进程数。默认为 1
-  - `percentiles` (List[float], optional): 分布分析的百分位数列表。默认为 [0.25, 0.5, 0.75]
-  - `extra_config` (Dict, optional): 额外的全局配置选项（同 `run_data_recipe`）
-- 返回：分析结果保存路径的字符串
-
-#### 典型工作流
-
-1. **搜索算子**：调用 `search_ops` 查找合适的算子（支持按标签过滤、关键词搜索或 BM25 自然语言搜索）
-2. **了解配置**：按需调用 `get_global_config_schema` 和 `get_dataset_load_strategies` 了解可用的配置选项和数据源
-3. **分析数据集**：调用 `analyze_dataset` 分析数据集质量分布，确定合适的过滤阈值
-4. **执行处理**：根据分析结果，调用 `run_data_recipe` 执行实际的数据处理
-
-### Granular-Operators
-
-默认情况下，该 MCP 服务器将返回所有Data-Juicer算子工具，每个工具都独立运行。
-
-可通过指定环境变量 `DJ_OPS_LIST_PATH` 控制 MCP 服务器返回的算子工具：
-1. 创建一个 `.txt` 文件
-2. 将算子名称添加到文件中，例如：
-```text
-text_length_filter
-flagged_words_filter
-image_nsfw_filter
-text_pair_similarity_filter
+```bash
+uv pip install 'py-data-juicer[tools]'
+dj-mcp
 ```
 
-3. 将算子列表的路径设置为环境变量 `DJ_OPS_LIST_PATH`
+默认使用 Streamable HTTP，地址为 `http://127.0.0.1:8080/mcp`，可用 `--port` 修改端口。由客户端启动本地进程时，使用 stdio 配置。
 
-### 配置
+```json
+{"mcpServers":{"data-juicer":{"command":"dj-mcp","args":["--transport","stdio"]}}}
+```
 
-以下配置示例演示了如何使用 stdio 和 SSE 方法设置两种不同的 MCP 服务器。这些示例仅用于说明目的，应根据特定 MCP 客户端的配置格式进行调整。
+仅将服务提供给受信任的客户端。配方拥有服务进程的文件和网络访问能力，日志和样本追踪可能包含敏感信息。
 
-#### stdio
+1. 调用 `overview` 了解 Python 能力。当前服务实际开放的操作以 MCP 工具列表为准。
+2. 用 `ops_search` 搜索算子，调用 `ops_describe` 并传入 `include_common=true` 查看完整参数。用 `config_list` 枚举字段，沿 `config_describe` 返回的 `option_keys` 查询嵌套选项。
+3. 向 `recipe_validate` 传入配方对象。设置 `operation` 为 `analysis` 可提前识别不产生统计或标签的步骤。即使状态是 `valid`，也要检查告警。
+4. 将同一份 `source` 传给 `recipe_run` 或 `recipe_analyze`。每次调用在独立解释器中运行，完成后返回结果。
 
-适用于快速本地测试和简单场景。将以下内容添加到 MCP 客户端的配置文件中（例如，claude_desktop_config.json 或类似的配置文件）：
+```json
+{"source":{"dataset_path":"input.jsonl","process":[{"text_length_filter":{"min_len":10}}]}}
+```
 
-##### 使用 uvx
+返回值含 `job_id` 和 `work_dir`。用该目录调用 `job_status`、`job_events`、`job_logs`、`job_metrics` 和 `job_traces`。事先指定作业 ID 后也可以在运行中查询。分析报告见状态结果的 `artifacts`。进程是否存活需在执行环境确认。
 
-直接从存储库运行最新版本的 Data-Juicer MCP，无需手动进行本地安装。
+作业目录相对于 `--job-root` 解析，默认根目录为 `outputs`。绝对作业目录必须位于根目录内。默认使用单进程，导出到 `<root>/{job_id}/processed_data.jsonl`。根目录限制作业查询范围，配方显式指定的输入和导出路径仍可访问其他位置。
 
-- **Recipe-Flow模式**：
-  ```json
-  {
-    "mcpServers": {
-      "DJ_recipe_flow": {
-        "command": "uvx",
-        "args": [
-          "--from",
-          "git+https://github.com/datajuicer/data-juicer",
-          "dj-mcp",
-          "recipe-flow"
-        ]
-      }
-    }
-  }
-  ```
-
-- **Granular-Operators模式**：
-  ```json
-  {
-    "mcpServers": {
-      "DJ_granular_ops": {
-        "command": "uvx",
-        "args": [
-          "--from",
-          "git+https://github.com/datajuicer/data-juicer",
-          "dj-mcp",
-          "granular-ops",
-          "--transport",
-          "stdio"
-        ],
-        "env": {
-          "DJ_OPS_LIST_PATH": "/path/to/ops_list.txt"
-        }
-      }
-    }
-  }
-  ```
-  注意：若不设置`DJ_OPS_LIST_PATH`，则默认返回所有算子。
-
-##### 本地安装
-
-1. 将 Data-Juicer 仓库克隆到本地：
-   ```bash
-   git clone https://github.com/datajuicer/data-juicer.git
-   ```
-2. 使用 uv 运行 Data-Juicer MCP：
-- Recipe-Flow 模式:
-  ```json
-  {
-    "mcpServers": {
-      "DJ_recipe_flow": {
-        "transport": "stdio",
-        "command": "uv",
-        "args": [
-          "run",
-          "--directory",
-          "/abs/path/to/data-juicer",
-          "dj-mcp",
-          "recipe-flow"
-        ]
-      }
-    }
-  }
-  ```
-- Granular-Operators 模式:
-  ```json
-  {
-    "mcpServers": {
-      "DJ_granular_ops": {
-        "transport": "stdio",
-        "command": "uv",
-        "args": [
-          "run",
-          "--directory",
-          "/abs/path/to/data-juicer",
-          "dj-mcp",
-          "granular-ops"
-        ],
-        "env": {
-          "DJ_OPS_LIST_PATH": "/path/to/ops_list.txt"
-        }
-      }
-    }
-  }
-  ```
-
-
-#### streamable-http
-
-要使用 streamable-http 部署，首先需要单独启动 MCP 服务器。
-
-1. 运行 MCP 服务器：执行 MCP 服务器脚本，指定端口号：
-   - uvx 启动:
-     ```bash
-     uvx --from git+https://github.com/datajuicer/data-juicer dj-mcp <MODE: recipe-flow/granular-ops> --transport streamable-http --port 8080
-     ```
-   - 本地启动:
-     ```bash
-     uv run dj-mcp <MODE: recipe-flow/granular-ops> --transport streamable-http --port 8080
-     ```
-
-2. 配置您的 MCP 客户端：将以下内容添加到 MCP 客户端的配置文件中：
-   ```json
-   {
-     "mcpServers": {
-       "DJ_MCP": {
-         "url": "http://127.0.0.1:8080/mcp"
-       }
-     }
-   }
-   ```
-
-**注意事项**：
-- URL：`url` 应指向正在运行的服务器的 mcp 端点（通常为 `http://127.0.0.1:<port>/mcp`）。如果在启动服务器时使用了不同的值，请调整端口号。
-- 单独的服务器进程：streamable-http 服务器必须在 MCP 客户端尝试连接之前运行。
-- 防火墙：确保防火墙允许连接到指定的端口。
+算子插件需预先安装到服务环境。可通过 `DJ_OPS_LIST_PATH` 指定算子名单文件，每行一个名称。服务在搜索排名前筛选候选项，也会核对配方步骤。旧版 `recipe-flow` 和 `granular-ops` 模式保留原工具名供迁移，新客户端可省略模式名。

@@ -55,81 +55,21 @@ for s in res_ds:
     print(s)
 ```
 
-
-Start with `catalog.overview()` for commands, job utilities and Python signatures. Follow a field’s `option_keys` to inspect registered variants. Check an operator’s `capabilities` for supported executors and whether it produces statistics or metadata. Requirements and accelerator settings describe declarations and inferred dependencies. Availability depends on the environment.
-
-```python
-from data_juicer import catalog
-
-catalog.overview()["groups"]
-catalog.global_config.list("input")
-catalog.global_config.describe("executor_type")["details"]
-dataset = catalog.global_config.describe("dataset")
-dataset["options"]                           # ["local", "remote"]
-catalog.global_config.describe(dataset["option_keys"][0])
-catalog.global_config.describe("validators[].type")
-catalog.global_config.describe("checkpoint.strategy")["options"]
-catalog.operators.search("text length", op_type="filter")
-catalog.operators.search(op_type="mapper", tags=["video"])
-catalog.operators.search("^video_", mode="regex", fields=["name"])
-catalog.operators.search()
-catalog.operators.describe("text_length_filter")["capabilities"]
-catalog.operators.describe("text_length_filter", include_common=True)
-scene = catalog.operators.describe("video_split_by_scene_mapper")
-scene["parameters"]["detector"]["extra_params_by_value"]
-```
-
-In `dj-mcp recipe-flow`, pass `include_details=True` to `search_ops` to get the same structured operator descriptions with shared parameters. The default response contains help text.
-
-Check a recipe before starting a job. The result contains a status (`valid`, `invalid`, or `incomplete`) and issues with field paths. Use `validate(mapping)` for an in-memory recipe. A step parameter that preflight cannot identify produces an issue with `severity: warning`. Warnings alone give `valid`. Execution passes the key and value to the operator unchanged.
+**Explore the installed version and check a recipe**
 
 ```python
-from data_juicer import recipe
+import data_juicer as dj
 
-result = recipe.validate("recipe.yaml")
-print(result["status"], result["issues"])
+dj.overview()
+dj.ops.search("text length")
+dj.ops.describe("text_length_filter")
+dj.config.describe("dataset")
+dj.recipe.validate("demos/process_simple/process.yaml")
 ```
 
-Process a recipe with `recipe.run("recipe.yaml")` or analyze it with `recipe.analyze("recipe.yaml")`. Both accept recipe dictionaries, too. Execution checks the effective operator parameters once using the same rules as preflight.
+Run with `dj.recipe.run(source)` or `dj.recipe.analyze(source)`. Inspect a job with `dj.job.status(work_dir)`.
 
-### Observe local processing and analysis
-
-Choose a fresh job ID. Run the first command in one terminal and the queries in another terminal with access to the same working directory.
-
-```bash
-dj-process --config recipe.yaml --work_dir jobs --job_id trial-01
-
-dj-observe status jobs/trial-01
-dj-observe events jobs/trial-01 --limit 10
-dj-observe logs jobs/trial-01 --tail 20
-dj-observe metrics jobs/trial-01 --limit 5
-dj-observe traces jobs/trial-01 --operator text_length_filter --limit 3
-```
-
-Each query reads files and returns JSON. In Python, use the resolved job directory including the job ID.
-
-```python
-from data_juicer import observe
-
-job = "jobs/trial-01"
-print(observe.status(job))
-page = observe.events(job, limit=10)
-print(page["events"])
-next_page = observe.events(job, after=page["cursor"])
-print(observe.logs(job, tail=20))
-print(observe.metrics(job, limit=5))
-print(observe.traces(job, operator="text_length_filter", limit=3))
-```
-
-Use the same queries for a local `dj-analyze` job. Check `observe.status(job)["artifacts"]` for statistics and the analysis report. Filter statistics are computed without removing rows. Look up observed checkpoint saves and loads with `dj-observe events jobs/trial-01 --kind checkpoint`. A recorded path alone cannot establish that recovery will work.
-
-- **Metrics.** Completed local operators report rows, elapsed seconds and input rows per second through the event log. To collect CPU, memory and GPU samples during execution, set `open_monitor: true` before starting. Samples describe the host and can include other processes. Utilization uses fractions, memory uses MiB and GPU arrays follow device order. The limit applies separately to samples and completed operators.
-- **Traces.** For local processing, enable `open_tracer: true` only when sample access is authorized. Select operators with `op_list_to_trace` and set `trace_num` to bound collection. Traces can contain original content, discarded rows or duplicate pairs. The status query lists trace paths without reading their contents. For analysis use the statistics report.
-- Both options default to off. In the metrics and traces responses, `enabled` reports the collection setting when known. Older directories without evidence return `null`. Distributed backends may provide only a subset of these signals.
-
-The status reflects the latest event stream. `unknown` means no recorded state. `started` can be stale after a crash. Check the host process and verify the output before accepting a completed job. Local step counts cover the operators actually run after fusion or checkpoint loading. Event indices start at zero. Unavailable counts are `null`. The reader never treats a partition index as global progress.
-
-Use `--after CURSOR` to read new events in order. A new stream requires a fresh cursor. For a custom `event_log_dir`, pass `--log-dir` or Python's `log_dir`. Logs can contain sensitive data. See the [Data-Juicer skill](.agents/skills/data-juicer/SKILL.md) for the agent workflow.
+For agents, see the [Skill](.agents/skills/data-juicer/SKILL.md) or start [`dj-mcp`](docs/DJ_service.md#mcp-server).
 
 ---
 

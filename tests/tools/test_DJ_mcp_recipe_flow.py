@@ -5,16 +5,16 @@ import json
 import pytest
 import yaml
 
-from data_juicer import catalog, recipe
+from data_juicer import config, ops, recipe
 from data_juicer.tools import DJ_mcp_recipe_flow as mcp
 
 
 def test_mcp_config_preserves_legacy_names_and_registry_details():
     schema = mcp.get_global_config_schema()
-    assert set(catalog.global_config.list()) <= schema.keys()
+    assert set(config.list()) <= schema.keys()
     assert schema["custom-operator-paths"] == schema["custom_operator_paths"]
-    assert schema["executor_type"]["choices"] == catalog.global_config.describe("executor_type")["options"]
-    assert schema["validators"]["details"] == catalog.global_config.describe("validators[].type")["options"]
+    assert schema["executor_type"]["choices"] == config.describe("executor_type")["options"]
+    assert schema["validators"]["details"] == config.describe("validators[].type")["options"]
     strategies = mcp.get_dataset_load_strategies()
     hf = strategies["default/remote/huggingface"]
     assert hf["field_types"]["path"] == "str"
@@ -29,7 +29,7 @@ def test_mcp_search_respects_candidates_and_retains_text_mode(monkeypatch):
     assert list(result) == [name]
     assert isinstance(result[name], str)
     assert mcp.search_ops(".*", search_mode="regex", include_details=True) == {
-        name: catalog.operators.describe(name, include_common=True)
+        name: ops.describe(name, include_common=True)
     }
     monkeypatch.setattr(mcp, "ops_list", [])
     assert mcp.search_ops() == {}

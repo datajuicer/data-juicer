@@ -1,6 +1,7 @@
 """Validate, run, and analyze Data-Juicer recipes."""
 
 from pathlib import Path
+from typing import Literal
 
 import yaml
 from jsonargparse import Namespace
@@ -21,8 +22,12 @@ def _issue(code, path, message):
     return {"code": code, "path": path, "message": str(message)}
 
 
-def validate(source: dict | str | Path) -> dict:
+def validate(
+    source: dict | str | Path, *, operation: Literal["processing", "analysis"] = "processing"
+) -> dict[str, object]:
     """Check a recipe mapping or YAML path without initializing a job. YAML locations are one-based."""
+    if operation not in ("processing", "analysis"):
+        raise ValueError("operation must be 'processing' or 'analysis'")
     data = source
     if isinstance(source, (str, Path)):
         try:
@@ -41,7 +46,12 @@ def validate(source: dict | str | Path) -> dict:
     parser.exit_on_error = False
     issues = []
     cfg = resolve_recipe_config(parser, data, issues=issues)
-    issues.extend(issue.as_issue() for issue in process_issues(cfg.process, custom_paths=cfg.custom_operator_paths))
+    issues.extend(
+        issue.as_issue()
+        for issue in process_issues(
+            cfg.process, custom_paths=cfg.custom_operator_paths, analysis=operation == "analysis"
+        )
+    )
     resolve_dataset_input(cfg, cfg.executor_type, issues=issues)
     status = "valid"
     blocking = [issue for issue in issues if issue.get("severity") != "warning"]

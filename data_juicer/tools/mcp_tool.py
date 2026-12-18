@@ -59,3 +59,22 @@ def execute_analyze(dj_cfg: Dict):
     except Exception:
         error_msg = traceback.format_exc()
         return f"Occur error when executing Data-Juicer Analyzer: {error_msg}"
+
+
+if __name__ == "__main__":
+    # Run in the server's interpreter, with a private result channel so that
+    # prints from operators cannot become MCP protocol messages.
+    import json
+    import sys
+    from pathlib import Path
+
+    operation, reply = sys.argv[1:]
+    try:
+        cfg = init_recipe_mapping(json.load(sys.stdin), allow_auto=operation == "analyze")
+        entry = {"run": recipe.run, "analyze": recipe.analyze}[operation]
+        entry(cfg)
+        result = {"job_id": cfg.job_id, "work_dir": cfg.work_dir, "export_path": cfg.export_path}
+    except Exception as exc:
+        Path(reply).write_text(json.dumps({"error": str(exc)}), encoding="utf-8")
+        raise
+    Path(reply).write_text(json.dumps(result), encoding="utf-8")

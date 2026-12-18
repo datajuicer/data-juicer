@@ -125,7 +125,7 @@ def _validate_value(parser, action, value, scalar):
     parser.validate(field, skip_required=True, skip_none=False)
 
 
-def process_issues(process, *, custom_paths=None, overrides=None, resolve_classes=False):
+def process_issues(process, *, custom_paths=None, overrides=None, resolve_classes=False, analysis=False):
     """Check one effective process list. No operators or plugins are instantiated."""
     from data_juicer.config.operator_parameters import (
         operator_scalar_type,
@@ -157,6 +157,19 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
             suggestions = [] if custom_paths else get_close_matches(name, OPERATORS.modules, n=3)
             issues.append(PreflightError(name, f"Unknown operator {name!r}.", suggestions, code=code, path=path))
             continue
+        if analysis:
+            from data_juicer.ops.base_op import produces_meta, produces_stats
+
+            if not (produces_stats(cls) or produces_meta(cls)):
+                issues.append(
+                    PreflightError(
+                        name,
+                        f"{name} does not declare statistics or tagging metadata for analysis.",
+                        code="analysis_operator_skipped",
+                        path=path,
+                        severity="warning",
+                    )
+                )
         if params is None:
             params = {}
         if not isinstance(params, dict):

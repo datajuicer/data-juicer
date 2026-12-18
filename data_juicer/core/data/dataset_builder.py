@@ -82,11 +82,16 @@ def dataset_source(cfg):
     return None
 
 
+def data_backend(executor_type):
+    """Partitioned jobs use Ray's dataset readers and exporters."""
+    return "ray" if executor_type == "ray_partitioned" else executor_type
+
+
 def resolve_loader(config, executor_type):
     kind, source = config.get("type"), config.get("source")
     if not isinstance(kind, str) or (source is not None and not isinstance(source, str)):
         raise ValueError("Expected a dataset type and an optional source string.")
-    backend = "ray" if executor_type == "ray_partitioned" else executor_type
+    backend = data_backend(executor_type)
     strategy = DataLoadStrategyRegistry.get_strategy_class(backend, kind, source)
     if strategy is None or not strategy.implemented:
         raise ValueError(f"No data load strategy found for {kind} {source} on {backend}")
@@ -189,7 +194,7 @@ def resolve_dataset_input(cfg, executor_type, *, issues=None):
     result.max_sample_num = dataset.get("max_sample_num")
     # Without sampling every configured source is loaded. With sampling only
     # the instantiated strategies know the weights that determine the allocation.
-    if result.max_sample_num is None and executor_type in ("ray", "ray_partitioned") and len(dataset["configs"]) > 1:
+    if result.max_sample_num is None and data_backend(executor_type) == "ray" and len(dataset["configs"]) > 1:
         config_path = "dataset.configs" if source == "dataset" else source
         report("unsupported_dataset", config_path, ValueError("Ray setup only supports one dataset now"))
     return result

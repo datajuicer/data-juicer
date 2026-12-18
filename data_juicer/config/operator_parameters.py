@@ -41,7 +41,12 @@ def operator_schema(name, cls):
         if dest not in keys:
             parser.add_argument(f"--{dest}", type=hint or Any, default=default, help=_base_help().get(key, ""))
             keys.append(dest)
-    return parser, {a.dest[len(name) + 1 :]: a for a in parser._actions if a.dest in keys}
+    actions = {a.dest[len(name) + 1 :]: a for a in parser._actions if a.dest in keys}
+    for selector, variants in getattr(cls, "_extra_params_by_value", {}).items():
+        if selector in actions:
+            actions[selector].extra_params_by_value = variants
+            actions[selector].choices = tuple(variants)
+    return parser, actions
 
 
 def operator_scalar_type(cls, key, action):
@@ -55,13 +60,10 @@ def operator_scalar_type(cls, key, action):
 
 
 def _describe_parameter(cls, key, action):
-    return describe_action(action, fallback_type=operator_scalar_type(cls, key, action))
-
-
-def common_parameters():
-    """Return all base operator parameters, with their descriptions and defaults."""
-    _, common = _common_details()
-    return deepcopy(common)
+    field = describe_action(action, fallback_type=operator_scalar_type(cls, key, action))
+    if hasattr(action, "extra_params_by_value"):
+        field["extra_params_by_value"] = {value: list(keys) for value, keys in action.extra_params_by_value.items()}
+    return field
 
 
 @lru_cache(maxsize=1)

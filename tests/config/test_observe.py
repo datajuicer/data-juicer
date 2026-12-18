@@ -11,6 +11,7 @@ import pytest
 
 from data_juicer import observe
 from data_juicer.tools.observe import main
+from data_juicer.utils.job import JobUtils, create_snapshot
 
 
 def test_empty_and_missing_directories(tmp_path):
@@ -77,11 +78,18 @@ def test_partition_progress_and_checkpoint_filter(tmp_path):
         '{"event_type":"partition_complete","partition_id":1}\n'
         '{"event_type":"partition_complete","partition_id":1}\n'
         '{"event_type":"partition_complete","partition_id":2,"metadata":{"success":false}}\n'
-        '{"event_type":"checkpoint_save","partition_id":1,"checkpoint_path":"ckpt/1"}\n'
-        '{"event_type":"partition_start","partition_id":2}\n'
+        '{"event_type":"checkpoint_save","partition_id":1,"checkpoint_path":"ckpt/1","timestamp":2}\n'
+        '{"event_type":"partition_start","partition_id":0}\n'
     )
     state = observe.status(tmp_path)
     assert state["partitions"] == {"total": 3, "completed": 1}
+    snapshot = create_snapshot(str(tmp_path))
+    assert snapshot.total_partitions == state["partitions"]["total"]
+    assert snapshot.completed_partitions == state["partitions"]["completed"]
+    assert snapshot.latest_checkpoint == state["latest_checkpoint"]
+    monitor = JobUtils(tmp_path.name, work_dir=str(tmp_path)).calculate_overall_progress()
+    assert monitor["failed_partitions"] == snapshot.failed_partitions == 1
+    assert monitor["completed_partitions"] == snapshot.completed_partitions
     assert state["total_operators"] is None
     assert state["latest_checkpoint"]["partition_id"] == 1
     page = observe.events(tmp_path, kind="checkpoint")
@@ -208,7 +216,7 @@ recipe.run(config)
     assert all(e["duration_seconds"] >= 0 for e in steps)
     assert records[-2]["event_type"] == "export_start"
     final = observe.status(work)
-    assert final["status"] == "completed"
+    assert create_snapshot(str(work)).overall_status.value == final["status"] == "completed"
     assert final["completed_operators"] == 2
     assert final["remaining_samples"] == 0
     assert final["current_operator"] is None
@@ -293,9 +301,24 @@ else:
 """,
     )
     result = observe.status(work)
-    assert result["status"] == "failed"
+    assert create_snapshot(str(work)).overall_status.value == result["status"] == "failed"
     assert result["error_message"] == "test failure"
     assert result["current_operator"] is None
     assert result["completed_operators"] == (0 if failure == "operator" else 2)
     assert result.get("failed_operator") == ("text_length_filter" if failure == "operator" else None)
     assert "job_complete" not in [e["event_type"] for e in observe.events(work)["events"]]
+
+
+def test_legacy_snapshot_and_live_observation_share_attempt_state(tmp_path):
+    path = tmp_path / "events.jsonl"
+    path.write_text(
+        '{"event_type":"job_failed","error_message":"old"}\n'
+        '{"event_type":"job_restart","job_id":"another"}\n'
+        '{"event_type":"job_complete","job_id":"another"}'
+    )
+    state = observe.status(tmp_path)
+    snapshot = create_snapshot(str(tmp_path))
+    assert snapshot.job_id == state["job_id"] == "another"
+    assert snapshot.overall_status.value == state["status"] == "completed"
+    assert snapshot.error_message is state["error_message"] is None
+    assert observe.events(tmp_path, limit=1)["events"][0]["event_type"] == "job_complete"

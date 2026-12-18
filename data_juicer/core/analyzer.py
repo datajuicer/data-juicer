@@ -16,7 +16,8 @@ from data_juicer.core.data.dataset_builder import (
     DatasetBuilder,
     deprecated_load_data_np_kwargs,
 )
-from data_juicer.ops import NON_STATS_FILTERS, TAGGING_OPS, Filter, load_ops
+from data_juicer.ops import load_ops
+from data_juicer.ops.base_op import produces_meta, produces_stats
 from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils import cache_utils
 
@@ -145,10 +146,10 @@ class Analyzer(LocalObservationMixin):
         result["input_rows"] = len(dataset)
         selected, filters = [], []
         for op in ops:
-            if isinstance(op, Filter) and op._name not in NON_STATS_FILTERS.modules:
+            if produces_stats(op):
                 filters.append((op, op.process))
                 selected.append(op)
-            elif op._name in TAGGING_OPS.modules or getattr(op, "_contains_tagging_ops", False):
+            elif produces_meta(op):
                 selected.append(op)
         result["total_operators"] = len(selected)
         if not selected:

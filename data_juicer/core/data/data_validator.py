@@ -1,11 +1,18 @@
 from abc import ABC, abstractmethod
+from copy import deepcopy
 from typing import Dict, Optional, Type
 
+from data_juicer.core.data.config_validator import (
+    ConfigValidationError,
+    ConfigValidator,
+)
 from data_juicer.core.data.dj_dataset import DJDataset
 
 
 class DataValidator(ABC):
     """Base class for data validation"""
+
+    CONFIG_VALIDATION_RULES = {}
 
     def __init__(self, config: Dict):
         self.config = self.prepare_config(config)
@@ -13,7 +20,13 @@ class DataValidator(ABC):
     @classmethod
     def prepare_config(cls, config):
         """Resolve static validator settings without loading data."""
-        return config
+        rules = cls.CONFIG_VALIDATION_RULES
+        prepared = {**deepcopy(rules.get("defaults", {})), **config}
+        try:
+            ConfigValidator.validate_rules(prepared, rules)
+        except ConfigValidationError as exc:
+            raise DataValidationError(str(exc)) from exc
+        return prepared
 
     @abstractmethod
     def validate(self, dataset: DJDataset) -> None:
@@ -67,11 +80,16 @@ class DataValidatorRegistry:
 class BaseConversationValidator(DataValidator):
     """Base class for conversation validators"""
 
+    CONFIG_VALIDATION_RULES = {
+        "defaults": {"min_turns": 1, "max_turns": 100, "sample_size": 100},
+        "field_types": {"min_turns": int, "max_turns": int, "sample_size": int},
+    }
+
     def __init__(self, config: Dict):
         super().__init__(config)
-        self.min_turns = config.get("min_turns", 1)
-        self.max_turns = config.get("max_turns", 100)
-        self.sample_size = config.get("sample_size", 100)
+        self.min_turns = self.config["min_turns"]
+        self.max_turns = self.config["max_turns"]
+        self.sample_size = self.config["sample_size"]
 
     def validate(self, dataset: DJDataset) -> None:
         """Base validation for all conversation formats"""
@@ -223,11 +241,13 @@ class DataJuicerFormatValidator(BaseConversationValidator):
 class CodeDataValidator(DataValidator):
     """Validator for code data"""
 
+    CONFIG_VALIDATION_RULES = {"defaults": {"supported_languages": []}}
+
     def __init__(self, config: Dict):
         super().__init__(config)
 
         self.required_columns = ["code", "language"]
-        self.supported_languages = config.get("supported_languages", [])
+        self.supported_languages = self.config["supported_languages"]
 
     def validate(self, dataset: DJDataset) -> None:
         # Implement code-specific validation logic...
@@ -268,6 +288,17 @@ class RequiredFieldsValidator(DataValidator):
         DataValidationError: If validation fails
     """
 
+    CONFIG_VALIDATION_RULES = {
+        "required_fields": ["required_fields"],
+        "field_types": {
+            "required_fields": (list, tuple),
+            "field_types": dict,
+            "allow_missing": (float, int),
+            "sample_size": int,
+        },
+        "defaults": {"field_types": {}, "allow_missing": 0.0, "sample_size": 100},
+    }
+
     # Mapping from type name strings to actual Python types
     TYPE_NAME_MAPPING: Dict[str, type] = {
         "str": str,
@@ -300,14 +331,14 @@ class RequiredFieldsValidator(DataValidator):
         self.required_fields = config["required_fields"]
         self.field_types = self.config["field_types"]
         # Default no missing allowed
-        self.allow_missing = config.get("allow_missing", 0.0)
-        self.sample_size = config.get("sample_size", 100)
+        self.allow_missing = self.config["allow_missing"]
+        self.sample_size = self.config["sample_size"]
 
     @classmethod
     def prepare_config(cls, config):
-        if "required_fields" not in config:
-            raise DataValidationError("Missing required_fields.")
-        return {**config, "field_types": cls._normalize_field_types(config.get("field_types", {}))}
+        prepared = super().prepare_config(config)
+        prepared["field_types"] = cls._normalize_field_types(prepared["field_types"])
+        return prepared
 
     @classmethod
     def _normalize_field_types(cls, field_types: Dict[str, object]) -> Dict[str, type]:

@@ -14,7 +14,8 @@ from data_juicer.core.data.dataset_builder import (
     deprecated_load_data_np_kwargs,
 )
 from data_juicer.core.ray_exporter import RayExporter
-from data_juicer.ops import NON_STATS_FILTERS, TAGGING_OPS, Filter, load_ops
+from data_juicer.ops import load_ops
+from data_juicer.ops.base_op import produces_meta, produces_stats
 from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -118,10 +119,8 @@ class RayAnalyzer:
                 mapper_fusion_vram_limit=getattr(self.cfg, "mapper_fusion_vram_limit", 0.9),
             )
 
-        filter_ops = [op for op in ops if isinstance(op, Filter) and op._name not in NON_STATS_FILTERS.modules]
-        tagging_ops = [
-            op for op in ops if op._name in TAGGING_OPS.modules or getattr(op, "_contains_tagging_ops", False)
-        ]
+        filter_ops = [op for op in ops if produces_stats(op)]
+        tagging_ops = [op for op in ops if produces_meta(op)]
 
         if not filter_ops and not tagging_ops:
             logger.warning(

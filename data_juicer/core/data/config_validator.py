@@ -1,5 +1,7 @@
 from typing import Dict
 
+from data_juicer.utils.parameter_description import type_name
+
 
 class ConfigValidationError(ValueError):
     """Custom exception for validation errors"""
@@ -35,7 +37,7 @@ class ConfigValidator:
             ValidationError: If validation fails
         """
         # Check required fields
-        missing_fields = [field for field in rules["required_fields"] if field not in ds_config]
+        missing_fields = [field for field in rules.get("required_fields", ()) if field not in ds_config]
         if missing_fields:
             raise ConfigValidationError(f"Missing required fields: {', '.join(missing_fields)}", missing_fields[0])
 
@@ -43,19 +45,19 @@ class ConfigValidator:
         # no need for any special checks
 
         # Check field types
-        for field, expected_type in rules["field_types"].items():
+        for field, expected_type in rules.get("field_types", {}).items():
             if field in ds_config:
                 value = ds_config[field]
                 if not isinstance(value, expected_type):
                     raise ConfigValidationError(
                         f"Field '{field}' must be of "
-                        f"type '{expected_type.__name__}', "
+                        f"type '{type_name(expected_type)}', "
                         f"got '{type(value).__name__}'",
                         field,
                     )
 
         # Run custom validators
-        for field, validator in rules["custom_validators"].items():
+        for field, validator in rules.get("custom_validators", {}).items():
             if field in ds_config:
                 try:
                     valid = validator(ds_config[field])

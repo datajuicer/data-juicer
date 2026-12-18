@@ -6,6 +6,21 @@ from collections import deque
 from itertools import islice
 from pathlib import Path
 
+from data_juicer.utils.job.common import (
+    _find_latest_events_file_in_dir,
+    _json_lines,
+    _records,
+)
+from data_juicer.utils.job.snapshot import ProcessingSnapshotAnalyzer, ProcessingStatus
+
+__all__ = ["status", "events", "logs", "metrics", "traces"]
+
+
+def _event_path(root):
+    if not root.is_dir():
+        raise NotADirectoryError(f"No such directory: {root}")
+    return _find_latest_events_file_in_dir(root)
+
 
 def _latest(directory, pattern):
     if not directory.is_dir():
@@ -27,30 +42,6 @@ def _tail_offset(path, count):
         if pos:
             pos += block.index(b"\n") + 1
         return pos
-
-
-def _json_lines(path, offset=0):
-    """Only newline-terminated records are committed. Never advance the cursor past a partial write."""
-    with path.open("rb") as stream:
-        stream.seek(offset)
-        while line := stream.readline():
-            if not line.endswith(b"\n"):
-                break
-            try:
-                event = json.loads(line)
-            except ValueError as exc:
-                raise ValueError(f"Invalid JSON in {path.name} at byte {offset}") from exc
-            if not isinstance(event, dict):
-                raise ValueError(f"Expected an object in {path.name} at byte {offset}")
-            offset = stream.tell()
-            yield offset, event
-
-
-def _records(path, offset=0):
-    for pos, event in _json_lines(path, offset):
-        if not isinstance(event.get("event_type"), str) or not isinstance(event.get("metadata") or {}, dict):
-            raise ValueError(f"Invalid event in {path.name} ending at byte {pos}")
-        yield pos, event
 
 
 def _settings(path):
@@ -90,7 +81,7 @@ def events(work_dir, *, limit=20, after=None, kind=None):
     """Tail the newest event stream, or read forward from a previous response's opaque cursor."""
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
-    path = _latest(Path(work_dir), "events_*.jsonl")
+    path = _event_path(Path(work_dir))
     offset = 0
     if after is not None:
         name, _, position = after.rpartition(":")
@@ -141,7 +132,7 @@ def traces(work_dir, *, operator=None, limit=10):
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
     root = Path(work_dir)
-    enabled = _settings(_latest(root, "events_*.jsonl")).get("open_tracer")
+    enabled = _settings(_event_path(root)).get("open_tracer")
     items = []
     if enabled is not False:
         for path, prefix, name in _trace_files(root):
@@ -184,7 +175,7 @@ def metrics(work_dir, *, limit=20):
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
     root = Path(work_dir)
-    path = _latest(root, "events_*.jsonl")
+    path = _event_path(root)
     enabled = _settings(path).get("open_monitor")
     source = _resource_file(root, enabled)
     samples = deque(maxlen=limit)
@@ -229,96 +220,47 @@ def metrics(work_dir, *, limit=20):
 def status(work_dir):
     """Last recorded execution state. A started job can be stale. Only local steps have global progress."""
     root = Path(work_dir)
-    path = _latest(root, "events_*.jsonl")
+    if not root.is_dir():
+        raise NotADirectoryError(f"No such directory: {root}")
+    analyzer = ProcessingSnapshotAnalyzer(root)
+    path = analyzer.events_file
     settings = _settings(path)
-    empty = {
-        "job_id": None,
-        "status": "unknown",
-        "phase": None,
-        "updated_at": None,
+    records = (event for _, event in _records(path)) if path else ()
+    snapshot = analyzer._snapshot_from_events(records)
+    status_name = {
+        ProcessingStatus.NOT_STARTED: "unknown",
+        ProcessingStatus.IN_PROGRESS: "started",
+    }.get(snapshot.overall_status, snapshot.overall_status.value)
+    result = {
+        "job_id": snapshot.job_id if path else None,
+        "status": status_name,
+        "phase": snapshot.phase,
+        "updated_at": snapshot.updated_at,
         "current_operator": None,
         "last_completed_operator": None,
         "completed_operators": None,
         "total_operators": None,
         "remaining_samples": None,
         "failed_operator": None,
-        "error_message": None,
-        "output_path": None,
-        "task": settings.get("task"),
+        **snapshot.local_progress,
+        "error_message": snapshot.error_message,
+        "output_path": snapshot.output_path,
+        "task": snapshot.task,
         "result": None,
-        "latest_checkpoint": None,
+        "latest_checkpoint": snapshot.latest_checkpoint,
         "artifacts": [],
         "partitions": None,
     }
-    completed_partitions = set()
-    result = empty.copy()
-    for _, event in _records(path) if path else ():
-        kind = event["event_type"]
-        meta = event.get("metadata") or {}
-        if kind in ("processing_start", "job_restart") or (kind == "job_start" and not settings):
-            completed_partitions.clear()
-            result = dict(empty, status="started", phase="preparing", artifacts=[])
-            if (event.get("config") or {}).get("executor_type") == "ray_partitioned":
-                result["partitions"] = {"total": event.get("total_partitions"), "completed": 0}
-        elif kind in ("checkpoint_save", "checkpoint_load") and event.get("checkpoint_path"):
-            result["latest_checkpoint"] = {
-                "path": event["checkpoint_path"],
-                "event_type": kind,
-                "timestamp": event.get("timestamp"),
-                "partition_id": event.get("partition_id"),
-            }
-        elif kind.startswith("partition_") and result["partitions"]:
-            result["phase"] = "processing"
-            partition_id = event.get("partition_id")
-            if partition_id is not None:
-                if kind == "partition_complete" and meta.get("success", True):
-                    completed_partitions.add(partition_id)
-                else:
-                    completed_partitions.discard(partition_id)
-                result["partitions"]["completed"] = len(completed_partitions)
-        elif kind in ("op_start", "op_complete", "op_failed") and "total_operators" in meta:
-            # Partitioned backends report independent operation indices, never add them together.
-            index = event["operation_idx"]
-            name = event["operation_name"]
-            result.update(phase="processing", total_operators=meta["total_operators"], completed_operators=index)
-            if kind == "op_start":
-                result.update(current_operator=name, remaining_samples=meta.get("input_rows"))
-            elif kind == "op_complete":
-                result.update(
-                    current_operator=None,
-                    last_completed_operator=name,
-                    completed_operators=index + 1,
-                    remaining_samples=meta.get("output_rows"),
-                )
-            else:
-                result.update(current_operator=None, failed_operator=name)
-        elif kind in ("partition_start", "op_start", "op_complete"):
-            result.update(phase="processing")
-        elif kind == "export_start":
-            result.update(phase="exporting", current_operator=None)
-        elif kind == "analysis_start":
-            result.update(phase="analyzing", current_operator=None)
-        elif kind == "job_complete":
-            outcome = meta.get("result") or {}
-            result.update(
-                status="completed", phase="completed", current_operator=None, output_path=meta.get("output_path")
-            )
-            if "total_operators" in outcome:
-                result.update(
-                    completed_operators=outcome["total_operators"], total_operators=outcome["total_operators"]
-                )
-            result["result"] = {
-                "input_rows": outcome.get("input_rows"),
-                "output_rows": outcome.get("output_rows"),
-                "duration_seconds": meta.get("duration_seconds", event.get("duration")),
-                "output_path": meta.get("output_path"),
-            }
-            result["artifacts"] = list(outcome.get("artifacts", []))
-        elif kind == "job_failed":
-            result.update(
-                status="failed", phase="failed", current_operator=None, error_message=event.get("error_message")
-            )
-        result.update(job_id=event.get("job_id"), updated_at=event.get("timestamp"))
+    if snapshot.planned_partitions is not None:
+        result["partitions"] = {"total": snapshot.total_partitions, "completed": snapshot.completed_partitions}
+    if snapshot.result is not None:
+        result["result"] = {
+            "input_rows": snapshot.result.get("input_rows"),
+            "output_rows": snapshot.result.get("output_rows"),
+            "duration_seconds": snapshot.total_duration,
+            "output_path": snapshot.output_path,
+        }
+        result["artifacts"] = list(snapshot.result.get("artifacts", []))
     artifacts = result["artifacts"]
     if path:
         artifacts.append({"kind": "events", "path": str(path.absolute())})

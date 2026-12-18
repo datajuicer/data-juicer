@@ -5,6 +5,7 @@ Operator Searcher - A tool for filtering and searching Data-Juicer operators
 
 import inspect
 import re
+from copy import deepcopy
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -215,7 +216,12 @@ class OPRecord:
     def describe(self, *, include_common=False):
         """Return JSON-ready metadata and recipe parameters for this record on demand."""
         from data_juicer.config.operator_parameters import describe_operator_parameters
-        from data_juicer.ops.base_op import OP
+        from data_juicer.ops.base_op import (
+            OP,
+            UNFORKABLE,
+            produces_meta,
+            produces_stats,
+        )
 
         detail = {
             "name": self.name,
@@ -226,8 +232,26 @@ class OPRecord:
             "parameter_help": inspect.getdoc(self.init_func) or "",
             "parameters": describe_operator_parameters(self.name, self._op_cls, include_common=include_common),
         }
-        if issubclass(self._op_cls, OP):
-            detail["common_parameters"] = "catalog.operators.common_parameters()"
+        cls = self._op_cls
+        detail["accepts_kwargs"] = any(p.kind == p.VAR_KEYWORD for p in self.sig.parameters.values())
+        if issubclass(cls, OP):
+            try:
+                inferred = cls._infer_requirements()
+            except (OSError, TypeError, ValueError, SyntaxError, KeyError):
+                # Dynamically registered classes need not have a readable Python source file.
+                inferred = None
+            detail["capabilities"] = {
+                "produces_stats": produces_stats(cls),
+                "produces_meta": produces_meta(cls),
+                "executors": list(cls._supported_exec_modes),
+                "unforkable": self.name in UNFORKABLE.modules,
+                "accelerator": cls._accelerator,
+                "batched": cls._batched_op,
+                "requirements": deepcopy(cls._requirements),
+                "inferred_requirements": inferred,
+                "input_columns": None if cls._input_columns is None else sorted(cls._input_columns),
+                "output_columns": None if cls._output_columns is None else sorted(cls._output_columns),
+            }
         return detail
 
     def to_dict(self):

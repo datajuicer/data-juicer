@@ -10,7 +10,8 @@ from data_juicer import observe
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="dj-observe", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    for func in (observe.status, observe.events, observe.logs, observe.metrics, observe.traces):
+    for name in observe.__all__:
+        func = getattr(observe, name)
         command = commands.add_parser(func.__name__, help=func.__doc__)
         command.add_argument("work_dir", help="Resolved job directory, including job_id")
         if func in (observe.events, observe.metrics, observe.traces):

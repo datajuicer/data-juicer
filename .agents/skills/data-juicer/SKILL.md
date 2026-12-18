@@ -18,14 +18,14 @@ print(catalog.overview())
 
 Inspect a few records for field names, types and missing values. If text lives in `body`, set `text_keys: body` globally. Use `text_key` for a step override. Verify local paths first. A missing `dataset_path` can be interpreted as a remote dataset.
 
-- Search narrowly with `catalog.operators.search("text length", op_type="filter", top_k=5)`. Inspect a candidate with `catalog.operators.describe(name, include_common=True)`. Confirm field selection, units and boundary behavior.
-- Use `catalog.global_config.list(group)` and `catalog.global_config.describe(key)`. Follow returned `option_keys` for nested choices. Registration alone says little about available models, hardware or file access.
+- Search narrowly with `catalog.operators.search("text length", op_type="filter", top_k=5)`. Inspect a candidate with `catalog.operators.describe(name, include_common=True)`. Check `capabilities.executors` and, for analysis, `produces_stats` or `produces_meta`. Check `extra_params_by_value` on selector parameters for conditional arguments.
+- Use `catalog.global_config.list(group)` and `catalog.global_config.describe(key)`. Follow returned `option_keys` for nested choices. Look up `executor_type` and inspect `details` for backend-specific run options and output formats. Registration alone says little about available models, hardware or file access.
 
 ## Check the recipe
 
 Use a mapping or YAML file. A small local trial can use `dataset_path`, a fresh `work_dir`, a distinct `export_path`, `np: 1`, and an ordered `process` list such as `[{"text_length_filter": {"min_len": 4}}]`. Keep trial outputs outside input directories.
 
-Call `recipe.validate(mapping)` or `recipe.validate_file(path)`. Read **every** issue.
+Call `recipe.validate(mapping)` or `recipe.validate(path)`. Read **every** issue.
 
 - `invalid` — fix the reported path, using the field description or YAML line and column, then recheck.
 - `valid` — inspect warnings too. An unrecognized step argument may pass through unchanged. Correct typos and verify intentional extensions.
@@ -53,7 +53,7 @@ from data_juicer.config import init_configs
 
 init_configs(["--config", "trial.yaml"], load_configs_only=True, exit_on_error=False)
 print(catalog.operators.describe("project_trim_mapper"))
-print(recipe.validate_file("trial.yaml"))
+print(recipe.validate("trial.yaml"))
 ```
 
 Review the newly resolved parameters and issues. Start a fresh process for the sample run and after each edit to avoid duplicate imports and stale registrations. Test positive, negative and boundary examples.

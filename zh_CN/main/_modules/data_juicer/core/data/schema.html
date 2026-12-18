@@ -515,6 +515,11 @@
         <span class="k">return</span> <span class="n">Schema</span><span class="p">(</span><span class="n">column_types</span><span class="o">=</span><span class="n">column_types</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="nb">list</span><span class="p">(</span><span class="n">column_types</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span></div>
 
 
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_list_type</span><span class="p">(</span><span class="n">element</span><span class="p">):</span>
+        <span class="c1"># Nested structs map to Schema instances, which are not valid typing arguments.</span>
+        <span class="k">return</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">element</span><span class="p">,</span> <span class="n">Schema</span><span class="p">)</span> <span class="k">else</span> <span class="n">List</span><span class="p">[</span><span class="n">element</span><span class="p">]</span>
+
 <div class="viewcode-block" id="Schema.map_hf_type_to_python">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.schema.html#data_juicer.core.data.schema.Schema.map_hf_type_to_python">[文档]</a>
     <span class="nd">@classmethod</span>
@@ -548,7 +553,7 @@
             <span class="k">return</span> <span class="n">type_mapping</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">feature</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">Any</span><span class="p">)</span>
 
         <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">feature</span><span class="p">,</span> <span class="n">Sequence</span><span class="p">):</span>
-            <span class="k">return</span> <span class="n">List</span><span class="p">[</span><span class="n">Schema</span><span class="o">.</span><span class="n">map_hf_type_to_python</span><span class="p">(</span><span class="n">feature</span><span class="o">.</span><span class="n">feature</span><span class="p">)]</span>
+            <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_list_type</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">map_hf_type_to_python</span><span class="p">(</span><span class="n">feature</span><span class="o">.</span><span class="n">feature</span><span class="p">))</span>
         <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">feature</span><span class="p">,</span> <span class="p">(</span><span class="n">Array2D</span><span class="p">,</span> <span class="n">Array3D</span><span class="p">)):</span>
             <span class="c1"># Handle sequences/lists</span>
             <span class="k">return</span> <span class="n">List</span><span class="p">[</span><span class="n">type_mapping</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">feature</span><span class="o">.</span><span class="n">dtype</span><span class="p">,</span> <span class="n">Any</span><span class="p">)]</span>
@@ -596,8 +601,8 @@
             <span class="k">return</span> <span class="nb">bool</span>
 
         <span class="c1"># List/Array types</span>
-        <span class="k">if</span> <span class="n">pa</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_list</span><span class="p">(</span><span class="n">ray_type</span><span class="p">):</span>
-            <span class="k">return</span> <span class="n">List</span><span class="p">[</span><span class="n">Schema</span><span class="o">.</span><span class="n">map_ray_type_to_python</span><span class="p">(</span><span class="n">ray_type</span><span class="o">.</span><span class="n">value_type</span><span class="p">)]</span>
+        <span class="k">if</span> <span class="n">pa</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_list</span><span class="p">(</span><span class="n">ray_type</span><span class="p">)</span> <span class="ow">or</span> <span class="n">pa</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_large_list</span><span class="p">(</span><span class="n">ray_type</span><span class="p">):</span>
+            <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_list_type</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">map_ray_type_to_python</span><span class="p">(</span><span class="n">ray_type</span><span class="o">.</span><span class="n">value_type</span><span class="p">))</span>
 
         <span class="c1"># Dictionary/Struct types</span>
         <span class="k">if</span> <span class="n">pa</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_struct</span><span class="p">(</span><span class="n">ray_type</span><span class="p">):</span>

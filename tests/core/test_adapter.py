@@ -297,5 +297,28 @@ class AdapterTest(DataJuicerTestCaseBase):
             self.assertEqual(list(json.load(fin)), states[1:])
 
 
+    def test_insight_mining_with_a_stage_without_stats(self):
+        # a stage gets no stats file when nothing produced stats or meta there,
+        # e.g. a filter removed every sample, or the recipe has no Filter or
+        # tagging OP
+        simple_cfg = get_init_configs({
+            'work_dir': os.path.join(self.tmp_dir, 'test_insight_mining_no_stats'),
+            'open_insight_mining': True,
+            'np': 1,
+            'op_list_to_mine': ['text_length_filter'],
+        })
+        ds = NestedDataset.from_list([{'text': 'hello world'}, {'text': 'a longer line of text'}])
+
+        adapter = Adapter(simple_cfg)
+        adapter.analyze_small_batch(ds, '0_original')
+        adapter.analyze_small_batch(NestedDataset(ds.select([])), '1_text_length_filter')
+        adapter.insight_mining()
+
+        mining_dir = os.path.join(simple_cfg.work_dir, 'insight_mining')
+        self.assertFalse(os.path.exists(os.path.join(mining_dir, '1_text_length_filter', '1_text_length_filter_stats.jsonl')))
+        with open(os.path.join(mining_dir, 'insight_mining.json')) as fin:
+            self.assertEqual(json.load(fin), {'1_text_length_filter': {}})
+
+
 if __name__ == '__main__':
     unittest.main()

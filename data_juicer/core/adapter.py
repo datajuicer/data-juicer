@@ -235,8 +235,10 @@ class Adapter:
         # collect analysis results
         analysis_results = {}
         for res_dir in res_order:
-            res = Dataset.from_json(os.path.join(work_dir, res_dir, f"{res_dir}_stats.jsonl")).flatten()
-            analysis_results[res_dir] = res
+            stats_file = os.path.join(work_dir, res_dir, f"{res_dir}_stats.jsonl")
+            # no stats file when nothing produced stats or meta at this stage,
+            # e.g. a filter removed every sample or no OP produces stats/meta
+            analysis_results[res_dir] = Dataset.from_json(stats_file).flatten() if os.path.exists(stats_file) else None
 
         # distribution change significance analysis
         ttest_measure = RelatedTTestMeasure()
@@ -248,7 +250,10 @@ class Adapter:
             curr_res = analysis_results[res_order[i]]
 
             # only consider common stats and meta
-            common_features = list(set(prev_res.features).intersection(set(curr_res.features)))
+            if prev_res is None or curr_res is None:
+                common_features = []
+            else:
+                common_features = list(set(prev_res.features).intersection(set(curr_res.features)))
             curr_sig_res = {}
             for feat in common_features:
                 ttest_res = ttest_measure(prev_res[feat], curr_res[feat])

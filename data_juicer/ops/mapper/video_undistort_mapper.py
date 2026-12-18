@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 from uuid import uuid4
 
 import numpy as np
+from loguru import logger
 
 from data_juicer.utils.constant import CameraCalibrationKeys, Fields, MetaKeys
 from data_juicer.utils.ffmpeg_utils import run_ffmpeg
@@ -143,7 +144,16 @@ class VideoUndistortMapper(Mapper):
 
     def _undistort_video(self, video_path, K, D, xi, R, new_K):
         video_name = os.path.splitext(os.path.basename(video_path))[0]
-        output_path = os.path.join(self.output_video_dir, f"{video_name}__dj_hash_#{uuid4().hex}#.mp4")
+        suffix = f"__dj_hash_#{uuid4().hex}#.mp4"
+        name_max = os.pathconf(self.output_video_dir, "PC_NAME_MAX") if hasattr(os, "pathconf") else 255
+        prefix_budget = (name_max if name_max > 0 else 255) - len(os.fsencode(suffix))
+        if prefix_budget < 0:
+            raise ValueError("Output filesystem filename limit is too small for the undistorted video suffix")
+        # Truncate by encoded byte length without splitting a multibyte character.
+        video_name = video_name[:prefix_budget]
+        while len(os.fsencode(video_name)) > prefix_budget:
+            video_name = video_name[:-1]
+        output_path = os.path.join(self.output_video_dir, video_name + suffix)
         capture = self.VideoCapture(video_path)
         try:
             height = int(capture.get(self.CAP_PROP_FRAME_HEIGHT))
@@ -197,63 +207,74 @@ class VideoUndistortMapper(Mapper):
         rotation_matrix_field = CameraCalibrationKeys.rectify_R
         new_intrinsics_field = CameraCalibrationKeys.new_intrinsics
 
-        sample[self.undistorted_video_field] = []
+        outputs = []
+        try:
+            for video_idx in range(len(sample[self.video_key])):
+                cur_video_calibration = sample[Fields.meta][camera_calibration_field][video_idx]
+                if not cur_video_calibration.get(intrinsics_field):
+                    raise ValueError(
+                        f"The sample must include an '{intrinsics_field}' field to store the 3x3 camera intrinsics matrix."
+                    )
 
-        for video_idx in range(len(sample[self.video_key])):
-            cur_video_calibration = sample[Fields.meta][camera_calibration_field][video_idx]
-            if not cur_video_calibration.get(intrinsics_field):
-                raise ValueError(
-                    f"The sample must include an '{intrinsics_field}' field to store the 3x3 camera intrinsics matrix."
-                )
+                if not cur_video_calibration.get(xi_field):
+                    raise ValueError(
+                        f"The sample must include an '{xi_field}' field to store the parameter xi in CMei's model."
+                    )
 
-            if not cur_video_calibration.get(xi_field):
-                raise ValueError(
-                    f"The sample must include an '{xi_field}' field to store the parameter xi in CMei's model."
-                )
+                video_path = sample[self.video_key][video_idx]
 
-            video_path = sample[self.video_key][video_idx]
+                K = cur_video_calibration.get(intrinsics_field)  # 3x3 camera intrinsics.
+                xi = cur_video_calibration.get(xi_field)  # The parameter xi for CMei's model.
 
-            K = cur_video_calibration.get(intrinsics_field)  # 3x3 camera intrinsics.
-            xi = cur_video_calibration.get(xi_field)  # The parameter xi for CMei's model.
+                D = cur_video_calibration.get(
+                    dist_coeffs_field, None
+                )  # Distortion coefficients (k1,k2,p1,p2). If D is None then zero distortion is used.
+                R = cur_video_calibration.get(
+                    rotation_matrix_field, None
+                )  # Rotation transform between the original and object space. If it is None, there is no rotation.
+                new_K = cur_video_calibration.get(
+                    new_intrinsics_field, None
+                )  # New camera intrinsics. if new_K is empty then identity intrinsics are used.
 
-            D = cur_video_calibration.get(
-                dist_coeffs_field, None
-            )  # Distortion coefficients (k1,k2,p1,p2). If D is None then zero distortion is used.
-            R = cur_video_calibration.get(
-                rotation_matrix_field, None
-            )  # Rotation transform between the original and object space. If it is None, there is no rotation.
-            new_K = cur_video_calibration.get(
-                new_intrinsics_field, None
-            )  # New camera intrinsics. if new_K is empty then identity intrinsics are used.
+                K = np.array(K, dtype=np.float32)
+                xi = np.array(xi, dtype=np.float32)
 
-            K = np.array(K, dtype=np.float32)
-            xi = np.array(xi, dtype=np.float32)
+                # frames k
+                if len(K.shape) == 3:
+                    K = get_global_intrinsics(K)
+                if len(xi) > 1:
 
-            # frames k
-            if len(K.shape) == 3:
-                K = get_global_intrinsics(K)
-            if len(xi) > 1:
+                    xi = np.median(xi)
 
-                xi = np.median(xi)
+                xi = np.array([xi], dtype=np.float64)
 
-            xi = np.array([xi], dtype=np.float64)
+                if D is None:
+                    D = np.array([0, 0, 0, 0], dtype=np.float32)
+                else:
+                    D = np.array(D, dtype=np.float32)
 
-            if D is None:
-                D = np.array([0, 0, 0, 0], dtype=np.float32)
-            else:
-                D = np.array(D, dtype=np.float32)
+                if R is None:
+                    R = np.eye(3)
+                else:
+                    R = np.array(R, dtype=np.float32)
 
-            if R is None:
-                R = np.eye(3)
-            else:
-                R = np.array(R, dtype=np.float32)
+                if new_K is None:
+                    new_K = K
+                else:
+                    new_K = np.array(new_K, dtype=np.float32)
 
-            if new_K is None:
-                new_K = K
-            else:
-                new_K = np.array(new_K, dtype=np.float32)
+                output_path = self._undistort_video(video_path, K, D, xi, R, new_K)
+                outputs.append(output_path)
+        except Exception:
+            for output_path in outputs:
+                try:
+                    os.remove(output_path)
+                except FileNotFoundError:
+                    pass
+                except OSError as exc:
+                    logger.warning(f"Failed to remove undistorted video {output_path}: {exc}")
+            raise
 
-            output_path = self._undistort_video(video_path, K, D, xi, R, new_K)
-            sample[self.undistorted_video_field].append(output_path)
+        sample[self.undistorted_video_field] = outputs
 
         return sample

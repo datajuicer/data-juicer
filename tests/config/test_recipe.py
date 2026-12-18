@@ -11,7 +11,9 @@ from data_juicer.config.config import build_base_parser
 @pytest.mark.parametrize("example", ["process_simple/process.yaml", "analyze_simple/analyzer.yaml"])
 def test_repository_recipe(example):
     path = Path(__file__).resolve().parents[2] / "demos" / example
-    assert recipe.validate_file(path) == {"status": "valid", "issues": []}
+    result = recipe.validate(path)
+    assert result == recipe.validate(str(path)) == recipe.validate(yaml.safe_load(path.read_text()))
+    assert result == {"status": "valid", "issues": []}
 
 
 @pytest.mark.parametrize("strategy", ["manual", "sometimes"])
@@ -69,7 +71,7 @@ def test_static_validation_has_no_job_side_effects(tmp_path):
 def test_yaml_error_location(tmp_path):
     path = tmp_path / "recipe.yaml"
     path.write_text("process: ]")
-    (issue,) = recipe.validate_file(path)["issues"]
+    (issue,) = recipe.validate(path)["issues"]
     assert (issue["code"], issue["line"], issue["column"]) == ("invalid_yaml", 1, 10)
 
 
@@ -117,11 +119,13 @@ def test_yaml_warning_preserves_operator_arguments(tmp_path, monkeypatch):
     path = tmp_path / "recipe.yaml"
     path.write_text(yaml.safe_dump({"process": [{"text_length_filter": {"min_lne": extra}}]}))
 
-    report = recipe.validate_file(path)
+    report = recipe.validate(path)
     assert report["status"] == "valid"
     (issue,) = report["issues"]
     assert (issue["severity"], issue["code"], issue["path"]) == (
-        "warning", "unrecognized_parameter", "process[0].text_length_filter.min_lne"
+        "warning",
+        "unrecognized_parameter",
+        "process[0].text_length_filter.min_lne",
     )
     assert "min_len" in issue["suggestions"]
     cfg = init_configs(["--config", str(path)], load_configs_only=True)
@@ -168,6 +172,7 @@ def test_run_checks_process_once_and_keeps_repeated_steps_independent(tmp_path, 
 @pytest.mark.parametrize("action", ["run", "analyze"])
 def test_cli_passes_initialized_configuration_to_public_action(action, monkeypatch):
     from unittest.mock import Mock
+
     from tools import analyze_data, process_data
 
     cli = process_data if action == "run" else analyze_data
@@ -262,6 +267,7 @@ def test_python_parse_error_is_catchable_for_file_and_mapping(action, tmp_path):
 
 def test_cli_keeps_nonzero_exit_on_invalid_recipe(tmp_path, monkeypatch):
     import sys
+
     from tools import process_data
 
     path = tmp_path / "bad.yaml"
@@ -301,7 +307,10 @@ def test_sampling_uses_strategy_weights(monkeypatch):
     from jsonargparse import Namespace
 
     from data_juicer.core.data.dataset_builder import DatasetBuilder
-    from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry, DefaultLocalDataLoadStrategy
+    from data_juicer.core.data.load_strategy import (
+        DataLoadStrategyRegistry,
+        DefaultLocalDataLoadStrategy,
+    )
 
     class WeightedStrategy(DefaultLocalDataLoadStrategy):
         def __init__(self, ds_config, cfg):
@@ -334,17 +343,27 @@ def test_operator_overrides_share_parser_fields_and_step_precedence(tmp_path, mo
 @pytest.mark.parametrize(
     ("backend", "fields", "path"),
     [
-        ("ray", {"dataset": {"configs": [{"type": "remote", "source": "huggingface", "path": "org/data"}]}},
-         "dataset.configs[0]"),
+        (
+            "ray",
+            {"dataset": {"configs": [{"type": "remote", "source": "huggingface", "path": "org/data"}]}},
+            "dataset.configs[0]",
+        ),
         ("ray", {"dataset": {"configs": [{"type": "local", "path": x} for x in ("a", "b")]}}, "dataset.configs"),
-        ("default", {"dataset": {"configs": [{"type": "remote", "source": "s3", "path": "./a"}]}},
-         "dataset.configs[0].path"),
-        ("ray", {"dataset": {"configs": [{"type": "remote", "source": "hdfs", "path": "./a"}]}},
-         "dataset.configs[0].path"),
+        (
+            "default",
+            {"dataset": {"configs": [{"type": "remote", "source": "s3", "path": "./a"}]}},
+            "dataset.configs[0].path",
+        ),
+        (
+            "ray",
+            {"dataset": {"configs": [{"type": "remote", "source": "hdfs", "path": "./a"}]}},
+            "dataset.configs[0].path",
+        ),
     ],
 )
 def test_input_errors_match_builder_before_io(tmp_path, monkeypatch, backend, fields, path):
     from jsonargparse import Namespace
+
     from data_juicer.core.data.config_validator import ConfigValidationError
     from data_juicer.core.data.dataset_builder import DatasetBuilder
 
@@ -374,6 +393,7 @@ def test_dataset_path_backend_is_resolved_at_execution(tmp_path, monkeypatch):
 
 def test_ray_checks_only_sources_allocated_samples():
     from jsonargparse import Namespace
+
     from data_juicer.core.data.dataset_builder import DatasetBuilder
 
     dataset = {"max_sample_num": 1, "configs": [{"type": "local", "path": x} for x in ("a", "b")]}

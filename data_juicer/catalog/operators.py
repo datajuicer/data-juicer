@@ -10,16 +10,11 @@ def _registry():
     return OPERATORS.modules
 
 
-def list():
-    """Return registered operator names."""
-    return sorted(_registry())
-
-
 @lru_cache(maxsize=1)
 def _searcher(registrations):
     from data_juicer.tools.op_search import OPSearcher
 
-    return OPSearcher(include_paths=False)
+    return OPSearcher([name for name, _ in registrations], include_paths=False)
 
 
 _search_lock = RLock()
@@ -31,8 +26,26 @@ def search(
     """Return names using BM25 ranking, regex matching, or tag/type filters alone.
 
     Searchable text fields include name, desc and param_desc. BM25 returns the
-    best ten matches by default. Filter-only and regex queries return all matches.
+    best ten matches by default. With no arguments, return all registered names.
+    Filter-only and regex queries return all matches.
     """
+    if query is None and mode == "bm25" and not tags and not op_type and (top_k is None or top_k >= 0):
+        return sorted(_registry())[:top_k]
+    records = _search_records(
+        query,
+        mode=mode,
+        tags=tags,
+        op_type=op_type,
+        fields=fields,
+        match_all=match_all,
+        top_k=top_k,
+        score_threshold=score_threshold,
+    )
+    return [record.name for record in records]
+
+
+def _search_records(query, *, mode, tags, op_type, match_all, top_k, fields=None, score_threshold=0.0, names=None):
+    """Rank within the caller's candidate set, including MCP's optional operator allowlist."""
     if mode not in ("bm25", "regex"):
         raise ValueError("mode must be 'bm25' or 'regex'")
     if mode == "regex" and query is None:
@@ -42,7 +55,16 @@ def search(
     filters = dict(tags=tags, op_type=op_type, match_all=match_all)
     # OPSearcher caches its most recent BM25 index, including the candidate set.
     with _search_lock:
-        searcher = _searcher(tuple(_registry().items()))
+        registry = _registry()
+        if names is None:
+            registrations = tuple(registry.items())
+        else:
+            from data_juicer.format.formatter import FORMATTERS
+
+            registrations = tuple((name, FORMATTERS.get(name) or registry[name]) for name in names)
+        if not registrations:
+            return []
+        searcher = _searcher(registrations)
         if mode == "regex":
             records = searcher.search_by_regex(query, fields=fields, **filters)
         elif query:
@@ -51,16 +73,7 @@ def search(
             )
         else:
             records = searcher.search(**filters)
-    return [record["name"] for record in records[:top_k]]
-
-
-def common_parameters():
-    """Return all base operator parameters, with their descriptions and defaults."""
-    from data_juicer.config.operator_parameters import (
-        common_parameters as describe_common,
-    )
-
-    return describe_common()
+    return [searcher.all_ops[record["name"]] for record in records[:top_k]]
 
 
 def describe(name, *, include_common=False):

@@ -5,9 +5,9 @@ from typing import Dict
 
 from loguru import logger
 
-from data_juicer.config import get_init_configs
-from data_juicer.core.analyzer import Analyzer
-from data_juicer.core.executor import DefaultExecutor
+from data_juicer import recipe
+from data_juicer.config.config import init_recipe_mapping
+from data_juicer.core.data.dataset_builder import data_backend
 
 DEFAULT_OUTPUT_DIR = "./outputs"
 
@@ -36,9 +36,8 @@ def execute_op(dj_cfg: Dict):
     try:
         dj_cfg = add_extra_cfg(dj_cfg)
         logger.info(f"DJ config in MCP server: {str(dj_cfg)}")
-        dj_cfg = get_init_configs(dj_cfg, load_configs_only=False)
-        executor = DefaultExecutor(dj_cfg)
-        executor.run()
+        dj_cfg = init_recipe_mapping(dj_cfg)
+        recipe.run(dj_cfg)
         return f"Result dataset is saved in: {dj_cfg['export_path']}"
     except Exception:
         error_msg = traceback.format_exc()
@@ -51,9 +50,10 @@ def execute_analyze(dj_cfg: Dict):
 
         dj_cfg = add_extra_cfg(dj_cfg)
         logger.info(f"DJ analyzer config in MCP server: {str(dj_cfg)}")
-        dj_cfg = get_init_configs(dj_cfg, load_configs_only=False)
-        analyzer = Analyzer(dj_cfg)
-        analyzer.run()
+        dj_cfg = init_recipe_mapping(dj_cfg, allow_auto=True)
+        recipe.analyze(dj_cfg)
+        if data_backend(dj_cfg.executor_type) == "ray":
+            return f"Analysis complete. Configured export path: {dj_cfg.export_path}"
         analysis_path = os.path.join(dj_cfg["work_dir"], "analysis")
         return f"Analysis complete. " f"Analysis results (stats, figures) are saved in: {analysis_path}"
     except Exception:

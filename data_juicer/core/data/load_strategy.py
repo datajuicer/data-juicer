@@ -58,12 +58,13 @@ class DataLoadStrategy(ABC, ConfigValidator):
     """
 
     implemented = True
+    DEFAULT_WEIGHT = 1.0
 
     def __init__(self, ds_config: Dict, cfg: Namespace):
         self.validate_config(ds_config)
         self.ds_config = ds_config
         self.cfg = cfg
-        self.weight = ds_config.get("weight", 1.0)  # default weight is 1.0
+        self.weight = ds_config.get("weight", self.DEFAULT_WEIGHT)
 
     @abstractmethod
     def load_data(self, **kwargs) -> DJDataset:
@@ -472,7 +473,7 @@ class DefaultCommonCrawlDataLoadStrategy(DefaultDataLoadStrategy):
         "optional_fields": ["aws", "url_limit"],
         "field_types": {"start_snapshot": str, "end_snapshot": str},
         "custom_validators": {
-            "start_snashot": validate_snapshot_format,
+            "start_snapshot": validate_snapshot_format,
             "end_snapshot": validate_snapshot_format,
             "url_limit": lambda x: x > 0,
         },

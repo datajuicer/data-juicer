@@ -107,6 +107,8 @@ def has_class_reference(value):
 
 def _validate_value(parser, action, value, scalar):
     """Keep native scalar types and use the declared parser action for composite types and ranges."""
+    if hasattr(action, "extra_params_by_value") and value not in action.choices:
+        raise ValueError(f"Expected one of {list(action.choices)}, got {value!r}.")
     if value is None:
         return
     hint = getattr(action, "_typehint", None) or action.type
@@ -175,10 +177,11 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
         parser, actions = schemas[name]
         fields = dict(iter_config_fields(params, actions))
         extra_keys = set()
-        for selector, variants in getattr(cls, "_extra_params_by_value", {}).items():
-            selected = fields.get(selector, getattr(actions.get(selector), "default", None))
-            if isinstance(selected, str):
-                extra_keys.update(variants.get(selected, ()))
+        for selector, action in actions.items():
+            if hasattr(action, "extra_params_by_value"):
+                selected = fields.get(selector, action.default)
+                if isinstance(selected, str):
+                    extra_keys.update(action.extra_params_by_value.get(selected, ()))
         for key, value in fields.items():
             dest = f"{path}.{key}"
             if key not in actions:

@@ -56,13 +56,14 @@ for s in res_ds:
     print(s)
 ```
 
-在 Python 中查找 recipe 字段和算子。含注册选项的字段会同时返回选项名称和详情查询键。算子详情包含搜索时使用的类型和标签、构造函数签名，以及可写入 recipe 的参数。
+从 `catalog.overview()` 查看命令、作业工具和 Python 函数签名。沿着字段返回的 `option_keys` 查询已注册的选项。算子的 `capabilities` 给出支持的执行后端、是否产生统计或元数据，以及声明的硬件需求和推断出的依赖。实际可用性取决于运行环境。
 
 ```python
 from data_juicer import catalog
 
-catalog.overview()
+catalog.overview()["groups"]
 catalog.global_config.list("input")
+catalog.global_config.describe("executor_type")["details"]
 dataset = catalog.global_config.describe("dataset")
 dataset["options"]                           # ["local", "remote"]
 catalog.global_config.describe(dataset["option_keys"][0])
@@ -71,17 +72,21 @@ catalog.global_config.describe("checkpoint.strategy")["options"]
 catalog.operators.search("text length", op_type="filter")
 catalog.operators.search(op_type="mapper", tags=["video"])
 catalog.operators.search("^video_", mode="regex", fields=["name"])
-catalog.operators.common_parameters()
-catalog.operators.describe("text_length_filter")
+catalog.operators.search()
+catalog.operators.describe("text_length_filter")["capabilities"]
 catalog.operators.describe("text_length_filter", include_common=True)
+scene = catalog.operators.describe("video_split_by_scene_mapper")
+scene["parameters"]["detector"]["extra_params_by_value"]
 ```
+
+在 `dj-mcp recipe-flow` 中调用 `search_ops` 时传入 `include_details=True`，可获取同样的结构化算子描述和公共参数。默认返回帮助文本。
 
 运行前可先检查 recipe。结果包含状态（`valid`、`invalid` 或 `incomplete`）和带字段路径的问题列表。内存中的 recipe 字典可直接传给 `validate(mapping)`。预检无法确认的步骤参数会产生 `severity: warning` 告警。只有告警时，状态为 `valid`，执行时会把原键和值传给算子。
 
 ```python
 from data_juicer import recipe
 
-result = recipe.validate_file("recipe.yaml")
+result = recipe.validate("recipe.yaml")
 print(result["status"], result["issues"])
 ```
 

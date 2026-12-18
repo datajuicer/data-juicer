@@ -575,11 +575,14 @@ class OP(metaclass=OPMetaClass):
                 method = wrap_func_with_nested_access(method)
                 setattr(self, name, method)
 
-    def get_env_spec(self) -> OPEnvSpec:
+    @classmethod
+    def _infer_requirements(cls):
         import inspect
 
-        auto_analyzed_requirements = analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(self.__class__))
-        return op_requirements_to_op_env_spec(self._name, self._requirements, auto_analyzed_requirements)
+        return analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(cls))
+
+    def get_env_spec(self) -> OPEnvSpec:
+        return op_requirements_to_op_env_spec(self._name, self._requirements, self._infer_requirements())
 
     def use_auto_proc(self):
         if is_ray_mode() and not self.use_ray_actor():  # ray task
@@ -1034,6 +1037,17 @@ class Filter(OP):
 
         free_models()
         return new_dataset
+
+
+def produces_stats(op):
+    """Apply the same filter selection to registered classes and runtime instances."""
+    cls = op if isinstance(op, type) else type(op)
+    return issubclass(cls, Filter) and op._name not in NON_STATS_FILTERS.modules
+
+
+def produces_meta(op):
+    """Fused instances can contain tagging operators even when the wrapper is unregistered."""
+    return op._name in TAGGING_OPS.modules or getattr(op, "_contains_tagging_ops", False)
 
 
 class Deduplicator(OP):

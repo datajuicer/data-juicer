@@ -1,57 +1,74 @@
-"""Discover recipe fields and registered operators without starting a job."""
+"""Discover Data-Juicer entry points and recipe declarations without starting a job."""
+
+import inspect
+from importlib import metadata
+from pathlib import Path
+
+from data_juicer.utils.parameter_description import describe_parameters
 
 from . import global_config, operators
 
 
+def _commands():
+    # Prefer this checkout's declarations when a different release is installed.
+    project = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    if project.is_file():
+        import tomli
+
+        with project.open("rb") as stream:
+            config = tomli.load(stream).get("project", {})
+        if config.get("name") == "py-data-juicer":
+            return config["scripts"]
+    try:
+        entries = metadata.distribution("py-data-juicer").entry_points
+    except metadata.PackageNotFoundError:
+        return {}
+    return {entry.name: entry.value for entry in entries if entry.group == "console_scripts"}
+
+
+def _describe_functions(functions):
+    return {
+        func.__name__: {
+            "python": f"{func.__module__}.{func.__name__}{inspect.signature(func)}",
+            "description": inspect.getdoc(func) or "",
+            "parameters": describe_parameters(func),
+        }
+        for func in functions
+    }
+
+
 def overview():
-    """Return entry points and example queries for interactive discovery."""
+    """List Python operations, CLI commands, and the configuration groups available here."""
+    from data_juicer import observe, recipe
+    from data_juicer.utils.job import create_snapshot, list_running_jobs
+    from data_juicer.utils.job.monitor import show_job_progress
+    from data_juicer.utils.job.stopper import stop_job
+
+    tasks = _describe_functions(getattr(recipe, name) for name in recipe.__all__)
+    tasks["process"] = tasks.pop("run")
+    commands = _commands()
+    for task, info in tasks.items():
+        if f"dj-{task}" in commands:
+            info["command"] = f"dj-{task} --config recipe.yaml"
     return {
         "usage": (
-            "Start with tasks to find a command and its config groups. "
-            "Use catalog.global_config.list(group) to find recipe fields. "
-            "Call catalog.global_config.describe(key) for field details. If it returns option_keys, "
-            "pass one of those keys to the same method to explore the options. "
-            "To find an operator, use catalog.operators.search(query), then catalog.operators.describe(name) "
-            "to inspect its parameters. See catalog.operators.common_parameters() for shared fields."
+            "Use catalog.global_config.list(group) and describe(key) for recipe fields. "
+            "Follow option_keys with describe(key). Inspect executor_type for backend run options. "
+            "Use catalog.operators.search() to enumerate operators and describe(name, include_common=True) "
+            "for their full parameters and capabilities."
         ),
-        "tasks": {
-            "process": {
-                "description": "Apply the operators in a recipe and export the processed dataset.",
-                "python": "recipe.run(source)",
-                "command": "dj-process --config recipe.yaml",
-                "config_groups": ["input", "pipeline", "output"],
-            },
-            "analyze": {
-                "description": "Inspect dataset statistics. Use --auto to start from a dataset or --config to use a recipe.",
-                "python": "recipe.analyze(source)",
-                "command": "dj-analyze --auto --dataset_path input.jsonl",
-                "config_groups": ["input", "analysis"],
-            },
+        "discovery": {
+            "global_config": _describe_functions((global_config.list, global_config.describe)),
+            "operators": _describe_functions((operators.search, operators.describe)),
         },
-        "observation": {
-            "directory": "Use the resolved work_dir including job_id. For a fresh local job, set both explicitly.",
-            "status": "observe.status(work_dir) gives the last recorded state, result, checkpoint and artifacts.",
-            "events": "observe.events(work_dir, limit=20) returns events and a cursor for after=cursor.",
-            "logs": "observe.logs(work_dir, tail=50) reads the main log. Pass log_dir for a custom event_log_dir.",
-            "metrics": "observe.metrics(work_dir, limit=20) reads timings. Set open_monitor for host samples.",
-            "traces": "observe.traces(work_dir, operator=name, limit=10) reads sensitive samples from open_tracer.",
-            "config_group": "observability",
-            "collection_flags": {
-                "events": "event_logging.enabled",
-                "host_samples": "open_monitor",
-                "traces": "open_tracer",
-            },
-            "command": "dj-observe {status,events,logs,metrics,traces} WORK_DIR",
+        "groups": list(global_config._groups()),
+        "commands": commands,
+        "tasks": tasks,
+        "observation": _describe_functions(getattr(observe, name) for name in observe.__all__),
+        "collection_flags": {
+            "events": "event_logging.enabled",
+            "host_samples": "open_monitor",
+            "traces": "open_tracer",
         },
-        "groups": global_config.groups(),
-        "examples": [
-            'catalog.global_config.list("input")',
-            'catalog.global_config.describe("dataset")',
-            'catalog.global_config.describe("dataset.configs[].type")',
-            'catalog.global_config.describe("validators[].type")',
-            'catalog.operators.search("text length", op_type="filter")',
-            'catalog.operators.search("^video_", mode="regex", fields=["name"])',
-            "catalog.operators.common_parameters()",
-            'catalog.operators.describe("text_length_filter")',
-        ],
+        "jobs": _describe_functions((list_running_jobs, create_snapshot, show_job_progress, stop_job)),
     }

@@ -17,11 +17,6 @@ def _groups():
     }
 
 
-def groups():
-    """List the areas of a recipe in declaration order."""
-    return [*_groups()]
-
-
 def list(group=None):
     """List exact configuration field names, optionally within one group."""
     selected = _groups().values() if group is None else [_groups()[group]]
@@ -34,14 +29,15 @@ def describe(key):
         if key not in fields:
             continue
         action = fields[key]
-        field = {"key": key, "group": group, **describe_action(action)}
+        field = {"key": key, "group": group, "cli_flags": [*action.option_strings], **describe_action(action)}
         if hasattr(action, "option_source"):
             suffix, provider = action.option_source
-            field.update(option_keys=[key + suffix], options=sorted(provider()))
-        if key == "fusion_strategy":
-            from data_juicer.ops.op_fusion import FUSION_STRATEGIES
-
-            field["options"] = sorted(FUSION_STRATEGIES)
+            options = provider()
+            field["options"] = sorted(options)
+            if suffix:
+                field["option_keys"] = [key + suffix]
+            elif isinstance(options, dict):
+                field["details"] = options
         if key == "dataset":
             field["example"] = {"dataset": {"configs": [{"type": "local", "path": "input.jsonl"}]}}
         elif key == "process":

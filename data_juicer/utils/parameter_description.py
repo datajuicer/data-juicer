@@ -6,6 +6,41 @@ import json
 from copy import deepcopy
 from typing import Any
 
+from docstring_parser import parse
+
+
+def type_name(hint):
+    if isinstance(hint, tuple):
+        return " | ".join(type_name(item) for item in hint)
+    return hint.__name__ if inspect.isclass(hint) else str(hint)
+
+
+def _set_default(field, value):
+    try:
+        json.dumps(value, allow_nan=False)
+    except (TypeError, ValueError):
+        field["dynamic_default"] = True
+    else:
+        field["default"] = deepcopy(value)
+
+
+def describe_parameters(func):
+    """Describe keyword arguments without constructing the component."""
+    descriptions = {p.arg_name: p.description or "" for p in parse(inspect.getdoc(func) or "").params}
+    fields = {}
+    for key, param in inspect.signature(func).parameters.items():
+        if key == "self" or param.kind not in (param.POSITIONAL_OR_KEYWORD, param.KEYWORD_ONLY):
+            continue
+        required = param.default is param.empty
+        hint = param.annotation
+        if hint is param.empty:
+            hint = Any if required or param.default is None else type(param.default)
+        field = {"type": type_name(hint), "required": required, "description": descriptions.get(key, "")}
+        if not required:
+            _set_default(field, param.default)
+        fields[key] = field
+    return fields
+
 
 def describe_action(action, *, fallback_type=None):
     hint = getattr(action, "_typehint", None) or action.type
@@ -15,7 +50,7 @@ def describe_action(action, *, fallback_type=None):
         hint = bool if isinstance(action.default, bool) else str
     result = {
         "description": action.help or "",
-        "type": hint.__name__ if inspect.isclass(hint) else str(hint),
+        "type": type_name(hint),
         "required": action.required,
     }
     if action.nargs in ("+", "*"):
@@ -23,10 +58,5 @@ def describe_action(action, *, fallback_type=None):
     if action.choices is not None:
         result["options"] = [*action.choices]
     if not action.required and action.default != argparse.SUPPRESS:
-        try:
-            json.dumps(action.default, allow_nan=False)
-        except (TypeError, ValueError):
-            result["dynamic_default"] = True
-        else:
-            result["default"] = deepcopy(action.default)
+        _set_default(result, action.default)
     return result

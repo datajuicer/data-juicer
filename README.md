@@ -56,13 +56,14 @@ for s in res_ds:
 ```
 
 
-Explore recipe fields and operators in Python. A field with registered variants returns their names and a query key for their details. Operator details include the type and tags used by search, the constructor signature, and recipe parameters.
+Start with `catalog.overview()` for commands, job utilities and Python signatures. Follow a field’s `option_keys` to inspect registered variants. Check an operator’s `capabilities` for supported executors and whether it produces statistics or metadata. Requirements and accelerator settings describe declarations and inferred dependencies. Availability depends on the environment.
 
 ```python
 from data_juicer import catalog
 
-catalog.overview()
+catalog.overview()["groups"]
 catalog.global_config.list("input")
+catalog.global_config.describe("executor_type")["details"]
 dataset = catalog.global_config.describe("dataset")
 dataset["options"]                           # ["local", "remote"]
 catalog.global_config.describe(dataset["option_keys"][0])
@@ -71,17 +72,21 @@ catalog.global_config.describe("checkpoint.strategy")["options"]
 catalog.operators.search("text length", op_type="filter")
 catalog.operators.search(op_type="mapper", tags=["video"])
 catalog.operators.search("^video_", mode="regex", fields=["name"])
-catalog.operators.common_parameters()
-catalog.operators.describe("text_length_filter")
+catalog.operators.search()
+catalog.operators.describe("text_length_filter")["capabilities"]
 catalog.operators.describe("text_length_filter", include_common=True)
+scene = catalog.operators.describe("video_split_by_scene_mapper")
+scene["parameters"]["detector"]["extra_params_by_value"]
 ```
+
+In `dj-mcp recipe-flow`, pass `include_details=True` to `search_ops` to get the same structured operator descriptions with shared parameters. The default response contains help text.
 
 Check a recipe before starting a job. The result contains a status (`valid`, `invalid`, or `incomplete`) and issues with field paths. Use `validate(mapping)` for an in-memory recipe. A step parameter that preflight cannot identify produces an issue with `severity: warning`. Warnings alone give `valid`. Execution passes the key and value to the operator unchanged.
 
 ```python
 from data_juicer import recipe
 
-result = recipe.validate_file("recipe.yaml")
+result = recipe.validate("recipe.yaml")
 print(result["status"], result["issues"])
 ```
 

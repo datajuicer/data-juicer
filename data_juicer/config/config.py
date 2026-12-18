@@ -12,6 +12,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from datetime import datetime
 from difflib import get_close_matches
+from functools import partial
 from typing import Dict, List, Literal, Optional, Union
 from urllib.parse import urlparse
 
@@ -163,13 +164,14 @@ def build_base_parser() -> ArgumentParser:
     groups["job"].add_argument(
         "--project_name", type=str, default="hello_world", help="Name of your data process project."
     )
-    groups["execution"].add_argument(
+    executor_arg = groups["execution"].add_argument(
         "--executor_type",
         type=str,
         default="default",
         choices=["default", "ray", "ray_partitioned"],
         help='Type of executor, support "default", "ray", or "ray_partitioned".',
     )
+    executor_arg.option_source = ("", partial(option_sources.executors, executor_arg.choices))
     groups["execution"].add_argument(
         "--strict_preflight",
         type=bool,
@@ -256,8 +258,7 @@ def build_base_parser() -> ArgumentParser:
         type=str,
         default=None,
         help="The export format type. If it's not specified, Data-Juicer will parse from the export_path. The "
-        "supported types can be found in Exporter._router() for standalone mode and "
-        "RayExporter._SUPPORTED_FORMATS for ray mode",
+        "supported types are listed under executor_type in the catalog.",
     )
     groups["output"].add_argument(
         "--export_shard_size",
@@ -620,7 +621,7 @@ def build_base_parser() -> ArgumentParser:
         "variables automatically. Op fusion might reduce the memory "
         "requirements slightly but speed up the whole process.",
     )
-    groups["execution"].add_argument(
+    fusion_arg = groups["execution"].add_argument(
         "--fusion_strategy",
         type=str,
         default="probe",
@@ -631,6 +632,7 @@ def build_base_parser() -> ArgumentParser:
         "OPs and fused OPs according to their probed speed (fast to "
         'slow). It\'s "probe" in default.',
     )
+    fusion_arg.option_source = ("", FUSION_STRATEGIES.copy)
     groups["execution"].add_argument(
         "--mapper_fusion",
         type=bool,
@@ -1670,8 +1672,6 @@ def _parse_cli_to_config(cli_args: list) -> dict:
     Returns:
         Dictionary of parsed configuration values
     """
-    global global_parser
-
     if not cli_args:
         return {}
 
@@ -1856,7 +1856,6 @@ def export_config(
     cfg_to_export = cfg.clone()
     cfg_to_export = prepare_cfgs_for_export(cfg_to_export)
 
-    global global_parser
     if not global_parser:
         init_configs()  # enable the customized type parser
     if isinstance(cfg_to_export, Namespace):

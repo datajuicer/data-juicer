@@ -232,6 +232,7 @@
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/agent_tool_relevance_mapper.html">agent_tool_relevance_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/agent_tool_type_mapper.html">agent_tool_type_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/agent_trace_coherence_mapper.html">agent_trace_coherence_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/agent_trace_to_trajectory_mapper.html">agent_trace_to_trajectory_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/audio_add_gaussian_noise_mapper.html">audio_add_gaussian_noise_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/audio_ffmpeg_wrapped_mapper.html">audio_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="../../../../docs/operators/mapper/calibrate_qa_mapper.html">calibrate_qa_mapper</a></li>
@@ -490,7 +491,7 @@
 
 
 <div class="viewcode-block" id="ProcessingStatus">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingStatus">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingStatus">[文档]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">ProcessingStatus</span><span class="p">(</span><span class="n">Enum</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Processing status enumeration."""</span>
 
@@ -503,7 +504,7 @@
 
 
 <div class="viewcode-block" id="OperationStatus">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.OperationStatus">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.OperationStatus">[文档]</a>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">OperationStatus</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Status of a single operation."""</span>
@@ -522,7 +523,7 @@
 
 
 <div class="viewcode-block" id="PartitionStatus">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.PartitionStatus">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.PartitionStatus">[文档]</a>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">PartitionStatus</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Status of a single partition."""</span>
@@ -552,7 +553,7 @@
 
 
 <div class="viewcode-block" id="JobSnapshot">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.JobSnapshot">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.JobSnapshot">[文档]</a>
 <span class="nd">@dataclass</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">JobSnapshot</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Complete snapshot of job processing status."""</span>
@@ -581,12 +582,12 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer">[文档]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">ProcessingSnapshotAnalyzer</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Analyzer for processing snapshots."""</span>
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">work_dir</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Initialize the analyzer with work directory."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span>
@@ -607,7 +608,7 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">/</span> <span class="s2">"events.jsonl"</span>
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.load_events">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_events">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_events">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">load_events</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Load events from events.jsonl file."""</span>
         <span class="n">events</span> <span class="o">=</span> <span class="p">[]</span>
@@ -625,7 +626,7 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.load_dag_plan">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_dag_plan">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_dag_plan">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">load_dag_plan</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Load DAG execution plan."""</span>
         <span class="n">dag_plan</span> <span class="o">=</span> <span class="p">{}</span>
@@ -642,7 +643,7 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.load_job_summary">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_job_summary">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_job_summary">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">load_job_summary</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Load job summary if available."""</span>
         <span class="n">summary</span> <span class="o">=</span> <span class="p">{}</span>
@@ -657,7 +658,7 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.analyze_events">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.analyze_events">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.analyze_events">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">analyze_events</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">events</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">PartitionStatus</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">OperationStatus</span><span class="p">]]:</span>
 <span class="w">        </span><span class="sd">"""Analyze events to determine processing status."""</span>
         <span class="n">partition_statuses</span> <span class="o">=</span> <span class="p">{}</span>
@@ -783,7 +784,7 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.determine_overall_status">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.determine_overall_status">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.determine_overall_status">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">determine_overall_status</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">partition_statuses</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">PartitionStatus</span><span class="p">],</span> <span class="n">operation_statuses</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">OperationStatus</span><span class="p">]</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">ProcessingStatus</span><span class="p">:</span>
@@ -806,7 +807,7 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.calculate_statistics">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.calculate_statistics">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.calculate_statistics">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">calculate_statistics</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span> <span class="n">partition_statuses</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">PartitionStatus</span><span class="p">],</span> <span class="n">operation_statuses</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">OperationStatus</span><span class="p">]</span>
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">:</span>
@@ -836,7 +837,7 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.generate_snapshot">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.generate_snapshot">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.generate_snapshot">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">generate_snapshot</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JobSnapshot</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Generate a complete processing snapshot."""</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Generating processing snapshot for work directory: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -909,7 +910,7 @@
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.to_json_dict">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.to_json_dict">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.to_json_dict">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_json_dict</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">snapshot</span><span class="p">:</span> <span class="n">JobSnapshot</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Convert snapshot to JSON-serializable dictionary with comprehensive progress tracking."""</span>
         <span class="c1"># Load job summary for additional metadata</span>
@@ -1147,7 +1148,7 @@
 
 
 <div class="viewcode-block" id="create_snapshot">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.create_snapshot">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.html#data_juicer.utils.job.create_snapshot">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">create_snapshot</span><span class="p">(</span><span class="n">work_dir</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">detailed</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">JobSnapshot</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Create and display a processing snapshot for a work directory."""</span>
     <span class="n">analyzer</span> <span class="o">=</span> <span class="n">ProcessingSnapshotAnalyzer</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span>

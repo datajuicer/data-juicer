@@ -232,6 +232,7 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/agent_tool_relevance_mapper.html">agent_tool_relevance_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/agent_tool_type_mapper.html">agent_tool_type_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/agent_trace_coherence_mapper.html">agent_trace_coherence_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/agent_trace_to_trajectory_mapper.html">agent_trace_to_trajectory_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/audio_add_gaussian_noise_mapper.html">audio_add_gaussian_noise_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/audio_ffmpeg_wrapped_mapper.html">audio_ffmpeg_wrapped_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/calibrate_qa_mapper.html">calibrate_qa_mapper</a></li>
@@ -1155,6 +1156,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.agent_tool_type_mapper.html#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.__init__">__init__() （data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.AgentTraceToTrajectoryMapper.__init__">__init__() （data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.AgentTraceToTrajectoryMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentBadCaseSignalMapper.__init__">__init__() （data_juicer.ops.mapper.AgentBadCaseSignalMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentDialogNormalizeMapper.__init__">__init__() （data_juicer.ops.mapper.AgentDialogNormalizeMapper 方法）</a>
@@ -1164,6 +1167,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentSkillInsightMapper.__init__">__init__() （data_juicer.ops.mapper.AgentSkillInsightMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentToolTypeMapper.__init__">__init__() （data_juicer.ops.mapper.AgentToolTypeMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.__init__">__init__() （data_juicer.ops.mapper.AgentTraceToTrajectoryMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.annotation.annotation_mapper.html#data_juicer.ops.mapper.annotation.annotation_mapper.BaseAnnotationMapper.__init__">__init__() （data_juicer.ops.mapper.annotation.annotation_mapper.BaseAnnotationMapper 方法）</a>
 </li>
@@ -1183,10 +1188,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.CalibrateQAMapper.__init__">__init__() （data_juicer.ops.mapper.CalibrateQAMapper 方法）</a>
 </li>
-      <li><a href="api/data_juicer.ops.mapper.chinese_convert_mapper.html#data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper.__init__">__init__() （data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper 方法）</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/data_juicer.ops.mapper.chinese_convert_mapper.html#data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper.__init__">__init__() （data_juicer.ops.mapper.chinese_convert_mapper.ChineseConvertMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ChineseConvertMapper.__init__">__init__() （data_juicer.ops.mapper.ChineseConvertMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.clean_copyright_mapper.html#data_juicer.ops.mapper.clean_copyright_mapper.CleanCopyrightMapper.__init__">__init__() （data_juicer.ops.mapper.clean_copyright_mapper.CleanCopyrightMapper 方法）</a>
@@ -2001,6 +2006,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.agent_trace_coherence_mapper.html#data_juicer.ops.mapper.agent_trace_coherence_mapper.AgentTraceCoherenceMapper">AgentTraceCoherenceMapper（data_juicer.ops.mapper.agent_trace_coherence_mapper 中的类）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper">AgentTraceToTrajectoryMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.AgentTraceToTrajectoryMapper">AgentTraceToTrajectoryMapper（data_juicer.ops.mapper.agent_trace_to_trajectory_mapper 中的类）</a>
+</li>
       <li><a href="api/data_juicer.ops.html#data_juicer.ops.Aggregator">Aggregator（data_juicer.ops 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Aggregator">Aggregator（data_juicer.ops.base_op 中的类）</a>
@@ -2035,10 +2044,10 @@
 </li>
       <li><a href="api/data_juicer.utils.job.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.analyze_events">analyze_events() （data_juicer.utils.job.ProcessingSnapshotAnalyzer 方法）</a>
 </li>
-      <li><a href="api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.snapshot.ProcessingSnapshotAnalyzer.analyze_events">analyze_events() （data_juicer.utils.job.snapshot.ProcessingSnapshotAnalyzer 方法）</a>
-</li>
   </ul></td>
   <td style="width: 33%; vertical-align: top;"><ul>
+      <li><a href="api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.snapshot.ProcessingSnapshotAnalyzer.analyze_events">analyze_events() （data_juicer.utils.job.snapshot.ProcessingSnapshotAnalyzer 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.html#data_juicer.ops.analyze_lazy_loaded_requirements">analyze_lazy_loaded_requirements()（在 data_juicer.ops 模块中）</a>
 </li>
       <li><a href="api/data_juicer.ops.op_env.html#data_juicer.ops.op_env.analyze_lazy_loaded_requirements">analyze_lazy_loaded_requirements()（在 data_juicer.ops.op_env 模块中）</a>
@@ -4387,6 +4396,13 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.ops.mapper.agent_trace_to_trajectory_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#module-data_juicer.ops.mapper.agent_trace_to_trajectory_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.ops.mapper.annotation
 
       <ul>
@@ -5289,6 +5305,8 @@
         <li><a href="api/data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper.html#module-data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_action_compute_mapper
 
@@ -5296,8 +5314,6 @@
         <li><a href="api/data_juicer.ops.mapper.video_hand_action_compute_mapper.html#module-data_juicer.ops.mapper.video_hand_action_compute_mapper">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_motion_smooth_mapper
 
@@ -9141,6 +9157,8 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.agent_trace_coherence_mapper.html#module-data_juicer.ops.mapper.agent_trace_coherence_mapper">data_juicer.ops.mapper.agent_trace_coherence_mapper</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#module-data_juicer.ops.mapper.agent_trace_to_trajectory_mapper">data_juicer.ops.mapper.agent_trace_to_trajectory_mapper</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.annotation.html#module-data_juicer.ops.mapper.annotation">data_juicer.ops.mapper.annotation</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.annotation.annotation_mapper.html#module-data_juicer.ops.mapper.annotation.annotation_mapper">data_juicer.ops.mapper.annotation.annotation_mapper</a>
@@ -10662,10 +10680,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveTableTextMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveTableTextMapper 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveWordsWithIncorrectSubstringsMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveWordsWithIncorrectSubstringsMapper 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.replace_content_mapper.html#data_juicer.ops.mapper.replace_content_mapper.ReplaceContentMapper.process_batched">process_batched() （data_juicer.ops.mapper.replace_content_mapper.ReplaceContentMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ReplaceContentMapper.process_batched">process_batched() （data_juicer.ops.mapper.ReplaceContentMapper 方法）</a>
@@ -10954,6 +10972,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.agent_tool_type_mapper.html#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.process_single">process_single() （data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.AgentTraceToTrajectoryMapper.process_single">process_single() （data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.AgentTraceToTrajectoryMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentBadCaseSignalMapper.process_single">process_single() （data_juicer.ops.mapper.AgentBadCaseSignalMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentDialogNormalizeMapper.process_single">process_single() （data_juicer.ops.mapper.AgentDialogNormalizeMapper 方法）</a>
@@ -10963,6 +10983,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentSkillInsightMapper.process_single">process_single() （data_juicer.ops.mapper.AgentSkillInsightMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentToolTypeMapper.process_single">process_single() （data_juicer.ops.mapper.AgentToolTypeMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.process_single">process_single() （data_juicer.ops.mapper.AgentTraceToTrajectoryMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.audio_add_gaussian_noise_mapper.html#data_juicer.ops.mapper.audio_add_gaussian_noise_mapper.AudioAddGaussianNoiseMapper.process_single">process_single() （data_juicer.ops.mapper.audio_add_gaussian_noise_mapper.AudioAddGaussianNoiseMapper 方法）</a>
 </li>

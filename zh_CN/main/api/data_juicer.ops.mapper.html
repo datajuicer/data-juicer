@@ -747,6 +747,45 @@ queries and responses</p></li>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.AgentTraceToTrajectoryMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">AgentTraceToTrajectoryMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_trace_to_trajectory_mapper.html#AgentTraceToTrajectoryMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Reconstruct agent turns and pair tool calls with their results.</p>
+<p>Each input row contains an ordered list of OpenAI-style messages. A user
+message starts a turn. Tool results pair only with a unique call ID in
+that turn and must occur after the call. Output indices refer to the
+original messages, preserving the original arguments and result payloads.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">messages_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'messages'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trajectory_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'trajectory'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_trace_to_trajectory_mapper.html#AgentTraceToTrajectoryMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Configure the input message field and output trajectory field.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>messages_field</strong> -- Top-level field containing the ordered messages.</p></li>
+<li><p><strong>trajectory_field</strong> -- Top-level field for reconstructed turns and pairing statistics.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_trace_to_trajectory_mapper.html#AgentTraceToTrajectoryMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.AudioAddGaussianNoiseMapper">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">AudioAddGaussianNoiseMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/audio_add_gaussian_noise_mapper.html#AudioAddGaussianNoiseMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.AudioAddGaussianNoiseMapper" title="链接到此定义。">¶</a></dt>
 <dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
@@ -8838,6 +8877,11 @@ to generate caption</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.AgentTraceCoherenceMapper.OP_NAME"><code class="docutils literal notranslate"><span class="pre">AgentTraceCoherenceMapper.OP_NAME</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.AgentTraceCoherenceMapper.META_KEY"><code class="docutils literal notranslate"><span class="pre">AgentTraceCoherenceMapper.META_KEY</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.AgentTraceCoherenceMapper.EVAL_KIND"><code class="docutils literal notranslate"><span class="pre">AgentTraceCoherenceMapper.EVAL_KIND</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper"><code class="docutils literal notranslate"><span class="pre">AgentTraceToTrajectoryMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.__init__"><code class="docutils literal notranslate"><span class="pre">AgentTraceToTrajectoryMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.process_single"><code class="docutils literal notranslate"><span class="pre">AgentTraceToTrajectoryMapper.process_single()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.AudioAddGaussianNoiseMapper"><code class="docutils literal notranslate"><span class="pre">AudioAddGaussianNoiseMapper</span></code></a><ul>

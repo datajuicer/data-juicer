@@ -17,13 +17,13 @@ def _groups():
     }
 
 
-def list(group=None):
-    """List exact configuration field names, optionally within one group."""
+def list(group: str | None = None) -> list[str]:
+    """List exact recipe field names. See overview("config") for groups."""
     selected = _groups().values() if group is None else [_groups()[group]]
     return sorted(key for fields in selected for key in fields)
 
 
-def describe(key):
+def describe(key: str) -> dict[str, object]:
     """Describe a field, nested section, or option key returned by its parent."""
     for group, fields in _groups().items():
         if key not in fields:

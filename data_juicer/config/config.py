@@ -194,7 +194,7 @@ def build_base_parser() -> ArgumentParser:
         help="Dataset configuration mapping with a configs list and optional max_sample_num sampling budget. "
         "See the DatasetCfg documentation for local and remote source fields.",
     )
-    # For registry-backed options, set option_source to (path suffix, provider). The catalog appends
+    # For registry-backed options, set option_source to (path suffix, provider). config.describe appends
     # the suffix to the field name ([] marks list items) and calls provider() for a mapping of names to details.
     dataset_arg.option_source = (".configs[].type", option_sources.dataset_types)
 
@@ -258,7 +258,7 @@ def build_base_parser() -> ArgumentParser:
         type=str,
         default=None,
         help="The export format type. If it's not specified, Data-Juicer will parse from the export_path. The "
-        "supported types are listed under executor_type in the catalog.",
+        "supported types are listed by dj.config.describe('executor_type').",
     )
     groups["output"].add_argument(
         "--export_shard_size",

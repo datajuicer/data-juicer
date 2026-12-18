@@ -1318,6 +1318,12 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
                 'text': 'Today is Sunday and it\'s a happy day!'
             },
             {
+                # Fewer than window_size (6) punctuation-separated segments: one
+                # shingle of the whole text, so it no longer shares the SimHash 0
+                # that every such text got and is not removed as a near duplicate.
+                'text': 'Today is sunday and it\'s really a happy day!'
+            },
+            {
                 'text':
                 'This paper proposed a novel method on LLM pretraining. It is '
                 'a new method that can achieve better performance than the '
@@ -1511,6 +1517,39 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
         op = DocumentSimhashDeduplicator(tokenization="unimplemented")
         with self.assertRaises(NotImplementedError):
             self._run_simhash_dedup(dataset, tgt_list, op)
+
+    def test_texts_shorter_than_window_are_not_all_duplicates(self):
+        # Each text has fewer units than the default window_size of 6.
+        cases = {
+            'space': ['Hello world!', 'Quantum mechanics explains spectra.',
+                      'Python list comprehension syntax'],
+            'character': ['abc', 'xyz', 'hello'],
+            'punctuation': ['Hello, world.', 'Quantum mechanics; spectra.',
+                            'Python lists, syntax.'],
+        }
+        for tokenization, texts in cases.items():
+            with self.subTest(tokenization=tokenization):
+                ds_list = [{'text': text} for text in texts]
+                dataset = Dataset.from_list(ds_list)
+                op = DocumentSimhashDeduplicator(tokenization=tokenization)
+                self._run_simhash_dedup(dataset, ds_list, op)
+
+    def test_short_duplicates_are_still_removed(self):
+        ds_list = [
+            {'text': 'Hello world!'},
+            {'text': 'hello world!'},
+            {'text': 'Quantum mechanics explains spectra.'},
+            {'text': ''},
+            {'text': ''},
+        ]
+        tgt_list = [
+            {'text': 'Hello world!'},
+            {'text': 'Quantum mechanics explains spectra.'},
+            {'text': ''},
+        ]
+        dataset = Dataset.from_list(ds_list)
+        op = DocumentSimhashDeduplicator()
+        self._run_simhash_dedup(dataset, tgt_list, op)
 
 if __name__ == '__main__':
     unittest.main()

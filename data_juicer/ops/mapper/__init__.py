@@ -5,6 +5,7 @@ from .agent_skill_insight_mapper import AgentSkillInsightMapper
 from .agent_tool_relevance_mapper import AgentToolRelevanceMapper
 from .agent_tool_type_mapper import AgentToolTypeMapper
 from .agent_trace_coherence_mapper import AgentTraceCoherenceMapper
+from .agent_trace_to_trajectory_mapper import AgentTraceToTrajectoryMapper
 from .annotation.human_preference_annotation_mapper import (
     HumanPreferenceAnnotationMapper,
 )
@@ -182,6 +183,7 @@ __all__ = [
     "AgentToolTypeMapper",
     "AgentToolRelevanceMapper",
     "AgentTraceCoherenceMapper",
+    "AgentTraceToTrajectoryMapper",
     "AudioAddGaussianNoiseMapper",
     "AudioFFmpegWrappedMapper",
     "CalibrateQAMapper",

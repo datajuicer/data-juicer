@@ -33,6 +33,19 @@ class DocumentLineDeduplicatorTest(DataJuicerTestCaseBase):
         op = DocumentLineDeduplicator(frequency_threshold=2)
         self._run_line_dedup(dataset, tgt_list, op)
 
+    def test_document_frequency_across_batches(self):
+        """Count a repeated line once per document, including across batches."""
+        rows = [{"text": f"body {i}"} for i in range(513)]
+        expected = [row.copy() for row in rows]
+        for i in (0, 256, 512):
+            rows[i]["text"] += "\nboilerplate"
+        for i in (0, 512):
+            rows[i]["text"] += "\nkeep\nkeep"
+            expected[i]["text"] += "\nkeep\nkeep"
+
+        op = DocumentLineDeduplicator(frequency_threshold=2)
+        self._run_line_dedup(Dataset.from_list(rows), expected, op)
+
     def test_below_threshold(self):
         """Lines under the frequency threshold are not removed."""
         ds_list = [

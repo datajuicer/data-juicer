@@ -8,6 +8,7 @@ from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.mm_utils import (
     close_video,
     detect_faces,
+    get_video_frame_transpose,
     load_data_with_context,
     load_video,
     process_each_frame,
@@ -113,13 +114,22 @@ class VideoFaceBlurMapper(Mapper):
         av = LazyLoader("av", post_import=setup_av)
 
         def _blur_func(frame):
+            nonlocal faces_found
             image = frame.to_image()
+            # turn the frame upright as players show it: the frontal face
+            # classifier misses faces stored sideways or mirrored, and the output video
+            # can't keep the rotation tag, so it is written upright
+            transpose = get_video_frame_transpose(frame)
+            if transpose is not None:
+                image = image.transpose(transpose)
             dets = detect_faces(image, model, **self.extra_kwargs)
             if len(dets) > 0:
+                faces_found = True
                 for x, y, w, h in dets:
                     box = (x, y, x + w, y + h)
                     blured_roi = image.crop(box).filter(self.blur)
                     image.paste(blured_roi, box)
+            if len(dets) > 0 or transpose is not None:
                 frame = av.VideoFrame.from_image(image)
             return frame
 
@@ -131,7 +141,12 @@ class VideoFaceBlurMapper(Mapper):
 
             video = videos[video_key]
             blured_video_key = transfer_filename(video_key, OP_NAME, self.save_dir, **self._init_parameters)
+            faces_found = False
             output_video_key = process_each_frame(video, blured_video_key, _blur_func)
+            if not faces_found and output_video_key == blured_video_key:
+                # the frames were only turned upright, so keep the input video
+                os.remove(blured_video_key)
+                output_video_key = video_key
             processed_video_keys[video_key] = output_video_key
 
             if not context:

@@ -791,14 +791,34 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">get_metadata</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">VideoMetadata</span><span class="p">:</span>
         <span class="n">stream</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span>
         <span class="n">metadata</span> <span class="o">=</span> <span class="n">VideoMetadata</span><span class="p">(</span>
-            <span class="n">duration</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">duration</span> <span class="o">*</span> <span class="n">stream</span><span class="o">.</span><span class="n">time_base</span><span class="p">),</span>
-            <span class="n">fps</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">average_rate</span><span class="p">),</span>
+            <span class="n">duration</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_get_video_duration</span><span class="p">(),</span>
+            <span class="n">fps</span><span class="o">=</span><span class="nb">float</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">average_rate</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">),</span>
             <span class="n">width</span><span class="o">=</span><span class="n">stream</span><span class="o">.</span><span class="n">width</span><span class="p">,</span>
             <span class="n">height</span><span class="o">=</span><span class="n">stream</span><span class="o">.</span><span class="n">height</span><span class="p">,</span>
             <span class="n">num_frames</span><span class="o">=</span><span class="n">stream</span><span class="o">.</span><span class="n">frames</span><span class="p">,</span>
         <span class="p">)</span>
         <span class="k">return</span> <span class="n">metadata</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_get_video_duration</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+        <span class="n">stream</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span>
+        <span class="n">time_base</span> <span class="o">=</span> <span class="n">stream</span><span class="o">.</span><span class="n">time_base</span>
+        <span class="k">if</span> <span class="n">stream</span><span class="o">.</span><span class="n">duration</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">time_base</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="nb">float</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">duration</span> <span class="o">*</span> <span class="n">time_base</span><span class="p">)</span>
+
+        <span class="c1"># FFmpeg's Matroska muxer reports the track's end timestamp in DURATION.</span>
+        <span class="c1"># The container's duration can include a longer audio or subtitle track.</span>
+        <span class="n">duration_tag</span> <span class="o">=</span> <span class="n">stream</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"DURATION"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">re</span><span class="o">.</span><span class="n">fullmatch</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\d+:[0-5]\d:[0-5]\d(?:\.\d+)?"</span><span class="p">,</span> <span class="n">duration_tag</span><span class="p">):</span>
+            <span class="n">hours</span><span class="p">,</span> <span class="n">minutes</span><span class="p">,</span> <span class="n">seconds</span> <span class="o">=</span> <span class="n">duration_tag</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">":"</span><span class="p">)</span>
+            <span class="n">end</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">hours</span><span class="p">)</span> <span class="o">*</span> <span class="mi">3600</span> <span class="o">+</span> <span class="nb">int</span><span class="p">(</span><span class="n">minutes</span><span class="p">)</span> <span class="o">*</span> <span class="mi">60</span> <span class="o">+</span> <span class="nb">float</span><span class="p">(</span><span class="n">seconds</span><span class="p">)</span>
+            <span class="n">start</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">stream</span><span class="o">.</span><span class="n">start_time</span> <span class="o">*</span> <span class="n">time_base</span><span class="p">)</span> <span class="k">if</span> <span class="n">stream</span><span class="o">.</span><span class="n">start_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">time_base</span> <span class="k">else</span> <span class="mf">0.0</span>
+            <span class="k">if</span> <span class="n">end</span> <span class="o">&gt;</span> <span class="n">start</span><span class="p">:</span>
+                <span class="k">return</span> <span class="n">end</span> <span class="o">-</span> <span class="n">start</span>
+
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">streams</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">duration</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">duration</span> <span class="o">/</span> <span class="n">av</span><span class="o">.</span><span class="n">time_base</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Duration is unavailable for video stream </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">video_stream_index</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="AVReader.extract_frames">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.AVReader.extract_frames">[文档]</a>
@@ -815,40 +835,32 @@
 
 <span class="sd">        :return: Iterator of numpy objects within the specified time range.</span>
 <span class="sd">        """</span>
+        <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="n">_</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_decode_frames_in_span</span><span class="p">(</span><span class="n">start_time</span><span class="p">,</span> <span class="n">end_time</span><span class="p">):</span>
+            <span class="k">yield</span> <span class="n">frame</span><span class="o">.</span><span class="n">reformat</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_format</span><span class="p">)</span><span class="o">.</span><span class="n">to_ndarray</span><span class="p">()</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_decode_frames_in_span</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">start_time</span><span class="p">,</span> <span class="n">end_time</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Seek using stream PTS and yield timestamps relative to the first frame."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">check_time_span</span><span class="p">(</span><span class="n">start_time</span><span class="p">,</span> <span class="n">end_time</span><span class="p">)</span>
+        <span class="n">duration</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">duration</span>
+        <span class="n">end_time</span> <span class="o">=</span> <span class="n">duration</span> <span class="k">if</span> <span class="n">end_time</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">min</span><span class="p">(</span><span class="n">end_time</span><span class="p">,</span> <span class="n">duration</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">start_time</span> <span class="o">&gt;=</span> <span class="n">end_time</span><span class="p">:</span>
+            <span class="k">return</span>
 
-        <span class="k">if</span> <span class="n">end_time</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="n">end_time</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">duration</span>
-        <span class="k">elif</span> <span class="n">end_time</span> <span class="ow">and</span> <span class="n">end_time</span> <span class="o">&gt;</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">duration</span><span class="p">:</span>
-            <span class="n">end_time</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">duration</span>
+        <span class="n">stream</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span>
+        <span class="n">time_base</span> <span class="o">=</span> <span class="n">stream</span><span class="o">.</span><span class="n">time_base</span>
+        <span class="n">origin_pts</span> <span class="o">=</span> <span class="n">stream</span><span class="o">.</span><span class="n">start_time</span> <span class="ow">or</span> <span class="mi">0</span>
+        <span class="n">seek_pts</span> <span class="o">=</span> <span class="n">origin_pts</span> <span class="o">+</span> <span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">start_time</span> <span class="o">/</span> <span class="n">time_base</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">seek_pts</span><span class="p">,</span> <span class="n">stream</span><span class="o">=</span><span class="n">stream</span><span class="p">)</span>
 
-        <span class="n">time_base</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span><span class="o">.</span><span class="n">time_base</span>
-        <span class="n">start_pts</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">start_time</span> <span class="o">/</span> <span class="n">time_base</span><span class="p">)</span>
-        <span class="n">end_pts</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">end_time</span> <span class="o">/</span> <span class="n">time_base</span><span class="p">)</span> <span class="k">if</span> <span class="n">end_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="kc">None</span>
-
-        <span class="c1"># Seek to the start position</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">start_pts</span><span class="p">,</span> <span class="n">stream</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span><span class="p">)</span>
-
-        <span class="c1"># Decode and filter frames</span>
         <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">video</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">video_stream_index</span><span class="p">):</span>
-            <span class="n">frame_pts</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">pts</span>
-            <span class="k">if</span> <span class="n">frame_pts</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">continue</span>  <span class="c1"># Skip frames with invalid PTS</span>
-
-            <span class="n">frame_time</span> <span class="o">=</span> <span class="n">frame_pts</span> <span class="o">*</span> <span class="n">time_base</span>
-
-            <span class="c1"># Skip frames before start_time (may occur due to keyframe seeking)</span>
-            <span class="k">if</span> <span class="n">frame_time</span> <span class="o">&lt;</span> <span class="n">start_time</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">frame</span><span class="o">.</span><span class="n">pts</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                 <span class="k">continue</span>
-
-            <span class="c1"># Break if past end_time</span>
-            <span class="k">if</span> <span class="n">end_pts</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">frame_pts</span> <span class="o">&gt;=</span> <span class="n">end_pts</span><span class="p">:</span>
+            <span class="n">frame_time</span> <span class="o">=</span> <span class="nb">float</span><span class="p">((</span><span class="n">frame</span><span class="o">.</span><span class="n">pts</span> <span class="o">-</span> <span class="n">origin_pts</span><span class="p">)</span> <span class="o">*</span> <span class="n">time_base</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">frame_time</span> <span class="o">&gt;=</span> <span class="n">end_time</span><span class="p">:</span>
                 <span class="k">break</span>
-
-            <span class="n">rgb_frame</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">reformat</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_format</span><span class="p">)</span><span class="o">.</span><span class="n">to_ndarray</span><span class="p">()</span>
-
-            <span class="k">yield</span> <span class="n">rgb_frame</span></div>
-
+            <span class="k">if</span> <span class="n">frame_time</span> <span class="o">&gt;=</span> <span class="n">start_time</span><span class="p">:</span>
+                <span class="k">yield</span> <span class="n">frame</span><span class="p">,</span> <span class="n">frame_time</span>
 
 <div class="viewcode-block" id="AVReader.extract_keyframes">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.video_utils.html#data_juicer.utils.video_utils.AVReader.extract_keyframes">[文档]</a>
@@ -863,30 +875,13 @@
 
 <span class="sd">        :return: Return a Frames object.</span>
 <span class="sd">        """</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">check_time_span</span><span class="p">(</span><span class="n">start_time</span><span class="p">,</span> <span class="n">end_time</span><span class="p">)</span>
-
-        <span class="n">end_time</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span><span class="n">end_time</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">duration</span><span class="p">)</span> <span class="k">if</span> <span class="n">end_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">duration</span>
-        <span class="n">time_base</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span><span class="o">.</span><span class="n">time_base</span>
-        <span class="n">stream_start_seconds</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span><span class="o">.</span><span class="n">start_time</span> <span class="o">*</span> <span class="n">time_base</span>
-
         <span class="n">key_frames</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="n">pts_time</span> <span class="o">=</span> <span class="p">[]</span>
-
-        <span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
-
-        <span class="k">for</span> <span class="n">frame</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">video</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">video_stream_index</span><span class="p">):</span>
-            <span class="c1"># Calculate absolute time in container's timeline</span>
-            <span class="n">frame_abs_time</span> <span class="o">=</span> <span class="n">stream_start_seconds</span> <span class="o">+</span> <span class="n">frame</span><span class="o">.</span><span class="n">pts</span> <span class="o">*</span> <span class="n">time_base</span>
-
-            <span class="c1"># Stop if we've passed the end time</span>
-            <span class="k">if</span> <span class="n">frame_abs_time</span> <span class="o">&gt;=</span> <span class="n">end_time</span><span class="p">:</span>
-                <span class="k">break</span>
-
-            <span class="c1"># Collect keyframes within the target range</span>
-            <span class="k">if</span> <span class="n">frame</span><span class="o">.</span><span class="n">key_frame</span> <span class="ow">and</span> <span class="n">frame_abs_time</span> <span class="o">&gt;=</span> <span class="n">start_time</span><span class="p">:</span>
+        <span class="k">for</span> <span class="n">frame</span><span class="p">,</span> <span class="n">frame_time</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_decode_frames_in_span</span><span class="p">(</span><span class="n">start_time</span><span class="p">,</span> <span class="n">end_time</span><span class="p">):</span>
+            <span class="k">if</span> <span class="n">frame</span><span class="o">.</span><span class="n">key_frame</span><span class="p">:</span>
                 <span class="k">if</span> <span class="ow">not</span> <span class="n">return_meta_only</span><span class="p">:</span>
                     <span class="n">key_frames</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">frame</span><span class="o">.</span><span class="n">reformat</span><span class="p">(</span><span class="nb">format</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_format</span><span class="p">)</span><span class="o">.</span><span class="n">to_ndarray</span><span class="p">())</span>
-                <span class="n">pts_time</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">stream_start_seconds</span> <span class="o">+</span> <span class="n">frame</span><span class="o">.</span><span class="n">pts</span> <span class="o">*</span> <span class="n">time_base</span><span class="p">))</span>
+                <span class="n">pts_time</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">frame_time</span><span class="p">)</span>
 
         <span class="n">frame_indices</span> <span class="o">=</span> <span class="p">[</span><span class="nb">int</span><span class="p">(</span><span class="n">t</span> <span class="o">*</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">fps</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">pts_time</span><span class="p">]</span>
 
@@ -917,11 +912,14 @@
         <span class="k">if</span> <span class="p">(</span><span class="ow">not</span> <span class="n">to_numpy</span><span class="p">)</span> <span class="ow">or</span> <span class="n">output_path</span><span class="p">:</span>
             <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.mm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">cut_video_by_seconds</span>
 
+            <span class="n">stream</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_stream</span>
+            <span class="n">origin</span> <span class="o">=</span> <span class="nb">float</span><span class="p">((</span><span class="n">stream</span><span class="o">.</span><span class="n">start_time</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">)</span> <span class="o">*</span> <span class="n">stream</span><span class="o">.</span><span class="n">time_base</span><span class="p">)</span>
+            <span class="n">clip_end</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">duration</span> <span class="k">if</span> <span class="n">end_time</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">end_time</span>
             <span class="n">res</span> <span class="o">=</span> <span class="n">cut_video_by_seconds</span><span class="p">(</span>
                 <span class="n">input_video</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">container</span><span class="p">,</span>
                 <span class="n">output_video</span><span class="o">=</span><span class="n">output_path</span><span class="p">,</span>
-                <span class="n">start_seconds</span><span class="o">=</span><span class="n">start_time</span><span class="p">,</span>
-                <span class="n">end_seconds</span><span class="o">=</span><span class="n">end_time</span><span class="p">,</span>
+                <span class="n">start_seconds</span><span class="o">=</span><span class="n">origin</span> <span class="o">+</span> <span class="n">start_time</span><span class="p">,</span>
+                <span class="n">end_seconds</span><span class="o">=</span><span class="n">origin</span> <span class="o">+</span> <span class="n">clip_end</span><span class="p">,</span>
                 <span class="n">video_stream_index</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">video_stream_index</span><span class="p">,</span>
             <span class="p">)</span>
             <span class="k">if</span> <span class="n">output_path</span><span class="p">:</span>

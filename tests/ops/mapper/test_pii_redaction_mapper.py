@@ -38,6 +38,36 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         # still not matched inside longer ASCII tokens such as hashes
         self.assertEqual(m._redact_text("sha deadbeef13812345678cafe"), "sha deadbeef13812345678cafe")
 
+    def test_international_phones_in_groups(self):
+        m = self._m()
+        for phone in [
+            "+1 415 555 0100",
+            "+1 (415) 555-0100",
+            "+1-415-555-0100",
+            "+1.415.555.0100",
+            "+44 20 7946 0958",
+            "+44 (0)20 7946 0958",
+            "+44 7911 123456",
+            "+49 30 12345678",
+            "+33 1 23 45 67 89",
+            "+7 495 123-45-67",
+            "+91 98765 43210",
+            "+86 138 0013 8000",
+        ]:
+            self.assertEqual(m._redact_text(f"call {phone}, thanks"), "call [PHONE_REDACTED], thanks")
+            self.assertEqual(m._redact_text(f"电话{phone}请回电"), "电话[PHONE_REDACTED]请回电")
+        self.assertEqual(m._redact_text("+44 20 7946 0958 3 times"), "[PHONE_REDACTED] 3 times")
+        # numbers that only look like grouped phones stay
+        for raw in [
+            "UTC+8 2024-01-15 10:30",
+            "prices +12.5 13.25 14.75",
+            "+40.6894-074.0447/",
+            "Wed Oct 10 20:19:24 +1000 2018",
+            "+1 234 567 users",
+            "+5 10-20 mg",
+        ]:
+            self.assertEqual(m._redact_text(raw), raw)
+
     def test_tokens_next_to_cjk_text(self):
         m = self._m()
         jwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.c2ln"

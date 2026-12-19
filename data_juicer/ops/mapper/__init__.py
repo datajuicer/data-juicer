@@ -2,6 +2,7 @@ from .agent_bad_case_signal_mapper import AgentBadCaseSignalMapper
 from .agent_dialog_normalize_mapper import AgentDialogNormalizeMapper
 from .agent_insight_llm_mapper import AgentInsightLLMMapper
 from .agent_skill_insight_mapper import AgentSkillInsightMapper
+from .agent_tool_latency_mapper import AgentToolLatencyMapper
 from .agent_tool_relevance_mapper import AgentToolRelevanceMapper
 from .agent_tool_type_mapper import AgentToolTypeMapper
 from .agent_trace_coherence_mapper import AgentTraceCoherenceMapper
@@ -327,4 +328,5 @@ __all__ = [
     "VideoCaptioningFromHumanTracksMapper",
     "VideoHumanTracksExtractionMapper",
     "VideoHumantrackFaceDemographicMapper",
+    "AgentToolLatencyMapper",
 ]

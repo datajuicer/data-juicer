@@ -50,5 +50,18 @@ class KeyValueGrouperTest(DataJuicerTestCaseBase):
         op = KeyValueGrouper(['meta.language'])
         self._run_helper(op, ds_list, tgt_list)
 
+    def test_key_value_grouper_numeric_key(self):
+        # JSON object keys are strings, even numeric ones such as years
+        ds_list = [
+            {'text': 'a', 'meta': {'language': 'en', 'rank': {'2024': 'top'}}},
+            {'text': 'b', 'meta': {'language': 'zh', 'rank': {'2024': 'low'}}},
+            {'text': 'c', 'meta': {'language': 'en', 'rank': {'2024': 'top'}}},
+        ]
+        tgt_list = {'en': ['a', 'c'], 'zh': ['b']}
+
+        op = KeyValueGrouper(['meta.rank.2024'])
+        self._run_helper(op, ds_list, tgt_list)
+
+
 if __name__ == '__main__':
     unittest.main()

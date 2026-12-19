@@ -1,7 +1,9 @@
 import math
 import os
 import sys
+from tempfile import TemporaryDirectory
 
+from filelock import FileLock
 from pydantic import PositiveInt
 
 from data_juicer.utils.constant import Fields
@@ -18,6 +20,11 @@ with HiddenPrints():
     ffmpeg = LazyLoader("ffmpeg", "ffmpeg-python")
 
 OP_NAME = "video_resize_resolution_mapper"
+
+
+def _source_version(path):
+    stat = os.stat(path)
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -72,8 +79,6 @@ class VideoResizeResolutionMapper(Mapper):
         :param kwargs: extra args
         """
         super().__init__(*args, **kwargs)
-        self._init_parameters = self.remove_extra_parameters(locals())
-        self._init_parameters.pop("save_dir", None)
 
         force_original_aspect_ratio = force_original_aspect_ratio.lower()
 
@@ -95,6 +100,28 @@ class VideoResizeResolutionMapper(Mapper):
         self.force_divisible_by = force_divisible_by
         self.save_dir = save_dir
 
+    def _resize_video(self, video_key, output_path, width, height, audio_stream_count, source_version):
+        with FileLock(output_path + ".lock"):
+            if _source_version(video_key) != source_version:
+                raise RuntimeError(f"Source video changed while resizing: {video_key}")
+            if os.path.isfile(output_path):
+                return
+
+            with TemporaryDirectory(dir=os.path.dirname(output_path), prefix=".resize-") as directory:
+                temporary_path = os.path.join(directory, os.path.basename(output_path))
+                args = ["-nostdin", "-v", "error", "-y"]  # only errors, captured for the message
+                inp = ffmpeg.input(video_key)
+                video_stream = inp.video.filter("scale", width=width, height=height)
+                if audio_stream_count > 0:
+                    audio_streams = [inp[f"a:{i}"] for i in range(audio_stream_count)]
+                    stream = ffmpeg.output(video_stream, *audio_streams, temporary_path, acodec="copy")
+                else:
+                    stream = ffmpeg.output(video_stream, temporary_path)
+                run_ffmpeg(stream.global_args(*args), capture_stderr=True)
+                if _source_version(video_key) != source_version:
+                    raise RuntimeError(f"Source video changed while resizing: {video_key}")
+                os.replace(temporary_path, output_path)
+
     def process_single(self, sample, context=False):
         # there is no video in this sample
         if self.video_key not in sample or not sample[self.video_key]:
@@ -107,6 +134,7 @@ class VideoResizeResolutionMapper(Mapper):
         loaded_video_keys = sample[self.video_key]
 
         for index, video_key in enumerate(loaded_video_keys):
+            source_version = _source_version(video_key)
             container = load_video(video_key)
             video = container.streams.video[0]
             width = video.codec_context.width
@@ -167,27 +195,15 @@ class VideoResizeResolutionMapper(Mapper):
             width = int(round(width / force_divisible_by)) * force_divisible_by
             height = int(round(height / force_divisible_by)) * force_divisible_by
 
-            # resize
-            resized_video_key = transfer_filename(video_key, OP_NAME, self.save_dir, **self._init_parameters)
-            if not os.path.exists(resized_video_key) or resized_video_key not in loaded_video_keys:
-                args = ["-nostdin", "-v", "error", "-y"]  # only errors, captured for the message
-                inp = ffmpeg.input(video_key)
-                video_stream = inp.video.filter("scale", width=width, height=height)
-                # Keep audio streams in the output graph. Filtering only the
-                # video stream and passing that alone to output() drops audio.
-                if audio_stream_count > 0:
-                    audio_streams = [inp[f"a:{i}"] for i in range(audio_stream_count)]
-                    stream = ffmpeg.output(
-                        video_stream,
-                        *audio_streams,
-                        resized_video_key,
-                        acodec="copy",
-                    )
-                else:
-                    stream = ffmpeg.output(video_stream, resized_video_key)
-                stream = stream.global_args(*args)
-                run_ffmpeg(stream, capture_stderr=True)
-
+            resized_video_key = transfer_filename(
+                video_key,
+                OP_NAME,
+                self.save_dir,
+                cache_key=(1, source_version),
+                width=width,
+                height=height,
+            )
+            self._resize_video(video_key, resized_video_key, width, height, audio_stream_count, source_version)
             loaded_video_keys[index] = resized_video_key
 
         # when the file is modified, its source file needs to be updated.

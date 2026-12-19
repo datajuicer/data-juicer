@@ -118,6 +118,21 @@ class ExtractTablesFromHtmlMapperTest(DataJuicerTestCaseBase):
             dataset = op.run(Dataset.from_list([{'text': html}]))
             self.assertEqual(dataset[0][Fields.meta][MetaKeys.html_tables], expected)
 
+    def test_nested_table_rows_stay_in_their_own_table(self):
+        html = ("<table>"
+                "<tr><td>Region</td><td>Detail</td></tr>"
+                "<tr><td>North</td><td><table>"
+                "<tr><td>Q1</td><td>5</td></tr>"
+                "<tr><td>Q2</td><td>7</td></tr>"
+                "</table></td></tr>"
+                "</table>")
+        op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=True)
+        sample = op.process_single({'text': html, Fields.meta: {}})
+        self.assertEqual(sample[Fields.meta][MetaKeys.html_tables], [
+            [['Region', 'Detail'], ['North', 'Q15Q27']],
+            [['Q1', '5'], ['Q2', '7']],
+        ])
+
     def test_multiple_tables(self):
         ds_list = [{
             'text': self.raw_html + self.raw_html

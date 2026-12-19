@@ -1,9 +1,11 @@
 import ast
 import asyncio
 import copy
+import ntpath
 import os
 import re
 import shutil
+import tarfile
 import warnings
 from datetime import datetime, timezone
 from pathlib import Path
@@ -221,7 +223,9 @@ def transfer_data_dir(original_dir, op_name):
     return new_dir
 
 
-def transfer_filename(original_filepath: Union[str, Path], op_name, save_dir: str = None, **op_kwargs):
+def transfer_filename(
+    original_filepath: Union[str, Path], op_name, save_dir: str = None, *, cache_key=None, **op_kwargs
+):
     """
     According to the op and hashing its parameters 'op_kwargs' addition
     to the process id and current time as the 'hash_val', map the
@@ -249,6 +253,9 @@ def transfer_filename(original_filepath: Union[str, Path], op_name, save_dir: st
             abc__dj_hash_#{hash_val2}#.jpg
 
     Priority: `save_dir` > `DJ_PRODUCED_DATA_DIR` > original data directory (default)
+
+    When provided, `cache_key` replaces the process ID and timestamp in the hash.
+    The caller must include the source version and any other cache inputs in the key.
     """
     # check if it's valid local path, if it's not, regard it as a remote path/url and return None
     if not os.path.exists(original_filepath):
@@ -270,8 +277,11 @@ def transfer_filename(original_filepath: Union[str, Path], op_name, save_dir: st
 
     # produce the unique hash code
     unique_parameters = copy.deepcopy(op_kwargs)
-    unique_parameters[f"{DEFAULT_PREFIX}pid"] = os.getpid()
-    unique_parameters[f"{DEFAULT_PREFIX}timestamp"] = str(datetime.now(timezone.utc))
+    if cache_key is None:
+        unique_parameters[f"{DEFAULT_PREFIX}pid"] = os.getpid()
+        unique_parameters[f"{DEFAULT_PREFIX}timestamp"] = str(datetime.now(timezone.utc))
+    else:
+        unique_parameters[f"{DEFAULT_PREFIX}cache"] = (op_name, os.path.realpath(original_filepath), cache_key)
     unique_hash = dict_to_hash(unique_parameters)
 
     # if the input data is produced by data-juicer, replace the hash code
@@ -497,3 +507,42 @@ async def download_file(
             return response, content
 
         return response
+
+
+_HAS_TARFILE_DATA_FILTER = hasattr(tarfile, "data_filter")
+
+
+def safe_extract_tar(tf: tarfile.TarFile, dest_dir: Union[str, os.PathLike]) -> None:
+    """Safely extract regular files and directories from ``tf`` into ``dest_dir``.
+
+    Rejects path traversal, absolute/drive-prefixed paths, NUL bytes, and
+    non-regular/non-directory members (symlinks, hardlinks, devices, FIFOs)
+    before extraction, and passes ``filter="data"`` when supported by Python.
+    """
+    dest_real = os.path.realpath(os.fspath(dest_dir))
+    members = tf.getmembers()
+    for member in members:
+        name = member.name
+        if "\x00" in name:
+            raise ValueError(f"Refusing to extract tar member with NUL byte: {name!r}")
+        if not (member.isfile() or member.isdir()):
+            raise ValueError(f"Refusing to extract non-file/non-directory tar member: {name!r}")
+        if os.path.isabs(name) or ntpath.splitdrive(name)[0] or name.startswith(("/", "\\")):
+            raise ValueError(f"Refusing to extract absolute tar member path: {name!r}")
+        if ".." in name.replace("\\", "/").split("/"):
+            raise ValueError(f"Refusing to extract tar member with parent traversal: {name!r}")
+        target_real = os.path.realpath(os.path.join(dest_real, name))
+        try:
+            common = os.path.commonpath([dest_real, target_real])
+        except ValueError as exc:
+            raise ValueError(f"Refusing to extract tar member outside destination: {name!r}") from exc
+        if common != dest_real:
+            raise ValueError(f"Refusing to extract tar member outside destination: {name!r}")
+
+    if _HAS_TARFILE_DATA_FILTER:
+        try:
+            tf.extractall(path=dest_real, members=members, filter="data")
+        except tarfile.FilterError as exc:
+            raise ValueError(f"Refusing unsafe tar extraction: {exc}") from exc
+    else:
+        tf.extractall(path=dest_real, members=members)

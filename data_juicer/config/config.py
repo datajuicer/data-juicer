@@ -11,6 +11,7 @@ import uuid
 from argparse import ArgumentError
 from contextlib import contextmanager
 from datetime import datetime
+from importlib.machinery import PathFinder
 from typing import Dict, List, Literal, Optional, Union
 from urllib.parse import urlparse
 
@@ -57,46 +58,43 @@ def load_custom_operators(paths):
         abs_path = os.path.abspath(path)
         if os.path.isfile(abs_path):
             module_name = _generate_module_name(abs_path)
-            if module_name in sys.modules:
-                existing_path = sys.modules[module_name].__file__
-                raise RuntimeError(
-                    f"Module '{module_name}' already loaded from '{existing_path}'. "
-                    f"Conflict detected while loading '{abs_path}'."
-                )
-            try:
-                spec = importlib.util.spec_from_file_location(module_name, abs_path)
-                if spec is None:
-                    raise RuntimeError(f"Failed to create spec for '{abs_path}'")
-                module = importlib.util.module_from_spec(spec)
-                # register the module first to avoid recursive import issues
-                sys.modules[module_name] = module
-                spec.loader.exec_module(module)
-            except Exception as e:
-                raise RuntimeError(f"Error loading '{abs_path}' as '{module_name}': {e}")
-
+            source_file = abs_path
         elif os.path.isdir(abs_path):
-            if not os.path.isfile(os.path.join(abs_path, "__init__.py")):
+            module_name = os.path.basename(abs_path)
+            source_file = os.path.join(abs_path, "__init__.py")
+            if not os.path.isfile(source_file):
                 raise ValueError(f"Package directory '{abs_path}' must contain __init__.py")
-            package_name = os.path.basename(abs_path)
-            parent_dir = os.path.dirname(abs_path)
-            if package_name in sys.modules:
-                existing_path = sys.modules[package_name].__path__[0]
-                raise RuntimeError(
-                    f"Package '{package_name}' already loaded from '{existing_path}'. "
-                    f"Conflict detected while loading '{abs_path}'."
-                )
-            original_sys_path = sys.path.copy()
-            try:
-                sys.path.insert(0, parent_dir)
-                importlib.import_module(package_name)
-                # record the loading path of the package (for subsequent conflict detection)
-                sys.modules[package_name].__loaded_from__ = abs_path
-            except Exception as e:
-                raise RuntimeError(f"Error loading package '{abs_path}': {e}")
-            finally:
-                sys.path = original_sys_path
         else:
             raise ValueError(f"Path '{abs_path}' is neither a file nor a directory")
+
+        if module_name in sys.modules:
+            existing_path = getattr(sys.modules[module_name], "__file__", None)
+            raise RuntimeError(
+                f"Module '{module_name}' already loaded from '{existing_path}'. "
+                f"Conflict detected while loading '{abs_path}'."
+            )
+
+        # Spawn workers resolve serialized operators by module name. Keep the
+        # supplied import root available without overriding installed modules.
+        import_root = os.path.dirname(abs_path)
+        root_added = import_root not in sys.path
+        search_path = [*sys.path, import_root] if root_added else sys.path
+        spec = PathFinder.find_spec(module_name, search_path)
+        if spec is None or spec.origin is None or os.path.realpath(spec.origin) != os.path.realpath(source_file):
+            origin = spec.origin if spec else None
+            raise RuntimeError(f"Cannot import custom operator '{abs_path}' as '{module_name}': resolved to {origin!r}")
+
+        if root_added:
+            sys.path.append(import_root)
+        try:
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[module_name] = module
+            spec.loader.exec_module(module)
+        except Exception as e:
+            sys.modules.pop(module_name, None)
+            if root_added:
+                sys.path.remove(import_root)
+            raise RuntimeError(f"Error loading '{abs_path}' as '{module_name}': {e}") from e
 
 
 def build_base_parser() -> ArgumentParser:
@@ -1039,7 +1037,7 @@ def init_configs(args: Optional[List[str]] = None, allow_auto: bool = False, loa
 
         # copy the config file into the work directory
         if not load_configs_only:
-            config_backup(cfg)
+            config_backup(cfg, original_args=args)
 
         # show the final config tables before the process started
         if not load_configs_only:
@@ -1507,18 +1505,15 @@ def namespace_to_arg_list(namespace, prefix="", includes=None, excludes=None, ex
     return arg_list
 
 
-def save_cli_arguments(cfg: Namespace):
+def save_cli_arguments(cfg: Namespace, original_args: Optional[List[str]] = None):
     """Save CLI arguments to cli.yaml in the work directory."""
     if not hasattr(cfg, "work_dir") or not cfg.work_dir:
         return
 
-    # Get the original CLI arguments if available
-    original_args = getattr(cfg, "_original_args", None)
-    if not original_args:
-        # Try to reconstruct from sys.argv if available
-        import sys
-
-        original_args = sys.argv[1:] if len(sys.argv) > 1 else []
+    if original_args is None:
+        original_args = getattr(cfg, "_original_args", None)
+    if original_args is None:
+        original_args = sys.argv[1:]
 
     if not original_args:
         logger.warning("No CLI arguments available to save")
@@ -1543,7 +1538,7 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
     """Validate that the current config matches the job's saved config for safe resumption.
 
     Does verbatim comparison between:
-    1. Original config.yaml + cli.yaml (saved during job creation)
+    1. The original recipe and cli.yaml saved during job creation
     2. Current config (from current command)
 
     Sets cfg._same_yaml_config = True/False for the executor to use.
@@ -1551,21 +1546,28 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
     try:
         from pathlib import Path
 
-        # Find the original config file in the work directory
-        config_files = list(Path(work_dir).glob("*.yaml")) + list(Path(work_dir).glob("*.yml"))
-        if not config_files:
-            logger.warning(f"No config file found in work directory: {work_dir}")
-            cfg._same_yaml_config = False
-            return False
+        job_dir = Path(work_dir)
+        cli_file = job_dir / "cli.yaml"
+        saved_args = []
+        if cli_file.is_file():
+            with cli_file.open() as f:
+                saved_args = yaml.safe_load(f).get("arguments", [])
 
-        # Find the original config.yaml (not cli.yaml)
+        # The backup keeps the original recipe's basename, including its suffix.
         original_config_file = None
-        for config_file in config_files:
-            if config_file.name != "cli.yaml":
-                original_config_file = config_file
+        for index, arg in enumerate(saved_args):
+            option, separator, value = arg.partition("=")
+            if option == "--config":
+                if not separator:
+                    value = saved_args[index + 1]
+                original_config_file = job_dir / Path(value).name
                 break
+        else:
+            # Older jobs may have CLI overrides without a recorded recipe path.
+            candidates = list(job_dir.glob("*.yaml")) + list(job_dir.glob("*.yml"))
+            original_config_file = next((path for path in candidates if path.name != "cli.yaml"), None)
 
-        if not original_config_file:
+        if original_config_file is None or original_config_file == cli_file or not original_config_file.is_file():
             logger.warning(f"No original config file found in work directory: {work_dir}")
             cfg._same_yaml_config = False
             return False
@@ -1585,20 +1587,12 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
         config_match = original_config_content.strip() == current_config_content.strip()
 
         # 2. Per-key comparison for CLI arguments
-        cli_file = Path(work_dir) / "cli.yaml"
-        cli_config = {}
-        if cli_file.exists():
-            with open(cli_file, "r") as f:
-                cli_data = yaml.safe_load(f)
-                cli_config = _parse_cli_to_config(cli_data.get("arguments", []))
+        cli_config = _parse_cli_to_config(saved_args)
 
         # Get current CLI arguments from the original args passed to init_configs
         current_cli_args = original_args
-        if not current_cli_args:
-            # Fallback: try to get from sys.argv
-            import sys
-
-            current_cli_args = sys.argv[1:] if len(sys.argv) > 1 else []
+        if current_cli_args is None:
+            current_cli_args = sys.argv[1:]
 
         current_cli_config = _parse_cli_to_config(current_cli_args)
 
@@ -1780,8 +1774,9 @@ def _parse_value(value: str):
     return value
 
 
-def config_backup(cfg: Namespace):
-    if not cfg.get("config", None):
+def config_backup(cfg: Namespace, original_args: Optional[List[str]] = None):
+    # A resume must keep the original recipe and argument snapshot for future attempts.
+    if cfg.get("_resume_requested", False) or not cfg.get("config", None):
         return
     cfg_path = os.path.abspath(cfg.config[0])
 
@@ -1801,7 +1796,7 @@ def config_backup(cfg: Namespace):
         logger.info(f"Config file [{cfg_path}] already exists at [{target_path}]")
 
     # Also save CLI arguments
-    save_cli_arguments(cfg)
+    save_cli_arguments(cfg, original_args=original_args)
 
 
 def display_config(cfg: Namespace):

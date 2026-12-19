@@ -1,14 +1,49 @@
+import sys
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
 from data_juicer.core import NestedDataset
 from data_juicer.ops.base_op import Mapper, OP
 from data_juicer.ops.load import load_ops
 from data_juicer.ops.op_fusion import fuse_operators, GeneralFusedOP
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class OpFusionTest(DataJuicerTestCaseBase):
+
+    def test_fused_line_filters_do_not_require_pyav(self):
+        operators = load_ops([{'maximum_line_length_filter': {}}, {'average_line_length_filter': {}}])
+        (fused,) = fuse_operators(operators)
+        batch = {'text': ['short\nlonger'], Fields.stats: [{}]}
+        with (
+            patch.dict(sys.modules, {'av': None, 'av.container': None}),
+            patch(
+                'data_juicer.utils.lazy_loader.LazyLoader._install_package',
+                side_effect=AssertionError('Pure text should not install PyAV'),
+            ),
+        ):
+            result = fused.compute_stats_batched(batch)
+
+        self.assertNotIn(Fields.context, result)
+        self.assertEqual(result[Fields.stats][0][StatsKeys.max_line_length], 6)
+        self.assertEqual(result[Fields.stats][0][StatsKeys.avg_line_length], 6.0)
+
+    def test_fused_video_filters_close_the_shared_container(self):
+        from data_juicer.utils.mm_utils import close_video
+
+        operators = load_ops([{'video_resolution_filter': {}}, {'video_aspect_ratio_filter': {}}])
+        (fused,) = fuse_operators(operators)
+        fixture = Path(__file__).with_name('data') / 'video1.mp4'
+        batch = {'videos': [[str(fixture)]], Fields.stats: [{}]}
+
+        with patch('data_juicer.ops.op_fusion.close_video', wraps=close_video) as close:
+            result = fused.compute_stats_batched(batch)
+
+        close.assert_called_once()
+        self.assertNotIn(Fields.context, result)
+        self.assertIn(StatsKeys.video_aspect_ratios, result[Fields.stats][0])
 
     def _run_equal_config(self, original_process_list):
         dataset = NestedDataset.from_list([
@@ -2104,24 +2139,48 @@ class GeneralFusedOPTest(DataJuicerTestCaseBase):
             fused_op.process_batched(dataset2.to_dict())
 
 
+class FusionConcurrencyTest(DataJuicerTestCaseBase):
+    def test_unset_and_explicit_filter_concurrency(self):
+        for limits, expected in [((None, None), None), ((None, 2), 2), ((3, 2), 2)]:
+            with self.subTest(limits=limits):
+                ops = load_ops([
+                    {name: {"auto_op_parallelism": False, "num_proc": limit}}
+                    for name, limit in zip(("maximum_line_length_filter", "average_line_length_filter"), limits)
+                ])
+                fused, = fuse_operators(ops)
+                self.assertEqual(fused.num_proc, expected)
+                if expected is None:
+                    self.assertIsNone(fused.runtime_np())
+
+    def test_general_fused_op_keeps_unset_concurrency(self):
+        fused = GeneralFusedOP(fused_op_list=[
+            {"whitespace_normalization_mapper": {"auto_op_parallelism": False}},
+            {"text_length_filter": {"auto_op_parallelism": False}},
+        ])
+        self.assertIsNone(fused.runtime_np())
+
+
 class FusedFilterFingerprintTest(DataJuicerTestCaseBase):
     """Tests that FusedFilter fingerprints exclude child OP work_dirs."""
 
     def test_fused_filter_stable_across_work_dirs(self):
-        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
-        from data_juicer.ops.filter.words_num_filter import WordsNumFilter
+        from data_juicer.ops.load import load_ops
         from data_juicer.ops.op_fusion import FusedFilter
         from data_juicer.utils.fingerprint_utils import Hasher
 
-        f1a = TextLengthFilter(min_len=5, max_len=10000, work_dir='/tmp/a')
-        f2a = WordsNumFilter(min_num=2, max_num=1000, work_dir='/tmp/a')
-        fused_a = FusedFilter('fused', [f1a, f2a])
+        def configured_fusion(work_dir):
+            recipe = [
+                {"text_length_filter": {"min_len": 5, "max_len": 10000, "work_dir": work_dir}},
+                {"words_num_filter": {"min_num": 2, "max_num": 1000, "work_dir": work_dir}},
+            ]
+            fused = FusedFilter("fused", load_ops(recipe))
+            fused._op_cfg = {"fused": recipe}
+            return fused
 
-        f1b = TextLengthFilter(min_len=5, max_len=10000, work_dir='/tmp/b')
-        f2b = WordsNumFilter(min_num=2, max_num=1000, work_dir='/tmp/b')
-        fused_b = FusedFilter('fused', [f1b, f2b])
-
+        fused_a = configured_fusion("/tmp/a")
+        fused_b = configured_fusion("/tmp/b")
         self.assertEqual(Hasher.hash(fused_a), Hasher.hash(fused_b))
+        self.assertEqual(fused_a._op_cfg["fused"][0]["text_length_filter"]["work_dir"], "/tmp/a")
 
     def test_fused_filter_differs_when_child_params_change(self):
         from data_juicer.ops.filter.text_length_filter import TextLengthFilter

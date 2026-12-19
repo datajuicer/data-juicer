@@ -8,11 +8,14 @@ import emoji
 
 # special characters
 MAIN_SPECIAL_CHARACTERS = string.punctuation + string.digits + string.whitespace
+# Only symbols and punctuation belong here: words are stripped of these
+# characters and they count towards the special-character ratio, so a letter
+# or vowel sign of any script must not be listed.
 OTHER_SPECIAL_CHARACTERS = (
-    "    　    ￼’“”–ー一▬…✦�­£​•€«»°·═"
-    "×士＾˘⇓↓↑←→（）§″′´¿−±∈﻿¢ø‚„½¼¾¹²³―⁃，ˌ¸‹›ʺˈʻ¦‐⠀‰‑≤≥‖"
-    "◆●■►▼▲▴∆▻¡★☆✱ːº。¯˜¥ɪ≈†上ン：∼⁄・♡✓⊕․．⋅÷１‟；،、¨ाাी्े◦˚"
-    "゜ʼ≖ʼ¤ッツシ℃√！【】‿∞➤～πه۩☛₨➩☻๑٪♥ıॽ《‘©﴿٬？▷Г♫∟™ª₪®「—❖"
+    "    　    ￼’“”–▬…✦�­£​•€«»°·═"
+    "×＾˘⇓↓↑←→（）§″′´¿−±∈﻿¢‚„½¼¾¹²³―⁃，ˌ¸‹›ʺˈʻ¦‐⠀‰‑≤≥‖"
+    "◆●■►▼▲▴∆▻¡★☆✱ːº。¯˜¥≈†：∼⁄・♡✓⊕․．⋅÷１‟；،、¨◦˚"
+    "゜ʼ≖ʼ¤℃√！【】‿∞➤～۩☛₨➩☻๑٪♥《‘©﴿٬？▷♫∟™ª₪®「—❖"
     "」﴾》"
 )
 EMOJI = list(emoji.EMOJI_DATA.keys())

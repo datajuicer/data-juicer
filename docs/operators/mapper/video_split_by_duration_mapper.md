@@ -22,6 +22,14 @@ This operator splits each video in the dataset into smaller segments, each with 
 - 将生成的视频文件保存在指定目录或输入文件的目录中。
 - 使用秒数来确定片段的边界。
 
+When `keep_original_sample` and `save_field` are both set, generated rows store their clips in `save_field`. Preserved rows retain any existing value and have a null value when the field was absent.
+
+同时设置 `keep_original_sample` 和 `save_field` 时，切分结果写入指定字段。保留的原始样本保留该字段原有值，缺少该字段时填 null。
+
+Set `legacy_split_by_text_token: false` to split video-only samples with no text column.
+
+只有视频列的样本可设置 `legacy_split_by_text_token: false` 来切分。
+
 Type 算子类型: **mapper**
 
 Tags 标签: cpu, multimodal

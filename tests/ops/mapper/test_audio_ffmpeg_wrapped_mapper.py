@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 
 import librosa
@@ -34,6 +35,17 @@ class AudioFFmpegWrappedMapperTest(DataJuicerTestCaseBase):
 
         sizes = get_size(dataset)
         self.assertEqual(sizes, target_list)
+
+    def test_filter_without_kwargs(self):
+        import av
+
+        with tempfile.TemporaryDirectory() as output_dir:
+            mapper = AudioFFmpegWrappedMapper(filter_name='anull', save_dir=output_dir)
+            dataset = Dataset.from_list([{'audios': [self.aud1_path]}])
+            output = dataset.map(mapper.process)[0]['audios'][0]
+            self.assertNotEqual(output, self.aud1_path)
+            with av.open(output) as container:
+                self.assertIsNotNone(next(container.decode(audio=0), None))
 
     def test_resize(self):
         ds_list = [{

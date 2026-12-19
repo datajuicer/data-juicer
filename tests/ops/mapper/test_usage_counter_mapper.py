@@ -81,6 +81,25 @@ class TestUsageCounterMapper(DataJuicerTestCaseBase):
         self.assertEqual(meta[MetaKeys.prompt_tokens], 200)
         self.assertEqual(meta[MetaKeys.completion_tokens], 100)
 
+    def test_input_output_token_names_given_directly(self):
+        """Anthropic / LangChain name the counts input_tokens and output_tokens."""
+        cases = [
+            # Anthropic Messages API response: usage sits under the default usage_key
+            ("usage", {"input_tokens": 12, "output_tokens": 7}, (12, 7, 19)),
+            # LangChain AIMessage.usage_metadata
+            ("usage_metadata", {"input_tokens": 12, "output_tokens": 7, "total_tokens": 19}, (12, 7, 19)),
+            # no counts at all
+            ("usage", {"input_tokens": None, "output_tokens": None}, (0, 0, None)),
+        ]
+        for usage_key, usage, expected in cases:
+            with self.subTest(usage_key=usage_key, usage=usage):
+                op = UsageCounterMapper(usage_key=usage_key)
+                meta = op.process_single({usage_key: usage, Fields.meta: {}})[Fields.meta]
+                self.assertEqual(
+                    (meta[MetaKeys.prompt_tokens], meta[MetaKeys.completion_tokens], meta[MetaKeys.total_tokens]),
+                    expected,
+                )
+
 
 if __name__ == "__main__":
     unittest.main()

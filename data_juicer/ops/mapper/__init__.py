@@ -5,6 +5,7 @@ from .agent_skill_insight_mapper import AgentSkillInsightMapper
 from .agent_tool_relevance_mapper import AgentToolRelevanceMapper
 from .agent_tool_type_mapper import AgentToolTypeMapper
 from .agent_trace_coherence_mapper import AgentTraceCoherenceMapper
+from .agent_trace_to_trajectory_mapper import AgentTraceToTrajectoryMapper
 from .annotation.human_preference_annotation_mapper import (
     HumanPreferenceAnnotationMapper,
 )
@@ -46,6 +47,7 @@ from .extract_tables_from_html_mapper import ExtractTablesFromHtmlMapper
 from .fix_unicode_mapper import FixUnicodeMapper
 from .generate_qa_from_examples_mapper import GenerateQAFromExamplesMapper
 from .generate_qa_from_text_mapper import GenerateQAFromTextMapper
+from .harden_choice_mapper import HardenChoiceMapper
 from .image_blur_mapper import ImageBlurMapper
 from .image_captioning_mapper import ImageCaptioningMapper
 from .image_detection_yolo_mapper import ImageDetectionYoloMapper
@@ -95,12 +97,14 @@ from .remove_words_with_incorrect_substrings_mapper import (
 from .replace_content_mapper import ReplaceContentMapper
 from .robot_depth_estimation_mapper import RobotDepthEstimationMapper
 from .robot_destination_grounding_mapper import RobotDestinationGroundingMapper
+from .robot_episode_alignment_mapper import RobotEpisodeAlignmentMapper
 from .robot_gripper_anchor_mapper import RobotGripperAnchorMapper
 from .robot_gripper_tracking_mapper import RobotGripperTrackingMapper
 from .robot_interaction_geometry_mapper import RobotInteractionGeometryMapper
 from .robot_object_tracking_mapper import RobotObjectTrackingMapper
 from .s3_download_file_mapper import S3DownloadFileMapper
 from .s3_upload_file_mapper import S3UploadFileMapper
+from .scaffold_question_mapper import ScaffoldQuestionMapper
 from .sdxl_prompt2prompt_mapper import SDXLPrompt2PromptMapper
 from .sentence_augmentation_mapper import SentenceAugmentationMapper
 from .sentence_split_mapper import SentenceSplitMapper
@@ -110,6 +114,7 @@ from .tool_success_tagger_mapper import ToolSuccessTaggerMapper
 from .usage_counter_mapper import UsageCounterMapper
 from .vggt_mapper import VggtMapper
 from .video_active_speaker_detect_mapper import VideoActiveSpeakerDetectMapper
+from .video_animal_pose_mapper import VideoAnimalPoseMapper
 from .video_atomic_action_segment_mapper import VideoAtomicActionSegmentMapper
 from .video_audio_ASR_mapper import VideoAudioASRMapper
 from .video_audio_detect_age_gender_mapper import VideoAudioDetectAgeGenderMapper
@@ -137,6 +142,7 @@ from .video_clip_reassembly_mapper import VideoClipReassemblyMapper
 from .video_depth_estimation_mapper import VideoDepthEstimationMapper
 from .video_extract_frames_mapper import VideoExtractFramesMapper
 from .video_face_blur_mapper import VideoFaceBlurMapper
+from .video_face_keypoints_mapper import VideoFaceKeypointsMapper
 from .video_ffmpeg_wrapped_mapper import VideoFFmpegWrappedMapper
 from .video_hand_action_compute_mapper import VideoHandActionComputeMapper
 from .video_hand_motion_smooth_mapper import VideoHandMotionSmoothMapper
@@ -150,9 +156,11 @@ from .video_human_tracks_face_demographic_mapper import (
 from .video_normal_map_mapper import VideoNormalMapMapper
 from .video_object_segmenting_mapper import VideoObjectSegmentingMapper
 from .video_optical_flow_mapper import VideoOpticalFlowMapper
+from .video_prediction_window_mapper import VideoPredictionWindowMapper
 from .video_remove_watermark_mapper import VideoRemoveWatermarkMapper
 from .video_resize_aspect_ratio_mapper import VideoResizeAspectRatioMapper
 from .video_resize_resolution_mapper import VideoResizeResolutionMapper
+from .video_speech_grounding_mapper import VideoSpeechGroundingMapper
 from .video_split_by_duration_mapper import VideoSplitByDurationMapper
 from .video_split_by_key_frame_mapper import VideoSplitByKeyFrameMapper
 from .video_split_by_scene_mapper import VideoSplitBySceneMapper
@@ -176,6 +184,7 @@ __all__ = [
     "AgentToolTypeMapper",
     "AgentToolRelevanceMapper",
     "AgentTraceCoherenceMapper",
+    "AgentTraceToTrajectoryMapper",
     "AudioAddGaussianNoiseMapper",
     "AudioFFmpegWrappedMapper",
     "CalibrateQAMapper",
@@ -216,6 +225,7 @@ __all__ = [
     "FixUnicodeMapper",
     "GenerateQAFromExamplesMapper",
     "GenerateQAFromTextMapper",
+    "HardenChoiceMapper",
     "HumanPreferenceAnnotationMapper",
     "ImageBlurMapper",
     "ImageCaptioningMapper",
@@ -259,6 +269,7 @@ __all__ = [
     "ReplaceContentMapper",
     "RobotDepthEstimationMapper",
     "RobotDestinationGroundingMapper",
+    "RobotEpisodeAlignmentMapper",
     "RobotGripperAnchorMapper",
     "RobotGripperTrackingMapper",
     "RobotInteractionGeometryMapper",
@@ -266,6 +277,7 @@ __all__ = [
     "S3DownloadFileMapper",
     "LLMExtractMapper",
     "S3UploadFileMapper",
+    "ScaffoldQuestionMapper",
     "SDXLPrompt2PromptMapper",
     "SentenceAugmentationMapper",
     "SentenceSplitMapper",
@@ -298,6 +310,7 @@ __all__ = [
     "VideoRemoveWatermarkMapper",
     "VideoResizeAspectRatioMapper",
     "VideoResizeResolutionMapper",
+    "VideoSpeechGroundingMapper",
     "VideoSplitByDurationMapper",
     "VideoSplitByKeyFrameMapper",
     "VideoSplitBySceneMapper",

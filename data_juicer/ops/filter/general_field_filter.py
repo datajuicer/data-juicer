@@ -77,24 +77,16 @@ class ExpressionTransformer(ast.NodeVisitor):
 
     def visit_Compare(self, node: ast.Compare) -> bool:
         left = self.visit(node.left)
-        comparators = [self.visit(c) for c in node.comparators]
-        ops = node.ops
-
-        result = True
-        for i in range(len(ops)):
-            op = ops[i]
-            right = comparators[i]
+        for op, comparator in zip(node.ops, node.comparators):
+            right = self.visit(comparator)
             if left is None or right is None:
-                if isinstance(op, ast.In):
-                    return False
-                if isinstance(op, ast.NotIn):
-                    return True
+                matches = isinstance(op, ast.NotIn)
+            else:
+                matches = self._apply_op(op, left, right)
+            if not matches:
                 return False
-            if not self._apply_op(op, left, right):
-                result = False
-                break
             left = right
-        return result
+        return True
 
     def _apply_op(self, op: ast.AST, left: Any, right: Any) -> bool:
         op_type = type(op)

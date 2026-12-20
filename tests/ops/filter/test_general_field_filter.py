@@ -29,6 +29,14 @@ class GeneralFieldFilterTest(DataJuicerTestCaseBase):
         op = GeneralFieldFilter(filter_condition="10 < num < 20")
         self._run_general_field_filter(dataset, op, target_list)
 
+    def test_chained_comparison_short_circuits(self):
+        dataset = Dataset.from_list([
+            {'text': 'sample1', 'score': -1, 'lower': None},
+            {'text': 'sample2', 'score': 1, 'lower': -2},
+        ])
+        op = GeneralFieldFilter(filter_condition="0 < score < -lower")
+        self._run_general_field_filter(dataset, op, [{'text': 'sample2'}])
+
     def test_logical_and(self):
         ds_list = [
             {'text': 'sample1', 'num': 5, 'flag': True},
@@ -116,6 +124,15 @@ class GeneralFieldFilterTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = GeneralFieldFilter(filter_condition="tag not in allowed_tags")
         self._run_general_field_filter(dataset, op, target_list)
+
+    def test_chained_notin_missing_operand(self):
+        dataset = Dataset.from_list([
+            {'text': 'sample1', 'tag': None, 'allowed_tags': ['news']},
+            {'text': 'sample2', 'tag': None, 'allowed_tags': []},
+            {'text': 'sample3', 'tag': 'news', 'allowed_tags': None},
+        ])
+        op = GeneralFieldFilter(filter_condition="tag not in allowed_tags == []")
+        self._run_general_field_filter(dataset, op, [{'text': 'sample2'}])
 
     def test_nested_field(self):
         ds_list = [

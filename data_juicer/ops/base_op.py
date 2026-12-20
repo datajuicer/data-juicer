@@ -1,5 +1,6 @@
 import copy
 from abc import ABCMeta
+from collections.abc import Mapping
 from functools import cache, wraps
 
 import numpy as np
@@ -422,11 +423,25 @@ class OP(metaclass=OPMetaClass):
                 return type(v)(converted)
             return v
 
+        def _sanitize_recipe(recipe):
+            # Loaded operators retain {name: arguments} for checkpoints.
+            # A fused operator retains a sequence of those recipe entries.
+            if not isinstance(recipe, Mapping):
+                return recipe
+            sanitized = {}
+            for name, arguments in recipe.items():
+                if isinstance(arguments, Mapping):
+                    arguments = {key: value for key, value in arguments.items() if key != "work_dir"}
+                elif isinstance(arguments, (list, tuple)):
+                    arguments = type(arguments)(_sanitize_recipe(child) for child in arguments)
+                sanitized[name] = arguments
+            return sanitized
+
         state = {}
         for k, v in self.__dict__.items():
             if k in self._NON_FINGERPRINT_ATTRS or callable(v):
                 continue
-            state[k] = _sanitize(v)
+            state[k] = _sanitize_recipe(v) if k == "_op_cfg" else _sanitize(v)
         return dill.dumps(state)
 
     def __init__(self, *args, **kwargs):
@@ -709,6 +724,8 @@ class OP(metaclass=OPMetaClass):
 class Mapper(OP):
     # Opt-in contract: row/order preserving, slice independent and retry safe.
     _supports_adaptive_batching = False
+    # Output features may depend on types that are absent from individual Ray blocks.
+    _requires_shared_arrow_schema = False
 
     _supported_exec_modes = ("default", "ray", "ray_partitioned")
 
@@ -742,6 +759,44 @@ class Mapper(OP):
             self.process = catch_map_single_exception(
                 self.process_single, skip_op_error=self.skip_op_error, op_name=self._name
             )
+        if self._declares_output_features():
+            self.process = self._preserve_arrow_schema(self.process)
+
+    def _preserve_arrow_schema(self, process):
+        @wraps(process)
+        def wrapped(sample, *args, _output_schema=None, **kwargs):
+            if not isinstance(sample, pa.Table):
+                return process(sample, *args, **kwargs)
+
+            schema = _output_schema if _output_schema is not None else self._get_arrow_output_schema(sample.schema)
+            if schema is None:
+                return process(sample, *args, **kwargs)
+            if sample.num_rows == 0:
+                return schema.empty_table()
+            return self._arrow_result(process(sample, *args, **kwargs), schema)
+
+        return wrapped
+
+    @staticmethod
+    def _arrow_result(result, schema):
+        num_rows = len(next(iter(result.values()), []))
+        if num_rows == 0:
+            return schema.empty_table()
+        columns = {name: result[name] if name in result else pa.nulls(num_rows) for name in schema.names}
+        return pa.Table.from_pydict(columns, schema=schema)
+
+    def _declares_output_features(self):
+        return type(self)._get_output_features is not Mapper._get_output_features
+
+    def _get_arrow_output_schema(self, input_schema):
+        from datasets import Features
+
+        output_features = self._get_output_features(Features.from_arrow_schema(input_schema))
+        if not output_features:
+            return None
+        fields = {field.name: field for field in input_schema}
+        fields.update({field.name: field for field in Features(output_features).arrow_schema})
+        return pa.schema(fields.values())
 
     # set the process method is not allowed to be overridden
     @classmethod
@@ -801,9 +856,20 @@ class Mapper(OP):
         """
         raise NotImplementedError
 
+    def _get_output_features(self, input_features):
+        """Return features for columns the mapper adds or replaces."""
+        return {}
+
     def run(self, dataset, *, exporter=None, tracer=None):
         dataset = super(Mapper, self).run(dataset)
         source_features = dataset.features if getattr(self, "drop_text", False) else None
+        map_kwargs = {}
+        if self._declares_output_features():
+            features = dataset.features
+            output_features = self._get_output_features(features)
+            if output_features:
+                features.update(output_features)
+                map_kwargs["features"] = features
 
         # Wrap process method with tracer for sample-level collection
         from data_juicer.core.tracer import should_trace_op
@@ -824,6 +890,7 @@ class Mapper(OP):
                 with_rank=self.use_cuda(),
                 batch_size=self.batch_size,
                 desc=self._name + "_process",
+                **map_kwargs,
             )
         finally:
             # Restore original process method
@@ -1001,6 +1068,7 @@ class Filter(OP):
 
 class Deduplicator(OP):
     _supported_exec_modes = ("default",)
+    _inline_single_cpu_hash = False
 
     def __init__(self, *args, **kwargs):
         """
@@ -1055,8 +1123,13 @@ class Deduplicator(OP):
 
     def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
         dataset = super(Deduplicator, self).run(dataset)
+        num_proc = self.runtime_np()
+        use_cuda = self.use_cuda()
+        if self._inline_single_cpu_hash and num_proc == 1 and not use_cuda and not dataset.cache_files:
+            # Avoid transferring the in-memory Arrow table to a single worker.
+            num_proc = None
         new_dataset = dataset.map(
-            self.compute_hash, num_proc=self.runtime_np(), with_rank=self.use_cuda(), desc=self._name + "_compute_hash"
+            self.compute_hash, num_proc=num_proc, with_rank=use_cuda, desc=self._name + "_compute_hash"
         )
         if reduce:
             show_num = tracer.show_num if tracer else 0

@@ -1,3 +1,4 @@
+import sys
 from typing import List, Optional
 
 import numpy as np
@@ -10,7 +11,7 @@ from data_juicer.ops.fused_batch_executor import (
 )
 from data_juicer.ops.load import load_ops
 from data_juicer.utils.constant import Fields, InterVars
-from data_juicer.utils.lazy_loader import LazyLoader
+from data_juicer.utils.mm_utils import close_video
 from data_juicer.utils.registry import Registry
 
 # Type of intermediate vars
@@ -34,6 +35,12 @@ ALL_INTER_VARS = [INTER_LINES, INTER_WORDS, LOADED_AUDIOS, LOADED_IMAGES, LOADED
 # supported fusion strategies
 FUSION_STRATEGIES = {"greedy", "probe"}
 MAPPER_FUSION_SAFE_ATTR = "_fused_sequential_batch_op_safe"
+
+
+def _minimum_runtime_concurrency(ops):
+    # None leaves concurrency to the executor and places no cap on the group.
+    counts = (op.runtime_np() for op in ops)
+    return min((count for count in counts if count is not None), default=None)
 
 
 def fuse_operators(ops, probe_res=None, mapper_fusion=True, mapper_fusion_vram_limit=0.9):
@@ -159,13 +166,11 @@ class FusedFilter(Filter):
             self.accelerator = "cuda"
 
         # update num_proc with the min num_proc of all fusible filters
-        self.num_proc = min([op.runtime_np() for op in self.fused_filters])
+        self.num_proc = _minimum_runtime_concurrency(self.fused_filters)
+        if self.num_proc is None:
+            self.auto_op_parallelism = False
 
     def compute_stats_batched(self, samples, rank=None):
-        from data_juicer.utils.video_utils import setup_av
-
-        av = LazyLoader("av", post_import=setup_av)
-
         # context for the intermediate vars
         num_samples = len(samples[Fields.stats])
         samples[Fields.context] = [{} for _ in range(num_samples)]
@@ -175,14 +180,16 @@ class FusedFilter(Filter):
                 samples = op.compute_stats_batched(samples, rank=rank, context=True)
             else:
                 samples = op.compute_stats_batched(samples, context=True)
-        # clean up the contexts after processing
-        # check if there are containers that need to be closed
-        for ctx in samples[Fields.context]:
-            for context_key in ctx:
-                if isinstance(ctx[context_key], av.container.InputContainer):
-                    ctx[context_key].streams.video[0].close()
-                    ctx[context_key].close()
-        _ = samples.pop(Fields.context)
+        contexts = samples.pop(Fields.context)
+        # A filter must already have loaded PyAV to leave an input container.
+        # Text intermediates must not trigger an import or package installation.
+        av_container = sys.modules.get("av.container")
+        input_container = getattr(av_container, "InputContainer", None)
+        if input_container is not None:
+            for ctx in contexts:
+                for value in ctx.values():
+                    if isinstance(value, input_container):
+                        close_video(value)
         return samples
 
     def process_batched(self, samples):
@@ -234,7 +241,9 @@ class GeneralFusedOP(Mapper):
             self.accelerator = "cuda"
 
         # update num_proc with the min num_proc of all fusible filters
-        self.num_proc = min([op.runtime_np() for op in self.fused_ops]) if self.fused_ops else 1
+        self.num_proc = _minimum_runtime_concurrency(self.fused_ops) if self.fused_ops else 1
+        if self.num_proc is None:
+            self.auto_op_parallelism = False
 
     def process_batched(self, samples, rank=None):
         return execute_sequential_batch(
@@ -369,7 +378,7 @@ def fuse_mapper_group(mapper_group: list, vram_limit: float = 0.9) -> list:
         return list(mapper_group)
 
     group_name = "fused:" + ",".join(op._name for op in mapper_group)
-    num_proc = min(op.runtime_np() for op in mapper_group)
+    num_proc = _minimum_runtime_concurrency(mapper_group)
     batch_size = min(getattr(op, "batch_size", 1) or 1 for op in mapper_group)
     num_cpus_values = [getattr(op, "num_cpus", None) for op in mapper_group]
     num_cpus_values = [value for value in num_cpus_values if value is not None]

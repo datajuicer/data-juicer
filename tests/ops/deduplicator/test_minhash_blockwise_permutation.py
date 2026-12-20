@@ -10,6 +10,7 @@ from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,
     DocumentMinhashDeduplicator,
+    _minhash_block_minima,
     sha1_hash32,
 )
 from data_juicer.utils.constant import HashKeys
@@ -82,12 +83,13 @@ class MinhashBlockwisePermutationTest(DataJuicerTestCaseBase):
     def test_compute_hash_bounds_the_token_permutation_workspace(self):
         op = self._new_op()
         sample = {"text": " ".join(f"token-{index}" for index in range(64))}
-        original_bitwise_and = minhash_module.np.bitwise_and
+        original_remainder = minhash_module.np.remainder
         observed_shapes = []
 
-        def recording_bitwise_and(values, mask):
+        def recording_remainder(values, divisor, *, out):
             observed_shapes.append(values.shape)
-            return original_bitwise_and(values, mask)
+            self.assertIs(out, values)
+            return original_remainder(values, divisor, out=out)
 
         with (
             patch.object(
@@ -98,8 +100,8 @@ class MinhashBlockwisePermutationTest(DataJuicerTestCaseBase):
             ),
             patch.object(
                 minhash_module.np,
-                "bitwise_and",
-                side_effect=recording_bitwise_and,
+                "remainder",
+                side_effect=recording_remainder,
             ),
         ):
             op.compute_hash(sample)
@@ -107,6 +109,21 @@ class MinhashBlockwisePermutationTest(DataJuicerTestCaseBase):
         self.assertGreater(len(observed_shapes), 1)
         self.assertTrue(all(shape[0] <= 7 for shape in observed_shapes))
         self.assertTrue(all(shape[1] == op.num_permutation for shape in observed_shapes))
+
+    def test_permutation_minima_keep_wrapping_and_truncation_order(self):
+        # 2 * (prime - 1) + (2**64 - 1) wraps, while the first
+        # permutation orders residues differently before and after truncation.
+        hashes = np.array([1, 2], dtype=np.uint64)
+        perm_a = np.array([2**31, int(MERSENNE_PRIME) - 1], dtype=np.uint64)
+        perm_b = np.array([0, 2**64 - 1], dtype=np.uint64)
+        expected = []
+        for a, b in zip(perm_a.tolist(), perm_b.tolist()):
+            wrapped = [(int(value) * a + b) % 2**64 for value in hashes]
+            expected.append(min((value % int(MERSENNE_PRIME)) % 2**32 for value in wrapped))
+
+        actual = _minhash_block_minima(hashes, perm_a, perm_b)
+        self.assertEqual(actual.dtype, np.uint32)
+        self.assertEqual(actual.tolist(), expected)
 
     def test_blockwise_hash_is_byte_exact_with_full_matrix(self):
         op = self._new_op(

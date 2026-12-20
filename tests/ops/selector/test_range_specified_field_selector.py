@@ -1,3 +1,4 @@
+from fractions import Fraction
 import unittest
 
 from datasets import Dataset
@@ -660,6 +661,50 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                                         lower_rank=2,
                                         upper_rank=4)
         self._run_range_selector(dataset, tgt_list, op)
+
+    def test_reject_invalid_bounds_before_processing(self):
+        invalid_values = {
+            "lower_rank": (
+                "1", "invalid", 0, -1, True, 1.5,
+                float("nan"), float("inf"), float("-inf"),
+                Fraction(3, 2),
+            ),
+            "upper_rank": (
+                "3", "invalid", 0, -1, True, 2.5,
+                float("nan"), float("inf"), float("-inf"),
+                Fraction(3, 2),
+            ),
+            "lower_percentile": (
+                "0.5", "invalid", True, -0.1, 1.1,
+                float("nan"), float("inf"), float("-inf"),
+            ),
+            "upper_percentile": (
+                "0.5", "invalid", True, -0.1, 1.1,
+                float("nan"), float("inf"), float("-inf"),
+            ),
+        }
+
+        for key, values in invalid_values.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    with self.assertRaisesRegex(ValueError, key):
+                        RangeSpecifiedFieldSelector(
+                            field_key="score", **{key: value}
+                        )
+
+    def test_accept_valid_numeric_bounds(self):
+        op = RangeSpecifiedFieldSelector(
+            field_key="score",
+            lower_rank=Fraction(1, 1),
+            upper_rank=3.0,
+            lower_percentile=Fraction(0, 1),
+            upper_percentile=Fraction(1, 1),
+        )
+
+        self.assertEqual(op.lower_rank, 1)
+        self.assertEqual(op.upper_rank, 3)
+        self.assertEqual(op.lower_percentile, 0)
+        self.assertEqual(op.upper_percentile, 1)
 
 
 if __name__ == '__main__':

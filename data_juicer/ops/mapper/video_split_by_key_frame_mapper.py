@@ -3,6 +3,7 @@ import os
 import re
 import uuid
 
+from datasets import List, Value
 from loguru import logger
 
 from data_juicer.utils.constant import Fields
@@ -114,6 +115,14 @@ class VideoSplitByKeyFrameMapper(Mapper):
                 'and use the "videos" field directly.'
             )
 
+    def _get_output_features(self, input_features):
+        if not self.save_field:
+            return {}
+        return {
+            Fields.source_file: List(Value("string")),
+            self.save_field: List(Value("binary" if self.output_format == "bytes" else "string")),
+        }
+
     def get_split_key_frame(self, container, video_key: str = None):
         timestamps = container.extract_keyframes(return_meta_only=True).pts_time
 
@@ -153,7 +162,8 @@ class VideoSplitByKeyFrameMapper(Mapper):
 
         # the split results
         split_sample = copy.deepcopy(sample)
-        split_sample[self.text_key] = ""
+        if self.text_key in sample:
+            split_sample[self.text_key] = ""
         split_sample[Fields.source_file] = []
 
         # load all video(s)
@@ -225,7 +235,8 @@ class VideoSplitByKeyFrameMapper(Mapper):
     def process_batched(self, samples):
         # reconstruct samples from "dict of lists" to "list of dicts"
         reconstructed_samples = []
-        for i in range(len(samples[self.text_key])):
+        row_values = samples[self.text_key] if self.legacy_split_by_text_token else next(iter(samples.values()), [])
+        for i in range(len(row_values)):
             reconstructed_samples.append({key: samples[key][i] for key in samples})
         samples_after_split = []
         # do split for each sample within the batch
@@ -235,10 +246,17 @@ class VideoSplitByKeyFrameMapper(Mapper):
             generated_samples = self._process_single_sample(ori_sample)
             if len(generated_samples) != 0:
                 samples_after_split.extend(generated_samples)
+        # a batch whose samples have no videos to split yields no samples
+        if not samples_after_split:
+            return {key: [] for key in samples}
         # reconstruct samples from "list of dicts" to "dict of lists"
         keys = samples_after_split[0].keys()
         res_samples = {}
         for key in keys:
             res_samples[key] = [s[key] for s in samples_after_split]
+        if self.save_field:
+            for key in (self.save_field, Fields.source_file):
+                if key not in res_samples:
+                    res_samples[key] = [sample.get(key) for sample in samples_after_split]
 
         return res_samples

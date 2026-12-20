@@ -1,6 +1,8 @@
 import os
 import time
+from copy import copy
 from typing import List, Optional, Union
+from uuid import uuid4
 
 import numpy as np
 import pyarrow as pa
@@ -19,6 +21,7 @@ from ..common.helper_func import split_on_whitespace
 from .document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,
+    _minhash_block_minima,
     check_band_params,
     optimal_param,
     sha1_hash32,
@@ -32,6 +35,7 @@ EDGE_DTYPE = np.dtype([("u", UID_DTYPE), ("v", UID_DTYPE)])
 _OBJECT_EDGE_DTYPE = np.dtype([("u", object), ("v", object)])
 HASH_PAIR_BLOCK_BYTES = 8 << 20
 HASH_BOUNDARY_CHUNK_ROWS = 1 << 20
+HASH_SCAN_KEY_BYTES = 2 << 20
 
 # Keep in sync with document_minhash_deduplicator._MINHASH_PERMUTATION_BLOCK_BYTES.
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
@@ -53,8 +57,7 @@ def _minhash_values_from_tokens(tokens, perm_a, perm_b, num_permutation, block_b
     hash_values = None
     for start in range(0, len(hv), tokens_per_block):
         block = hv[start : start + tokens_per_block]
-        phv = ((block[:, None] * perm_a[None, :] + perm_b) % MERSENNE_PRIME).astype(np.uint32)
-        block_min = phv.min(axis=0)
+        block_min = _minhash_block_minima(block, perm_a, perm_b)
         if hash_values is None:
             hash_values = block_min
         else:
@@ -76,6 +79,59 @@ def _parent_to_arrays(parent):
         uids = np.fromiter(parent.keys(), dtype=object, count=size)
         parents = np.fromiter(parent.values(), dtype=object, count=size)
     return uids, parents
+
+
+def _group_contiguous_uid_ranges(uids, parallel_num):
+    """Group a consecutive integer UID column into partition-local row ranges."""
+    size = len(uids)
+    if not size:
+        return {}
+    if not pa.types.is_integer(uids.type) or uids.null_count:
+        return None
+
+    first = uids[0].as_py()
+    # Python integer arithmetic also covers the boundaries of int64 and uint64.
+    if uids[-1].as_py() - first != size - 1:
+        return None
+    offset = 0
+    for chunk in uids.chunks:
+        if not len(chunk):
+            continue
+        values = chunk.to_numpy(zero_copy_only=True)
+        if int(values[0]) != first + offset or np.any(np.diff(values) != 1):
+            return None
+        offset += len(values)
+
+    queries = {}
+    offset = 0
+    while offset < size:
+        uid = first + offset
+        block, position = divmod(uid, BATCH_SIZE)
+        length = min(size - offset, BATCH_SIZE - position)
+        queries.setdefault(block % parallel_num, []).append((uid, offset, length))
+        offset += length
+    return queries
+
+
+def _group_uid_columns(uids, parallel_num):
+    """Pack non-consecutive integer UIDs and input row offsets by actor."""
+    if not pa.types.is_integer(uids.type) or uids.null_count:
+        return None
+
+    values = uids.to_numpy(zero_copy_only=False)
+    # Widen narrow integers for division and preserve the full unsigned domain.
+    routing_values = values.astype(np.uint64 if pa.types.is_unsigned_integer(uids.type) else np.int64, copy=False)
+    destinations = ((routing_values // BATCH_SIZE) % parallel_num).astype(np.intp, copy=False)
+    order = np.argsort(destinations, kind="stable")
+    offsets = np.empty(parallel_num + 1, dtype=np.intp)
+    offsets[0] = 0
+    np.cumsum(np.bincount(destinations, minlength=parallel_num), out=offsets[1:])
+    queries = {}
+    for owner, (start, end) in enumerate(zip(offsets[:-1], offsets[1:])):
+        if start != end:
+            rows = order[start:end]
+            queries[owner] = (values[rows], rows)
+    return queries
 
 
 def _group_edges_by_destination(uids, parents, parallel_num):
@@ -147,6 +203,32 @@ def _hash_pair_dtype(key_size, uid_dtype=UID_DTYPE):
     if key_size <= 0:
         raise ValueError("MinHash keys must not be empty")
     return np.dtype([("key", f"S{key_size}"), ("uid", uid_dtype)])
+
+
+def _route_band_columns(key_words, uid_array, live_rows, empty_rows, empty_key, empty_owner, parallel_num):
+    """Return fixed-width keys and UIDs in input order for each partition."""
+    _, band_count, word_count = key_words.shape
+    key_dtype = np.dtype(f"S{word_count * key_words.itemsize}")
+    owners = (key_words[:, :, 1].ravel() % parallel_num).astype(np.intp, copy=False)
+    order = np.argsort(owners, kind="stable")
+    keys = key_words.reshape(-1, word_count).view(key_dtype).ravel()
+    live_rows = np.asarray(live_rows, dtype=np.intp)
+    empty_rows = np.asarray(empty_rows, dtype=np.intp)
+    offset = 0
+    for owner, count in enumerate(np.bincount(owners, minlength=parallel_num)):
+        include_empty = owner == empty_owner and len(empty_rows) > 0
+        if not count and not include_empty:
+            continue
+        positions = order[offset : offset + count]
+        offset += count
+        rows = live_rows[positions // band_count]
+        key_column = keys[positions]
+        if include_empty:
+            key_column = np.concatenate((key_column, np.full(len(empty_rows), empty_key, dtype=key_dtype)))
+            rows = np.concatenate((rows, empty_rows))
+            row_order = np.argsort(rows, kind="stable")
+            key_column, rows = key_column[row_order], rows[row_order]
+        yield owner, key_column, uid_array[rows]
 
 
 def _union_uid_run(union_find, uids):
@@ -288,13 +370,7 @@ class BTSUnionFind:
         if len(set(map(len, keys))) > 1:
             raise ValueError("MinHash keys must have a fixed width")
 
-        pair_dtype = _hash_pair_dtype(key_size)
-        if self.hash_pair_dtype is None:
-            self.hash_pair_dtype = pair_dtype
-            self.hash_pair_block_rows = max(1, HASH_PAIR_BLOCK_BYTES // pair_dtype.itemsize)
-        elif key_size != self.hash_pair_dtype["key"].itemsize:
-            raise ValueError("MinHash key width changed within one union-find actor")
-
+        self._ensure_hash_pair_layout(key_size)
         uid_dtype = self.hash_pair_dtype["uid"]
         uid_values = (int(pair[1]) for pair in pairs) if uid_dtype.hasobject else (pair[1] for pair in pairs)
         try:
@@ -302,7 +378,28 @@ class BTSUnionFind:
         except OverflowError:
             self._promote_hash_pair_uids()
             uid_array = np.fromiter((int(pair[1]) for pair in pairs), dtype=object, count=len(pairs))
+        self._append_hash_pairs(keys, uid_array)
 
+    def add_hash_pair_columns(self, key_array, uid_array):
+        if len(key_array) == 0:
+            return
+        key_size = key_array.itemsize
+        self._ensure_hash_pair_layout(key_size)
+        if uid_array.dtype.hasobject and not self.hash_pair_dtype["uid"].hasobject:
+            self._promote_hash_pair_uids()
+        # The void view includes trailing zero bytes when building exact keys.
+        keys = key_array.view(f"V{key_size}").tolist()
+        self._append_hash_pairs(keys, uid_array, key_array)
+
+    def _ensure_hash_pair_layout(self, key_size):
+        pair_dtype = _hash_pair_dtype(key_size)
+        if self.hash_pair_dtype is None:
+            self.hash_pair_dtype = pair_dtype
+            self.hash_pair_block_rows = max(1, HASH_PAIR_BLOCK_BYTES // pair_dtype.itemsize)
+        elif key_size != self.hash_pair_dtype["key"].itemsize:
+            raise ValueError("MinHash key width changed within one union-find actor")
+
+    def _append_hash_pairs(self, keys, uid_array, key_array=None):
         uid_dtype = self.hash_pair_dtype["uid"]
 
         first_key = keys[0]
@@ -330,10 +427,12 @@ class BTSUnionFind:
             if not cold_keys:
                 return
             uid_array = np.asarray(cold_uids, dtype=uid_dtype)
+            key_array = None
         else:
             cold_keys = keys
 
-        key_array = np.frombuffer(b"".join(cold_keys), dtype=f"S{key_size}")
+        if key_array is None:
+            key_array = np.frombuffer(b"".join(cold_keys), dtype=self.hash_pair_dtype["key"])
         fingerprints = np.fromiter(map(hash, cold_keys), dtype=UID_DTYPE, count=len(cold_keys))
         pair_count = len(cold_keys)
         offset = 0
@@ -383,32 +482,39 @@ class BTSUnionFind:
         if total == 0:
             return
 
-        # Copy and release one source block at a time instead of retaining all
-        # source blocks until the destination has been populated.
-        pairs = np.empty(total, dtype=self.hash_pair_dtype)
+        # Contiguous columns avoid strided copies inside lexsort. Release each
+        # compact source block as its contents are transferred.
+        keys = np.empty(total, dtype=self.hash_pair_dtype["key"])
+        uids = np.empty(total, dtype=self.hash_pair_dtype["uid"])
         offset = 0
         while self.hash_pair_blocks:
             block = self.hash_pair_blocks.pop()
-            pairs[offset : offset + len(block)] = block
-            offset += len(block)
+            end = offset + len(block)
+            keys[offset:end] = block["key"]
+            uids[offset:end] = block["uid"]
+            offset = end
             del block
 
-        pairs.sort(order="key")
-        keys = pairs["key"]
-        uids = pairs["uid"]
+        # The structured sort used UID as the secondary field. Keep that order
+        # and gather UID values only for runs that need to be unioned.
+        order = np.lexsort((uids, keys))
+        # Leave room for the ordering indices and per-chunk boundary arrays.
+        chunk_rows = min(HASH_BOUNDARY_CHUNK_ROWS, max(1, HASH_SCAN_KEY_BYTES // keys.itemsize - 1))
         run_start = 0
-        for start in range(1, total, HASH_BOUNDARY_CHUNK_ROWS):
-            end = min(start + HASH_BOUNDARY_CHUNK_ROWS, total)
-            boundaries = np.flatnonzero(keys[start:end] != keys[start - 1 : end - 1]) + start
+        for start in range(1, total, chunk_rows):
+            end = min(start + chunk_rows, total)
+            ordered_keys = keys[order[start - 1 : end]]
+            boundaries = np.flatnonzero(ordered_keys[1:] != ordered_keys[:-1]) + start
+            del ordered_keys
             if len(boundaries):
                 run_starts = np.empty_like(boundaries)
                 run_starts[0] = run_start
                 run_starts[1:] = boundaries[:-1]
                 repeated = boundaries - run_starts > 1
                 for repeated_start, boundary in zip(run_starts[repeated], boundaries[repeated]):
-                    _union_uid_run(self, uids[int(repeated_start) : int(boundary)])
+                    _union_uid_run(self, uids[order[int(repeated_start) : int(boundary)]])
                 run_start = int(boundaries[-1])
-        _union_uid_run(self, uids[run_start:total])
+        _union_uid_run(self, uids[order[run_start:total]])
 
     def balanced_union_find(self):
         result_refs = []
@@ -438,30 +544,48 @@ class BTSUnionFind:
 
     def communication(self):
         try:
-            edge_uids, edge_parents, deleted_uids = self._collect_communication_edges(UID_DTYPE)
+            edge_uids, edge_parents, owned_parent = self._collect_communication_edges(UID_DTYPE)
         except OverflowError:
-            edge_uids, edge_parents, deleted_uids = self._collect_communication_edges(object)
-        self.old_parent = self.parent.copy()
-        for u in deleted_uids:
-            del self.parent[int(u)]
+            edge_uids, edge_parents, owned_parent = self._collect_communication_edges(object)
+        # Retain the full previous graph for the convergence check and next exchange.
+        self.old_parent, self.parent = self.parent, owned_parent
         self.set_edge_buffer(edge_uids, edge_parents)
 
     def _collect_communication_edges(self, dtype):
-        edge_uids = np.empty(len(self.parent), dtype=dtype)
-        edge_parents = np.empty(len(self.parent), dtype=dtype)
-        deleted_uids = np.empty(len(self.parent), dtype=dtype)
+        parent = self.parent
+        previous = self.old_parent
+        parallel_num = self.parallel_num
+        parallel_id = self.parallel_id
+        local_only = parallel_num == 1 and parallel_id == 0
+        edge_uids = np.empty(len(parent), dtype=dtype)
+        edge_parents = np.empty(len(parent), dtype=dtype)
+        foreign_uids = []
         edge_count = 0
-        deleted_count = 0
-        for u, v in self.parent.items():
-            hash_u = u // BATCH_SIZE % self.parallel_num
-            if v != self.old_parent.get(u, u) or (hash_u != self.parallel_id and v not in self.parent):
+        for u, v in parent.items():
+            owned = local_only or u // BATCH_SIZE % parallel_num == parallel_id
+            if v != previous.get(u, u) or (not owned and v not in parent):
                 edge_uids[edge_count] = u
                 edge_parents[edge_count] = v
                 edge_count += 1
-            if hash_u != self.parallel_id:
-                deleted_uids[deleted_count] = u
-                deleted_count += 1
-        return edge_uids[:edge_count], edge_parents[:edge_count], deleted_uids[:deleted_count]
+            if not owned:
+                foreign_uids.append(u)
+
+        if len(foreign_uids) * 2 <= len(parent):
+            # A copy avoids rebuilding most of the dictionary on locally dominated shards.
+            owned_parent = parent.copy()
+            for u in foreign_uids:
+                del owned_parent[u]
+        else:
+            # Both iterations follow parent insertion order. Skip foreign keys without a set or a full copy.
+            owned_parent = {}
+            foreign_iter = iter(foreign_uids)
+            next_foreign = next(foreign_iter, None)
+            for u, v in parent.items():
+                if u == next_foreign:
+                    next_foreign = next(foreign_iter, None)
+                else:
+                    owned_parent[u] = v
+        return edge_uids[:edge_count], edge_parents[:edge_count], owned_parent
 
     def find(self, x):
         parent = self.parent
@@ -495,10 +619,12 @@ class BTSUnionFind:
         return p
 
     def rebalancing(self):
+        parent = self.parent
+        find = self.find
         new_px_dict = {}
-        for x in self.parent:
+        for x in parent:
             hash_x = x // BATCH_SIZE % self.parallel_num
-            px = self.find(x)
+            px = find(x)
             key = (px, hash_x)
             if key not in new_px_dict:
                 new_px_dict[key] = x
@@ -513,13 +639,12 @@ class BTSUnionFind:
             else:
                 new_px_dict[key] = min(new_px_dict[key], px)
 
-        for x in self.parent:
+        # The first pass flattened every parent link before any shard representative is assigned.
+        for x, root in parent.items():
             hash_x = x // BATCH_SIZE % self.parallel_num
-            px = self.find(x)
-            key = (px, hash_x)
-            if x == new_px_dict[key]:
-                continue
-            self.parent[x] = new_px_dict[key]
+            representative = new_px_dict[(root, hash_x)]
+            if x != representative:
+                parent[x] = representative
 
     def squeeze(self):
         dup_keys = {x for x in self.parent if x // BATCH_SIZE % self.parallel_num == self.parallel_id}
@@ -529,6 +654,21 @@ class BTSUnionFind:
 
     def dup_idx(self, queries):
         return [idx for uid, idx in queries if uid in self.parent]
+
+    def dup_idx_ranges(self, ranges):
+        parent = self.parent
+        return [
+            row_start + offset
+            for uid_start, row_start, length in ranges
+            for offset, uid in enumerate(range(uid_start, uid_start + length))
+            if uid in parent
+        ]
+
+    def dup_idx_columns(self, query):
+        uids, rows = query
+        parent = self.parent
+        duplicates = np.fromiter((uid in parent for uid in uids.tolist()), dtype=np.bool_, count=len(uids))
+        return rows[duplicates]
 
 
 def get_remote_classes(actor_memory: Optional[int] = None):
@@ -901,8 +1041,15 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         """
         Logic for computing minhash values for each text in the input table
         """
-        pairs = {}
-        for text, uid in zip(text_list, uid_list):
+        batch_uids = []
+        band_count = self.num_bands
+        band_rows = self.num_rows_per_band
+        # Grow with nonempty documents. Empty documents have only one band.
+        key_words = np.empty((0, band_count, band_rows + 1), dtype=np.uint32)
+        live_rows = []
+        empty_rows = []
+        for row, (text, uid) in enumerate(zip(text_list, uid_list)):
+            batch_uids.append(uid)
             text = text.as_py()
             if self.lowercase:
                 text = text.lower()
@@ -912,22 +1059,36 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             tokens = self.tokenization_func(text)
             if len(tokens) > 0:
                 hash_values = _minhash_values_from_tokens(tokens, self.perm_a, self.perm_b, self.num_permutation)
-                for i, (start, end) in enumerate(self.hash_ranges):
-                    hash_value = i.to_bytes(4, "big") + hash_values[start:end].tobytes()
-                    hash_table_id = hash_values[start] % self.union_find_parallel_num
-                    if hash_table_id not in pairs:
-                        pairs[hash_table_id] = []
-                    pairs[hash_table_id].append((hash_value, uid))
+                index = len(live_rows)
+                if index == len(key_words):
+                    new_capacity = min(max(1024, 2 * index), len(text_list))
+                    larger = np.empty((new_capacity, band_count, band_rows + 1), dtype=np.uint32)
+                    larger[:index, :, 1:] = key_words[:, :, 1:]
+                    key_words = larger
+                key_words[index, :, 1:] = hash_values[: band_count * band_rows].reshape(band_count, band_rows)
+                live_rows.append(row)
             else:
-                if self.empty_hash_table_id not in pairs:
-                    pairs[self.empty_hash_table_id] = []
-                pairs[self.empty_hash_table_id].append((self.empty_hash_value, uid))
+                empty_rows.append(row)
+        try:
+            uid_array = np.fromiter(batch_uids, dtype=UID_DTYPE, count=len(batch_uids))
+        except OverflowError:
+            uid_array = np.fromiter(map(int, batch_uids), dtype=object, count=len(batch_uids))
         result_refs = []
-        for i, p in pairs.items():
+        key_words = key_words[: len(live_rows)]
+        key_words[:, :, 0] = np.arange(band_count, dtype=">u4").view(np.uint32)
+        for i, keys, uids in _route_band_columns(
+            key_words,
+            uid_array,
+            live_rows,
+            empty_rows,
+            self.empty_hash_value,
+            self.empty_hash_table_id,
+            self.union_find_parallel_num,
+        ):
             if len(result_refs) > self.max_pending_filter_tasks:
                 ready_refs, result_refs = ray.wait(result_refs, num_returns=self.num_filter_task_returns)
                 ray.get(ready_refs)
-            result_refs.append(self.union_find_list[i].add_key_value_pairs.remote(p))
+            result_refs.append(self.union_find_list[i].add_hash_pair_columns.remote(keys, uids))
         ray.get(result_refs)
 
     def merge_op_batch(self, object_refs):
@@ -946,13 +1107,21 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         self.merge_op_batch([union_find.squeeze.remote() for union_find in self.union_find_list])
 
     def filter_with_union_find(self, samples: pa.Table) -> pa.Table:
-        query_dict = {}
-        for idx, uid in enumerate(samples[HashKeys.uid]):
-            uid = uid.as_py()
-            hash_id = uid // BATCH_SIZE % self.union_find_parallel_num
-            if hash_id not in query_dict:
-                query_dict[hash_id] = []
-            query_dict[hash_id].append((uid, idx))
+        uids = samples[HashKeys.uid]
+        query_dict = _group_contiguous_uid_ranges(uids, self.union_find_parallel_num)
+        query_method = "dup_idx_ranges"
+        if query_dict is None:
+            query_method = "dup_idx_columns"
+            query_dict = _group_uid_columns(uids, self.union_find_parallel_num)
+        if query_dict is None:
+            query_method = "dup_idx"
+            query_dict = {}
+            for idx, uid in enumerate(uids):
+                uid = uid.as_py()
+                hash_id = uid // BATCH_SIZE % self.union_find_parallel_num
+                if hash_id not in query_dict:
+                    query_dict[hash_id] = []
+                query_dict[hash_id].append((uid, idx))
         mask = np.ones(len(samples), dtype=np.bool_)
         result_refs = []
         for hash_id, query in query_dict.items():
@@ -962,7 +1131,7 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 for result in results:
                     mask[result] = False
                 del ready_refs
-            result_refs.append(self.union_find_list[hash_id].dup_idx.remote(query))
+            result_refs.append(getattr(self.union_find_list[hash_id], query_method).remote(query))
         results = ray.get(result_refs)
         for result in results:
             mask[result] = False
@@ -971,6 +1140,13 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         return samples.select(columns_to_keep).filter(mask)
 
     def run(self, dataset, **kwargs):
+        # A result can be consumed after another call to run(). Its filter must
+        # keep the actors that merged its own input, including their state.
+        execution = copy(self)
+        execution._actors_initialized = False
+        return execution._run(dataset)
+
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()
@@ -997,7 +1173,9 @@ class RayBTSMinhashDeduplicator(Deduplicator):
             new_table = table.append_column(HashKeys.uid, pa.array(list(uid_list)))
             return new_table
 
-        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
+        # Parquet writes append by default. Keep each run's generated UIDs and
+        # input rows in its own directory until the executor finishes exporting.
+        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
         if self.use_cuda():
             logger.info("Using GPU for MinHash computation")
             # Get available GPU count and set concurrency
@@ -1080,7 +1258,7 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
         this deduplicator to the combined dataset, duplicates will be resolved in favor of the entries from A.
     """
 
-    def run(self, dataset, **kwargs):
+    def _run(self, dataset):
         # Ignore additional parameters like exporter, tracer, etc.
         # Initialize actors lazily - now cluster has had time to autoscale
         self._ensure_actors()
@@ -1092,7 +1270,8 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
             self.calc_minhash(table[self.text_key], uid_list)
             return table
 
-        dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).materialize()
+        # Filter the same rows whose hashes populated the union-find actors.
+        hashed_rows = dataset.map_batches(minhash_with_uid, **self._get_map_batches_kwargs()).materialize()
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 
@@ -1100,5 +1279,5 @@ class RayBTSMinhashDeduplicatorWithUid(RayBTSMinhashDeduplicator):
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
-        result = dataset.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
+        result = hashed_rows.map_batches(self.filter_with_union_find, **self._get_map_batches_kwargs())
         return result

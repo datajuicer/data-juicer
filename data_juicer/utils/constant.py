@@ -80,6 +80,10 @@ class MetaKeys(object):
     video_frame_tags = "video_frame_tags"
     # # video-audio tags
     video_audio_tags = "video_audio_tags"
+    # # video animal pose tags
+    video_animal_pose_tags = "video_animal_pose_tags"
+    # # video face keypoints tags
+    video_face_keypoints_tags = "video_face_keypoints_tags"
     # # video frames
     video_frames = "video_frames"
     # # object segment info in video
@@ -348,6 +352,10 @@ class StatsKeysConstant(object):
     alnum_ratio = "alnum_ratio"
     avg_line_length = "avg_line_length"
     char_rep_ratio = "char_rep_ratio"
+    code_parse_ok = "code_parse_ok"
+    code_comment_ratio = "code_comment_ratio"
+    code_avg_function_length = "code_avg_function_length"
+    code_docstring_ratio = "code_docstring_ratio"
     contamination_ngram_count = "contamination_ngram_count"
     contamination_ratio = "contamination_ratio"
     flagged_words_ratio = "flagged_words_ratio"

@@ -185,7 +185,7 @@ def filter_arguments(func, args_dict):
 
 
 class ChatAPIModel:
-    def __init__(self, model=None, endpoint=None, response_path=None, **kwargs):
+    def __init__(self, model=None, endpoint=None, response_path=None, *, raise_on_error=False, **kwargs):
         """
         Initializes an instance of the APIModel class.
 
@@ -201,10 +201,12 @@ class ChatAPIModel:
             extract the desired content from the API response. The default
             value is 'choices.0.message.content', which corresponds to the
             typical structure of an OpenAI API response.
+        :param raise_on_error: Propagate request errors to the caller when True.
         :param kwargs: Additional keyword arguments for configuring the
             internal OpenAI client.
         """
         self.model = model
+        self.raise_on_error = raise_on_error
         self.endpoint = endpoint or "/chat/completions"
         self.response_path = response_path or "choices.0.message.content"
         self.last_response = None  # last chat completion JSON (for usage / debugging)
@@ -248,8 +250,10 @@ class ChatAPIModel:
             self.last_response = result
             return nested_access(result, self.response_path) or ""
         except Exception as e:
-            logger.exception(e)
             self.last_response = None
+            if self.raise_on_error:
+                raise RuntimeError(f"{type(e).__name__}: {e}") from e
+            logger.exception(e)
             return ""
 
 
@@ -303,7 +307,7 @@ class EmbeddingAPIModel:
 
 
 class ResponsesAPIModel:
-    def __init__(self, model=None, endpoint=None, response_path=None, **kwargs):
+    def __init__(self, model=None, endpoint=None, response_path=None, *, raise_on_error=False, **kwargs):
         """
         Initializes an instance specialized for OpenAI Responses API.
 
@@ -312,9 +316,11 @@ class ResponsesAPIModel:
         :param endpoint: API endpoint URL. Defaults to '/responses'.
         :param response_path: Path to extract content from response.
             Defaults to 'output.0.content.0.text'.
+        :param raise_on_error: Propagate request errors to the caller when True.
         :param kwargs: Configuration for the OpenAI client.
         """
         self.model = model
+        self.raise_on_error = raise_on_error
         self.endpoint = endpoint or "/responses"
         self.response_path = response_path or "output.0.content.0.text"
 
@@ -349,6 +355,8 @@ class ResponsesAPIModel:
             result = response.json()
             return nested_access(result, self.response_path) or ""
         except Exception as e:
+            if self.raise_on_error:
+                raise RuntimeError(f"{type(e).__name__}: {e}") from e
             logger.exception(f"Responses API error: {e}")
             return ""
 
@@ -379,7 +387,7 @@ class LiteLLMChatAPIModel:
     is unchanged.
     """
 
-    def __init__(self, model=None, endpoint=None, response_path=None, **kwargs):
+    def __init__(self, model=None, endpoint=None, response_path=None, *, raise_on_error=False, **kwargs):
         """
         :param model: The LiteLLM model string, e.g. ``gpt-4o-mini``,
             ``anthropic/claude-opus-4-8``, ``gemini/gemini-2.5-flash``,
@@ -387,6 +395,7 @@ class LiteLLMChatAPIModel:
         :param endpoint: Kept for interface parity; unused by LiteLLM routing.
         :param response_path: Dot-separated path to the content. Defaults to
             ``choices.0.message.content`` (the OpenAI/LiteLLM response shape).
+        :param raise_on_error: Propagate request errors to the caller when True.
         :param kwargs: Credentials (``api_key``, ``base_url``/``api_base``) and
             default completion params (e.g. ``temperature``).
         """
@@ -396,6 +405,7 @@ class LiteLLMChatAPIModel:
                 "'gpt-4o-mini', 'anthropic/claude-opus-4-8', 'bedrock/...'."
             )
         self.model = model
+        self.raise_on_error = raise_on_error
         self.endpoint = endpoint or "/chat/completions"
         self.response_path = response_path or "choices.0.message.content"
         self.last_response = None  # last completion dump (for usage / debugging)
@@ -424,8 +434,10 @@ class LiteLLMChatAPIModel:
             self.last_response = result
             return nested_access(result, self.response_path) or ""
         except Exception as e:
-            logger.exception(e)
             self.last_response = None
+            if self.raise_on_error:
+                raise RuntimeError(f"{type(e).__name__}: {e}") from e
+            logger.exception(e)
             return ""
 
 
@@ -482,16 +494,18 @@ class LiteLLMResponsesAPIModel:
     existing ``output.0.content.0.text`` extraction is unchanged.
     """
 
-    def __init__(self, model=None, endpoint=None, response_path=None, **kwargs):
+    def __init__(self, model=None, endpoint=None, response_path=None, *, raise_on_error=False, **kwargs):
         """
         :param model: The LiteLLM model string. Required.
         :param endpoint: Kept for interface parity; unused by LiteLLM routing.
         :param response_path: Defaults to ``output.0.content.0.text``.
+        :param raise_on_error: Propagate request errors to the caller when True.
         :param kwargs: Credentials and default params (see the chat model).
         """
         if model is None:
             raise ValueError("`model` is required for the LiteLLM responses backend.")
         self.model = model
+        self.raise_on_error = raise_on_error
         self.endpoint = endpoint or "/responses"
         self.response_path = response_path or "output.0.content.0.text"
         self.last_response = None
@@ -517,8 +531,10 @@ class LiteLLMResponsesAPIModel:
             self.last_response = result
             return nested_access(result, self.response_path) or ""
         except Exception as e:
-            logger.exception(f"LiteLLM responses API error: {e}")
             self.last_response = None
+            if self.raise_on_error:
+                raise RuntimeError(f"{type(e).__name__}: {e}") from e
+            logger.exception(f"LiteLLM responses API error: {e}")
             return ""
 
 
@@ -854,6 +870,47 @@ def prepare_dwpose_model(onnx_det_model, onnx_pose_model, **model_params):
     return dwpose_model
 
 
+def prepare_face_keypoints_ldeq_model(model_path, **model_params):
+    device = model_params.pop("device", "cpu")
+
+    from data_juicer.ops.common.ldeq_face_keypoints_func import LDEQ
+
+    if not os.path.exists(model_path):
+        model_path = os.path.join(DJMC, "final.pth.tar")
+        if not os.path.exists(model_path):
+            os.makedirs(DJMC, exist_ok=True)
+            LazyLoader.check_packages(["gdown"])
+            import gdown
+
+            gdown.download("https://drive.google.com/uc?id=1w73vFdN2IZf4AcNfIULx695ptj1LHe_J", model_path)
+
+    ckpt = torch.load(model_path, map_location=device, weights_only=False)
+    train_args = ckpt["args"]
+    ldeq_model = LDEQ(train_args).to(device)
+    ldeq_model.load_state_dict(ckpt["state_dict"], strict=False)
+    ldeq_model.eval()
+
+    from filelock import FileLock
+    from insightface.app import FaceAnalysis
+    from insightface.utils.storage import download
+    from onnxruntime.capi.onnxruntime_pybind11_state import InvalidProtobuf
+
+    detector_root = os.path.expanduser("~/.insightface")
+    os.makedirs(detector_root, exist_ok=True)
+    detector_kwargs = {"name": "buffalo_l", "root": detector_root, "allowed_modules": ["detection"]}
+    # Workers can otherwise read the model package while another worker extracts it.
+    with FileLock(os.path.join(detector_root, "buffalo_l.lock")):
+        try:
+            detector = FaceAnalysis(**detector_kwargs)
+        except InvalidProtobuf:
+            logger.warning("Invalid ONNX model in the InsightFace buffalo_l cache. Downloading it again.")
+            download("models", "buffalo_l", force=True, root=detector_root)
+            detector = FaceAnalysis(**detector_kwargs)
+    detector.prepare(ctx_id=0, det_size=(1280, 1280))
+
+    return ldeq_model, detector, train_args
+
+
 def prepare_fastsam_model(model_path, **model_params):
     device = model_params.pop("device", "cpu")
     model = ultralytics.FastSAM(check_model(model_path)).to(device)
@@ -1111,13 +1168,18 @@ def prepare_nltk_model(lang, name_pattern="punkt.{}.pickle", **model_params):
         # Load the model
         nltk_model = nltk.data.load(resource_path, **model_params)
     except Exception as e:
-        # Fallback to downloading and retrying
+        # Fallback to downloading and retrying. Since NLTK 3.8.2 the punkt tokenizer loads its
+        # parameters from the "punkt_tab" package, not the legacy "punkt" pickle, and downloading
+        # "punkt" does not always bring "punkt_tab" along, so fetch both.
         logger.warning(f"Error loading model: {e}. Attempting to download...")
         try:
-            nltk.download("punkt", quiet=False)
+            for package in ("punkt_tab", "punkt"):
+                nltk.download(package, quiet=False)
             nltk_model = nltk.data.load(resource_path, **model_params)
         except Exception as download_error:
-            logger.error(f"Failed to load model after download " f"attempt: {download_error}")
+            logger.error(
+                f"Failed to load the nltk punkt model after downloading 'punkt_tab' and 'punkt': {download_error}"
+            )
             raise
 
     return nltk_model
@@ -1590,6 +1652,37 @@ def prepare_vggt_model(model_path, **model_params):
     model = VGGT.from_pretrained(check_model_home(model_path)).to(device)
 
     return model
+
+
+def prepare_vitpose_animal_pose_model(model_path, vitpose_config, **model_params):
+    device = model_params.pop("device", "cpu")
+
+    vitpose_repo_path = os.path.join(DATA_JUICER_ASSETS_CACHE, "ViTPose")
+    if not os.path.exists(vitpose_repo_path):
+        subprocess.run(
+            [
+                "git",
+                "clone",
+                "https://github.com/ViTAE-Transformer/ViTPose.git",
+                vitpose_repo_path,
+            ],
+            check=True,
+        )
+    if vitpose_repo_path not in sys.path:
+        sys.path.append(vitpose_repo_path)
+
+    try:
+        from mmpose.apis import init_pose_model
+    except ImportError as exc:
+        raise ImportError("Install the legacy ViTPose MMPose/MMCV dependencies before running animal pose.") from exc
+
+    if not os.path.exists(model_path):
+        model_path = os.path.join(DJMC, "vitpose_huge.pth")
+        if not os.path.exists(model_path):
+            os.makedirs(DJMC, exist_ok=True)
+            wget.download("https://download.cs.stanford.edu/viscam/AiM/ckpt/apt36k.pth", model_path)
+
+    return init_pose_model(os.path.join(vitpose_repo_path, vitpose_config), model_path, device=device)
 
 
 def prepare_vllm_model(pretrained_model_name_or_path, return_processor=False, **model_params):
@@ -2337,11 +2430,35 @@ def prepare_wav2vec2_age_gender_model(
     return model, processor
 
 
+def prepare_robot_sam3_model(pretrained_model_name_or_path, tracking=False, torch_dtype=None, device="cpu"):
+    """Load the SAM3 image or video model through the shared model cache."""
+    path = check_model_home(str(pretrained_model_name_or_path))
+    model_class = transformers.Sam3TrackerVideoModel if tracking else transformers.Sam3Model
+    processor_class = transformers.Sam3TrackerVideoProcessor if tracking else transformers.Sam3Processor
+    kwargs = {"local_files_only": True}
+    if torch_dtype is not None:
+        kwargs["torch_dtype"] = torch_dtype
+    model = model_class.from_pretrained(path, **kwargs).to(device).eval()
+    processor = processor_class.from_pretrained(path, local_files_only=True)
+    return model, processor
+
+
+def prepare_robot_depth_model(pretrained_model_name_or_path, device="cpu"):
+    """Load the optional Depth Anything 3 SDK model lazily."""
+    from depth_anything_3.api import DepthAnything3
+
+    path = check_model_home(str(pretrained_model_name_or_path))
+    return DepthAnything3.from_pretrained(path).to(device).eval()
+
+
 MODEL_FUNCTION_MAPPING = {
+    "robot_sam3": prepare_robot_sam3_model,
+    "robot_depth": prepare_robot_depth_model,
     "api": prepare_api_model,
     "deepcalib": prepare_deepcalib_model,
     "diffusion": prepare_diffusion_model,
     "dwpose": prepare_dwpose_model,
+    "face_keypoints_ldeq": prepare_face_keypoints_ldeq_model,
     "fasttext": prepare_fasttext_model,
     "fastsam": prepare_fastsam_model,
     "hawor": prepare_hawor_model,
@@ -2360,6 +2477,7 @@ MODEL_FUNCTION_MAPPING = {
     "simple_aesthetics": prepare_simple_aesthetics_model,
     "spacy": prepare_spacy_model,
     "vggt": prepare_vggt_model,
+    "vitpose_animal_pose": prepare_vitpose_animal_pose_model,
     "video_blip": prepare_video_blip_model,
     "video_depth_anything": prepare_video_depth_anything,
     "vllm": prepare_vllm_model,
@@ -2426,14 +2544,15 @@ def get_model(model_key=None, rank=None, use_cuda=False):
 
 def free_models(clear_model_zoo=True):
     global MODEL_ZOO
-    for model_key in MODEL_ZOO:
-        try:
-            model = MODEL_ZOO[model_key]
-            model.to("cpu")
-            if clear_model_zoo:
-                del model
-        except Exception:
-            pass
+    for cached in MODEL_ZOO.values():
+        models = cached if isinstance(cached, (tuple, list)) else (cached,)
+        for model in models:
+            try:
+                model.to("cpu")
+            except Exception:
+                pass
     if clear_model_zoo:
         MODEL_ZOO.clear()
-    torch.cuda.empty_cache()
+    # A CUDA cache can only exist after PyTorch has been loaded in this process.
+    if sys.modules.get("torch") is not None:
+        torch.cuda.empty_cache()

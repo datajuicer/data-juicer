@@ -4,6 +4,7 @@
 
 import hashlib
 import struct
+from itertools import islice
 from typing import Optional
 
 import numpy as np
@@ -13,6 +14,7 @@ from pydantic import Field, PositiveInt
 from tqdm import tqdm
 from typing_extensions import Annotated
 
+from data_juicer.utils.common_utils import iter_column
 from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.model_utils import prepare_sentencepiece_model
@@ -21,12 +23,55 @@ from ..base_op import OPERATORS, Deduplicator
 from ..common.helper_func import UnionFind, split_on_whitespace
 
 integrate = LazyLoader("scipy.integrate")
+special = LazyLoader("scipy.special")
 
 OP_NAME = "document_minhash_deduplicator"
 
 MERSENNE_PRIME = np.uint64((1 << 61) - 1)
 MAX_HASH = np.uint64((1 << 32) - 1)
 _MINHASH_PERMUTATION_BLOCK_BYTES = 8 * 1024 * 1024
+_WORD_SPLIT_BLOCK_CHARS = 1 << 16
+_WORD_SHINGLE_BLOCK_TOKENS = 1 << 13
+
+
+def _iter_literal_space_tokens(text):
+    """Yield nonempty tokens separated by ASCII spaces in bounded slices."""
+    start = 0
+    while start < len(text):
+        limit = start + _WORD_SPLIT_BLOCK_CHARS
+        if limit < len(text):
+            end = text.rfind(" ", start, limit)
+            if end < 0:
+                end = text.find(" ", limit)
+        else:
+            end = len(text)
+        if end < 0:
+            end = len(text)
+        for token in text[start:end].split(" "):
+            if token:
+                yield token
+        start = end + 1
+
+
+def _iter_word_shingles(tokens, window_size):
+    """Emit shingles with the original overlap between consecutive token blocks."""
+    tokens = iter(tokens)
+    carry = []
+    block_size = max(_WORD_SHINGLE_BLOCK_TOKENS, window_size)
+    while block := list(islice(tokens, block_size)):
+        words = carry + block
+        for start in range(len(words) - window_size + 1):
+            yield str.encode(" ".join(words[start : start + window_size]))
+        carry = words[-(window_size - 1) :] if window_size > 1 else []
+
+
+def _minhash_block_minima(hashes, perm_a, perm_b):
+    """Reduce one nonempty block with the existing unsigned hash arithmetic."""
+    permuted = hashes[:, None] * perm_a[None, :]
+    permuted += perm_b
+    np.remainder(permuted, MERSENNE_PRIME, out=permuted)
+    # Casting keeps the low 32 bits. It must happen before taking the minimum.
+    return permuted.astype(np.uint32).min(axis=0)
 
 
 def sha1_hash32(data):
@@ -77,6 +122,29 @@ def optimal_param(
     :return: Tuple[int, int]. The optimal `b` and `r` parameters. The number of
         bands, and the number of rows per band respectively
     """
+
+    if 0 < threshold < 1 and num_perm > 0 and false_positive_weight > 0 and false_negative_weight > 0:
+        band_counts = np.arange(1, num_perm + 1)
+        rows_per_band = num_perm // band_counts
+        bands = np.repeat(band_counts, rows_per_band)
+        rows = np.concatenate([np.arange(1, count + 1) for count in rows_per_band])
+
+        # Substitute u = s**rows in the integral of (1 - s**rows)**bands.
+        # The full integral is Beta(1 / rows, bands + 1) / rows. Its
+        # lower part is the non-collision area below the threshold.
+        log_x = rows * np.log(threshold)
+        shape = 1 / rows
+        total = special.beta(shape, bands + 1) * shape
+        below = total * special.betainc(shape, bands + 1, np.exp(log_x))
+        above = total * special.betainc(bands + 1, shape, -np.expm1(log_x))
+        losses = false_positive_weight * np.maximum(threshold - below, 0) + false_negative_weight * above
+
+        best = int(np.argmin(losses))
+        # Keep the original evaluation when the two best candidates are
+        # within twice quad's default absolute tolerance on the weighted sum.
+        tolerance = 3e-8 * (false_positive_weight + false_negative_weight)
+        if np.count_nonzero(losses <= losses[best] + tolerance) == 1:
+            return int(bands[best]), int(rows[best])
 
     def false_positive_probability(th: float, band: int, rows: int):
         """Source: `datasketch.lsh`"""
@@ -257,13 +325,19 @@ class DocumentMinhashDeduplicator(Deduplicator):
             for i in range(len(text) - window_size + 1):
                 yield str.encode(text[i : i + window_size])
         elif self.tokenization == "punctuation":
-            tokens = self.punctuation_pattern.split(text)
-            for i in range(len(tokens) - window_size + 1):
-                yield str.encode(" ".join(tokens[i : i + window_size]))
+            if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
+                yield from _iter_word_shingles(self.punctuation_pattern.splititer(text), window_size)
+            else:
+                tokens = self.punctuation_pattern.split(text)
+                for i in range(len(tokens) - window_size + 1):
+                    yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "space":
-            tokens = split_on_whitespace(text)
-            for i in range(len(tokens) - window_size + 1):
-                yield str.encode(" ".join(tokens[i : i + window_size]))
+            if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
+                yield from _iter_word_shingles(_iter_literal_space_tokens(text), window_size)
+            else:
+                tokens = split_on_whitespace(text)
+                for i in range(len(tokens) - window_size + 1):
+                    yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "sentencepiece":
             tokens = self.tokenizer.encode(text, out_type=str)
             for i in range(len(tokens) - window_size + 1):
@@ -277,11 +351,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
         if not unique_shingles:
             return
         hv = np.fromiter((sha1_hash32(shingle) for shingle in unique_shingles), dtype=np.uint64)
-        phv = np.bitwise_and(
-            (hv[:, None] * self.perm_a + self.perm_b) % MERSENNE_PRIME,
-            MAX_HASH,
-        )
-        np.minimum(hash_values, phv.min(axis=0), out=hash_values)
+        block_min = _minhash_block_minima(hv, self.perm_a, self.perm_b)
+        np.minimum(hash_values, block_min, out=hash_values)
 
     def compute_hash(self, sample):
         """
@@ -432,7 +503,6 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
         # when exporting the processed dataset
         dataset = dataset.remove_columns([HashKeys.minhash])
         uids = dataset[HashKeys.uid]
-        uid2idx = {uid: idx for idx, uid in enumerate(uids)}
 
         # make clusters -- union each sample with the first sample that
         # shares one of its band hashes. Roots are the smallest uid of each
@@ -458,6 +528,7 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
         # record the duplicate sample pairs
         dup_pairs = {}
         if show_num > 0:
+            uid2idx = {uid: idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid))}
             for i in range(len(dataset)):
                 uid = uids[i]
                 cluster_uid = union_find.find(uid)
@@ -470,15 +541,12 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
                 if len(dup_pairs) >= show_num:
                     break
 
-        # filtering -- only keep those samples whose parent index is itself,
-        # including:
-        # 1. samples that form a cluster by themselves
-        # 2. the first sample in a cluster that includes multiple samples
-        def _filter_minhash_dup_helper(sample):
-            uid = sample[HashKeys.uid]
-            return union_find.find(uid) == uid
-
-        dataset = dataset.filter(_filter_minhash_dup_helper)
+        # Keep the minimum UID in each component, in input row order. Read
+        # only the UID column: filtering full rows also decodes text/media.
+        keep_indices = [
+            idx for idx, uid in enumerate(iter_column(dataset, HashKeys.uid)) if union_find.find(uid) == uid
+        ]
+        dataset = dataset.select(keep_indices)
         logger.info(f"Keep {len(dataset)} samples after MinHash dedup.")
 
         return dataset, dup_pairs

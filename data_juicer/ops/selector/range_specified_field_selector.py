@@ -1,4 +1,5 @@
 import heapq
+from numbers import Real
 from typing import Optional
 
 from pydantic import Field, PositiveInt
@@ -63,12 +64,30 @@ class RangeSpecifiedFieldSelector(Selector):
         :param args: extra args
         :param kwargs: extra args
         """
+        for name, value in (
+            ("lower_rank", lower_rank),
+            ("upper_rank", upper_rank),
+        ):
+            if value is not None:
+                valid_rank = isinstance(value, Real) and not isinstance(value, bool) and value >= 1 and value % 1 == 0
+                if not valid_rank:
+                    raise ValueError(f"range_specified_field_selector: {name} must be a positive integer")
+
+        for name, value in (
+            ("lower_percentile", lower_percentile),
+            ("upper_percentile", upper_percentile),
+        ):
+            if value is not None:
+                valid_percentile = isinstance(value, Real) and not isinstance(value, bool) and 0 <= value <= 1
+                if not valid_percentile:
+                    raise ValueError(f"range_specified_field_selector: {name} must be a number between 0 and 1")
+
         super().__init__(*args, **kwargs)
         self.field_key = field_key
         self.lower_percentile = lower_percentile
         self.upper_percentile = upper_percentile
-        self.lower_rank = lower_rank
-        self.upper_rank = upper_rank
+        self.lower_rank = int(lower_rank) if lower_rank is not None else None
+        self.upper_rank = int(upper_rank) if upper_rank is not None else None
 
     def process(self, dataset):
         if len(dataset) <= 1 or not self.field_key:
@@ -100,7 +119,7 @@ class RangeSpecifiedFieldSelector(Selector):
 
         # Stream the column and maintain a max-heap (using negated values) of size upper_bound
         # to keep the upper_bound smallest values. This avoids materializing the entire
-        # field_value_list (O(n) memory) — peak memory drops to O(upper_bound).
+        # field_value_list (O(n) memory) - peak memory drops to O(upper_bound).
         heap = []  # min-heap of (-value, -idx), simulating a max-heap
 
         for idx, item in enumerate(iter_column(dataset, field_keys[0])):
@@ -112,7 +131,7 @@ class RangeSpecifiedFieldSelector(Selector):
 
             neg_value = -field_value
             # Use -idx as second tuple element so that, on ties, the later row
-            # sits on top of the heap and gets evicted first — preserving the
+            # sits on top of the heap and gets evicted first - preserving the
             # original stable selection (earlier rows are kept).
             heap_entry = (neg_value, -idx)
 
@@ -124,14 +143,14 @@ class RangeSpecifiedFieldSelector(Selector):
                 heapq.heapreplace(heap, heap_entry)
 
         # Sort heap entries by (value, idx) ascending to match nsmallest's stable order.
-        # The heap itself is not sorted — we must restore ascending value order and
+        # The heap itself is not sorted - we must restore ascending value order and
         # original row order for ties before the second-stage nlargest.
         heap_entries = [(-neg_val, -neg_idx) for (neg_val, neg_idx) in heap]
         heap_entries.sort(key=lambda x: (x[0], x[1]))
         select_index = [idx for (val, idx) in heap_entries]
         sub_dataset = dataset.select(select_index)
 
-        # Second pass on sub_dataset (size upper_bound) — already small enough to materialize.
+        # Second pass on sub_dataset (size upper_bound) - already small enough to materialize.
         def get_field_value_list(cur_dataset, field_keys):
             if len(field_keys) == 1:
                 field_value_list = list(iter_column(cur_dataset, field_keys[0]))

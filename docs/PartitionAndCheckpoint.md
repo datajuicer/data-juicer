@@ -284,6 +284,19 @@ the existing checkpoints unchanged.
 
 Use `--job_id` to name a job. To resume it, add `--resume` with the original job ID to the original command.
 
+From Python, pass the same recipe and overrides to `init_configs`, then run
+`PartitionedRayExecutor` on the resulting configuration:
+
+```python
+from data_juicer.config import init_configs
+from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
+
+args = ["--config", "config.yaml", "--resume", "my_experiment_001"]
+PartitionedRayExecutor(init_configs(args)).run()
+```
+
+For the initial run, omit `--resume` and use the same `ray_partitioned` recipe.
+
 If both arguments are supplied, their values must be identical:
 
 ```bash

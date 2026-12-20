@@ -155,6 +155,29 @@ class GeneralFieldFilterTest(DataJuicerTestCaseBase):
         op = GeneralFieldFilter(filter_condition="")
         self._run_general_field_filter(dataset, op, target_list)
 
+    def test_whitespace_only_condition(self):
+        ds_list = [
+            {'text': 'sample1', 'num': 5},
+            {'text': 'sample2', 'num': 15},
+        ]
+        target_list = [{'text': 'sample1'}, {'text': 'sample2'}]
+        dataset = Dataset.from_list(ds_list)
+        op = GeneralFieldFilter(filter_condition="  \n")
+        self._run_general_field_filter(dataset, op, target_list)
+
+    def test_condition_with_surrounding_whitespace(self):
+        ds_list = [
+            {'text': 'sample1', 'num': 5},
+            {'text': 'sample2', 'num': 15},
+        ]
+        target_list = [{'text': 'sample2'}]
+        dataset = Dataset.from_list(ds_list)
+        # e.g. a condition written as an indented triple-quoted string
+        op = GeneralFieldFilter(filter_condition="""
+            num > 10 and text != 'nothing here'
+        """)
+        self._run_general_field_filter(dataset, op, target_list)
+
     def test_complex_condition(self):
         ds_list = [
             {'text': 'sample1', 'num': 5, 'flag': True},

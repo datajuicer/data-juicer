@@ -17,6 +17,7 @@ from data_juicer.download.downloader import (
 from data_juicer.utils.file_utils import (
     expand_outdir_and_mkdir,
     get_all_files_paths_under,
+    safe_extract_tar,
 )
 
 # The iterator and extractor code are in large part taken
@@ -66,7 +67,7 @@ class ArxivIterator(DocumentIterator):
         # with (tempfile...), yapf spits lib2to3.pgen2.parse.ParseError
         with tempfile.TemporaryDirectory(dir=download_dir) as tmpdir:
             with tarfile.open(file_path) as tf:
-                tf.extractall(members=tf.getmembers(), path=tmpdir)
+                safe_extract_tar(tf, tmpdir)
                 for i, item in enumerate(get_all_files_paths_under(tmpdir)):
                     if self._cnt > 0 and self._cnt % self._log_freq == 0:
                         print(f"Extracted {self._cnt} papers from {file_path}")
@@ -103,8 +104,11 @@ class ArxivIterator(DocumentIterator):
             # if it is a directory, open it as a tarfile
             with tarfile.open(file_or_dir_path) as sub_tf:
                 for member in sub_tf.getmembers():
-                    if member.name.endswith(".tex"):
-                        file_content = sub_tf.extractfile(member).read()
+                    if member.isfile() and member.name.endswith(".tex"):
+                        extracted = sub_tf.extractfile(member)
+                        if extracted is None:
+                            continue
+                        file_content = extracted.read()
 
                         try:
                             file_content = file_content.decode("utf-8")

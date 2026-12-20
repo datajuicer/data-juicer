@@ -5,6 +5,7 @@ import json
 import unittest
 
 from data_juicer.ops.mapper.pii_redaction_mapper import (
+    PLACEHOLDER_BANK_CARD,
     PLACEHOLDER_IP,
     PLACEHOLDER_JWT,
     PLACEHOLDER_MAC,
@@ -37,6 +38,36 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         self.assertEqual(out, "我的手机号是[PHONE_REDACTED]，身份证号[ID_CARD_REDACTED]。")
         # still not matched inside longer ASCII tokens such as hashes
         self.assertEqual(m._redact_text("sha deadbeef13812345678cafe"), "sha deadbeef13812345678cafe")
+
+    def test_international_phones_in_groups(self):
+        m = self._m()
+        for phone in [
+            "+1 415 555 0100",
+            "+1 (415) 555-0100",
+            "+1-415-555-0100",
+            "+1.415.555.0100",
+            "+44 20 7946 0958",
+            "+44 (0)20 7946 0958",
+            "+44 7911 123456",
+            "+49 30 12345678",
+            "+33 1 23 45 67 89",
+            "+7 495 123-45-67",
+            "+91 98765 43210",
+            "+86 138 0013 8000",
+        ]:
+            self.assertEqual(m._redact_text(f"call {phone}, thanks"), "call [PHONE_REDACTED], thanks")
+            self.assertEqual(m._redact_text(f"电话{phone}请回电"), "电话[PHONE_REDACTED]请回电")
+        self.assertEqual(m._redact_text("+44 20 7946 0958 3 times"), "[PHONE_REDACTED] 3 times")
+        # numbers that only look like grouped phones stay
+        for raw in [
+            "UTC+8 2024-01-15 10:30",
+            "prices +12.5 13.25 14.75",
+            "+40.6894-074.0447/",
+            "Wed Oct 10 20:19:24 +1000 2018",
+            "+1 234 567 users",
+            "+5 10-20 mg",
+        ]:
+            self.assertEqual(m._redact_text(raw), raw)
 
     def test_tokens_next_to_cjk_text(self):
         m = self._m()
@@ -190,6 +221,30 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         self.assertIn("[REDACTED]", msg["tool_use"][1]["arguments"])
         self.assertIn("[ID_REDACTED]", messages[2]["content"])
 
+    def test_default_redact_keys_follow_messages_key(self):
+        sample = {
+            "text": "hi",
+            "conversations": [{"role": "user", "content": "Email alice@example.com"}],
+        }
+        m = self._m(messages_key="conversations")
+        out = m.process_single(sample)
+        self.assertNotIn("alice@example.com", out["conversations"][0]["content"])
+        self.assertIn("conversations", m.redact_keys)
+        # with the default messages_key the default keys are unchanged
+        self.assertEqual(
+            self._m().redact_keys, ["text", "query", "response", "dialog_history", "messages"]
+        )
+
+    def test_custom_messages_key_keeps_default_messages_redacted(self):
+        sample = {
+            "text": "hi",
+            "messages": [{"role": "user", "content": "Email bob@example.com"}],
+            "conversations": [{"role": "user", "content": "Email alice@example.com"}],
+        }
+        out = self._m(messages_key="conversations").process_single(sample)
+        self.assertNotIn("alice@example.com", out["conversations"][0]["content"])
+        self.assertNotIn("bob@example.com", out["messages"][0]["content"])
+
     def test_redact_messages_ignores_non_list(self):
         m = self._m()
         self.assertIsNone(m._redact_messages({"content": "dev@example.com"}))
@@ -222,6 +277,60 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         m = self._m(mask_secrets=False, mask_ids=False)
         out = m.process_single({"tool": {"arguments": {"api_key": "sk-abc123", "user_id": "u-42"}}})
         self.assertEqual(out["tool"]["arguments"], {"api_key": "sk-abc123", "user_id": "u-42"})
+
+    def test_json_string_arguments_redacted_after_escapes(self):
+        # In JSON text, escapes such as \n and \u624b sit right before the next token.
+        args = {
+            "body": "Hi,\n13800138000\n110101199003071234\npassword: hunter2\n/home/alice/a.txt",
+            "note": "我的手机13800138000, 邮箱dev@example.com",
+            "log": "user_id=u-42\tdev@example.com",
+            "quote": 'he said "token: abc"',
+        }
+        expected = {
+            "body": "Hi,\n[PHONE_REDACTED]\n[ID_CARD_REDACTED]\npassword: [REDACTED]\n[PATH_REDACTED]",
+            "note": "我的手机[PHONE_REDACTED], 邮箱[EMAIL_REDACTED]",
+            "log": "user_id=[ID_REDACTED]\t[EMAIL_REDACTED]",
+            "quote": 'he said "token: [REDACTED]"',
+        }
+        for ensure_ascii in (True, False):
+            arguments = json.dumps(args, ensure_ascii=ensure_ascii)
+            sample = {
+                "messages": [
+                    {"role": "assistant", "tool_calls": [{"function": {"arguments": arguments}}]},
+                    {"role": "assistant", "tool_use": [{"arguments": arguments}]},
+                    {"role": "assistant", "content": [{"type": "tool_use", "input": arguments}]},
+                ],
+                "tool": {"arguments": arguments},
+            }
+            out = self._m().process_single(sample)
+            messages = out["messages"]
+            for redacted in (
+                messages[0]["tool_calls"][0]["function"]["arguments"],
+                messages[1]["tool_use"][0]["arguments"],
+                messages[2]["content"][0]["input"],
+                out["tool"]["arguments"],
+            ):
+                self.assertEqual(json.loads(redacted), expected)
+                self.assertEqual(redacted.isascii(), ensure_ascii)
+
+    def test_json_string_arguments_stay_valid_json(self):
+        m = self._m()
+        arguments = '{"user_id":42,"phone":13800138000,"count":3,"ok":true,"tags":["dev@example.com",7]}'
+        out = m.process_single({"tool": {"arguments": arguments}})
+        self.assertEqual(
+            out["tool"]["arguments"],
+            '{"user_id":"[ID_REDACTED]","phone":"[PHONE_REDACTED]","count":3,"ok":true,'
+            '"tags":["[EMAIL_REDACTED]",7]}',
+        )
+        # Unchanged JSON keeps its layout, and other text is redacted as plain text.
+        for arguments, expected in (
+            ('{ "count" : 3 }', '{ "count" : 3 }'),
+            ("[1, 2", "[1, 2"),
+            ("path=/home/alice/a.txt", "path=[PATH_REDACTED]"),
+            ('"dev@example.com"', '"[EMAIL_REDACTED]"'),
+        ):
+            out = m.process_single({"tool": {"arguments": arguments}})
+            self.assertEqual(out["tool"]["arguments"], expected)
 
     def test_redact_messages_tool_use_input_and_tool_result_content(self):
         messages = [
@@ -416,6 +525,38 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
             '{\n  "password":\n    "[REDACTED]"\n}',
         )
         self.assertEqual(m._redact_text("user_id:\n  u-42"), "user_id:\n  [ID_REDACTED]")
+
+    def test_bank_card_numbers(self):
+        m = self._m()
+        cases = {
+            "我的卡号是6222021234567890128，请退款": f"我的卡号是{PLACEHOLDER_BANK_CARD}，请退款",
+            "card: 4111 1111 1111 1111": f"card: {PLACEHOLDER_BANK_CARD}",
+            "card_no=5500-0000-0000-0004": f"card_no={PLACEHOLDER_BANK_CARD}",
+            "amex 3782 822463 10005 on file": f"amex {PLACEHOLDER_BANK_CARD} on file",
+            "银行卡 6217 0000 0000 0000 004": f"银行卡 {PLACEHOLDER_BANK_CARD}",
+        }
+        for raw, expected in cases.items():
+            self.assertEqual(m._redact_text(raw), expected)
+
+    def test_bank_card_keeps_other_numbers(self):
+        m = self._m()
+        for raw in (
+            "order 20261206123456789 shipped",  # no card prefix
+            "card: 4111 1111 1111 1112",  # fails Luhn
+            "4111 1111-1111 1111",  # mixed separators
+            "sha deadbeef4111111111111111cafe",  # inside a longer token
+        ):
+            self.assertEqual(m._redact_text(raw), raw)
+        # an 18-digit ID number that would also pass as a card keeps its own placeholder
+        self.assertEqual(m._redact_text("身份证号620102199003071232"), "身份证号[ID_CARD_REDACTED]")
+        self.assertEqual(
+            self._m(mask_bank_cards=False)._redact_text("card: 4111 1111 1111 1111"),
+            "card: 4111 1111 1111 1111",
+        )
+
+    def test_bank_card_custom_replacement(self):
+        m = self._m(bank_card_replacement="<CARD>")
+        self.assertEqual(m._redact_text("pay with 4111111111111111"), "pay with <CARD>")
 
 
 if __name__ == "__main__":

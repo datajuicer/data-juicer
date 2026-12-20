@@ -1,10 +1,15 @@
 import os
+import shutil
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.mapper.video_resize_resolution_mapper import \
-    VideoResizeResolutionMapper
+    VideoResizeResolutionMapper, run_ffmpeg
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -22,6 +27,7 @@ class VideoResizeResolutionMapperTest(DataJuicerTestCaseBase):
     vid1_path = os.path.join(data_path, 'video1.mp4')
     vid2_path = os.path.join(data_path, 'video2.mp4')
     vid3_path = os.path.join(data_path, 'video3.mp4')
+    vid3_no_audio_path = os.path.join(data_path, 'video3-no-audio.mp4')
 
     def _get_size_list(self, dataset: Dataset):
         res_list = []
@@ -36,6 +42,11 @@ class VideoResizeResolutionMapperTest(DataJuicerTestCaseBase):
                 cur_list.append((width, height))
             res_list.append(cur_list)
         return res_list
+
+    def _count_audio_streams(self, video_path):
+        probe = ffmpeg.probe(video_path)
+        return sum(1 for stream in probe['streams']
+                   if stream['codec_type'] == 'audio')
 
     def _run_video_resize_resolution_mapper(self,
                                             dataset: Dataset,
@@ -182,6 +193,89 @@ class VideoResizeResolutionMapperTest(DataJuicerTestCaseBase):
                                                  op,
                                                  'test_filter_in_parallel',
                                                  np=2)
+
+    def test_preserves_audio_when_resizing(self):
+        """Resizing must keep audio streams that were present on the input."""
+        input_audio = self._count_audio_streams(self.vid1_path)
+        self.assertGreater(
+            input_audio, 0,
+            'fixture video1.mp4 should include an audio stream')
+
+        dataset = Dataset.from_list([{'videos': [self.vid1_path]}])
+        if Fields.stats not in dataset.features:
+            dataset = dataset.add_column(name=Fields.stats,
+                                         column=[{}] * dataset.num_rows)
+        op = VideoResizeResolutionMapper(max_width=320)
+        dataset = dataset.map(op.process)
+        out_path = dataset.to_list()[0]['videos'][0]
+        self.assertNotEqual(out_path, self.vid1_path)
+        self.assertEqual(self._count_audio_streams(out_path), input_audio)
+
+    def test_silent_video_still_resizes(self):
+        """Videos without audio should still resize successfully."""
+        self.assertEqual(self._count_audio_streams(self.vid3_no_audio_path), 0)
+        dataset = Dataset.from_list([{'videos': [self.vid3_no_audio_path]}])
+        if Fields.stats not in dataset.features:
+            dataset = dataset.add_column(name=Fields.stats,
+                                         column=[{}] * dataset.num_rows)
+        op = VideoResizeResolutionMapper(max_width=180)
+        dataset = dataset.map(op.process)
+        out_path = dataset.to_list()[0]['videos'][0]
+        self.assertEqual(self._count_audio_streams(out_path), 0)
+        probe = ffmpeg.probe(out_path)
+        video_stream = next(stream for stream in probe['streams']
+                            if stream['codec_type'] == 'video')
+        self.assertLessEqual(int(video_stream['width']), 180)
+
+    def test_reuses_completed_resize_and_invalidates_changed_inputs(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / 'video.mp4'
+            second_source = root / 'second' / source.name
+            second_source.parent.mkdir()
+            shutil.copyfile(self.vid1_path, source)
+            shutil.copyfile(self.vid1_path, second_source)
+            save_dir = str(root / 'output')
+
+            def resize(source, max_width=160):
+                mapper = VideoResizeResolutionMapper(max_width=max_width, save_dir=save_dir)
+                return mapper.process_single({'videos': [str(source)]})['videos'][0]
+
+            with patch(
+                'data_juicer.ops.mapper.video_resize_resolution_mapper.run_ffmpeg', wraps=run_ffmpeg
+            ) as transcode, ThreadPoolExecutor(max_workers=2) as workers:
+                first, repeated = workers.map(resize, [source, source])
+                self.assertEqual(first, repeated)
+                self.assertEqual(transcode.call_count, 1)
+                self.assertEqual(self._count_audio_streams(first), self._count_audio_streams(str(source)))
+
+                different_settings = resize(source, max_width=128)
+                different_source = resize(second_source)
+                shutil.copyfile(self.vid3_no_audio_path, source)
+                updated_source = resize(source)
+                self.assertEqual(transcode.call_count, 4)
+                self.assertEqual(len({first, different_settings, different_source, updated_source}), 4)
+                self.assertEqual(self._count_audio_streams(updated_source), 0)
+
+    def test_failed_resize_does_not_publish_partial_video(self):
+        with TemporaryDirectory() as output_dir:
+            op = VideoResizeResolutionMapper(max_width=160, save_dir=output_dir)
+            directory = Path(output_dir)
+
+            def fail_after_writing(stream, **kwargs):
+                partial_path = next(arg for arg in stream.compile() if '.resize-' in arg)
+                Path(partial_path).write_bytes(b'partial video')
+                raise RuntimeError('ffmpeg failed')
+
+            with patch(
+                'data_juicer.ops.mapper.video_resize_resolution_mapper.run_ffmpeg', side_effect=fail_after_writing
+            ), self.assertRaisesRegex(RuntimeError, 'ffmpeg failed'):
+                op.process_single({'videos': [self.vid1_path]})
+
+            self.assertEqual(list(directory.glob('*.mp4')), [])
+            self.assertEqual(list(directory.glob('.resize-*')), [])
+            result = op.process_single({'videos': [self.vid1_path]})['videos'][0]
+            self.assertTrue(Path(result).is_file())
 
 
 if __name__ == '__main__':

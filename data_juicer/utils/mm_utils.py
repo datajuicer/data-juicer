@@ -10,6 +10,7 @@ import numpy as np
 import PIL
 from datasets import Audio, Image
 from loguru import logger
+from PIL import ExifTags, ImageOps
 from pydantic import PositiveInt
 
 from data_juicer.utils.constant import DEFAULT_PREFIX, SPECIAL_TOKEN_ENV_PREFIX, Fields
@@ -197,6 +198,10 @@ def load_images_byte(paths):
 def load_image(path_or_bytes):
     if isinstance(path_or_bytes, bytes):
         img = PIL.Image.open(io.BytesIO(path_or_bytes))
+        # turn the image upright like the datasets Image feature does for paths, so a
+        # photo stored sideways with an EXIF Orientation tag is seen as it is shown
+        if img.getexif().get(ExifTags.Base.Orientation) is not None:
+            img = ImageOps.exif_transpose(img)
     else:
         img_feature = Image()
         img = img_feature.decode_example(img_feature.encode_example(path_or_bytes))

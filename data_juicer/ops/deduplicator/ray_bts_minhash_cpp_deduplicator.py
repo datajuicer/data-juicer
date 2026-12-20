@@ -1,6 +1,8 @@
 import os
 import time
+from copy import copy
 from typing import Optional, Union
+from uuid import uuid4
 
 import numpy as np
 import pyarrow as pa
@@ -19,6 +21,7 @@ from .document_minhash_deduplicator import MAX_HASH, check_band_params, optimal_
 ray = LazyLoader("ray")
 
 BATCH_SIZE = 2048
+TEXT_DECODE_BATCH_SIZE = 64
 MAX_DATA_NUM = 2**63
 
 
@@ -42,15 +45,21 @@ def define_hash_aggregator():
     class HashAggregator:
         def __init__(self, parallel_num):
             self.hash_table = [{} for _ in range(parallel_num)]
+            self.duplicate_links = [[] for _ in range(parallel_num)]
 
-        def set_hash_pairs(self, pairs):
+        def set_hash_pairs(self, pairs, duplicate_links=()):
             for hash_table_id, hash_value, uid in pairs:
                 self.hash_table[hash_table_id].setdefault(hash_value, []).append(uid)
+            for uid, anchor in duplicate_links:
+                partition = anchor // BATCH_SIZE % len(self.duplicate_links)
+                self.duplicate_links[partition].append((uid, anchor))
 
         def get_hash_table(self, hash_table_id):
-            result = self.hash_table[hash_table_id]
+            table = self.hash_table[hash_table_id]
+            links = self.duplicate_links[hash_table_id]
             self.hash_table[hash_table_id] = {}
-            return result
+            self.duplicate_links[hash_table_id] = []
+            return table, links
 
     return HashAggregator
 
@@ -102,21 +111,24 @@ def define_bts_union_find():
             self.num_nodes = len(worker_node_ids)
             self.num_hash_aggregators = num_hash_aggregators
 
+        def _merge_hash_shard(self, shard):
+            table, links = shard
+            for key, uids in table.items():
+                self.hash_table.setdefault(key, []).extend(uids)
+            for uid, anchor in links:
+                self.union(uid, anchor)
+
         def get_hash_table(self, hash_aggregators):
             result_refs = []
             for hash_aggregator in hash_aggregators:
                 if len(result_refs) > self.max_pending_edge_buffer_task:
                     ready_refs, result_refs = ray.wait(result_refs, num_returns=self.num_edge_buffer_task_returns)
-                    hash_table_list = ray.get(ready_refs)
-                    for hash_table in hash_table_list:
-                        for key, value in hash_table.items():
-                            self.hash_table.setdefault(key, []).extend(value)
+                    for shard in ray.get(ready_refs):
+                        self._merge_hash_shard(shard)
                     del ready_refs
                 result_refs.append(hash_aggregator.get_hash_table.remote(self.parallel_id))
-            hash_table_list = ray.get(result_refs)
-            for hash_table in hash_table_list:
-                for key, value in hash_table.items():
-                    self.hash_table.setdefault(key, []).extend(value)
+            for shard in ray.get(result_refs):
+                self._merge_hash_shard(shard)
             key_cnt = len(self.hash_table)
             value_cnt = 0
             for value in self.hash_table.values():
@@ -270,7 +282,8 @@ def define_bts_union_find():
 class MinhashCalculator:
     def __init__(
         self,
-        num_hash_aggregators_per_node,
+        id_generators,
+        hash_aggregators_by_node,
         num_permutation,
         num_bands,
         num_rows_per_band,
@@ -283,10 +296,11 @@ class MinhashCalculator:
         tokenizer_model: Optional[str] = None,
     ):
         node_id = ray.get_runtime_context().get_node_id()
-        self.id_generator = ray.get_actor(name=f"id_generators_{node_id}")
-        self.hash_aggregators = [
-            ray.get_actor(name=f"hash_aggregator_{node_id}_{i}") for i in range(num_hash_aggregators_per_node)
-        ]
+        # A Ray worker may start after a run has captured its initial node list.
+        if node_id not in id_generators:
+            node_id = next(iter(id_generators))
+        self.id_generator = id_generators[node_id]
+        self.hash_aggregators = hash_aggregators_by_node[node_id]
         # about minhash computation
         self.text_key = text_key
         self.tokenization = tokenization
@@ -356,10 +370,31 @@ class MinhashCalculator:
         from .minhash import calc_minhash_batch_c
         from .tokenize import n_grams
 
-        tokens = [n_grams(self.tokenization_func(text.as_py()), self.window_size) for text in text_list]
+        # Keep only candidate offsets and compare their original Arrow values.
+        # Fingerprint collisions cannot join unequal texts.
+        offsets_by_hash = {}
+        original_uids = []
+        duplicate_links = []
+        tokens = []
+        for begin in range(0, len(text_list), TEXT_DECODE_BATCH_SIZE):
+            decoded = text_list.slice(begin, TEXT_DECODE_BATCH_SIZE).to_pylist()
+            for offset, text in enumerate(decoded, begin):
+                uid = uid_begin + offset
+                candidates = offsets_by_hash.setdefault(hash(text), [])
+                for anchor in candidates:
+                    anchor_text = decoded[anchor - begin] if anchor >= begin else text_list[anchor].as_py()
+                    if text == anchor_text:
+                        duplicate_links.append((uid, uid_begin + anchor))
+                        break
+                else:
+                    candidates.append(offset)
+                    original_uids.append(uid)
+                    tokens.append(n_grams(self.tokenization_func(text), self.window_size))
+            del decoded
+
         pairs = calc_minhash_batch_c(
             tokens,
-            uid_begin,
+            0 if duplicate_links else uid_begin,
             self.perm_a,
             self.perm_b,
             self.empty_hash_value,
@@ -367,8 +402,11 @@ class MinhashCalculator:
             self.union_find_parallel_num,
             thread_num,
         )
+        if duplicate_links:
+            # Native hashing numbers the compact batch contiguously.
+            pairs = [(partition, key, original_uids[index]) for partition, key, index in pairs]
         idx = np.random.randint(len(self.hash_aggregators))
-        ray.get(self.hash_aggregators[idx].set_hash_pairs.remote(pairs))
+        ray.get(self.hash_aggregators[idx].set_hash_pairs.remote(pairs, duplicate_links))
 
     def __call__(self, table: pa.Table) -> pa.Table:
         num_rows = len(table)
@@ -382,13 +420,11 @@ class MinhashCalculator:
 class MinhashFilter:
     def __init__(
         self,
-        num_nodes,
-        union_find_parallel_num,
+        union_find_list,
         max_pending_filter_tasks,
         num_filter_task_returns,
     ):
-        self.num_nodes = num_nodes
-        self.union_find_parallel_num = union_find_parallel_num
+        self.union_find_list = union_find_list
         self.max_pending_filter_tasks = max_pending_filter_tasks
         self.num_filter_task_returns = num_filter_task_returns
 
@@ -400,18 +436,26 @@ class MinhashFilter:
         diff_idx = np.where(uids_div[1:] != uids_div[:-1])[0] + 1
         len_diff_idx = len(diff_idx)
         result_refs = []
+        mask_indices = []
         for i in range(len_diff_idx + 1):
             start = diff_idx[i - 1] if i > 0 else 0
             end = diff_idx[i] if i < len_diff_idx else len(uids)
             uid_mask = np.zeros(BATCH_SIZE, dtype=np.bool_)
             uid_mask[uids_mod[start:end]] = True
+            # Bitmap responses are UID-sorted, not in input-row order.
+            mask_indices.append(np.searchsorted(np.flatnonzero(uid_mask), uids_mod[start:end]))
             compressed_uid_mask = bitarray()
             compressed_uid_mask.extend(uid_mask.tolist())
             uid_div = uids_div[start]
-            hash_id = uid_div % self.union_find_parallel_num
-            union_find = ray.get_actor(f"union_find_{hash_id}")
+            hash_id = uid_div % len(self.union_find_list)
+            union_find = self.union_find_list[hash_id]
             result_refs.append(union_find.remain_mask.remote(uid_div, compressed_uid_mask))
-        mask = np.concatenate([np.array(cmp_mask.tolist(), dtype=np.bool_) for cmp_mask in ray.get(result_refs)])
+        mask = np.concatenate(
+            [
+                np.array(cmp_mask.tolist(), dtype=np.bool_)[indices]
+                for cmp_mask, indices in zip(ray.get(result_refs), mask_indices)
+            ]
+        )
         columns_to_keep = [name for name in samples.column_names if name != HashKeys.uid]
         return samples.select(columns_to_keep).filter(mask)
 
@@ -517,99 +561,78 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
             )
         check_band_params(self.num_bands, self.num_rows_per_band, self.num_permutation)
 
-        cpu_num = int(ray.cluster_resources().get("CPU"))
-        if union_find_parallel_num == "auto":
-            union_find_parallel_num = cpu_num // 2
-        else:
-            union_find_parallel_num = int(union_find_parallel_num)
-
-        worker_node_ids = [node["NodeID"] for node in ray.nodes() if node["Resources"].get("CPU", 0)]
-        self.num_nodes = num_nodes = len(worker_node_ids)
-        logger.info(f"Total number of nodes: {num_nodes}")
-        for node in ray.nodes():
-            logger.info(node)
-
-        from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
-
-        num_ids_per_node = MAX_DATA_NUM // num_nodes
-        self.id_generators = [
-            define_id_generator()
-            .options(
-                name=f"id_generators_{worker_node_ids[i]}",
-                scheduling_strategy=NodeAffinitySchedulingStrategy(
-                    node_id=worker_node_ids[i],
-                    soft=False,
-                ),
-            )
-            .remote(num_ids_per_node * i)
-            for i in range(num_nodes)
-        ]
-
-        # hash_aggregators_map
-        self.num_hash_aggregators_per_node = int(np.ceil(cpu_num / num_nodes * 0.2))
-        num_hash_aggregators = self.num_hash_aggregators_per_node * num_nodes
-        self.hash_aggregators = [
-            define_hash_aggregator()
-            .options(
-                name=f"hash_aggregator_{worker_node_ids[i % num_nodes]}_{i // num_nodes}",
-                scheduling_strategy=NodeAffinitySchedulingStrategy(
-                    node_id=worker_node_ids[i % num_nodes],
-                    soft=False,
-                ),
-            )
-            .remote(parallel_num=union_find_parallel_num)
-            for i in range(num_hash_aggregators)
-        ]
-
-        self.min_hash_concurrency = int(cpu_num - 4 * num_nodes)
-        self.filter_concurrency = int(cpu_num * 0.75)
+        self.union_find_parallel_num = union_find_parallel_num
+        self.union_threshold = union_threshold
         self.max_pending_edge_buffer_task = max_pending_edge_buffer_task
         self.num_edge_buffer_task_returns = num_edge_buffer_task_returns
         self.max_pending_filter_tasks = max_pending_filter_tasks
         self.num_filter_task_returns = num_filter_task_returns
-        self.merge_batch_size = min(merge_batch_size, union_find_parallel_num)
+        self.merge_batch_size = merge_batch_size
 
-        logger.info(f"union_find_parallel_num = {union_find_parallel_num}")
-        self.union_find_parallel_num = union_find_parallel_num
-        self.union_threshold = union_threshold
-        self.remote_edge_buffers = [
-            define_edge_buffer()
-            .options(
-                name=f"edge_buffer_{i}",
-                scheduling_strategy=NodeAffinitySchedulingStrategy(
-                    node_id=worker_node_ids[i % num_nodes],
-                    soft=False,
-                ),
-            )
-            .remote()
+    def _initialize_run(self):
+        from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
+
+        workers = [node for node in ray.nodes() if node["Alive"] and node["Resources"].get("CPU", 0)]
+        if not workers:
+            raise RuntimeError("Ray BTS MinHash requires at least one live CPU worker node")
+        worker_node_ids = [node["NodeID"] for node in workers]
+        num_nodes = len(worker_node_ids)
+        cpu_num = int(ray.cluster_resources().get("CPU", 1))
+        if self.union_find_parallel_num == "auto":
+            self.union_find_parallel_num = max(1, cpu_num // 2)
+        else:
+            self.union_find_parallel_num = int(self.union_find_parallel_num)
+
+        self.merge_batch_size = min(self.merge_batch_size, self.union_find_parallel_num)
+        self.min_hash_concurrency = max(1, cpu_num - 4 * num_nodes)
+        self.filter_concurrency = max(1, int(cpu_num * 0.75))
+        scheduling = {
+            node_id: NodeAffinitySchedulingStrategy(node_id=node_id, soft=False) for node_id in worker_node_ids
+        }
+
+        num_ids_per_node = MAX_DATA_NUM // num_nodes
+        id_generator_cls = define_id_generator()
+        self.id_generators = {
+            node_id: id_generator_cls.options(scheduling_strategy=scheduling[node_id]).remote(num_ids_per_node * i)
+            for i, node_id in enumerate(worker_node_ids)
+        }
+
+        aggregators_per_node = int(np.ceil(cpu_num / num_nodes * 0.2))
+        hash_aggregator_cls = define_hash_aggregator()
+        self.hash_aggregators_by_node = {
+            node_id: [
+                hash_aggregator_cls.options(scheduling_strategy=scheduling[node_id]).remote(
+                    self.union_find_parallel_num
+                )
+                for _ in range(aggregators_per_node)
+            ]
+            for node_id in worker_node_ids
+        }
+        self.hash_aggregators = [
+            actor for aggregators in self.hash_aggregators_by_node.values() for actor in aggregators
+        ]
+
+        edge_buffer_cls = define_edge_buffer()
+        edge_buffers = [
+            edge_buffer_cls.options(scheduling_strategy=scheduling[worker_node_ids[i % num_nodes]]).remote()
             for i in range(self.union_find_parallel_num)
         ]
-        remote_edge_buffers_ref = ray.put(self.remote_edge_buffers)
+        remote_edge_buffers_ref = ray.put(edge_buffers)
+        union_find_cls = define_bts_union_find()
         self.union_find_list = [
-            define_bts_union_find()
-            .options(
-                name=f"union_find_{i}",
-                scheduling_strategy=NodeAffinitySchedulingStrategy(
-                    node_id=worker_node_ids[i % num_nodes],
-                    soft=False,
-                ),
-            )
-            .remote(
+            union_find_cls.options(scheduling_strategy=scheduling[worker_node_ids[i % num_nodes]]).remote(
                 self.union_threshold,
                 self.union_find_parallel_num,
                 i,
                 self.max_pending_edge_buffer_task,
                 self.num_edge_buffer_task_returns,
                 worker_node_ids,
-                num_hash_aggregators,
+                len(self.hash_aggregators),
                 remote_edge_buffers_ref,
             )
             for i in range(self.union_find_parallel_num)
         ]
-        self.tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
-        os.makedirs(self.tmp_dir)
-        logger.info("init finished!")
-        ray.data._internal.execution.operators.actor_pool_map_operator.DEFAULT_MAX_TASKS_IN_FLIGHT = 2
+        logger.info(f"Using {num_nodes} Ray nodes and {self.union_find_parallel_num} union-find partitions")
 
     def merge_op_batch(self, object_refs):
         results = []
@@ -638,15 +661,25 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         self.merge_op_batch([union_find.squeeze.remote() for union_find in self.union_find_list])
         logger.info("merge finished")
 
-    def run(self, dataset):
+    def run(self, dataset, **kwargs):
+        # The lazy filter must retain the actors and checkpoint for this input.
+        return copy(self)._run(dataset)
+
+    def _run(self, dataset):
+        self._initialize_run()
+        tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id(), uuid4().hex)
         start_time = time.time()
         dataset.map_batches(
             MinhashCalculator,
             batch_format="pyarrow",
             zero_copy_batch=True,
-            concurrency=self.min_hash_concurrency,
+            compute=ray.data.ActorPoolStrategy(
+                size=self.min_hash_concurrency,
+                max_tasks_in_flight_per_actor=2,
+            ),
             fn_constructor_kwargs={
-                "num_hash_aggregators_per_node": self.num_hash_aggregators_per_node,
+                "id_generators": self.id_generators,
+                "hash_aggregators_by_node": self.hash_aggregators_by_node,
                 "num_permutation": self.num_permutation,
                 "num_bands": self.num_bands,
                 "num_rows_per_band": self.num_rows_per_band,
@@ -658,7 +691,7 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
                 "ignore_pattern": self.ignore_pattern,
                 "tokenizer_model": self.tokenizer_model,
             },
-        ).write_parquet(self.tmp_dir, ray_remote_args={"num_cpus": 0.25})
+        ).write_parquet(tmp_dir, ray_remote_args={"num_cpus": 0.25})
         end_time = time.time()
         logger.info(f"MinHash time = {end_time - start_time}")
 
@@ -666,18 +699,15 @@ class RayBTSMinhashCppDeduplicator(Deduplicator):
         self.merge()
         end_time = time.time()
         logger.info(f"merge time = {end_time - start_time}")
-        dataset = ray.data.read_parquet(self.tmp_dir)
-        result = dataset.map_batches(
-            MinhashFilter,
+        dataset = ray.data.read_parquet(tmp_dir)
+        filter_rows = MinhashFilter(
+            self.union_find_list,
+            self.max_pending_filter_tasks,
+            self.num_filter_task_returns,
+        )
+        return dataset.map_batches(
+            filter_rows.__call__,
             batch_format="pyarrow",
             zero_copy_batch=True,
-            concurrency=self.filter_concurrency,
-            fn_constructor_kwargs={
-                "num_nodes": self.num_nodes,
-                "union_find_parallel_num": self.union_find_parallel_num,
-                "max_pending_filter_tasks": self.max_pending_filter_tasks,
-                "num_filter_task_returns": self.num_filter_task_returns,
-            },
+            compute=ray.data.TaskPoolStrategy(size=self.filter_concurrency),
         )
-        # logger.info(f'origin count = {dataset.count()}, keep count = {result.count()}')
-        return result

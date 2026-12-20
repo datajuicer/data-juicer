@@ -4,7 +4,9 @@ import json
 import logging
 import os
 import re
+import sys
 import unicodedata
+from itertools import islice
 
 import numpy as np
 
@@ -15,6 +17,10 @@ from ..base_op import OPERATORS, Filter
 logger = logging.getLogger(__name__)
 
 OP_NAME = "benchmark_contamination_filter"
+# Bound exact-text reuse when several suites share reference records.
+INDEX_SEEN_TEXTS = 65536
+INDEX_SEEN_TEXT_BYTES = 32 * 1024 * 1024
+NGRAM_HASH_BLOCK_SIZE = 4096
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -50,6 +56,7 @@ class BenchmarkContaminationFilter(Filter):
         contamination_ratio_key: str = StatsKeys.contamination_ratio,
         contamination_ngram_count_key: str = StatsKeys.contamination_ngram_count,
         *args,
+        deduplicate_reference_texts: bool = False,
         **kwargs,
     ):
         """
@@ -99,6 +106,10 @@ class BenchmarkContaminationFilter(Filter):
             sample contaminated against its benchmark.
         :param contamination_ngram_count_key: the stats field that
             stores the number of matching n-grams.
+        :param deduplicate_reference_texts: skip repeated normalized reference
+            texts before generating n-grams. Enable for references with substantial
+            repetition. Uses a bounded set during index construction and preserves
+            the resulting index and scores. Defaults to False.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -117,6 +128,7 @@ class BenchmarkContaminationFilter(Filter):
         self.lowercase = lowercase
         self.normalize_whitespace = normalize_whitespace
         self.threshold = threshold
+        self.deduplicate_reference_texts = deduplicate_reference_texts
         self.contamination_ratio_key = contamination_ratio_key
         self.contamination_ngram_count_key = contamination_ngram_count_key
 
@@ -139,18 +151,22 @@ class BenchmarkContaminationFilter(Filter):
         if not os.path.exists(benchmark_path):
             raise ValueError(f"benchmark file {benchmark_path!r} does not exist")
 
-        hashes = []
-        for raw_text in self._iter_benchmark_texts(benchmark_path):
-            text = self._normalize(raw_text)
-            hashes.append(self._ngram_hashes(text))
+        texts = self._iter_benchmark_texts(benchmark_path)
+        if self.deduplicate_reference_texts:
+            hashes = [self._ngram_hashes(text) for text in self._distinct_normalized_texts(texts)]
+        else:
+            hashes = [self._ngram_hashes(self._normalize(text)) for text in texts]
 
         if not hashes:
             logger.warning(
-                "benchmark file %r contains no usable text, %s " "will keep every sample.", benchmark_path, OP_NAME
+                "benchmark file %r contains no usable text, %s " "will keep every sample.",
+                benchmark_path,
+                OP_NAME,
             )
             return empty
 
         merged = np.concatenate(hashes)
+        del hashes
         if merged.size == 0:
             # every benchmark document is shorter than ngram_size
             logger.warning(
@@ -162,9 +178,34 @@ class BenchmarkContaminationFilter(Filter):
             )
             return empty
 
-        index = np.unique(merged)
-        logger.info("%s indexed %d distinct %d-grams from %r", OP_NAME, index.size, self.ngram_size, benchmark_path)
+        # The concatenation owns its buffer, so it can be sorted in place.
+        merged.sort()
+        keep = np.empty(merged.size, dtype=np.bool_)
+        keep[0] = True
+        np.not_equal(merged[1:], merged[:-1], out=keep[1:])
+        index = merged[keep]
+        logger.info(
+            "%s indexed %d distinct %d-grams from %r",
+            OP_NAME,
+            index.size,
+            self.ngram_size,
+            benchmark_path,
+        )
         return index
+
+    def _distinct_normalized_texts(self, texts):
+        seen_texts = set()
+        remaining_text_bytes = INDEX_SEEN_TEXT_BYTES
+        for text in texts:
+            normalized = self._normalize(text)
+            if normalized in seen_texts:
+                continue
+            if len(seen_texts) < INDEX_SEEN_TEXTS:
+                text_bytes = sys.getsizeof(normalized)
+                if text_bytes <= remaining_text_bytes:
+                    seen_texts.add(normalized)
+                    remaining_text_bytes -= text_bytes
+            yield normalized
 
     def _iter_benchmark_texts(self, path):
         """Yield the raw text of every benchmark record."""
@@ -249,35 +290,32 @@ class BenchmarkContaminationFilter(Filter):
             text = re.sub(r"\s+", " ", text).strip()
         return text
 
-    def _tokenize(self, text):
-        """Split a text into the units that n-grams are built from."""
-        if self.tokenization == "word":
-            return text.split()
-        return list(text)
-
     def _ngram_hashes(self, text):
         """Return the hashes of all n-grams of a normalized text."""
-        tokens = self._tokenize(text)
         size = self.ngram_size
-        if len(tokens) < size:
+        blake2b = hashlib.blake2b
+        if self.tokenization == "char":
+            count = max(0, len(text) - size + 1)
+            digests = (blake2b(text[i : i + size].encode("utf-8"), digest_size=8).digest() for i in range(count))
+        else:
+            tokens = text.split()
+            count = max(0, len(tokens) - size + 1)
+            # Keep word boundaries in the hash input.
+            digests = (
+                blake2b(" ".join(tokens[i : i + size]).encode("utf-8"), digest_size=8).digest() for i in range(count)
+            )
+        if not count:
             return np.empty(0, dtype=np.uint64)
 
-        # joining with a space keeps word n-grams unambiguous, while char
-        # n-grams must stay contiguous
-        separator = " " if self.tokenization == "word" else ""
-        ngrams = [separator.join(tokens[i : i + size]) for i in range(len(tokens) - size + 1)]
-        return np.fromiter((self._hash(ngram) for ngram in ngrams), dtype=np.uint64, count=len(ngrams))
-
-    @staticmethod
-    def _hash(text):
-        """Hash a string into a 64-bit integer.
-
-        ``hashlib`` is used instead of the built-in ``hash`` because the
-        latter is randomized per process, which would make the index
-        unusable across the worker processes spawned by Data-Juicer.
-        """
-        digest = hashlib.blake2b(text.encode("utf-8"), digest_size=8).digest()
-        return int.from_bytes(digest, byteorder="big", signed=False)
+        # Existing indexes interpret BLAKE2b digests as big-endian integers.
+        # Decode in blocks to bound the temporary byte strings for long texts.
+        if count <= NGRAM_HASH_BLOCK_SIZE:
+            return np.frombuffer(b"".join(digests), dtype=">u8").astype(np.uint64)
+        hashes = np.empty(count, dtype=np.uint64)
+        for start in range(0, count, NGRAM_HASH_BLOCK_SIZE):
+            chunk = b"".join(islice(digests, NGRAM_HASH_BLOCK_SIZE))
+            hashes[start : start + NGRAM_HASH_BLOCK_SIZE] = np.frombuffer(chunk, dtype=">u8")
+        return hashes
 
     def _count_hits(self, hashes):
         """Count how many of the given hashes occur in the benchmark index."""

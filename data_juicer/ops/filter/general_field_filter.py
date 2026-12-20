@@ -28,9 +28,9 @@ class GeneralFieldFilter(Filter):
         super().__init__(*args, **kwargs)
         self.filter_condition = filter_condition.strip()
         self.ast_tree: ast.Expression = None
-        if filter_condition:
+        if self.filter_condition:
             try:
-                self.ast_tree = ast.parse(filter_condition, mode="eval")
+                self.ast_tree = ast.parse(self.filter_condition, mode="eval")
             except SyntaxError as e:
                 raise ValueError(f"Invalid filter condition: {filter_condition}") from e
 

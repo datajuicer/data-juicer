@@ -69,6 +69,46 @@ class TextFormatterTest(DataJuicerTestCaseBase):
         self.assertEqual(len(ds), 6)
         self.assertIn("text", list(ds.features.keys()))
 
+    def _load_docx_datasets(self, docs):
+        """Write .docx files under a temp dir and load each dataset dir in turn."""
+        try:
+            from docx import Document
+        except ImportError:
+            self.skipTest("python-docx not installed")
+
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")
+        ):
+            for rel_path, text in docs:
+                path = os.path.join(tmp, rel_path)
+                os.makedirs(os.path.dirname(path), exist_ok=True)
+                doc = Document()
+                doc.add_paragraph(text)
+                doc.save(path)
+            dataset_dirs = sorted({rel_path.split(os.sep)[0] for rel_path, _ in docs})
+            return [
+                sorted(TextFormatter(os.path.join(tmp, d, "docs")).load_dataset(num_proc=1)["text"])
+                for d in dataset_dirs
+            ]
+
+    def test_docx_files_with_the_same_name(self):
+        (texts,) = self._load_docx_datasets(
+            [
+                (os.path.join("a", "docs", "ch1", "intro.docx"), "chapter one"),
+                (os.path.join("a", "docs", "ch2", "intro.docx"), "chapter two"),
+            ]
+        )
+        self.assertEqual(texts, ["chapter one", "chapter two"])
+
+    def test_docx_datasets_with_the_same_dir_name(self):
+        texts_a, texts_b = self._load_docx_datasets(
+            [
+                (os.path.join("a", "docs", "notes_a.docx"), "dataset a"),
+                (os.path.join("b", "docs", "notes_b.docx"), "dataset b"),
+            ]
+        )
+        self.assertEqual(texts_a, ["dataset a"])
+        self.assertEqual(texts_b, ["dataset b"])
 
 # ---------------------------------------------------------------------------
 # Tests for the decrypt_after_reading multiprocessing path
@@ -297,18 +337,16 @@ class TextFormatterDecryptTest(DataJuicerTestCaseBase):
             formatter = TextFormatter(enc_dir, suffixes=[".docx"])
             global_cfg = _make_global_cfg(key_path)
 
-            # Verify Pool is actually called (parallel execution)
-            with patch("data_juicer.format.text_formatter.Pool") as mock_pool_cls:
-                mock_pool = mock_pool_cls.return_value.__enter__ = mock_pool_cls.return_value
-                mock_pool.apply_async = unittest.mock.MagicMock()
-                mock_pool.close = unittest.mock.MagicMock()
-                mock_pool.join = unittest.mock.MagicMock()
-                # We only verify Pool is instantiated; actual extraction tested separately
-                try:
-                    formatter.load_dataset(num_proc=2, global_cfg=global_cfg)
-                except Exception:
-                    pass  # May fail due to mock; we care Pool was created
-                mock_pool_cls.assert_called_once_with(2)
+            from multiprocessing import Pool
+
+            with (
+                patch("data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")),
+                patch("data_juicer.format.text_formatter.Pool", wraps=Pool) as pool_cls,
+            ):
+                dataset = formatter.load_dataset(num_proc=2, global_cfg=global_cfg)
+                pool_cls.assert_called_once_with(2)
+            self.assertEqual(len(dataset), len(expected_texts))
+            self.assertCountEqual([row["text"].strip() for row in dataset], expected_texts)
 
 
 if __name__ == "__main__":

@@ -91,11 +91,11 @@ def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):
                 if isinstance(path, str):
                     yield get_abs_path(path, dataset_dir)
                 elif isinstance(path, list):
-                    yield [get_abs_path(p, dataset_dir) for p in path]
+                    yield [get_abs_path(p, dataset_dir) if isinstance(p, str) else p for p in path]
                 else:
                     yield path
 
-        samples = samples.set_column(col_idx, key, pyarrow.array(_process_paths()))
+        samples = samples.set_column(col_idx, key, pyarrow.array(_process_paths(), type=cols.type))
     return samples
 
 
@@ -105,16 +105,34 @@ def set_dataset_to_absolute_path(dataset, dataset_path, cfg):
     Set all the path in input data to absolute path.
     Checks dataset_dir and project_dir for valid paths.
     """
+    if cfg is None:
+        return dataset
     path_keys = []
-    columns = dataset.columns()
+    schema = dataset.schema()
+    if schema is None:
+        return dataset
+    columns = dict(zip(schema.names, schema.types))
     for key in [
         cfg.get("video_key", "videos"),
         cfg.get("image_key", "images"),
         cfg.get("audio_key", "audios"),
     ]:
         if key in columns:
-            path_keys.append(key)
+            dtype = columns[key]
+            if not isinstance(dtype, pyarrow.DataType):
+                # Pandas object columns only reveal their media types at batch conversion.
+                path_keys.append(key)
+                continue
+            if pyarrow.types.is_list(dtype) or pyarrow.types.is_large_list(dtype):
+                dtype = dtype.value_type
+            if pyarrow.types.is_string(dtype) or pyarrow.types.is_large_string(dtype):
+                path_keys.append(key)
     if len(path_keys) > 0:
+        dataset_path = os.fspath(dataset_path).rstrip("/\\")
+        if dataset_path.lower().startswith("file://"):
+            from data_juicer.utils.lance_utils import local_lance_path
+
+            dataset_path = local_lance_path(dataset_path)
         if is_remote_path(dataset_path):
             scheme, remote_path = dataset_path.split("://", 1)
             dataset_dir = f"{scheme}://{posixpath.dirname(remote_path) or remote_path}"
@@ -479,6 +497,8 @@ class RayDataset(DJDataset):
     def read(cls, data_format: str, paths: Union[str, List[str]], **kwargs) -> ray.data.Dataset:
         if data_format in {"json", "jsonl", "json.gz", "jsonl.gz", "json.zst", "jsonl.zst"}:
             return RayDataset.read_json(paths, **kwargs)
+        elif data_format == "lance":
+            return cls.read_lance(paths, **kwargs)
         elif data_format == "webdataset":
             return RayDataset.read_webdataset(paths, **kwargs)
         elif data_format in {
@@ -491,13 +511,19 @@ class RayDataset(DJDataset):
             "numpy",
             "tfrecords",
             "binary_files",
-            "lance",
         }:
-            if data_format == "lance":
-                from data_juicer.utils.lazy_loader import LazyLoader
-
-                LazyLoader.check_packages(["pylance"])
             return getattr(ray.data, f"read_{data_format}")(paths, **kwargs)
+
+    @classmethod
+    def read_lance(cls, paths, **kwargs):
+        from data_juicer.core.data.ray_lance import read_lance_ray_dataset
+
+        return read_lance_ray_dataset(paths, **kwargs)
+
+    def to_lance(self, export_path, **kwargs):
+        from data_juicer.core.data.ray_lance import write_lance_ray_dataset
+
+        return write_lance_ray_dataset(self.data, export_path, **kwargs)
 
     @classmethod
     def read_json(cls, paths: Union[str, List[str]], **kwargs) -> ray.data.Dataset:

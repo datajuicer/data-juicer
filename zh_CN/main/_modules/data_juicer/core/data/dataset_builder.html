@@ -534,10 +534,11 @@
 
 <div class="viewcode-block" id="DatasetBuilder.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.DatasetBuilder.__init__">[文档]</a>
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"default"</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"default"</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">sample_seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">use_generated_dataset_config</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span> <span class="o">=</span> <span class="n">cfg</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">executor_type</span> <span class="o">=</span> <span class="n">executor_type</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">sample_seed</span> <span class="o">=</span> <span class="n">sample_seed</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">require_dataset_arg</span> <span class="o">=</span> <span class="kc">False</span>
 
         <span class="c1"># initialize data validators</span>
@@ -672,7 +673,7 @@
 
             <span class="c1"># do data sampling, if necessary</span>
             <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_sample_num</span><span class="p">:</span>
-                <span class="n">dataset</span> <span class="o">=</span> <span class="n">random_sample</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">sample_num</span><span class="p">)</span>
+                <span class="n">dataset</span> <span class="o">=</span> <span class="n">random_sample</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">weight</span><span class="p">,</span> <span class="n">sample_num</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">sample_seed</span><span class="p">)</span>
 
             <span class="n">_datasets</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
 

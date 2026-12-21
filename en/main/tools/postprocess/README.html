@@ -513,6 +513,9 @@ python<span class="w"> </span>tools/postprocess/data_mixture.py<span class="w"> 
 count across datasets; a source is sampled with repetition if its allocation
 exceeds its size. Without this option, all rows are concatenated and weights
 do not change the source sizes.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--seed</span></code> controls which rows each source contributes to <code class="docutils literal notranslate"><span class="pre">--max_samples</span></code> and
+the output order when shuffling. The default is 42.</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">--shard_by_tokens</span></code> writes newline-delimited records and requires a <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code> export path.</p></li>
 </ul>
 <p>For example, <code class="docutils literal notranslate"><span class="pre">--data_path</span> <span class="pre">1</span> <span class="pre">a.jsonl</span> <span class="pre">3</span> <span class="pre">b.jsonl</span> <span class="pre">--max_samples</span> <span class="pre">1000</span></code> exports
 250 samples from <code class="docutils literal notranslate"><span class="pre">a.jsonl</span></code> and 750 from <code class="docutils literal notranslate"><span class="pre">b.jsonl</span></code>. Quote paths containing spaces.</p>
@@ -520,6 +523,32 @@ do not change the source sizes.</p></li>
 <li><p>e.g., <code class="docutils literal notranslate"><span class="pre">python</span> <span class="pre">tools/postprocess/data_mixture.py</span>&#160; <span class="pre">--data_path</span>&#160; <span class="pre">&lt;w1&gt;</span> <span class="pre">ds.jsonl</span> <span class="pre">&lt;w2&gt;</span> <span class="pre">ds_dir</span> <span class="pre">&lt;w3&gt;</span> <span class="pre">ds_file.json</span></code></p></li>
 </ul>
 <p><strong>Note:</strong> All datasets must have the same meta field, so we can use <a class="reference external" href="https://huggingface.co/docs/datasets/index">HuggingFace Datasets</a> to align their features.</p>
+<section id="publish-a-complete-set-of-token-budget-shards">
+<h4>Publish a complete set of token-budget shards<a class="headerlink" href="#publish-a-complete-set-of-token-budget-shards" title="Link to this heading">¶</a></h4>
+<div class="highlight-shell notranslate"><div class="highlight"><pre><span></span>python<span class="w"> </span>tools/postprocess/data_mixture.py<span class="w"> </span>--data_path<span class="w"> </span><span class="m">1</span><span class="w"> </span>a.jsonl<span class="w"> </span><span class="m">3</span><span class="w"> </span>b.jsonl<span class="w"> </span><span class="se">\</span>
+<span class="w">    </span>--export_path<span class="w"> </span>output/mixed.jsonl<span class="w"> </span>--shard_by_tokens<span class="w"> </span>--token_budget<span class="w"> </span><span class="m">500000</span><span class="w"> </span>--publish_manifest
+</pre></div>
+</div>
+<p>Read <code class="docutils literal notranslate"><span class="pre">output/mixed.jsonl.manifest.json</span></code> once at the start of a job. Its <code class="docutils literal notranslate"><span class="pre">shards</span></code>
+array lists paths relative to the manifest in training order, along with each
+shard’s row count, token count, byte size and SHA-256 checksum. An empty export
+has an empty <code class="docutils literal notranslate"><span class="pre">shards</span></code> array.</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">datasets</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dataset</span><span class="p">,</span> <span class="n">load_dataset</span>
+
+<span class="n">path</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="s2">"output/mixed.jsonl.manifest.json"</span><span class="p">)</span>
+<span class="n">manifest</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">))</span>
+<span class="n">files</span> <span class="o">=</span> <span class="p">[</span><span class="nb">str</span><span class="p">(</span><span class="n">path</span><span class="o">.</span><span class="n">parent</span> <span class="o">/</span> <span class="n">shard</span><span class="p">[</span><span class="s2">"path"</span><span class="p">])</span> <span class="k">for</span> <span class="n">shard</span> <span class="ow">in</span> <span class="n">manifest</span><span class="p">[</span><span class="s2">"shards"</span><span class="p">]]</span>
+<span class="n">dataset</span> <span class="o">=</span> <span class="n">load_dataset</span><span class="p">(</span><span class="s2">"json"</span><span class="p">,</span> <span class="n">data_files</span><span class="o">=</span><span class="n">files</span><span class="p">,</span> <span class="n">split</span><span class="o">=</span><span class="s2">"train"</span><span class="p">)</span> <span class="k">if</span> <span class="n">files</span> <span class="k">else</span> <span class="n">Dataset</span><span class="o">.</span><span class="n">from_list</span><span class="p">([])</span>
+</pre></div>
+</div>
+<p>The manifest switches atomically after the entire new shard set is written to
+a separate directory. Previous directories remain available to readers that
+already opened an older manifest. Retire them only after their readers finish.
+Keep the manifest and its referenced directories together when moving an export.</p>
+</section>
 </section>
 <section id="deserialize-meta-fields-in-jsonl-file">
 <h3>Deserialize meta fields in jsonl file<a class="headerlink" href="#deserialize-meta-fields-in-jsonl-file" title="Link to this heading">¶</a></h3>
@@ -554,7 +583,10 @@ python<span class="w"> </span>tools/postprocess/deserialize_meta.py<span class="
 <li><a class="reference internal" href="#">Postprocess tools</a><ul>
 <li><a class="reference internal" href="#usage">Usage</a><ul>
 <li><a class="reference internal" href="#count-tokens-for-datasets">Count tokens for datasets</a></li>
-<li><a class="reference internal" href="#mix-multiple-datasets-with-optional-weights">Mix multiple datasets with optional weights</a></li>
+<li><a class="reference internal" href="#mix-multiple-datasets-with-optional-weights">Mix multiple datasets with optional weights</a><ul>
+<li><a class="reference internal" href="#publish-a-complete-set-of-token-budget-shards">Publish a complete set of token-budget shards</a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#deserialize-meta-fields-in-jsonl-file">Deserialize meta fields in jsonl file</a></li>
 </ul>
 </li>

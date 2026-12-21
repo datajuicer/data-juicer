@@ -490,7 +490,8 @@
 <span class="sd">    This operator filters data samples by checking if the size of their audio files falls</span>
 <span class="sd">    within a specified range. The size can be in bytes, kilobytes, megabytes, or any other</span>
 <span class="sd">    unit. The key metric used is 'audio_sizes', which is an array of file sizes in bytes. If</span>
-<span class="sd">    no audio files are present, the 'audio_sizes' field will be an empty array. The operator</span>
+<span class="sd">    no audio files are present, the 'audio_sizes' field will be an empty array. Encoded audio</span>
+<span class="sd">    bytes are measured directly without decoding. The operator</span>
 <span class="sd">    supports two strategies for keeping samples: 'any' and 'all'. In 'any' mode, a sample is</span>
 <span class="sd">    kept if at least one of its audio files meets the size criteria. In 'all' mode, all</span>
 <span class="sd">    audio files must meet the size criteria for the sample to be kept."""</span>
@@ -533,7 +534,9 @@
             <span class="k">return</span> <span class="n">sample</span>
 
         <span class="c1"># for size calculation, no need to load audios into memory</span>
-        <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">audio_sizes</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">get_file_size</span><span class="p">(</span><span class="n">aud_path</span><span class="p">)</span> <span class="k">for</span> <span class="n">aud_path</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">audio_key</span><span class="p">]]</span>
+        <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">audio_sizes</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span>
+            <span class="nb">len</span><span class="p">(</span><span class="n">audio</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">audio</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)</span> <span class="k">else</span> <span class="n">get_file_size</span><span class="p">(</span><span class="n">audio</span><span class="p">)</span> <span class="k">for</span> <span class="n">audio</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">audio_key</span><span class="p">]</span>
+        <span class="p">]</span>
 
         <span class="k">return</span> <span class="n">sample</span></div>
 

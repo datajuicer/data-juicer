@@ -34,6 +34,7 @@ from .llm_task_relevance_filter import LLMTaskRelevanceFilter
 from .maximum_line_length_filter import MaximumLineLengthFilter
 from .perplexity_filter import PerplexityFilter
 from .phrase_grounding_recall_filter import PhraseGroundingRecallFilter
+from .semantic_contamination_filter import SemanticContaminationFilter
 from .special_characters_filter import SpecialCharactersFilter
 from .specified_field_filter import SpecifiedFieldFilter
 from .specified_numeric_field_filter import SpecifiedNumericFieldFilter
@@ -94,6 +95,7 @@ __all__ = [
     "MaximumLineLengthFilter",
     "PerplexityFilter",
     "PhraseGroundingRecallFilter",
+    "SemanticContaminationFilter",
     "SpecialCharactersFilter",
     "SpecifiedFieldFilter",
     "SpecifiedNumericFieldFilter",

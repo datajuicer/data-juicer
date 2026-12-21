@@ -13,7 +13,8 @@ class AudioSizeFilter(Filter):
     This operator filters data samples by checking if the size of their audio files falls
     within a specified range. The size can be in bytes, kilobytes, megabytes, or any other
     unit. The key metric used is 'audio_sizes', which is an array of file sizes in bytes. If
-    no audio files are present, the 'audio_sizes' field will be an empty array. The operator
+    no audio files are present, the 'audio_sizes' field will be an empty array. Encoded audio
+    bytes are measured directly without decoding. The operator
     supports two strategies for keeping samples: 'any' and 'all'. In 'any' mode, a sample is
     kept if at least one of its audio files meets the size criteria. In 'all' mode, all
     audio files must meet the size criteria for the sample to be kept."""
@@ -51,7 +52,9 @@ class AudioSizeFilter(Filter):
             return sample
 
         # for size calculation, no need to load audios into memory
-        sample[Fields.stats][StatsKeys.audio_sizes] = [get_file_size(aud_path) for aud_path in sample[self.audio_key]]
+        sample[Fields.stats][StatsKeys.audio_sizes] = [
+            len(audio) if isinstance(audio, bytes) else get_file_size(audio) for audio in sample[self.audio_key]
+        ]
 
         return sample
 

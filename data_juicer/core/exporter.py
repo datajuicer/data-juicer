@@ -104,6 +104,21 @@ class Exporter:
             Falls back to the ``DJ_ENCRYPTION_KEY`` environment variable when
             ``None``. Only used when ``encrypt_before_export`` is True.
         """
+        export_path = os.fspath(export_path)
+        if (export_type or "").lower() == "lance" or (
+            export_type is None and export_path.rstrip("/\\").lower().endswith(".lance")
+        ):
+            from data_juicer.utils.lance_utils import (
+                local_lance_path,
+                normalize_lance_path,
+            )
+
+            export_path = local_lance_path(export_path) or normalize_lance_path(export_path)
+            export_type = "lance"
+            if export_shard_size > 0:
+                raise ValueError("Lance does not support export_shard_size. Use max_rows_per_file instead.")
+            if encrypt_before_export:
+                raise ValueError("Lance does not support encrypt_before_export")
         self.export_path = export_path
         self.export_shard_size = export_shard_size
         self.export_in_parallel = export_in_parallel
@@ -140,6 +155,10 @@ class Exporter:
         # Check if export_path is S3 and create storage_options if needed
         self.storage_options = None
         export_scheme = urlparse(export_path).scheme.lower()
+        if self.suffix == "lance" and export_scheme:
+            # Route remote stats sidecars through HF instead of local open().
+            # Lance storage options belong to the native writer, not fsspec.
+            self.storage_options = {}
         if export_scheme == "s3":
             # Extract AWS credentials from kwargs (if provided)
             s3_config = {}
@@ -181,12 +200,24 @@ class Exporter:
                 logger.info("Using default AWS credential chain for S3 export")
 
             # Allow explicit anonymous access via kwargs
-            if kwargs.get("anon"):
+            if kwargs.pop("anon", False):
                 storage_options["anon"] = True
                 logger.info("Anonymous access for public S3 bucket enabled via config.")
 
             self.storage_options = storage_options
             logger.info(f"Detected S3 export path: {export_path}. S3 storage_options configured.")
+
+        if self.suffix == "lance":
+            from data_juicer.utils.lance_utils import validate_lance_write_options
+
+            self._lance_write_kwargs = validate_lance_write_options(kwargs)
+            if export_scheme == "s3" and s3_config:
+                # Native object_store options take precedence over executor defaults.
+                native_options = dict(self._lance_write_kwargs.get("storage_options", {}))
+                for key, value in s3_config.items():
+                    if value is not None:
+                        native_options.setdefault("aws_endpoint" if key == "endpoint_url" else key, value)
+                self._lance_write_kwargs["storage_options"] = native_options
 
         # Check if export_path is HDFS. Wrap PyArrow HadoopFileSystem via
         # fsspec ArrowFSWrapper so that dataset.to_json/parquet(path)
@@ -335,6 +366,8 @@ class Exporter:
                 dataset = dataset.remove_columns(removed_fields)
             export_method = Exporter._router()[suffix]
             if self.export_shard_size <= 0:
+                if suffix == "lance":
+                    return export_method(dataset, export_path, **self._lance_write_kwargs)
                 # export the whole dataset into one single file.
                 logger.info("Export dataset into a single file...")
                 export_kwargs = {"num_proc": self.num_proc if self.export_in_parallel else 1}
@@ -451,8 +484,15 @@ class Exporter:
         """
         keep_stats_in_res_ds = self.keep_stats_in_res_ds
         self.keep_stats_in_res_ds = True
-        self._export_impl(dataset, export_path, self.suffix, export_stats=False)
-        self.keep_stats_in_res_ds = keep_stats_in_res_ds
+        try:
+            suffix = self.suffix
+            if suffix == "lance":
+                extension = os.path.splitext(export_path)[1].lower().lstrip(".")
+                if extension in self._router():
+                    suffix = extension
+            self._export_impl(dataset, export_path, suffix, export_stats=False)
+        finally:
+            self.keep_stats_in_res_ds = keep_stats_in_res_ds
 
     @staticmethod
     def _row_to_json_serializable(obj):
@@ -540,6 +580,12 @@ class Exporter:
             dataset.to_json(export_path, force_ascii=False, num_proc=num_proc, lines=False)
 
     @staticmethod
+    def to_lance(dataset, export_path, **kwargs):
+        from data_juicer.utils.lance_utils import write_lance_dataset
+
+        return write_lance_dataset(dataset, export_path, **kwargs)
+
+    @staticmethod
     def to_parquet(dataset, export_path, **kwargs):
         """
         Export method for parquet target files.
@@ -565,6 +611,7 @@ class Exporter:
         :return: A dict router.
         """
         return {
+            "lance": Exporter.to_lance,
             "jsonl": Exporter.to_jsonl,
             "json": Exporter.to_json,
             "parquet": Exporter.to_parquet,

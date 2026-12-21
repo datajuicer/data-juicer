@@ -549,7 +549,9 @@
 <span class="sd">    :param kwargs: extra args</span>
 <span class="sd">    :return: the diversity results</span>
 <span class="sd">    """</span>
-    <span class="n">phrases</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span><span class="o">.</span><span class="n">dropna</span><span class="p">()</span>
+    <span class="c1"># compute() keeps every column of the dataset next to verb/noun, so a</span>
+    <span class="c1"># null in any other column must not drop a valid verb-noun pair</span>
+    <span class="n">phrases</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span><span class="o">.</span><span class="n">dropna</span><span class="p">(</span><span class="n">subset</span><span class="o">=</span><span class="p">[</span><span class="s2">"verb"</span><span class="p">,</span> <span class="s2">"noun"</span><span class="p">])</span>
     <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
         <span class="sa">f</span><span class="s2">"find valid verb-noun structure </span><span class="se">\</span>
 <span class="s2">                </span><span class="si">{</span><span class="n">phrases</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2"> of </span><span class="si">{</span><span class="n">dataset</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>

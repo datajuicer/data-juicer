@@ -22,28 +22,45 @@ from data_juicer.utils.lazy_loader import LazyLoader
 ray = LazyLoader("ray")
 
 
+def _flatten_mapping_column(col):
+    """Collect sparse keys from Arrow maps or Python objects without retaining row dicts."""
+    columns = {}
+    is_map = pyarrow.types.is_map(col.type)
+    for i, scalar in enumerate(col):
+        value = scalar.as_py()
+        if isinstance(value, dict):
+            items = value.items()
+        elif is_map and value is not None:
+            items = value
+        else:
+            continue
+        for key, item in items:
+            if not isinstance(key, str):
+                continue
+            if key not in columns:
+                columns[key] = [None] * len(col)
+            columns[key][i] = item
+    return columns.items()
+
+
 def _flatten_stats_batch(table: pyarrow.Table):
-    """Flatten the stats/meta dict column into separate top-level columns."""
+    """Project stats and prefixed metadata, with metadata taking precedence."""
     result_columns = {}
-    for col_name in [Fields.stats, Fields.meta]:
+    for col_name in (Fields.stats, Fields.meta):
         if col_name not in table.column_names:
             continue
         col = table.column(col_name)
-        dicts = col.to_pylist()
-        if not dicts or not isinstance(dicts[0], dict):
+        if pyarrow.types.is_struct(col.type):
+            # Unlike field(), flatten() combines parent and child validity in every chunk.
+            columns = zip(col.type.names, col.flatten())
+        elif pyarrow.types.is_map(col.type) or isinstance(col.type, pyarrow.ExtensionType):
+            columns = _flatten_mapping_column(col)
+        else:
             continue
-        keys = set()
-        for d in dicts:
-            if isinstance(d, dict):
-                keys.update(d.keys())
-        if col_name == Fields.meta:
-            keys = {k for k in keys if k.startswith(DEFAULT_PREFIX)}
-        for key in keys:
-            result_columns[key] = [d.get(key) if isinstance(d, dict) else None for d in dicts]
-    if not result_columns:
-        return table
-    arrays = {k: pyarrow.array(v) for k, v in result_columns.items()}
-    return pyarrow.table(arrays)
+        for key, values in columns:
+            if col_name == Fields.stats or key.startswith(DEFAULT_PREFIX):
+                result_columns[key] = values
+    return pyarrow.table(result_columns) if result_columns else table
 
 
 class RayAnalyzer:
@@ -200,7 +217,7 @@ class RayAnalyzer:
         if numeric_cols:
             aggs = []
             for col in numeric_cols:
-                aggs.extend([Count(col), Mean(col), Std(col), Min(col), Max(col)])
+                aggs.extend([Count(col, ignore_nulls=True), Mean(col), Std(col), Min(col), Max(col)])
 
             agg_result = flat_data.aggregate(*aggs)
 
@@ -218,7 +235,11 @@ class RayAnalyzer:
                 lambda table, c=col: pyarrow.table({c: pc.list_flatten(table.column(c))}),
                 batch_format="pyarrow",
             )
-            col_agg = col_data.aggregate(Count(col), Mean(col), Std(col), Min(col), Max(col))
+            col_agg = col_data.aggregate(Count(col, ignore_nulls=True), Mean(col), Std(col), Min(col), Max(col))
+            if col_agg is None or col_agg[f"count({col})"] is None:
+                # Null and empty lists can leave Ray with no rows to aggregate.
+                rows[col] = {"count": 0, "mean": None, "std": None, "min": None, "max": None}
+                continue
             rows[col] = {
                 "count": col_agg[f"count({col})"],
                 "mean": col_agg[f"mean({col})"],

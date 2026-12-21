@@ -170,35 +170,3 @@ def test_short_transports_can_amortize_switches_without_raising_model_batch():
     result = resolve_pool(options, ops, [node(8, 1)], 1, 192)
     assert result.batch_size == 32
     assert [s.batch_size for s in ops] == [1, 1, 1]
-
-
-def test_single_model_switch_releases_previous_stage_and_retains_controllers():
-    import pyarrow as pa
-
-    from data_juicer.core.elasticjuicer.ray_compute_flow import (
-        _ROW_COLUMN,
-        _ResidentWorker,
-    )
-
-    from .compute_flow_test_ops import LazyComputeFlowTestMapper
-
-    specs = [
-        dict(
-            op_class=LazyComputeFlowTestMapper,
-            op_args=(),
-            op_kwargs=dict(batch_size=2, skip_op_error=False),
-            max_batch_size=2,
-            stage_id=stage,
-        )
-        for stage in ("a", "b")
-    ]
-    worker = _ResidentWorker(specs, 4096, max_resident_models=1)
-    controllers = {key: runner.controller for key, runner in worker.runners.items()}
-    table = pa.table({"id": [1], "value": [1], _ROW_COLUMN: [0]})
-    for stage, switched in (("a", True), ("a", False), ("b", True), ("a", True)):
-        table, metadata = worker.process(stage, table, terminal=False)
-        assert metadata["model_switched"] is switched
-        for key, runner in worker.runners.items():
-            assert getattr(runner.op, "loaded", False) == (stage == key)
-            assert runner.controller is controllers[key]
-    assert table["value"].to_pylist() == [16]

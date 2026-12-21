@@ -1,6 +1,7 @@
 """CPU arithmetic operators using logical GPU resources in transport tests."""
 
 import time
+import unittest
 from pathlib import Path
 
 from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
@@ -58,3 +59,34 @@ class LazyComputeFlowTestMapper(ComputeFlowTestMapper):
     def process_batched(self, samples):
         assert getattr(self, "loaded", False), "model must be loaded by the resident worker"
         return super().process_batched(samples)
+
+
+class ResidentWorkerTest(unittest.TestCase):
+    def test_single_model_switch_releases_previous_stage_and_retains_controllers(self):
+        import pyarrow as pa
+
+        from data_juicer.core.elasticjuicer.ray_compute_flow import (
+            _ROW_COLUMN,
+            _ResidentWorker,
+        )
+
+        specs = [
+            dict(
+                op_class=LazyComputeFlowTestMapper,
+                op_args=(),
+                op_kwargs=dict(batch_size=2, skip_op_error=False),
+                max_batch_size=2,
+                stage_id=stage,
+            )
+            for stage in ("a", "b")
+        ]
+        worker = _ResidentWorker(specs, 4096, max_resident_models=1)
+        controllers = {key: runner.controller for key, runner in worker.runners.items()}
+        table = pa.table({"id": [1], "value": [1], _ROW_COLUMN: [0]})
+        for stage, switched in (("a", True), ("a", False), ("b", True), ("a", True)):
+            table, metadata = worker.process(stage, table, terminal=False)
+            self.assertIs(metadata["model_switched"], switched)
+            for key, runner in worker.runners.items():
+                self.assertEqual(getattr(runner.op, "loaded", False), stage == key)
+                self.assertIs(runner.controller, controllers[key])
+        self.assertEqual(table["value"].to_pylist(), [16])

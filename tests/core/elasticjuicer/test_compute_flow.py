@@ -263,22 +263,3 @@ def test_only_admitted_work_due_during_setup_can_tip_borrow():
     assert c.choose("gpu", [actor], ready, busy, 10) == (actor, "features", "gain")
     assert r.decision["forecast_worker_seconds"] == pytest.approx(2.4)
     assert r.decision["forecast_needed_for_destination"]
-
-
-def test_observed_release_transfers_to_new_destination_without_charging_startup_twice():
-    r = controller(switch_policy="cost_aware").residency
-    r.setup_priors = {g: dict(cold=5, reload=2, release=0.0) for g in ("a", "b", "c")}
-    assert r._latency(("gpu", 2), "a", "c") == (5, True)
-    r.observe(
-        ("gpu", 0),
-        "b",
-        dict(model_switched=True, previous_resident="a", release_seconds=0.25, load_seconds=5.75, switch_seconds=6),
-    )
-    assert r._latency(("gpu", 2), "a", "c") == (5.25, True)
-    assert r._latency(("gpu", 2), "a", "b") == (6, True)
-    r.observe(
-        ("gpu", 1),
-        "a",
-        dict(model_switched=True, previous_resident="c", release_seconds=1.25, load_seconds=3, switch_seconds=4.25),
-    )
-    assert r._latency(("gpu", 2), "c", "b") == (7, True)

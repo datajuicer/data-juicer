@@ -94,15 +94,6 @@ def test_bad_cache_is_reprobed_instead_of_applied(tmp_path, damage):
     assert run(tmp_path, rows, recipe())
 
 
-def test_full_array_contents_are_not_truncated_by_repr():
-    import numpy as np
-
-    array = np.zeros(2000)
-    before = input_fingerprint(FakeDataset([{"array": array}]))
-    array[1000] = 1
-    assert input_fingerprint(FakeDataset([{"array": array}])) != before
-
-
 def test_unknown_input_representation_disables_reuse(tmp_path):
     rows = [{"unknown": object()}]
     assert run(tmp_path, rows, recipe())

@@ -30,7 +30,7 @@ def test_corrupt_resident_cache_cannot_supply_dispatch_costs():
 def test_probe_free_memory_admission(tmp_path):
     from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
 
-    from ..elasticjuicer.compute_flow_test_ops import LazyComputeFlowTestMapper
+    from ..elasticjuicer.test_compute_flow_ops import LazyComputeFlowTestMapper
 
     op = LazyComputeFlowTestMapper(batch_size=4, skip_op_error=False)
     probe = GPUMemoryProbe(

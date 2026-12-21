@@ -33,7 +33,7 @@ from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
 from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
 from data_juicer.utils.constant import Fields
 
-from .compute_flow_test_ops import ComputeFlowTestMapper
+from .test_compute_flow_ops import ComputeFlowTestMapper
 
 
 def options(**kw):

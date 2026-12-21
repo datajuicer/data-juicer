@@ -1,6 +1,7 @@
 import os
 import shutil
 import time
+from contextlib import contextmanager
 from typing import Optional
 from urllib.parse import urlparse
 
@@ -12,12 +13,13 @@ from data_juicer.core.data.dataset_builder import (
     DatasetBuilder,
     deprecated_load_data_np_kwargs,
 )
+from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.core.tracer.ray_tracer import RayTracer
-from data_juicer.ops import OPEnvManager, load_ops
+from data_juicer.ops import Filter, Mapper, OPEnvManager, load_ops
 from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils.lazy_loader import LazyLoader
 
@@ -156,12 +158,38 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         :return: processed dataset.
         """
         with self._record_job_failures() as started:
-            result = self._run_pipeline(load_data_np, skip_export, skip_return)
+            with self._compute_flow() as session:
+                result = self._run_pipeline(load_data_np, skip_export, skip_return, session)
 
         self.log_job_complete(time.monotonic() - started, None if skip_export else self.cfg.export_path)
         return result
 
-    def _run_pipeline(self, load_data_np, skip_export, skip_return):
+    @contextmanager
+    def _compute_flow(self):
+        options = compute_flow_config(self.cfg)
+        if not options.enabled:
+            yield None
+            return
+
+        from data_juicer.core.elasticjuicer.ray_compute_flow import (
+            RayComputeFlowSession,
+        )
+
+        # Set ordering before DatasetBuilder constructs the input plan.
+        execution = ray.data.DataContext.get_current().execution_options
+        previous = execution.preserve_order
+        session = RayComputeFlowSession(options, self.work_dir, cfg=self.cfg)
+        try:
+            execution.preserve_order = True
+            yield session
+        finally:
+            execution.preserve_order = previous
+            try:
+                self.cfg._resolved_compute_flow_summary = session.finish()
+            except Exception as error:
+                logger.warning(f"Compute-flow finalization failed: {type(error).__name__}")
+
+    def _run_pipeline(self, load_data_np, skip_export, skip_return, session=None):
         # Preflight stage 1: validate config before instantiation
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
@@ -229,7 +257,7 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
                 mapper_fusion_vram_limit=getattr(self.cfg, "mapper_fusion_vram_limit", 0.9),
             )
 
-        if getattr(self.cfg, "elastic_juicer_adaptive_batching", False):
+        if session is not None or getattr(self.cfg, "elastic_juicer_adaptive_batching", False):
             from data_juicer.core.elasticjuicer.stage_identity import (
                 assign_stage_identities,
             )
@@ -249,12 +277,25 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
             if self.pipeline_dag:
                 self._pre_execute_operations_with_dag_monitoring(ops)
 
-            # Execute operations (Ray executor uses simple dataset.process)
-            dataset = dataset.process(ops, tracer=self.tracer)
+            if session is None:
+                dataset = dataset.process(ops, tracer=self.tracer)
+            else:
+                self._dag_ops = ops
+                linear = all(
+                    isinstance(op, (Mapper, Filter)) and not getattr(op, "_requires_shared_arrow_schema", False)
+                    for op in ops
+                )
+                if not linear or self._detect_convergence_points(self.cfg):
+                    session.fallback("compute_flow requires a linear Mapper/Filter pipeline")
+                    dataset = dataset.process(ops, tracer=self.tracer)
+                else:
+                    dataset = session.process(dataset, ops, preflight_manual=True)
 
             # Force materialization to get real execution
             logger.info("Materializing dataset to collect real metrics...")
             dataset.data = dataset.data.materialize()
+            if session is not None:
+                session.release()
 
             # Get metrics after execution
             duration = time.time() - start_time

@@ -295,3 +295,15 @@ def write_lance_dataset(
             raise ValueError("Lance export requires a directory target")
         os.makedirs(os.path.dirname(os.path.abspath(local)), exist_ok=True)
     return writer(reader, path, **options)
+
+
+def build_lance_s3_storage_options(s3_config, storage_options=None):
+    """Resolve AWS defaults without overriding explicit native Lance options."""
+    from data_juicer.utils.s3_utils import get_aws_credentials
+
+    if storage_options is not None and not isinstance(storage_options, dict):
+        raise ValueError("Lance storage_options must be a dict")
+    keys = ("aws_access_key_id", "aws_secret_access_key", "aws_session_token", "aws_region")
+    defaults = dict(zip(keys, get_aws_credentials(s3_config)))
+    defaults["aws_endpoint"] = s3_config.get("endpoint_url")
+    return {**{k: v for k, v in defaults.items() if v}, **(storage_options or {})}

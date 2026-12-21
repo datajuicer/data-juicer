@@ -18,6 +18,12 @@ from data_juicer.utils.hdfs_utils import (
     strip_hdfs_scheme,
     validate_hdfs_path,
 )
+from data_juicer.utils.lance_utils import (
+    SUPPORTED_LANCE_SCHEMES,
+    build_lance_s3_storage_options,
+    is_lance_dataset_path,
+    local_lance_path,
+)
 from data_juicer.utils.s3_utils import create_pyarrow_s3_filesystem, validate_s3_path
 
 # based on executor type and data source type, use different
@@ -210,6 +216,8 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
 
         path = self.ds_config["path"]
 
+        if path.lower().startswith("file://") and is_lance_dataset_path(path):
+            path = local_lance_path(path)
         # Convert to absolute path if relative
         if not os.path.isabs(path):
             # Try multiple base paths
@@ -265,6 +273,9 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
                 data_format = file_extension_map["." + data_source]
             else:
                 auto_detect = True
+        if auto_detect and is_lance_dataset_path(path):
+            data_format = "lance"
+            auto_detect = False
         if auto_detect:
             item_path = path
             if os.path.isdir(item_path):
@@ -287,6 +298,10 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
             logger.info(f"Try to load data as {data_format}.")
         else:
             logger.info(f"Loading {data_format} data.")
+        if data_format == "lance":
+            options = ray_lance_options(self.cfg, self.ds_config, dict(kwargs, override_num_blocks=override_num_blocks))
+            dataset = RayDataset.read("lance", path, **options)
+            return RayDataset(dataset, dataset_path=path, cfg=self.cfg)
         try:
             read_kwargs = {"override_num_blocks": override_num_blocks}
             if data_format == "json":
@@ -728,9 +743,6 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
         path = self.ds_config["path"]
         validate_s3_path(path)
 
-        # Create S3 filesystem using utility function
-        s3_fs = create_pyarrow_s3_filesystem(self.ds_config)
-
         logger.info(f"Loading dataset from S3: {path}")
 
         # Determine file format from extension or config
@@ -767,7 +779,7 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
 
         if auto_detect:
             # Extract extension from path
-            file_extension = os.path.splitext(path)[1]
+            file_extension = os.path.splitext(path.rstrip("/"))[1].lower()
             if file_extension in file_extension_map:
                 data_format = file_extension_map[file_extension]
                 logger.info(f"Auto-detected data format: {data_format} from extension: {file_extension}")
@@ -781,6 +793,15 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
                 )
         else:
             logger.info(f"Using specified data format: {data_format}")
+
+        if data_format == "lance":
+            options = ray_lance_options(self.cfg, self.ds_config, dict(kwargs, override_num_blocks=override_num_blocks))
+            options["storage_options"] = build_lance_s3_storage_options(self.ds_config, options.get("storage_options"))
+            dataset = RayDataset.read_lance(path, **options)
+            return RayDataset(dataset, dataset_path=path, cfg=self.cfg)
+
+        # Create S3 filesystem using utility function
+        s3_fs = create_pyarrow_s3_filesystem(self.ds_config)
 
         try:
             import ray.data
@@ -805,12 +826,6 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
                 dataset = ray.data.read_numpy(path, filesystem=s3_fs, override_num_blocks=override_num_blocks)
             elif data_format == "tfrecords":
                 dataset = ray.data.read_tfrecords(path, filesystem=s3_fs, override_num_blocks=override_num_blocks)
-            elif data_format == "lance":
-                # use lazy loader to check pylance installation
-                from data_juicer.utils.lazy_loader import LazyLoader
-
-                LazyLoader.check_packages(["pylance"])
-                dataset = ray.data.read_lance(path, filesystem=s3_fs, override_num_blocks=override_num_blocks)
             else:
                 raise ValueError(f"Unsupported data format for S3: {data_format}")
 
@@ -857,9 +872,6 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
         path = self.ds_config["path"]
         validate_hdfs_path(path)
 
-        # Create HDFS filesystem using utility function
-        hdfs_fs = create_pyarrow_hdfs_filesystem(self.ds_config)
-
         logger.info(f"Loading dataset from HDFS: {path}")
 
         # Determine file format from extension or config
@@ -896,7 +908,7 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
 
         if auto_detect:
             # Extract extension from path
-            file_extension = os.path.splitext(path)[1]
+            file_extension = os.path.splitext(path.rstrip("/"))[1].lower()
             if file_extension in file_extension_map:
                 data_format = file_extension_map[file_extension]
                 logger.info(f"Auto-detected data format: {data_format} from extension: {file_extension}")
@@ -910,6 +922,12 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
                 )
         else:
             logger.info(f"Using specified data format: {data_format}")
+
+        if data_format == "lance":
+            raise ValueError(f"Lance does not support HDFS. Supported schemes: {SUPPORTED_LANCE_SCHEMES}")
+
+        # Create HDFS filesystem using utility function
+        hdfs_fs = create_pyarrow_hdfs_filesystem(self.ds_config)
 
         # PyArrow's HadoopFileSystem expects paths WITHOUT the hdfs:// scheme,
         # since the host/port is provided when constructing the filesystem.
@@ -937,11 +955,6 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
                 dataset = ray.data.read_numpy(fs_path, filesystem=hdfs_fs, override_num_blocks=override_num_blocks)
             elif data_format == "tfrecords":
                 dataset = ray.data.read_tfrecords(fs_path, filesystem=hdfs_fs, override_num_blocks=override_num_blocks)
-            elif data_format == "lance":
-                from data_juicer.utils.lazy_loader import LazyLoader
-
-                LazyLoader.check_packages(["pylance"])
-                dataset = ray.data.read_lance(fs_path, filesystem=hdfs_fs, override_num_blocks=override_num_blocks)
             else:
                 raise ValueError(f"Unsupported data format for HDFS: {data_format}")
 
@@ -958,4 +971,6 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
 # Register after defining the strategy base classes.
 from data_juicer.core.data.lance_load_strategy import (  # noqa: E402,F401
     DefaultLanceDataLoadStrategy,
+    RayLanceDataLoadStrategy,
+    ray_lance_options,
 )

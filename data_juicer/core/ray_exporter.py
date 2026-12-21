@@ -59,10 +59,14 @@ class RayExporter:
             Falls back to the ``DJ_ENCRYPTION_KEY`` environment variable when
             ``None``. Only used when ``encrypt_before_export`` is True.
         """
+        export_path = os.fspath(export_path)
         self.export_path = export_path
         self.export_shard_size = export_shard_size
+        self.max_shard_size_str = byte_size_to_size_str(self.export_shard_size)
         self.keep_stats_in_res_ds = keep_stats_in_res_ds
         self.keep_hashes_in_res_ds = keep_hashes_in_res_ds
+        if isinstance(export_type, str) and export_type.lower() == "lance":
+            export_type = "lance"
         self.export_format = self._get_export_format(export_path) if export_type is None else export_type
         if self.export_format not in self._SUPPORTED_FORMATS:
             raise NotImplementedError(
@@ -74,6 +78,27 @@ class RayExporter:
         # Set up encryption for local export
         self.encrypt_before_export = encrypt_before_export
         self._fernet = None
+        self.hdfs_filesystem = None
+        self.s3_filesystem = None
+        if self.export_format == "lance":
+            from data_juicer.core.data.ray_lance import validate_ray_lance_write_options
+            from data_juicer.utils.lance_utils import (
+                build_lance_s3_storage_options,
+                local_lance_path,
+                normalize_lance_path,
+            )
+            from data_juicer.utils.s3_utils import ACCEPTED_CONFIG_KEYS
+
+            if export_shard_size > 0:
+                raise ValueError("Lance does not support export_shard_size. Use max_rows_per_file instead.")
+            if encrypt_before_export:
+                raise ValueError("Lance does not support encrypt_before_export")
+            self.export_path = local_lance_path(export_path) or normalize_lance_path(export_path)
+            if urlparse(export_path).scheme == "s3":
+                config = {k: kwargs.pop(k) for k in ACCEPTED_CONFIG_KEYS if k in kwargs}
+                kwargs["storage_options"] = build_lance_s3_storage_options(config, kwargs.get("storage_options"))
+            self.export_extra_args = validate_ray_lance_write_options(kwargs)
+            return
         if encrypt_before_export:
             if urlparse(export_path).scheme.lower() in ("s3", "hdfs"):
                 logger.warning(
@@ -92,8 +117,6 @@ class RayExporter:
         # from export_extra_args so they won't be forwarded to write methods.
         # PyArrow's HadoopFileSystem expects paths WITHOUT the hdfs:// scheme,
         # so we also strip the scheme and use the bare path for writing.
-        self.hdfs_filesystem = None
-        self.s3_filesystem = None
         fs, self.export_extra_args = create_filesystem_for_path(export_path, self.export_extra_args)
         export_scheme = urlparse(export_path).scheme.lower()
         if export_scheme == "hdfs":
@@ -102,11 +125,6 @@ class RayExporter:
         elif export_scheme == "s3":
             self.s3_filesystem = fs
             logger.info(f"Detected S3 export path: {export_path}. S3 filesystem configured.")
-
-        self.max_shard_size_str = ""
-
-        # get the string format of shard size
-        self.max_shard_size_str = byte_size_to_size_str(self.export_shard_size)
 
         # we recommend users to set a shard size between MiB and TiB.
         if 0 < self.export_shard_size < Sizes.MiB:
@@ -132,6 +150,8 @@ class RayExporter:
         :param export_path: the path to export datasets.
         :return: the export data format.
         """
+        if export_path.rstrip("/\\").lower().endswith(".lance"):
+            return "lance"
         suffix = os.path.splitext(export_path)[-1].strip(".")
         if not suffix:
             logger.warning(
@@ -154,7 +174,7 @@ class RayExporter:
         # Filters and deduplicators can add fields after the input schema was read.
         cols = dataset.columns()
         remote_export = is_remote_path(export_path)
-        if cols is None and not remote_export:
+        if cols is None and not remote_export and self.export_format != "lance":
             # Empty dataset with unknown schema - create an empty file
             logger.warning(f"Dataset is empty, creating empty export file at {export_path}")
             os.makedirs(os.path.dirname(export_path) or ".", exist_ok=True)
@@ -207,7 +227,7 @@ class RayExporter:
         # Ensure export directory exists (Ray's write_json treats export_path as a directory).
         # Skip for any remote path (s3://, hdfs://, ...); the remote filesystem
         # creates directories automatically during write.
-        if not remote_export:
+        if not remote_export and self.export_format != "lance":
             os.makedirs(export_path, exist_ok=True)
 
         result = export_method(dataset, export_path, **export_kwargs)
@@ -278,6 +298,12 @@ class RayExporter:
         return dataset.write_webdataset(export_path, encoder=_custom_default_encoder, **filtered_kwargs)
 
     @staticmethod
+    def write_lance(dataset, export_path, **kwargs):
+        from data_juicer.core.data.ray_lance import write_lance_ray_dataset
+
+        return write_lance_ray_dataset(dataset, export_path, **kwargs["export_extra_args"])
+
+    @staticmethod
     def write_others(dataset, export_path, **kwargs):
         """
         Export method for other target files.
@@ -288,11 +314,6 @@ class RayExporter:
         :return:
         """
         export_format = kwargs.get("export_format", "parquet")
-        if export_format == "lance":
-            # use lazy loader to check pylance installation
-            from data_juicer.utils.lazy_loader import LazyLoader
-
-            LazyLoader.check_packages(["pylance"])
         write_method = getattr(dataset, f"write_{export_format}")
         export_extra_args = kwargs.get("export_extra_args", {})
         filtered_kwargs = filter_arguments(write_method, export_extra_args)
@@ -316,5 +337,5 @@ class RayExporter:
             "parquet": RayExporter.write_others,
             "csv": RayExporter.write_others,
             "tfrecords": RayExporter.write_others,
-            "lance": RayExporter.write_others,
+            "lance": RayExporter.write_lance,
         }

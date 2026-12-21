@@ -13,6 +13,7 @@ import numpy as np
 
 from data_juicer.utils.model_utils import (
     check_model,
+    check_model_home,
     get_backup_model_link,
     prepare_simple_aesthetics_model,
     prepare_api_model,
@@ -946,6 +947,84 @@ class DashScopeOpenAICompatTest(DataJuicerTestCaseBase):
                 ),
                 "qwen-turbo",
             )
+
+
+class CheckModelHomeTest(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.base = temp_dir.name
+        self.root1 = os.path.join(self.base, "root1")
+        self.root2 = os.path.join(self.base, "root2")
+        os.mkdir(self.root1)
+        os.mkdir(self.root2)
+        self.roots = f"{self.root1}{os.pathsep}{self.root2}"
+        self.model1 = os.path.join(self.root1, "org/model")
+        self.model2 = os.path.join(self.root2, "org/model")
+
+    def test_first_matching_root(self):
+        os.makedirs(self.model2)
+        with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+            with self.subTest(matches="second only"):
+                self.assertEqual(check_model_home("org/model"), self.model2)
+            os.makedirs(self.model1)
+            with self.subTest(matches="both"):
+                self.assertEqual(check_model_home("org/model"), self.model1)
+
+    def test_third_root(self):
+        root3 = os.path.join(self.base, "root3")
+        model3 = os.path.join(root3, "org/model")
+        os.makedirs(model3)
+        with patch("data_juicer.utils.model_utils.DJEMH", f"{self.roots}{os.pathsep}{root3}"):
+            self.assertEqual(check_model_home("org/model"), model3)
+
+    def test_single_root(self):
+        os.makedirs(self.model1)
+        with patch("data_juicer.utils.model_utils.DJEMH", self.root1):
+            self.assertEqual(check_model_home("org/model"), self.model1)
+            self.assertEqual(check_model_home("org/missing"), "org/missing")
+
+    def test_whitespace_and_empty_entries(self):
+        os.makedirs(self.model2)
+        sep = os.pathsep
+        roots = f"{sep} {self.root1} {sep}{sep} {self.root2} {sep}"
+        with patch("data_juicer.utils.model_utils.DJEMH", roots):
+            self.assertEqual(check_model_home("org/model"), self.model2)
+
+    def test_empty_entry_skips_current_directory(self):
+        os.makedirs(self.model2)
+        os.makedirs(os.path.join(self.base, "org/model"))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.base)
+        with patch("data_juicer.utils.model_utils.DJEMH", f"{os.pathsep}{self.root2}"):
+            self.assertEqual(check_model_home("org/model"), self.model2)
+
+    def test_no_roots(self):
+        for roots in (None, "", f" {os.pathsep}  {os.pathsep} "):
+            with self.subTest(roots=roots), patch("data_juicer.utils.model_utils.DJEMH", roots):
+                self.assertEqual(check_model_home("org/model"), "org/model")
+
+    def test_missing_from_all_roots(self):
+        with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+            self.assertEqual(check_model_home("org/missing"), "org/missing")
+
+    def test_absolute_paths(self):
+        existing = os.path.join(self.base, "standalone_model")
+        missing = os.path.join(self.base, "does_not_exist")
+        os.mkdir(existing)
+        with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+            self.assertEqual(check_model_home(existing), existing)
+            self.assertEqual(check_model_home(missing), missing)
+
+    def test_huggingface_processor_uses_resolved_path(self):
+        os.makedirs(self.model2)
+        # Supply the mock explicitly so patch does not inspect the lazy loader.
+        with patch("data_juicer.utils.model_utils.transformers", MagicMock()) as mock_transformers:
+            loader = mock_transformers.AutoProcessor.from_pretrained
+            with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+                processor = prepare_huggingface_model("org/model", return_model=False)
+        self.assertIs(processor, loader.return_value)
+        loader.assert_called_once_with(self.model2)
 
 
 if __name__ == '__main__':

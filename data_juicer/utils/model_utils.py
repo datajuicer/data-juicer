@@ -158,9 +158,13 @@ def check_model_home(model_name):
     if not DJEMH:
         return model_name
 
-    cached_model_path = os.path.join(DJEMH, model_name)
-    if os.path.exists(cached_model_path):
-        return cached_model_path
+    for path in DJEMH.split(os.pathsep):
+        clean_path = path.strip()
+        if not clean_path:
+            continue
+        cached_model_path = os.path.join(clean_path, model_name)
+        if os.path.exists(cached_model_path):
+            return cached_model_path
     return model_name
 
 

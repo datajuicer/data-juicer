@@ -1172,6 +1172,35 @@ process:
       reduce_mode: avg                                        # reduce mode when one text corresponds to multiple images in a chunk,  must be one of ['avg','max', 'min'].
       any_or_all: any                                         # keep this sample when any/all images meet the filter condition
       memory: '1GB'                                     # This operation (Op) utilizes deep neural network models that consume a significant amount of memory for computation, hence the system's available memory might constrain the maximum number of processes that can be launched
+  - ray_semantic_contamination_filter:                      # detect benchmark overlap on Ray
+      eval_datasets: null                                     # reference path, list of paths or named mapping
+      modality: text                                          # text, embedding, image or video
+      model_path: null                                        # encoder name or local path
+      embedding_key: null                                     # query vector field, optionally dotted
+      benchmark_embedding_key: null                           # defaults to embedding_key
+      benchmark_id_key: id                                    # reference identifier
+      benchmark_text_key: text                                # reference text
+      benchmark_image_key: images                             # reference image paths
+      benchmark_video_key: videos                             # reference video paths
+      index_path: null                                        # persistent index directory
+      rebuild_index: false                                    # rebuild from eval_datasets
+      index_dtype: float32                                    # float32 or float16
+      similarity_threshold: 0.85                              # inclusive cosine threshold
+      pooling: mean                                           # mean or cls
+      max_length: 512                                         # text token limit
+      encode_batch_size: 32                                   # inputs per encoder call
+      block_size: 2048                                        # maximum search tile length
+      max_gpu_index_bytes: 2147483648                         # set to zero to disable GPU staging
+      enable_phash_prefilter: true                            # image and video only
+      phash_threshold: 6                                      # maximum Hamming distance
+      refine_with_embedding: false                            # verify visual hits using the encoder
+      image_aggregation: max                                  # max or avg
+      video_aggregation: max                                  # max or avg
+      video_frame_sampling_method: uniform                    # uniform or all_keyframes
+      video_frame_num: 3                                      # frames for uniform sampling
+      trust_remote_code: false                                # allow custom model code
+      audit_only: false                                       # retain all rows with stats
+      audit_report_path: null                                 # global JSON report for direct op.run calls
   - semantic_contamination_filter:                          # detect benchmark overlap with embeddings or perceptual hashes
       eval_datasets: null                                     # reference path, list of paths or named mapping
       modality: text                                          # text, embedding, image or video

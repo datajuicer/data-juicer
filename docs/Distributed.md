@@ -20,6 +20,8 @@ More details can be found in our paper, [Data-Juicer 2.0: Cloud-Scale Adaptive D
 - For most implementations of Data-Juicer [operators](Operators.md), the core processing functions are engine-agnostic. Interoperability is primarily managed in [RayDataset](../data_juicer/core/data/ray_dataset.py) and [RayExecutor](../data_juicer/core/executor/ray_executor.py), which are subclasses of the base `DJDataset` and `BaseExecutor`, respectively, and support both Ray [Tasks](https://docs.ray.io/en/latest/ray-core/tasks.html) and [Actors](https://docs.ray.io/en/latest/ray-core/actors.html).
 - The exception is the deduplication operators, which are challenging to scale in standalone mode. We provide these operators named as [`ray_xx_deduplicator`](../data_juicer/ops/deduplicator/).
 
+When streaming execution sizes CPU-reserving actor pools automatically, it leaves a logical CPU for ordinary Ray tasks such as reading and preparing batches. If you configure all actor pool sizes manually, leave capacity for these tasks. For example, on four CPUs with two one-CPU actor stages, using `num_proc: [1, 2]` lets the plan start with one actor per stage.
+
 ### Subset Splitting
 
 When dealing with tens of thousands of nodes but only a few dataset files, Ray would split the dataset files according to available resources and distribute the blocks across all nodes, incurring huge network communication costs and reduces CPU utilization. For more details, see [Ray's autodetect_parallelism](https://github.com/ray-project/ray/blob/2dbd08a46f7f08ea614d8dd20fd0bca5682a3078/python/ray/data/_internal/util.py#L201-L205) and [tuning output blocks for Ray](https://docs.ray.io/en/latest/data/performance-tips.html#tuning-output-blocks-for-read).

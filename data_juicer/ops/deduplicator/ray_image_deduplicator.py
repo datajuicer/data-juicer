@@ -69,9 +69,9 @@ class RayImageDeduplicator(RayBasicDeduplicator):
             sample, context, loaded_image_keys, load_image, mm_bytes_key=self.image_bytes_key
         )
 
-        # compute hash
-        hash_value = ""
-        for key in images:
-            hash_value += self.hasher.encode_image(image_array=np.array(images[key]))
-
-        return hash_value
+        try:
+            return "".join(self.hasher.encode_image(image_array=np.array(image)) for image in images.values())
+        finally:
+            if not context:
+                for image in images.values():
+                    image.close()

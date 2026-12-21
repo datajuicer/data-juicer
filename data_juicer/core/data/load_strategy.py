@@ -953,3 +953,9 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
                 f"ARROW_LIBHDFS_DIR) is configured on all Ray nodes. "
                 f"Error: {str(e)}"
             )
+
+
+# Register after defining the strategy base classes.
+from data_juicer.core.data.lance_load_strategy import (  # noqa: E402,F401
+    DefaultLanceDataLoadStrategy,
+)

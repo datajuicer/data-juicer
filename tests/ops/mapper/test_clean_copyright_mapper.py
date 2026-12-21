@@ -28,6 +28,19 @@ class CleanCopyrightMapperTest(DataJuicerTestCaseBase):
             ("\n\n", ""),
             ("# keep\nbody /* non-license comment */\n", "# keep\nbody /* non-license comment */\n"),
             ("# keep\nbody /* Copyright 2025 */\n", "# keep\nbody \n"),
+            # Every copyright block goes, not only the first one, and a
+            # non-copyright block in front does not shield a later one.
+            ("/* Copyright A */\ncode\n/* Copyright B */\nmore", "\ncode\n\nmore"),
+            ("/* license */\n/* Copyright B */\ncode", "/* license */\n\ncode"),
+            ("/* Copyright A */ /* keep */ /* copyright b */", " /* keep */ "),
+            # Copyright text inside a string literal is data, not a
+            # comment, and stays untouched.
+            ('/* keep */ const char *msg = "/* Copyright 2025 */";', '/* keep */ const char *msg = "/* Copyright 2025 */";'),
+            ('const char *msg = "/* Copyright 2025 */"; /* Copyright 2024 */', 'const char *msg = "/* Copyright 2025 */"; '),
+            ('const char *msg = "a \\" /* Copyright 2025 */";', 'const char *msg = "a \\" /* Copyright 2025 */";'),
+            # Removing a block must not concatenate adjacent tokens.
+            ("int/* copyright */x;", "int x;"),
+            ("a-/* copyright */-b", "a- -b"),
         ]
         self._run_clean_copyright([{"text": text, "target": target} for text, target in cases])
 

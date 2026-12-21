@@ -1403,6 +1403,29 @@ process:
       top_ratio:                                              # ratio of selected top specified field value
       topk:                                                   # number of selected top specified field value
       reverse: True                                           # determine the sorting rule, if reverse=True, then sort in descending order
+  - quality_diversity_selector:                             # select high-quality and diverse samples in embedding space
+      selection_strategy: k_center                            # k_center, facility_location or d4
+      top_ratio: 0.1                                          # fraction to retain, rounded down
+      topk:                                                   # fixed count, exclusive with top_ratio
+      embedding_key: embedding                                # dotted vector field, omit to encode inputs
+      quality_key:                                            # optional dotted quality field
+      quality_weight: 0.5                                     # quality weight from 0 to 1
+      higher_is_better: True                                  # prefer larger scores
+      missing_quality_policy: min                             # min, median or drop
+      invalid_embedding_policy: tail                          # tail, drop or raise
+      modality: text                                          # text, image or video
+      model_path:                                             # Hugging Face model for encoding
+      model_params:                                           # model and processor options
+      frame_sampling_method: uniform                          # uniform or all_keyframes
+      frame_num: 3                                            # uniform frames per video
+      num_clusters: 16                                        # target D4 cluster count
+      kmeans_max_iter: 20                                     # maximum spherical k-means iterations
+      anchor_size:                                            # facility anchor count, defaults to all
+      block_size: 2048                                        # facility tile width and D4 assignment batch size
+      encode_batch_size: 32                                   # texts, images or frames per forward pass
+      read_batch_size: 10000                                  # projected rows per read
+      preserve_order: True                                    # restore original input order
+      seed: 42                                                # random seed for initialization and anchor sampling
   - random_selector:                                        # selector to random select samples
       select_ratio:                                           # the ratio to be sampled
       select_num:                                             # the number to be sampled

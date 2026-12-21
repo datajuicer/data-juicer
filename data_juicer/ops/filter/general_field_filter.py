@@ -79,12 +79,19 @@ class ExpressionTransformer(ast.NodeVisitor):
         left = self.visit(node.left)
         comparators = [self.visit(c) for c in node.comparators]
         ops = node.ops
+        operand_nodes = [node.left, *node.comparators]
 
         result = True
         for i in range(len(ops)):
             op = ops[i]
             right = comparators[i]
-            if left is None or right is None:
+            # "field == None" and "field != None" compare with a literal None, so
+            # they follow Python; a missing field compared with any other value
+            # is still treated as not matching.
+            compares_literal_none = any(
+                isinstance(n, ast.Constant) and n.value is None for n in operand_nodes[i : i + 2]
+            )
+            if (left is None or right is None) and not (compares_literal_none and isinstance(op, (ast.Eq, ast.NotEq))):
                 if isinstance(op, ast.In):
                     return False
                 if isinstance(op, ast.NotIn):

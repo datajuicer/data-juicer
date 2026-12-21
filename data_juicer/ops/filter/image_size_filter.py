@@ -1,7 +1,11 @@
 import numpy as np
 
 from data_juicer.utils.constant import Fields, StatsKeys
-from data_juicer.utils.mm_utils import get_file_size, size_to_bytes
+from data_juicer.utils.mm_utils import (
+    get_file_size,
+    load_mm_bytes_from_sample,
+    size_to_bytes,
+)
 
 from ..base_op import OPERATORS, Filter
 
@@ -51,12 +55,17 @@ class ImageSizeFilter(Filter):
             return sample
 
         # for size calculation, no need to load images into memory
-        if self.image_bytes_key in sample and len(sample[self.image_bytes_key]) == len(sample[self.image_key]):
-            sample[Fields.stats][StatsKeys.image_sizes] = [len(img_bytes) for img_bytes in sample[self.image_bytes_key]]
-        else:
-            sample[Fields.stats][StatsKeys.image_sizes] = [
-                get_file_size(img_path) for img_path in sample[self.image_key]
-            ]
+        img_paths = sample[self.image_key]
+        img_bytes_list = sample.get(self.image_bytes_key)
+        use_image_bytes = isinstance(img_bytes_list, list) and len(img_bytes_list) == len(img_paths)
+        image_sizes = []
+        for idx, img_path in enumerate(img_paths):
+            img_bytes = load_mm_bytes_from_sample(sample, idx, self.image_bytes_key) if use_image_bytes else None
+            if img_bytes is not None:
+                image_sizes.append(len(img_bytes))
+            else:
+                image_sizes.append(get_file_size(img_path))
+        sample[Fields.stats][StatsKeys.image_sizes] = image_sizes
 
         return sample
 

@@ -556,7 +556,7 @@
 
 
 <div class="viewcode-block" id="HardenChoiceMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.harden_choice_mapper.html#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.HardenChoiceMapper">[docs]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">HardenChoiceMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Propose harder distractors and retain only independently verified changes.</span>
@@ -566,7 +566,7 @@
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="HardenChoiceMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.harden_choice_mapper.html#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.HardenChoiceMapper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">api_model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span>
@@ -624,7 +624,7 @@
         <span class="k">return</span> <span class="n">result</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">result</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
 
 <div class="viewcode-block" id="HardenChoiceMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.harden_choice_mapper.html#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.HardenChoiceMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">output_key</span> <span class="ow">in</span> <span class="n">sample</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">status_key</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">:</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Output columns already exist. Choose new names."</span><span class="p">)</span>

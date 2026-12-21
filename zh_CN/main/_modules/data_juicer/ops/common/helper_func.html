@@ -488,17 +488,17 @@
 
 
 <div class="viewcode-block" id="UnionFind">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.UnionFind">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.UnionFind">[文档]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">UnionFind</span><span class="p">:</span>
 <div class="viewcode-block" id="UnionFind.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.UnionFind.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.UnionFind.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Initialization method."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">parent</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="p">{}</span></div>
 
 
 <div class="viewcode-block" id="UnionFind.find">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.UnionFind.find">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.UnionFind.find">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">find</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">):</span>
         <span class="c1"># iterative, as parent chains can be longer than the recursion limit</span>
         <span class="n">parent</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parent</span>
@@ -519,7 +519,7 @@
 
 
 <div class="viewcode-block" id="UnionFind.union">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.UnionFind.union">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.UnionFind.union">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">union</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">x</span><span class="p">,</span> <span class="n">y</span><span class="p">):</span>
         <span class="n">px</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">x</span><span class="p">)</span>
         <span class="n">py</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">y</span><span class="p">)</span>
@@ -532,7 +532,7 @@
 
 
 <div class="viewcode-block" id="strip">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.strip">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.strip">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">strip</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">strip_characters</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Way faster than document.strip(strip_characters) since strip_characters is</span>
@@ -563,7 +563,7 @@
 
 
 <div class="viewcode-block" id="split_on_whitespace">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.split_on_whitespace">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.split_on_whitespace">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">split_on_whitespace</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">new_line</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">tab</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    This method also removes concatenated spaces.</span>
@@ -589,7 +589,7 @@
 
 
 <div class="viewcode-block" id="split_on_newline_tab_whitespace">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.split_on_newline_tab_whitespace">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.split_on_newline_tab_whitespace">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">split_on_newline_tab_whitespace</span><span class="p">(</span><span class="n">document</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    This method is used to split the document into different levels of sub-</span>
@@ -607,7 +607,7 @@
 
 
 <div class="viewcode-block" id="merge_on_whitespace_tab_newline">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.merge_on_whitespace_tab_newline">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.merge_on_whitespace_tab_newline">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">merge_on_whitespace_tab_newline</span><span class="p">(</span><span class="n">sentences</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    This method is used to merge different levels of sub-sentences into one</span>
@@ -627,7 +627,7 @@
 
 
 <div class="viewcode-block" id="words_augmentation">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.words_augmentation">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.words_augmentation">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">words_augmentation</span><span class="p">(</span><span class="n">words</span><span class="p">,</span> <span class="n">group_size</span><span class="p">,</span> <span class="n">join_char</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Augment words, especially for Chinese (without a space between words) and</span>
@@ -644,7 +644,7 @@
 
 
 <div class="viewcode-block" id="get_words_from_document">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.get_words_from_document">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.get_words_from_document">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_words_from_document</span><span class="p">(</span>
     <span class="n">document</span><span class="p">,</span>
     <span class="n">token_func</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
@@ -671,7 +671,7 @@
 
 
 <div class="viewcode-block" id="words_refinement">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.words_refinement">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.words_refinement">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">words_refinement</span><span class="p">(</span>
     <span class="n">words</span><span class="p">,</span> <span class="n">lower_case</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">strip_chars</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">use_words_aug</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">words_aug_group_sizes</span><span class="o">=</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">words_aug_join_char</span><span class="o">=</span><span class="s2">""</span>
 <span class="p">):</span>
@@ -708,7 +708,7 @@
 
 
 <div class="viewcode-block" id="word_list_ratio">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.word_list_ratio">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.word_list_ratio">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">word_list_ratio</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">word_lists</span><span class="p">,</span> <span class="n">lang</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Count matching refined words without keeping the whole document's word lists."""</span>
     <span class="n">total</span> <span class="o">=</span> <span class="n">matched</span> <span class="o">=</span> <span class="mi">0</span>
@@ -732,7 +732,7 @@
 
 
 <div class="viewcode-block" id="get_sentences_from_document">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.get_sentences_from_document">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.get_sentences_from_document">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_sentences_from_document</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">model_func</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Get sentences from a document.</span>
@@ -752,7 +752,7 @@
 
 
 <div class="viewcode-block" id="split_text_by_punctuation">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.split_text_by_punctuation">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.helper_func.split_text_by_punctuation">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">split_text_by_punctuation</span><span class="p">(</span><span class="n">text</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Split text by any zh and en punctuation</span>

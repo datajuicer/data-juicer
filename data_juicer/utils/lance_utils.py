@@ -2,8 +2,9 @@
 
 import inspect
 import os
-from typing import Any, Dict, List, Sequence, Tuple, Union
-from urllib.parse import unquote, urlparse
+from typing import Any, Dict, Iterator, List, Sequence, Tuple, Union
+from urllib.parse import urlparse
+from urllib.request import url2pathname
 
 import pyarrow as pa
 
@@ -69,8 +70,8 @@ def local_lance_path(path):
         if not uri.netloc:
             raise ValueError("Lance object storage URI requires a bucket or container")
         return None
-    if uri.scheme == "file" and uri.netloc in ("", "localhost") and uri.path:
-        return unquote(uri.path)
+    if uri.scheme == "file" and uri.netloc.lower() in ("", "localhost") and uri.path:
+        return url2pathname(uri.path)
     raise ValueError(f"Unsupported Lance URI scheme or authority. Supported schemes: {SUPPORTED_LANCE_SCHEMES}")
 
 
@@ -155,20 +156,50 @@ def _supported_options(method, options):
 
 
 def validate_lance_input(path):
+    """Validate a Lance root and return an absolute local path or object store URI."""
+    path = normalize_lance_path(path)
     local = local_lance_path(path)
     if local is not None:
         if not os.path.exists(local):
             raise FileNotFoundError(local)
         if not os.path.isdir(local):
             raise ValueError("Expected a Lance dataset directory, got a regular file")
+        return os.path.abspath(local)
+    return path
 
 
 def open_lance_dataset(path, version=None, storage_options=None):
-    path = normalize_lance_path(path)
-    validate_lance_input(path)
+    path = validate_lance_input(path)
     options = validate_lance_read_options(dict(version=version, storage_options=storage_options))
     opener = load_lance_module().dataset
     return opener(path, **_supported_options(opener, options))
+
+
+def iter_lance_batches(
+    path,
+    *,
+    columns=None,
+    filter=None,
+    version=None,
+    storage_options=None,
+    limit=None,
+    offset=None,
+    batch_size=None,
+    **extra,
+) -> Tuple[pa.Schema, Iterator[pa.RecordBatch]]:
+    """Return the projected schema and lazy Arrow batches, including for an empty scan.
+
+    batch_size requests rows per Lance batch, not a byte limit. Native readers
+    may prefetch data. Consumers can process each batch without retaining the scan.
+    """
+    options = validate_lance_read_options(
+        dict(columns=columns, filter=filter, limit=limit, offset=offset, batch_size=batch_size, **extra)
+    )
+    ds = open_lance_dataset(path, version, storage_options)
+    options = _supported_options(ds.to_batches, options)
+    # Both supported pylance versions return a generator without a schema.
+    schema = ds.scanner(**options).projected_schema
+    return schema, ds.to_batches(**options)
 
 
 def read_lance_table(
@@ -183,7 +214,11 @@ def read_lance_table(
     batch_size=None,
     **extra,
 ) -> pa.Table:
-    """Push projection, predicate and scan limits into Lance before materializing Arrow."""
+    """Materialize the entire projected scan in memory as one Arrow table.
+
+    batch_size controls Lance scan rows per batch, not the size of the result.
+    Use iter_lance_batches for incremental processing.
+    """
     options = validate_lance_read_options(
         dict(columns=columns, filter=filter, limit=limit, offset=offset, batch_size=batch_size, **extra)
     )

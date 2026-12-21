@@ -145,6 +145,16 @@ class LanceExporterTest(DataJuicerTestCaseBase):
             self.assertEqual(Fields.meta in columns, keep_stats)
             self.assertEqual(HashKeys.hash in columns, keep_hashes)
 
+    def test_export_mapped_lance_scan(self):
+        source = self.table.drop([Fields.stats, Fields.meta, HashKeys.hash])
+        write_lance_dataset(Dataset(source), self.path)
+        ds = LanceFormatter(self.path, batch_size=2).load_dataset()
+        out = self.path.with_name("roundtrip.lance")
+        Exporter(out).export(ds)
+        self.assertTrue(read_lance_table(out).equals(source))
+        Exporter(out).export(ds.select([2, 0, 2]))
+        self.assertTrue(read_lance_table(out).equals(source.take([2, 0, 2])))
+
     def test_versions(self):
         path = self.path.with_suffix("")
         ds = self.ds.select_columns(["id", "text"])

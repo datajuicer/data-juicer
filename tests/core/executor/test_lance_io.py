@@ -34,7 +34,7 @@ class LanceExecutorTest(DataJuicerTestCaseBase):
                 (
                     {"dataset_path": source},
                     {
-                        "dataset": {"configs": [{"type": "lance", "path": source, "version": 1}]},
+                        "dataset": {"configs": [{"type": "lance", "path": source, "version": 1, "batch_size": 2}]},
                         "export_type": "lance",
                         "export_extra_args": {"mode": "append"},
                     },

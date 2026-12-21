@@ -8,7 +8,8 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pyarrow as pa
-from datasets import Dataset
+from datasets import Dataset, config
+from datasets.table import InMemoryTable, MemoryMappedTable
 from jsonargparse import Namespace
 from loguru import logger
 
@@ -121,6 +122,16 @@ class LanceRoutingTest(DataJuicerTestCaseBase):
             with self.assertRaises(ValueError):
                 DatasetBuilder(Namespace(dataset={"configs": [entry]}))
 
+    def test_remote_media_anchor(self):
+        table = pa.table({"images": [["a.png", None]]})
+        with patch("data_juicer.format.lance_formatter.iter_lance_batches") as scan:
+            for scheme in ("s3", "gs", "az", "abfs", "abfss"):
+                uri = f"{scheme}://bucket/data.lance"
+                scan.return_value = table.schema, iter(table.to_batches())
+                ds = LanceFormatter(uri).load_dataset(global_cfg={"dataset_path": uri})
+                scan.assert_called_with(uri)
+                self.assertEqual(ds[0]["images"], ["a.png", None])
+
     def test_remote_scan(self):
         entry = {"type": "lance", "path": "s3://bucket/sample.lance/", "version": 2, "columns": ["id"]}
         cfg = Namespace(dataset={"configs": [entry]})
@@ -130,11 +141,14 @@ class LanceRoutingTest(DataJuicerTestCaseBase):
         try:
             with patch.object(lu, "load_lance_module") as load:
                 native = load.return_value.dataset
-                native.return_value.to_table.return_value = pa.table({"id": [1]})
+                table = pa.table({"id": [1]})
+                native.return_value.scanner.return_value.projected_schema = table.schema
+                native.return_value.to_batches.return_value = iter(table.to_batches())
                 result = DatasetBuilder(cfg).load_dataset(storage_options=options, columns=["text"])
                 self.assertEqual(result.column_names, ["id"])
                 native.assert_called_once_with("s3://bucket/sample.lance", version=2, storage_options=options)
-                native.return_value.to_table.assert_called_once_with(columns=["id"])
+                native.return_value.to_batches.assert_called_once_with(columns=["id"])
+                native.return_value.to_table.assert_not_called()
         finally:
             logger.remove(sink)
         self.assertNotIn("mock-region-marker", "".join(logs))
@@ -213,6 +227,111 @@ class LanceFormatterTest(DataJuicerTestCaseBase):
         self.assertEqual(result.column_names, ["id", "wide_paths"])
         self.assertEqual(result[2]["wide_paths"], [os.path.join(self.path, "last.mp4")])
         self.assertEqual(cfg.video_key, "wide_paths")
+
+    def test_nullable_paths(self):
+        import lance
+
+        absolute = os.path.join(self.path, "absolute.png")
+        urls = ["http://example.org/a", "https://example.org/b", "s3://bucket/c", "az://bucket/d"]
+        rows = [["a.png", None], [None, "b.png"], [None], None, [absolute, "c.png", None, "", *urls], []]
+        expected = [
+            [os.path.join(self.path, "a.png"), None],
+            [None, os.path.join(self.path, "b.png")],
+            [None],
+            None,
+            [absolute, os.path.join(self.path, "c.png"), None, "", *urls],
+            [],
+        ]
+        for outer in (pa.list_, pa.large_list):
+            for inner in (pa.string(), pa.large_string()):
+                dtype = outer(inner)
+                with self.subTest(dtype=dtype):
+                    table = pa.table(
+                        {
+                            "images": pa.array(rows, type=dtype),
+                            "text": ["", "b", "c", "d", "e", "f"],
+                            "annotation": list(range(len(rows))),
+                        }
+                    )
+                    lance.write_dataset(table, self.path, mode="overwrite")
+                    cfg = Namespace(image_key="images", dataset_path="")
+                    ds = LanceFormatter(self.path, text_keys="text", batch_size=2).load_dataset(global_cfg=cfg)
+                    self.assertTrue(ds.data.table.equals(table.set_column(0, "images", pa.array(expected, type=dtype))))
+                    self.assertEqual(cfg.dataset_path, "")
+
+    def test_file_uri_anchors(self):
+        uri = Path(self.path).as_uri()
+        for path in (self.path, uri, uri.replace("%20", " "), uri.replace("file://", "file://localhost")):
+            for anchor in ("", uri):
+                with self.subTest(path=path, anchor=anchor):
+                    cfg = Namespace(dataset_path=anchor)
+                    ds = LanceFormatter(path).load_dataset(global_cfg=cfg)
+                    self.assertEqual(ds[0]["videos"], [os.path.join(self.path, "first.mp4")])
+                    self.assertEqual(cfg.dataset_path, anchor)
+        cfg = {"dataset_path": Path(self.path).parent.as_uri()}
+        ds = LanceFormatter(uri).load_dataset(global_cfg=cfg)
+        self.assertEqual(ds[0]["videos"], [os.path.join(os.path.dirname(self.path), "first.mp4")])
+
+    def test_scan_options(self):
+        schema, batches = lu.iter_lance_batches(
+            self.path,
+            columns=["id"],
+            filter="id >= 0",
+            limit=1,
+            offset=1,
+            batch_size=1,
+            use_scalar_index=False,
+            scan_in_order=True,
+            version=1,
+        )
+        self.assertTrue(pa.Table.from_batches(batches, schema=schema).equals(self.table.select(["id"]).slice(1, 1)))
+
+    def test_streaming_and_workers(self):
+        import lance
+
+        with (
+            tempfile.TemporaryDirectory() as cache,
+            patch.object(config, "HF_DATASETS_CACHE", cache),
+            patch.object(lance.LanceDataset, "to_table", side_effect=AssertionError),
+        ):
+            ds = LanceFormatter(self.path, batch_size=2, scan_in_order=True, use_scalar_index=False).load_dataset()
+            self.assertIsInstance(ds.data, MemoryMappedTable)
+            self.assertEqual(Path(ds.cache_files[0]["filename"]).parent, Path(cache) / "lance_cache")
+            self.assertTrue(ds.data.table.equals(self.table))
+            self.assertGreater(ds.data.column("id").num_chunks, 1)
+            for workers in (1, 2):
+                mapped = ds.map(lambda row: {"n": row["id"] + 1}, num_proc=workers, load_from_cache_file=False)
+                self.assertEqual(list(mapped["n"]), [1, 2, 3])
+            self.assertEqual(list(ds.filter(lambda row: row["id"] != 1)["id"]), [0, 2])
+            self.assertEqual(list(ds.select([2, 0, 2])["id"]), [2, 0, 2])
+
+    def test_empty_scan_and_failed_stream(self):
+        def broken_scan():
+            yield self.table.to_batches()[0]
+            raise OSError("interrupted")
+
+        with tempfile.TemporaryDirectory() as cache, patch.object(config, "HF_DATASETS_CACHE", cache):
+            columns = ["id", "text"]
+            ds = LanceFormatter(self.path, columns=columns, filter="id > 10", add_suffix=True).load_dataset()
+            expected = self.table.select(columns).schema.append(pa.field(Fields.suffix, pa.string()))
+            self.assertEqual(ds.data.schema, expected)
+            self.assertIsInstance(ds.data, InMemoryTable)
+            self.assertEqual(len(ds), 0)
+            self.assertEqual(list(Path(cache).rglob("*.arrow")), [])
+            with patch(
+                "data_juicer.format.lance_formatter.iter_lance_batches", return_value=(self.table.schema, broken_scan())
+            ):
+                with self.assertRaisesRegex(OSError, "interrupted"):
+                    LanceFormatter(self.path).load_dataset()
+            self.assertEqual(list(Path(cache).rglob("*.arrow")), [])
+
+    def test_multiple_text_keys(self):
+        import lance
+
+        table = pa.table({"text": ["", None, "ok", "a"], "other": ["a", "b", None, ""], Fields.suffix: ["x"] * 4})
+        lance.write_dataset(table, self.path, mode="overwrite")
+        ds = LanceFormatter(self.path, batch_size=2, text_keys=["text", "other"], add_suffix=True).load_dataset()
+        self.assertTrue(ds.data.table.equals(table.take([0, 3])))
 
     def test_take(self):
         formatter = LanceFormatter(self.path, columns=["id", "images"])

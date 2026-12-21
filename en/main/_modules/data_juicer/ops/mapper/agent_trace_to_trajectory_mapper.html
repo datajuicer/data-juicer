@@ -523,7 +523,7 @@
 
 
 <div class="viewcode-block" id="AgentTraceToTrajectoryMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper">[docs]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">AgentTraceToTrajectoryMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Reconstruct agent turns and pair tool calls with their results.</span>
@@ -535,7 +535,7 @@
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="AgentTraceToTrajectoryMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">messages_field</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"messages"</span><span class="p">,</span> <span class="n">trajectory_field</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"trajectory"</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Configure the input message field and output trajectory field.</span>
 
@@ -580,7 +580,7 @@
         <span class="p">}</span>
 
 <div class="viewcode-block" id="AgentTraceToTrajectoryMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.agent_trace_to_trajectory_mapper.html#data_juicer.ops.mapper.AgentTraceToTrajectoryMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
         <span class="n">messages</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">messages_field</span><span class="p">]</span> <span class="ow">or</span> <span class="p">[]</span>
         <span class="n">starts</span> <span class="o">=</span> <span class="p">[</span><span class="n">index</span> <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">message</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">messages</span><span class="p">)</span> <span class="k">if</span> <span class="n">message</span><span class="p">[</span><span class="s2">"role"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"user"</span><span class="p">]</span>

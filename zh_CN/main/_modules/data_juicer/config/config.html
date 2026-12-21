@@ -1239,6 +1239,26 @@
         <span class="p">),</span>
     <span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+        <span class="s2">"--partition.gpu_probe_profile_configured_ops"</span><span class="p">,</span>
+        <span class="nb">type</span><span class="o">=</span><span class="nb">bool</span><span class="p">,</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="p">(</span>
+            <span class="s2">"Profile CUDA Mapper/Filter operators even when resource hints are supplied. "</span>
+            <span class="s2">"Set false to use explicit memory/num_gpus across non-replayable Pipeline stages; "</span>
+            <span class="s2">"operators without resource hints still require preflight."</span>
+        <span class="p">),</span>
+    <span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+        <span class="s2">"--partition.gpu_probe_oom_policy"</span><span class="p">,</span>
+        <span class="nb">type</span><span class="o">=</span><span class="n">Literal</span><span class="p">[</span><span class="s2">"fail"</span><span class="p">,</span> <span class="s2">"adaptive"</span><span class="p">],</span>
+        <span class="n">default</span><span class="o">=</span><span class="s2">"fail"</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="p">(</span>
+            <span class="s2">"Preflight OOM policy. Adaptive retries eligible retry-safe CUDA Mappers at smaller "</span>
+            <span class="s2">"batches and caps runtime execution at the measured batch. Requires "</span>
+            <span class="s2">"elastic_juicer_adaptive_batching=true and skip_op_error=false."</span>
+        <span class="p">),</span>
+    <span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--partition.gpu_probe_timeout_seconds"</span><span class="p">,</span>
         <span class="nb">type</span><span class="o">=</span><span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">],</span>
         <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
@@ -1288,6 +1308,12 @@
             <span class="s2">"Seed for the shuffled GPU preflight sample, keeping repeated runs and cached probe "</span>
             <span class="s2">"reports comparable. Set null for a different sample on every run."</span>
         <span class="p">),</span>
+    <span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
+        <span class="s2">"--compute_flow"</span><span class="p">,</span>
+        <span class="nb">type</span><span class="o">=</span><span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">],</span>
+        <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">help</span><span class="o">=</span><span class="s2">"Resident GPU scheduling for ray and ray_partitioned. See docs/elasticjuicer_compute_flow.md."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--partition.execution_group_size"</span><span class="p">,</span>
@@ -1574,6 +1600,10 @@
 <span class="sd">    :param cfg: an original cfg</span>
 <span class="sd">    :param cfg: an updated cfg</span>
 <span class="sd">    """</span>
+
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.elasticjuicer.compute_flow</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute_flow_config</span>
+
+    <span class="n">compute_flow_config</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"elastic_juicer_adaptive_batching"</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"executor_type"</span><span class="p">,</span> <span class="s2">"default"</span><span class="p">)</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"ray"</span><span class="p">,</span> <span class="s2">"ray_partitioned"</span><span class="p">):</span>

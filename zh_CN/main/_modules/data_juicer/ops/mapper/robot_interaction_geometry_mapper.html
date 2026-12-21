@@ -481,13 +481,13 @@
 
 
 <div class="viewcode-block" id="RobotInteractionGeometryMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper">[文档]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">RobotInteractionGeometryMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Compose tracked geometry, state anchors and synchronized views into episode IR."""</span>
 
 <div class="viewcode-block" id="RobotInteractionGeometryMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">output_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"output/episodes"</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Initialize the mapper.</span>
 
@@ -500,7 +500,7 @@
 
 
 <div class="viewcode-block" id="RobotInteractionGeometryMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.process_single">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.robot_interaction_geometry_mapper.html#data_juicer.ops.mapper.robot_interaction_geometry_mapper.RobotInteractionGeometryMapper.process_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.robot_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">overlap_ratio</span>
 

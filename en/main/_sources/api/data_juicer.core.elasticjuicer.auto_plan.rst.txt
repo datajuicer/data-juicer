@@ -1,0 +1,7 @@
+data\_juicer.core.elasticjuicer.auto\_plan module
+=================================================
+
+.. automodule:: data_juicer.core.elasticjuicer.auto_plan
+   :members:
+   :show-inheritance:
+   :undoc-members:

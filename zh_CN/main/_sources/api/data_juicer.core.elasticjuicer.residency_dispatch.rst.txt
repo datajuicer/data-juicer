@@ -1,0 +1,7 @@
+data\_juicer.core.elasticjuicer.residency\_dispatch module
+==========================================================
+
+.. automodule:: data_juicer.core.elasticjuicer.residency_dispatch
+   :members:
+   :show-inheritance:
+   :undoc-members:

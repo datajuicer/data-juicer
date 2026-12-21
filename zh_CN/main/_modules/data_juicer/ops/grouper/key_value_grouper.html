@@ -489,7 +489,7 @@
 
 
 <div class="viewcode-block" id="KeyValueGrouper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.key_value_grouper.html#data_juicer.ops.grouper.KeyValueGrouper">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.html#data_juicer.ops.grouper.KeyValueGrouper">[文档]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="s2">"key_value_grouper"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">KeyValueGrouper</span><span class="p">(</span><span class="n">Grouper</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Groups samples into batches based on values in specified keys.</span>
@@ -503,7 +503,7 @@
     <span class="n">_supported_exec_modes</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"default"</span><span class="p">,</span> <span class="s2">"ray"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="KeyValueGrouper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.key_value_grouper.html#data_juicer.ops.grouper.KeyValueGrouper.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.html#data_juicer.ops.grouper.KeyValueGrouper.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">group_by_keys</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Initialization method.</span>
@@ -524,7 +524,7 @@
         <span class="k">return</span> <span class="n">dict_to_hash</span><span class="p">({</span><span class="n">key</span><span class="p">:</span> <span class="n">nested_access</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">group_by_keys</span><span class="p">})</span>
 
 <div class="viewcode-block" id="KeyValueGrouper.process">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.key_value_grouper.html#data_juicer.ops.grouper.KeyValueGrouper.process">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.html#data_juicer.ops.grouper.KeyValueGrouper.process">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">dataset</span>
@@ -543,7 +543,7 @@
 
 
 <div class="viewcode-block" id="KeyValueGrouper.run_ray">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.key_value_grouper.html#data_juicer.ops.grouper.KeyValueGrouper.run_ray">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.grouper.html#data_juicer.ops.grouper.KeyValueGrouper.run_ray">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run_ray</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Group across Ray blocks. Each group must fit in memory on one worker."""</span>
 

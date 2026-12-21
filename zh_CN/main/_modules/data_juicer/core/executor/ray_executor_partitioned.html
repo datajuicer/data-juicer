@@ -505,6 +505,7 @@
     <span class="n">deprecated_load_data_np_kwargs</span><span class="p">,</span>
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.ray_dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">RayDataset</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.elasticjuicer.compute_flow</span><span class="w"> </span><span class="kn">import</span> <span class="n">compute_flow_config</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.elasticjuicer.stage_identity</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
     <span class="n">assign_stage_identities</span><span class="p">,</span>
     <span class="n">stamped_stage_identity</span><span class="p">,</span>
@@ -512,6 +513,16 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExecutorBase</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.dag_execution_mixin</span><span class="w"> </span><span class="kn">import</span> <span class="n">DAGExecutionMixin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.event_logging_mixin</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventLoggingMixin</span><span class="p">,</span> <span class="n">EventType</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.ray_gpu_resources</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">_DEFAULT_GPU_PROBE_SAMPLE_SEED</span><span class="p">,</span>
+    <span class="n">_DEFAULT_GPU_PROBE_STEADY_BATCHES</span><span class="p">,</span>
+    <span class="n">_DEFAULT_GPU_PROBE_WARMUP_BATCHES</span><span class="p">,</span>
+    <span class="n">_DEFAULT_MAX_GPU_WORKERS_PER_DEVICE</span><span class="p">,</span>
+    <span class="n">_IntervalResourceError</span><span class="p">,</span>
+    <span class="n">gpu_actor_requests_fit</span><span class="p">,</span>
+    <span class="n">make_gpu_probe</span><span class="p">,</span>
+    <span class="n">validate_ray_fallback</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.ray_exporter</span><span class="w"> </span><span class="kn">import</span> <span class="n">RayExporter</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops</span><span class="w"> </span><span class="kn">import</span> <span class="n">Filter</span><span class="p">,</span> <span class="n">Mapper</span><span class="p">,</span> <span class="n">load_ops</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.op_fusion</span><span class="w"> </span><span class="kn">import</span> <span class="n">fuse_operators</span>
@@ -525,10 +536,6 @@
 <span class="n">_AUTO_CPU_PARTITION_CAP</span> <span class="o">=</span> <span class="mi">4</span>
 <span class="n">_AUTO_GPU_PIPELINE_CPU_FRACTION</span> <span class="o">=</span> <span class="mf">0.80</span>
 <span class="n">_AUTO_GPU_PIPELINE_MEMORY_FRACTION</span> <span class="o">=</span> <span class="mf">0.90</span>
-<span class="n">_DEFAULT_MAX_GPU_WORKERS_PER_DEVICE</span> <span class="o">=</span> <span class="mi">5</span>
-<span class="n">_DEFAULT_GPU_PROBE_WARMUP_BATCHES</span> <span class="o">=</span> <span class="mi">1</span>
-<span class="n">_DEFAULT_GPU_PROBE_STEADY_BATCHES</span> <span class="o">=</span> <span class="mi">3</span>
-<span class="n">_DEFAULT_GPU_PROBE_SAMPLE_SEED</span> <span class="o">=</span> <span class="mi">42</span>
 <span class="n">_DEFAULT_MAX_INITIALIZATION_OVERHEAD_RATIO</span> <span class="o">=</span> <span class="mf">0.10</span>
 <span class="n">_LOGICAL_PARTITION_COLUMN</span> <span class="o">=</span> <span class="s2">"__data_juicer_logical_partition_id__"</span>
 <span class="n">_PARTITION_CONTENT_HASH_ALGORITHM</span> <span class="o">=</span> <span class="s2">"sha256-sequence-v1"</span>
@@ -970,6 +977,14 @@
             <span class="n">num_of_partitions</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">1</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">num_of_partitions</span><span class="p">))</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_partitions_per_node_cfg</span> <span class="o">=</span> <span class="n">partitions_per_node</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">gpu_probe_profile_configured_ops</span> <span class="o">=</span> <span class="n">ConfigAccessor</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
+            <span class="n">partition_cfg</span><span class="p">,</span> <span class="s2">"gpu_probe_profile_configured_ops"</span><span class="p">,</span> <span class="kc">True</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">gpu_probe_profile_configured_ops</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="nb">bool</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"partition.gpu_probe_profile_configured_ops must be a boolean"</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">gpu_probe_oom_policy</span> <span class="o">=</span> <span class="n">ConfigAccessor</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">partition_cfg</span><span class="p">,</span> <span class="s2">"gpu_probe_oom_policy"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">gpu_probe_oom_policy</span> <span class="ow">not</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"fail"</span><span class="p">,</span> <span class="s2">"adaptive"</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"partition.gpu_probe_oom_policy must be fail or adaptive"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">partition_mode</span> <span class="o">=</span> <span class="n">mode</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_partitions</span> <span class="o">=</span> <span class="n">num_of_partitions</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">max_concurrent_partitions</span> <span class="o">=</span> <span class="n">max_concurrent_partitions</span>
@@ -1009,7 +1024,7 @@
         <span class="k">else</span><span class="p">:</span>
             <span class="k">try</span><span class="p">:</span>
                 <span class="n">timeout</span> <span class="o">=</span> <span class="nb">float</span><span class="p">(</span><span class="n">gpu_probe_timeout_seconds</span><span class="p">)</span>
-                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gpu_probe_timeout_seconds</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="ow">or</span> <span class="n">timeout</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">gpu_probe_timeout_seconds</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">math</span><span class="o">.</span><span class="n">isfinite</span><span class="p">(</span><span class="n">timeout</span><span class="p">)</span> <span class="ow">or</span> <span class="n">timeout</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
                     <span class="k">raise</span> <span class="ne">ValueError</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">gpu_probe_timeout_seconds</span> <span class="o">=</span> <span class="n">timeout</span>
             <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
@@ -1344,6 +1359,14 @@
             <span class="k">try</span><span class="p">:</span>
                 <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run_impl</span><span class="p">(</span><span class="n">load_data_np</span><span class="p">,</span> <span class="n">skip_return</span><span class="p">)</span>
             <span class="k">finally</span><span class="p">:</span>
+                <span class="n">compute_flow</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_compute_flow_session"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">compute_flow</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">try</span><span class="p">:</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">_resolved_compute_flow_summary</span> <span class="o">=</span> <span class="n">compute_flow</span><span class="o">.</span><span class="n">finish</span><span class="p">()</span>
+                    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+                        <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Compute-flow finalization failed: </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">error</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                    <span class="k">finally</span><span class="p">:</span>
+                        <span class="bp">self</span><span class="o">.</span><span class="n">_compute_flow_session</span> <span class="o">=</span> <span class="kc">None</span>
                 <span class="n">session</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_stage_profile_session"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">session</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                     <span class="k">try</span><span class="p">:</span>
@@ -1355,6 +1378,24 @@
                         <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">_stage_profile_session</span> <span class="o">=</span> <span class="kc">None</span>
                         <span class="bp">self</span><span class="o">.</span><span class="n">_stage_profile_session</span> <span class="o">=</span> <span class="kc">None</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_start_compute_flow</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="n">options</span> <span class="o">=</span> <span class="n">compute_flow_config</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_compute_flow_session</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">options</span><span class="o">.</span><span class="n">enabled</span><span class="p">:</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.elasticjuicer.ray_compute_flow</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+                <span class="n">RayComputeFlowSession</span><span class="p">,</span>
+            <span class="p">)</span>
+
+            <span class="bp">self</span><span class="o">.</span><span class="n">_compute_flow_session</span> <span class="o">=</span> <span class="n">RayComputeFlowSession</span><span class="p">(</span><span class="n">options</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">,</span> <span class="n">settings</span><span class="o">=</span><span class="bp">self</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_process_execution_interval</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""The partition executor owns grouping and checkpoint boundaries."""</span>
+        <span class="n">session</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_compute_flow_session"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">session</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">dataset</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+        <span class="n">required</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">id</span><span class="p">,</span> <span class="n">ops</span><span class="p">))</span> <span class="ow">in</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_resident_required_intervals"</span><span class="p">,</span> <span class="p">())</span>
+        <span class="k">return</span> <span class="n">session</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">,</span> <span class="n">required</span><span class="o">=</span><span class="n">required</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_start_stage_profiles</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ops</span><span class="p">):</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"elastic_juicer_profile_seed"</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
@@ -1489,7 +1530,17 @@
 
         <span class="c1"># Profile unresolved GPU resources and plan per-operator parallelism</span>
         <span class="c1"># only after the generic schema/environment validation has succeeded.</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">_configure_pre_partition_resources</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_dag_ops</span> <span class="o">=</span> <span class="n">ops</span>
+        <span class="n">convergence_points</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_execution_boundaries</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_plan_on_resume</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">is_resuming</span>
+            <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">checkpoint_enabled</span>
+            <span class="ow">and</span> <span class="n">compute_flow_config</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span><span class="o">.</span><span class="n">enabled</span>
+            <span class="ow">and</span> <span class="ow">not</span> <span class="n">convergence_points</span>
+            <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="p">(</span><span class="n">Mapper</span><span class="p">,</span> <span class="n">Filter</span><span class="p">))</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">ops</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_plan_on_resume</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_configure_pre_partition_resources</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
 
         <span class="c1"># A resumed job must reuse the saved partition count before DAG</span>
         <span class="c1"># initialization. Auto mode can otherwise choose a different count if</span>
@@ -1509,7 +1560,7 @@
         <span class="c1"># per-worker requests used by the cluster-aware bounds.</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">resume_requested</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">partition_mode</span> <span class="o">==</span> <span class="s2">"auto"</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_configure_auto_partitioning</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
-        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">partition_size_cfg</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">elif</span> <span class="ow">not</span> <span class="n">resume_requested</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">partition_size_cfg</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="c1"># split_at_indices() materializes the input too. Retaining that</span>
             <span class="c1"># materialization here lets counting and splitting share one stable</span>
             <span class="c1"># snapshot instead of executing the lazy input plan repeatedly.</span>
@@ -1524,6 +1575,7 @@
         <span class="c1"># Pass ops to avoid redundant loading</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_initialize_dag_execution</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">,</span> <span class="n">ops</span><span class="o">=</span><span class="n">ops</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_start_stage_profiles</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_start_compute_flow</span><span class="p">()</span>
 
         <span class="c1"># Log job start with DAG context</span>
         <span class="c1"># Handle both dataset_path (string) and dataset (dict) configurations</span>
@@ -1544,13 +1596,6 @@
         <span class="p">}</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">log_job_start</span><span class="p">(</span><span class="n">job_config</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_partitions</span><span class="p">)</span>
 
-        <span class="c1"># Detect convergence points for global operations</span>
-        <span class="n">convergence_points</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_detect_convergence_points</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span>
-        <span class="c1"># Mappers that derive output types across blocks need every partition's schema.</span>
-        <span class="n">convergence_points</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span>
-            <span class="n">index</span> <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">op</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">Mapper</span><span class="p">)</span> <span class="ow">and</span> <span class="n">op</span><span class="o">.</span><span class="n">_requires_shared_arrow_schema</span>
-        <span class="p">)</span>
-
         <span class="k">if</span> <span class="n">convergence_points</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Found convergence points at operations: </span><span class="si">{</span><span class="n">convergence_points</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
             <span class="n">final_dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_with_convergence</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">,</span> <span class="n">convergence_points</span><span class="p">)</span>
@@ -1558,11 +1603,21 @@
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"No convergence points found, processing with simple partitioning"</span><span class="p">)</span>
             <span class="n">final_dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_with_simple_partitioning</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
 
+        <span class="n">compute_flow</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_compute_flow_session"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">compute_flow</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">compute_flow</span><span class="o">.</span><span class="n">release</span><span class="p">()</span>
+
         <span class="c1"># Export final dataset</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Exporting final dataset..."</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">exporter</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="n">final_dataset</span><span class="o">.</span><span class="n">data</span><span class="p">,</span> <span class="n">columns</span><span class="o">=</span><span class="n">columns</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">final_dataset</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_execution_boundaries</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ops</span><span class="p">):</span>
+        <span class="c1"># A Mapper inferring one Arrow schema across blocks must see all partitions.</span>
+        <span class="n">points</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_detect_convergence_points</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">))</span>
+        <span class="n">points</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">op</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">Mapper</span><span class="p">)</span> <span class="ow">and</span> <span class="n">op</span><span class="o">.</span><span class="n">_requires_shared_arrow_schema</span><span class="p">)</span>
+        <span class="k">return</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">points</span><span class="p">)</span>
 
 <div class="viewcode-block" id="PartitionedRayExecutor.cleanup_temp_files">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.executor.html#data_juicer.core.executor.PartitionedRayExecutor.cleanup_temp_files">[文档]</a>
@@ -1597,8 +1652,21 @@
             <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">partitioning_info</span><span class="o">.</span><span class="n">total_rows</span><span class="si">}</span><span class="s2"> total rows"</span>
         <span class="p">)</span>
 
+        <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_plan_on_resume"</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
+            <span class="c1"># GPU preflight and the resident pool can each use the whole node.</span>
+            <span class="c1"># Give each partition its original unplanned operator settings.</span>
+            <span class="n">results</span> <span class="o">=</span> <span class="p">[</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_process_partition</span><span class="p">(</span><span class="n">partition</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">partitions</span><span class="p">),</span> <span class="n">ops</span><span class="p">)[</span><span class="mi">1</span><span class="p">]</span>
+                <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">partition</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">partitions</span><span class="p">)</span>
+            <span class="p">]</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_wrap_with_precomputed_parallelism</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_concatenate_in_order</span><span class="p">(</span><span class="n">results</span><span class="p">))</span>
+
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_should_use_execution_groups</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">):</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_partition_execution_groups</span><span class="p">(</span><span class="n">partitions</span><span class="p">,</span> <span class="n">partitioning_info</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
+
+        <span class="n">compute_flow</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_compute_flow_session"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">compute_flow</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">accelerator</span> <span class="o">==</span> <span class="s2">"cuda"</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">ops</span><span class="p">):</span>
+            <span class="n">compute_flow</span><span class="o">.</span><span class="n">fallback</span><span class="p">(</span><span class="s2">"resume or non-groupable operators use the existing per-partition path"</span><span class="p">)</span>
 
         <span class="c1"># Process partitions concurrently. Each worker thread drives one Ray</span>
         <span class="c1"># Dataset execution; the actual data processing still runs on Ray.</span>
@@ -1651,10 +1719,11 @@
 
         <span class="c1"># Merge all processed partitions back into a single dataset</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Merging processed partitions..."</span><span class="p">)</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">processed_partitions</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">merged_dataset</span> <span class="o">=</span> <span class="n">processed_partitions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_is_resuming"</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
+            <span class="c1"># Saved row boundaries define the order, even when partitions resume</span>
+            <span class="c1"># on the ordinary per-partition path at different checkpoints.</span>
+            <span class="n">merged_dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_concatenate_in_order</span><span class="p">(</span><span class="n">processed_partitions</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="c1"># Union all partitions</span>
             <span class="n">merged_dataset</span> <span class="o">=</span> <span class="n">processed_partitions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
             <span class="k">for</span> <span class="n">partition</span> <span class="ow">in</span> <span class="n">processed_partitions</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
                 <span class="n">merged_dataset</span> <span class="o">=</span> <span class="n">merged_dataset</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">partition</span><span class="p">)</span>
@@ -1784,9 +1853,7 @@
                 <span class="bp">self</span><span class="o">.</span><span class="n">_tag_execution_partition</span><span class="p">(</span><span class="n">partition</span><span class="p">,</span> <span class="n">partition_id</span><span class="p">)</span>
                 <span class="k">for</span> <span class="n">partition</span><span class="p">,</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">group_partitions</span><span class="p">,</span> <span class="n">partition_ids</span><span class="p">)</span>
             <span class="p">]</span>
-            <span class="n">combined</span> <span class="o">=</span> <span class="n">tagged</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-            <span class="k">for</span> <span class="n">tagged_partition</span> <span class="ow">in</span> <span class="n">tagged</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
-                <span class="n">combined</span> <span class="o">=</span> <span class="n">combined</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">tagged_partition</span><span class="p">)</span>
+            <span class="n">combined</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_concatenate_in_order</span><span class="p">(</span><span class="n">tagged</span><span class="p">)</span>
             <span class="k">try</span><span class="p">:</span>
                 <span class="n">processed</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_execution_group_with_checkpointing</span><span class="p">(</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_wrap_with_precomputed_parallelism</span><span class="p">(</span><span class="n">combined</span><span class="p">),</span>
@@ -1809,10 +1876,16 @@
                     <span class="n">partition_id</span><span class="o">=</span><span class="n">partition_id</span><span class="p">,</span>
                 <span class="p">)</span>
 
-        <span class="n">merged</span> <span class="o">=</span> <span class="n">processed_groups</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-        <span class="k">for</span> <span class="n">processed</span> <span class="ow">in</span> <span class="n">processed_groups</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
-            <span class="n">merged</span> <span class="o">=</span> <span class="n">merged</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">processed</span><span class="p">)</span>
+        <span class="n">merged</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_concatenate_in_order</span><span class="p">(</span><span class="n">processed_groups</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">RayDataset</span><span class="p">(</span><span class="n">merged</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span>
+
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_concatenate_in_order</span><span class="p">(</span><span class="n">datasets</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Ray union can interleave blocks from different partitions."""</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">datasets</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">datasets</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
+        <span class="n">refs</span> <span class="o">=</span> <span class="p">[</span><span class="n">ref</span> <span class="k">for</span> <span class="n">dataset</span> <span class="ow">in</span> <span class="n">datasets</span> <span class="k">for</span> <span class="n">ref</span> <span class="ow">in</span> <span class="n">dataset</span><span class="o">.</span><span class="n">to_arrow_refs</span><span class="p">()]</span>
+        <span class="k">return</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">from_arrow_refs</span><span class="p">(</span><span class="n">refs</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_process_execution_group_with_checkpointing</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
@@ -1822,7 +1895,7 @@
     <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">RayDataset</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Execute once, while writing independent checkpoints for each tag."""</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">checkpoint_enabled</span><span class="p">:</span>
-            <span class="n">current</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+            <span class="n">current</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_execution_interval</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
             <span class="n">current</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">current</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
             <span class="k">if</span> <span class="n">_LOGICAL_PARTITION_COLUMN</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_schema_names</span><span class="p">(</span><span class="n">current</span><span class="o">.</span><span class="n">data</span><span class="p">):</span>
                 <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
@@ -1842,7 +1915,7 @@
             <span class="k">for</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_ids</span><span class="p">:</span>
                 <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_pre_execute_operations_with_dag_monitoring</span><span class="p">(</span><span class="n">group_ops</span><span class="p">,</span> <span class="n">partition_id</span><span class="o">=</span><span class="n">partition_id</span><span class="p">)</span>
-            <span class="n">current</span> <span class="o">=</span> <span class="n">current</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">group_ops</span><span class="p">)</span>
+            <span class="n">current</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_execution_interval</span><span class="p">(</span><span class="n">current</span><span class="p">,</span> <span class="n">group_ops</span><span class="p">)</span>
             <span class="n">current</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">current</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
             <span class="k">if</span> <span class="n">_LOGICAL_PARTITION_COLUMN</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_schema_names</span><span class="p">(</span><span class="n">current</span><span class="o">.</span><span class="n">data</span><span class="p">):</span>
                 <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Operation group </span><span class="si">{</span><span class="n">group_idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2"> removed the internal logical-partition tag."</span><span class="p">)</span>
@@ -1946,8 +2019,21 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">_auto_parallel_op_ids</span> <span class="o">=</span> <span class="p">{</span><span class="nb">id</span><span class="p">(</span><span class="n">op</span><span class="p">)</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">auto_ops</span><span class="p">}</span>
         <span class="n">calculate_ray_np</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_gpu_probe</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="n">fresh_probe</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">make_gpu_probe</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"cfg"</span><span class="p">,</span> <span class="p">{}),</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="p">,</span> <span class="bp">self</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="n">fresh_probe</span><span class="o">=</span><span class="n">fresh_probe</span><span class="p">)</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_configure_pre_partition_resources</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">:</span> <span class="n">List</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Resolve worker resources before partition sizing and execution."""</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_resident_required_intervals</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="n">cfg</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"cfg"</span><span class="p">,</span> <span class="p">{})</span>
+        <span class="n">options</span> <span class="o">=</span> <span class="n">compute_flow_config</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">options</span><span class="o">.</span><span class="n">auto_plan</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="p">(</span><span class="n">Mapper</span><span class="p">,</span> <span class="n">Filter</span><span class="p">))</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">ops</span><span class="p">)</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_execution_boundaries</span><span class="p">(</span><span class="n">ops</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"auto_plan requires a linear Mapper/Filter pipeline"</span><span class="p">)</span>
+            <span class="c1"># Plan on the actual input after CPU stages and checkpoint recovery.</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">max_concurrent_partitions</span> <span class="o">=</span> <span class="mi">1</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_configure_operator_parallelism</span><span class="p">([</span><span class="n">op</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">ops</span> <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">accelerator</span> <span class="o">!=</span> <span class="s2">"cuda"</span><span class="p">])</span>
+            <span class="k">return</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"gpu_preflight_enabled"</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
                 <span class="s2">"GPU preflight is disabled by partition.gpu_preflight_enabled=false; "</span>
@@ -1960,38 +2046,23 @@
         <span class="c1"># Resource profiling is independent from the logical partition policy.</span>
         <span class="c1"># Manual partition counts still need measured GPU memory and throughput</span>
         <span class="c1"># for actor planning.</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.gpu_memory_probe</span><span class="w"> </span><span class="kn">import</span> <span class="n">GPUMemoryProbe</span>
-
-        <span class="n">GPUMemoryProbe</span><span class="p">(</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="p">,</span>
-            <span class="n">max_gpu_workers_per_device</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span>
-                <span class="bp">self</span><span class="p">,</span>
-                <span class="s2">"max_gpu_workers_per_device"</span><span class="p">,</span>
-                <span class="n">_DEFAULT_MAX_GPU_WORKERS_PER_DEVICE</span><span class="p">,</span>
-            <span class="p">),</span>
-            <span class="n">max_concurrent_probes</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"max_concurrent_gpu_probes"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span>
-            <span class="n">probe_timeout_seconds</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"gpu_probe_timeout_seconds"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span>
-            <span class="n">warmup_batches</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span>
-                <span class="bp">self</span><span class="p">,</span>
-                <span class="s2">"gpu_probe_warmup_batches"</span><span class="p">,</span>
-                <span class="n">_DEFAULT_GPU_PROBE_WARMUP_BATCHES</span><span class="p">,</span>
-            <span class="p">),</span>
-            <span class="n">steady_batches</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span>
-                <span class="bp">self</span><span class="p">,</span>
-                <span class="s2">"gpu_probe_steady_batches"</span><span class="p">,</span>
-                <span class="n">_DEFAULT_GPU_PROBE_STEADY_BATCHES</span><span class="p">,</span>
-            <span class="p">),</span>
-            <span class="n">sample_offset</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"gpu_probe_sample_offset"</span><span class="p">,</span> <span class="mi">0</span><span class="p">),</span>
-            <span class="n">sample_shuffle</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"gpu_probe_sample_shuffle"</span><span class="p">,</span> <span class="kc">False</span><span class="p">),</span>
-            <span class="n">sample_seed</span><span class="o">=</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"gpu_probe_sample_seed"</span><span class="p">,</span> <span class="n">_DEFAULT_GPU_PROBE_SAMPLE_SEED</span><span class="p">),</span>
-        <span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
+        <span class="n">fresh_probe</span> <span class="o">=</span> <span class="n">options</span><span class="o">.</span><span class="n">enabled</span> <span class="ow">and</span> <span class="p">(</span>
+            <span class="ow">not</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_is_resuming"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_plan_on_resume"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="n">consider_resident</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="n">fresh_probe</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="p">(</span><span class="n">Mapper</span><span class="p">,</span> <span class="n">Filter</span><span class="p">))</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">ops</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">_execution_boundaries</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+        <span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_gpu_probe</span><span class="p">(</span><span class="n">options</span><span class="p">,</span> <span class="n">fresh_probe</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">ops</span><span class="p">)</span>
 
         <span class="n">total_samples</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_count_dataset_rows</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">total_samples</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_auto_total_samples</span> <span class="o">=</span> <span class="n">total_samples</span>
 
-        <span class="c1"># Every partition shares the same operator objects. Automatic actor</span>
-        <span class="c1"># parallelism and outer partition concurrency must see probe results.</span>
+        <span class="k">if</span> <span class="n">consider_resident</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_configure_compute_flow_resources</span><span class="p">(</span><span class="n">ops</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="n">total_samples</span><span class="p">):</span>
+            <span class="k">return</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_configure_ray_data_resources</span><span class="p">(</span><span class="n">ops</span><span class="p">,</span> <span class="n">total_samples</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_configure_ray_data_resources</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ops</span><span class="p">,</span> <span class="n">total_samples</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_configure_operator_parallelism</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_configure_throughput_aware_gpu_parallelism</span><span class="p">(</span><span class="n">ops</span><span class="p">,</span> <span class="n">total_samples</span><span class="o">=</span><span class="n">total_samples</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_resolve_max_concurrent_partitions</span><span class="p">(</span><span class="n">ops</span><span class="p">,</span> <span class="n">total_samples</span><span class="o">=</span><span class="n">total_samples</span><span class="p">)</span>
@@ -2001,72 +2072,53 @@
             <span class="n">total_samples</span><span class="o">=</span><span class="n">total_samples</span><span class="p">,</span>
         <span class="p">)</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_configure_compute_flow_resources</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ops</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="n">total_samples</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Plan the ordinary fallback separately for eligible resident intervals."""</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.elasticjuicer.ray_compute_flow</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+            <span class="n">_PoolUnavailable</span><span class="p">,</span>
+            <span class="n">pool_resources</span><span class="p">,</span>
+            <span class="n">segment_rejection</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.process_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">RayActorResourceError</span>
+
+        <span class="n">intervals</span> <span class="o">=</span> <span class="p">(</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">group_operations_for_checkpointing</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">checkpoint_enabled</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_plan_on_resume"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+            <span class="k">else</span> <span class="p">[(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">ops</span><span class="p">),</span> <span class="n">ops</span><span class="p">)]</span>
+        <span class="p">)</span>
+        <span class="n">eligible</span> <span class="o">=</span> <span class="p">[</span><span class="ow">not</span> <span class="n">segment_rejection</span><span class="p">(</span><span class="n">interval</span><span class="p">,</span> <span class="n">options</span><span class="p">)</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">interval</span> <span class="ow">in</span> <span class="n">intervals</span><span class="p">]</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">eligible</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">False</span>
+
+        <span class="n">throughput_ids</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="k">for</span> <span class="p">(</span><span class="n">_</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">interval</span><span class="p">),</span> <span class="n">can_use_resident</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">intervals</span><span class="p">,</span> <span class="n">eligible</span><span class="p">):</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_configure_ray_data_resources</span><span class="p">(</span><span class="n">interval</span><span class="p">,</span> <span class="n">total_samples</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">can_use_resident</span><span class="p">:</span>
+                    <span class="n">validate_ray_fallback</span><span class="p">(</span><span class="n">interval</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span>
+            <span class="k">except</span> <span class="p">(</span><span class="n">RayActorResourceError</span><span class="p">,</span> <span class="n">_IntervalResourceError</span><span class="p">):</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">can_use_resident</span><span class="p">:</span>
+                    <span class="k">raise</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">pool_resources</span><span class="p">(</span><span class="n">interval</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="n">ray</span><span class="o">.</span><span class="n">nodes</span><span class="p">())</span>
+                <span class="k">except</span> <span class="n">_PoolUnavailable</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="n">_IntervalResourceError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Neither Ray Data nor the resident pool fits: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">error</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_resident_required_intervals</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="nb">tuple</span><span class="p">(</span><span class="nb">map</span><span class="p">(</span><span class="nb">id</span><span class="p">,</span> <span class="n">interval</span><span class="p">)))</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">throughput_ids</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_throughput_planned_op_ids</span><span class="p">)</span>
+
+        <span class="bp">self</span><span class="o">.</span><span class="n">_throughput_planned_op_ids</span> <span class="o">=</span> <span class="n">throughput_ids</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">max_concurrent_partitions</span> <span class="o">=</span> <span class="mi">1</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">intervals</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resident_required_intervals</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_resolved_throughput_actor_plan</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">_resolved_throughput_actor_plan</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="kc">True</span>
+
     <span class="k">def</span><span class="w"> </span><span class="nf">_configure_auto_operator_parallelism</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ops</span><span class="p">:</span> <span class="n">List</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Compatibility wrapper for the former auto-only planner."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_configure_operator_parallelism</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
 
-    <span class="nd">@staticmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">_gpu_actor_requests_fit</span><span class="p">(</span>
-        <span class="n">stage_specs</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]],</span> <span class="n">counts</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">int</span><span class="p">],</span> <span class="n">total_gpus</span><span class="p">:</span> <span class="nb">float</span><span class="p">,</span> <span class="n">gpu_devices_per_node</span><span class="o">=</span><span class="kc">None</span>
-    <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Check scheduling and measured-memory fractions on individual GPUs.</span>
-
-<span class="sd">        Requests are processed largest first and placed with a best-fit policy,</span>
-<span class="sd">        preserving the largest remaining contiguous shares for later requests.</span>
-<span class="sd">        """</span>
-        <span class="n">device_count</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">math</span><span class="o">.</span><span class="n">floor</span><span class="p">(</span><span class="n">total_gpus</span> <span class="o">+</span> <span class="mf">1e-9</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">device_count</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">False</span>
-        <span class="n">requests</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">spec</span><span class="p">,</span> <span class="n">count</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">stage_specs</span><span class="p">,</span> <span class="n">counts</span><span class="p">):</span>
-            <span class="n">requests</span><span class="o">.</span><span class="n">extend</span><span class="p">([(</span><span class="n">spec</span><span class="p">[</span><span class="s2">"num_gpus"</span><span class="p">],</span> <span class="n">spec</span><span class="p">[</span><span class="s2">"memory_fraction"</span><span class="p">],</span> <span class="n">spec</span><span class="p">[</span><span class="s2">"max_per_device"</span><span class="p">])]</span> <span class="o">*</span> <span class="n">count</span><span class="p">)</span>
-        <span class="n">requests</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">item</span><span class="p">:</span> <span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="n">item</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">item</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="n">item</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
-        <span class="n">node_sizes</span> <span class="o">=</span> <span class="n">gpu_devices_per_node</span> <span class="k">if</span> <span class="n">gpu_devices_per_node</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="p">(</span><span class="n">device_count</span><span class="p">,)</span>
-        <span class="n">devices</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="p">{</span><span class="s2">"gpu"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">"memory"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">"workers"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span> <span class="s2">"node"</span><span class="p">:</span> <span class="n">node</span><span class="p">}</span>
-            <span class="k">for</span> <span class="n">node</span><span class="p">,</span> <span class="n">size</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">node_sizes</span><span class="p">)</span>
-            <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">size</span><span class="p">)</span>
-        <span class="p">]</span>
-        <span class="k">for</span> <span class="n">gpu_fraction</span><span class="p">,</span> <span class="n">memory_fraction</span><span class="p">,</span> <span class="n">max_per_device</span> <span class="ow">in</span> <span class="n">requests</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">gpu_fraction</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="nb">float</span><span class="p">(</span><span class="n">gpu_fraction</span><span class="p">)</span><span class="o">.</span><span class="n">is_integer</span><span class="p">():</span>
-                    <span class="k">return</span> <span class="kc">False</span>
-                <span class="c1"># Ray reserves whole, same-node devices for integer requests.</span>
-                <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">node_sizes</span><span class="p">)):</span>
-                    <span class="n">free</span> <span class="o">=</span> <span class="p">[</span><span class="n">device</span> <span class="k">for</span> <span class="n">device</span> <span class="ow">in</span> <span class="n">devices</span> <span class="k">if</span> <span class="n">device</span><span class="p">[</span><span class="s2">"node"</span><span class="p">]</span> <span class="o">==</span> <span class="n">node</span> <span class="ow">and</span> <span class="n">device</span><span class="p">[</span><span class="s2">"workers"</span><span class="p">]</span> <span class="o">==</span> <span class="mi">0</span><span class="p">]</span>
-                    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">free</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="nb">int</span><span class="p">(</span><span class="n">gpu_fraction</span><span class="p">):</span>
-                        <span class="k">for</span> <span class="n">device</span> <span class="ow">in</span> <span class="n">free</span><span class="p">[:</span> <span class="nb">int</span><span class="p">(</span><span class="n">gpu_fraction</span><span class="p">)]:</span>
-                            <span class="n">device</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">gpu</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">memory</span><span class="o">=</span><span class="mf">1.0</span><span class="p">,</span> <span class="n">workers</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
-                        <span class="k">break</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="k">return</span> <span class="kc">False</span>
-                <span class="k">continue</span>
-            <span class="n">eligible</span> <span class="o">=</span> <span class="p">[</span>
-                <span class="n">device</span>
-                <span class="k">for</span> <span class="n">device</span> <span class="ow">in</span> <span class="n">devices</span>
-                <span class="k">if</span> <span class="p">(</span>
-                    <span class="n">device</span><span class="p">[</span><span class="s2">"gpu"</span><span class="p">]</span> <span class="o">+</span> <span class="n">gpu_fraction</span> <span class="o">&lt;=</span> <span class="mf">1.0</span> <span class="o">+</span> <span class="mf">1e-9</span>
-                    <span class="ow">and</span> <span class="n">device</span><span class="p">[</span><span class="s2">"memory"</span><span class="p">]</span> <span class="o">+</span> <span class="n">memory_fraction</span> <span class="o">&lt;=</span> <span class="mf">1.0</span> <span class="o">+</span> <span class="mf">1e-9</span>
-                    <span class="ow">and</span> <span class="n">device</span><span class="p">[</span><span class="s2">"workers"</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">max_per_device</span>
-                <span class="p">)</span>
-            <span class="p">]</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">eligible</span><span class="p">:</span>
-                <span class="k">return</span> <span class="kc">False</span>
-
-            <span class="c1"># Best fit avoids fragmenting devices by putting the request in the</span>
-            <span class="c1"># eligible device with the least remaining dominant resource share.</span>
-            <span class="n">device</span> <span class="o">=</span> <span class="nb">min</span><span class="p">(</span>
-                <span class="n">eligible</span><span class="p">,</span>
-                <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">item</span><span class="p">:</span> <span class="p">(</span>
-                    <span class="nb">max</span><span class="p">(</span><span class="mf">1.0</span> <span class="o">-</span> <span class="n">item</span><span class="p">[</span><span class="s2">"gpu"</span><span class="p">]</span> <span class="o">-</span> <span class="n">gpu_fraction</span><span class="p">,</span> <span class="mf">1.0</span> <span class="o">-</span> <span class="n">item</span><span class="p">[</span><span class="s2">"memory"</span><span class="p">]</span> <span class="o">-</span> <span class="n">memory_fraction</span><span class="p">),</span>
-                    <span class="mf">2.0</span> <span class="o">-</span> <span class="n">item</span><span class="p">[</span><span class="s2">"gpu"</span><span class="p">]</span> <span class="o">-</span> <span class="n">gpu_fraction</span> <span class="o">-</span> <span class="n">item</span><span class="p">[</span><span class="s2">"memory"</span><span class="p">]</span> <span class="o">-</span> <span class="n">memory_fraction</span><span class="p">,</span>
-                    <span class="n">max_per_device</span> <span class="o">-</span> <span class="n">item</span><span class="p">[</span><span class="s2">"workers"</span><span class="p">]</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span>
-                <span class="p">),</span>
-            <span class="p">)</span>
-            <span class="n">device</span><span class="p">[</span><span class="s2">"gpu"</span><span class="p">]</span> <span class="o">+=</span> <span class="n">gpu_fraction</span>
-            <span class="n">device</span><span class="p">[</span><span class="s2">"memory"</span><span class="p">]</span> <span class="o">+=</span> <span class="n">memory_fraction</span>
-            <span class="n">device</span><span class="p">[</span><span class="s2">"workers"</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
-        <span class="k">return</span> <span class="kc">True</span>
+    <span class="n">_gpu_actor_requests_fit</span> <span class="o">=</span> <span class="nb">staticmethod</span><span class="p">(</span><span class="n">gpu_actor_requests_fit</span><span class="p">)</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_configure_throughput_aware_gpu_parallelism</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
@@ -2197,7 +2249,7 @@
 
         <span class="k">if</span> <span class="ow">not</span> <span class="n">resources_fit</span><span class="p">(</span><span class="n">counts</span><span class="p">):</span>
             <span class="n">names</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">spec</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]</span> <span class="k">for</span> <span class="n">spec</span> <span class="ow">in</span> <span class="n">stage_specs</span><span class="p">)</span>
-            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span>
+            <span class="k">raise</span> <span class="n">_IntervalResourceError</span><span class="p">(</span>
                 <span class="s2">"The Ray cluster cannot host the minimum throughput-aware GPU actor plan "</span>
                 <span class="sa">f</span><span class="s2">"(one actor for each profiled stage: </span><span class="si">{</span><span class="n">names</span><span class="si">}</span><span class="s2">). Reduce per-actor GPU memory, "</span>
                 <span class="s2">"reduce explicit actor budgets, or add GPU/CPU resources."</span>
@@ -2656,6 +2708,10 @@
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"No pre-convergence operations, using original dataset..."</span><span class="p">)</span>
             <span class="n">processed_dataset</span> <span class="o">=</span> <span class="n">dataset</span>
 
+        <span class="n">compute_flow</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_compute_flow_session"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">compute_flow</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">compute_flow</span><span class="o">.</span><span class="n">fallback</span><span class="p">(</span><span class="s2">"global convergence boundary uses existing Ray Data execution"</span><span class="p">)</span>
+
         <span class="c1"># Merge partitions for global operations</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Merging partitions for global operations..."</span><span class="p">)</span>
         <span class="n">merged_dataset</span> <span class="o">=</span> <span class="n">processed_dataset</span><span class="o">.</span><span class="n">data</span>
@@ -2719,102 +2775,75 @@
 
             <span class="k">return</span> <span class="n">processed_dataset</span>
 
-        <span class="c1"># check the latest checkpoint for the partition</span>
-        <span class="n">latest_checkpoint</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">find_latest_checkpoint</span><span class="p">(</span><span class="n">partition_id</span><span class="p">)</span>
-
-        <span class="c1"># Group operations based on checkpoint strategy</span>
-        <span class="n">op_groups</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">group_operations_for_checkpointing</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Grouped </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span><span class="si">}</span><span class="s2"> operations into </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">op_groups</span><span class="p">)</span><span class="si">}</span><span class="s2"> groups for checkpointing"</span><span class="p">)</span>
-        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Detailed op groups: </span><span class="si">{</span><span class="n">op_groups</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
         <span class="n">current_dataset</span> <span class="o">=</span> <span class="n">dataset</span>
+        <span class="n">next_op</span> <span class="o">=</span> <span class="mi">0</span>
+        <span class="k">for</span> <span class="n">op_idx</span><span class="p">,</span> <span class="n">_</span><span class="p">,</span> <span class="n">path</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">list_checkpoints</span><span class="p">(</span><span class="n">partition_id</span><span class="p">):</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="mi">0</span> <span class="o">&lt;=</span> <span class="n">op_idx</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">ops</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="n">restored</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">load_checkpoint</span><span class="p">(</span><span class="n">op_idx</span><span class="p">,</span> <span class="n">ops</span><span class="p">[</span><span class="n">op_idx</span><span class="p">]</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="n">partition_id</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">restored</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">restored</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">restored</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
+            <span class="k">except</span> <span class="p">(</span><span class="n">ray</span><span class="o">.</span><span class="n">exceptions</span><span class="o">.</span><span class="n">RayError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="ne">OSError</span><span class="p">)</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Skipping unreadable checkpoint </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">error</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="n">restored</span><span class="o">.</span><span class="n">_auto_proc</span> <span class="o">=</span> <span class="kc">False</span>
+            <span class="n">current_dataset</span><span class="p">,</span> <span class="n">next_op</span> <span class="o">=</span> <span class="n">restored</span><span class="p">,</span> <span class="n">op_idx</span> <span class="o">+</span> <span class="mi">1</span>
+            <span class="k">break</span>
 
-        <span class="k">for</span> <span class="n">group_idx</span><span class="p">,</span> <span class="p">(</span><span class="n">start_idx</span><span class="p">,</span> <span class="n">end_idx</span><span class="p">,</span> <span class="n">group_ops</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">op_groups</span><span class="p">):</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                <span class="sa">f</span><span class="s2">"Processing partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">, group </span><span class="si">{</span><span class="n">group_idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">op_groups</span><span class="p">)</span><span class="si">}</span><span class="s2">: operations </span><span class="si">{</span><span class="n">start_idx</span><span class="si">}</span><span class="s2">-</span><span class="si">{</span><span class="n">end_idx</span><span class="o">-</span><span class="mi">1</span><span class="si">}</span><span class="s2">"</span>
-            <span class="p">)</span>
-
-            <span class="k">if</span> <span class="n">latest_checkpoint</span> <span class="ow">and</span> <span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="n">end_idx</span><span class="p">:</span>
-                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: All operations in group </span><span class="si">{</span><span class="n">group_idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2"> already processed (checkpoint at op </span><span class="si">{</span><span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">, group ends at </span><span class="si">{</span><span class="n">end_idx</span><span class="o">-</span><span class="mi">1</span><span class="si">}</span><span class="s2">), skipping"</span>
-                <span class="p">)</span>
+        <span class="n">op_groups</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">group_operations_for_checkpointing</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">group_idx</span><span class="p">,</span> <span class="p">(</span><span class="n">start_idx</span><span class="p">,</span> <span class="n">end_idx</span><span class="p">,</span> <span class="n">_</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">op_groups</span><span class="p">):</span>
+            <span class="n">group_ops</span> <span class="o">=</span> <span class="n">ops</span><span class="p">[</span><span class="nb">max</span><span class="p">(</span><span class="n">start_idx</span><span class="p">,</span> <span class="n">next_op</span><span class="p">)</span> <span class="p">:</span> <span class="n">end_idx</span><span class="p">]</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">group_ops</span><span class="p">:</span>
                 <span class="k">continue</span>
 
-            <span class="k">if</span> <span class="n">latest_checkpoint</span> <span class="ow">and</span> <span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="n">start_idx</span><span class="p">:</span>
-                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Resuming from checkpoint at operation </span><span class="si">{</span><span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-                <span class="n">current_dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">load_checkpoint</span><span class="p">(</span>
-                    <span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="n">partition_id</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span>
-                <span class="p">)</span>
-                <span class="k">if</span> <span class="n">current_dataset</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Failed to load checkpoint, starting from beginning"</span><span class="p">)</span>
-                    <span class="n">current_dataset</span> <span class="o">=</span> <span class="n">dataset</span>
-                    <span class="n">group_ops</span> <span class="o">=</span> <span class="n">ops</span><span class="p">[</span><span class="n">start_idx</span><span class="p">:</span><span class="n">end_idx</span><span class="p">]</span>  <span class="c1"># Start from beginning of group</span>
-                    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Will process </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">group_ops</span><span class="p">)</span><span class="si">}</span><span class="s2"> operations from beginning of group"</span>
-                    <span class="p">)</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">current_dataset</span><span class="o">.</span><span class="n">_auto_proc</span> <span class="o">=</span> <span class="kc">False</span>
-                    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Successfully loaded checkpoint, resuming from operation </span><span class="si">{</span><span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">"</span>
-                    <span class="p">)</span>
-                    <span class="n">group_ops</span> <span class="o">=</span> <span class="n">ops</span><span class="p">[</span><span class="n">latest_checkpoint</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">+</span> <span class="mi">1</span> <span class="p">:</span> <span class="n">end_idx</span><span class="p">]</span>  <span class="c1"># Resume from checkpoint</span>
-                    <span class="k">if</span> <span class="ow">not</span> <span class="n">group_ops</span><span class="p">:</span>
-                        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                            <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: All operations in this group already processed, skipping"</span>
-                        <span class="p">)</span>
-                        <span class="k">continue</span>
-                    <span class="k">else</span><span class="p">:</span>
-                        <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                            <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Will process </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">group_ops</span><span class="p">)</span><span class="si">}</span><span class="s2"> remaining operations from checkpoint"</span>
-                        <span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Processing </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">group_ops</span><span class="p">)</span><span class="si">}</span><span class="s2"> operations in group </span><span class="si">{</span><span class="n">group_idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-            <span class="c1"># Process the group of operations</span>
-            <span class="k">if</span> <span class="n">group_ops</span><span class="p">:</span>
-                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Processing </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">group_ops</span><span class="p">)</span><span class="si">}</span><span class="s2"> operations in group </span><span class="si">{</span><span class="n">group_idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">"</span>
-                <span class="p">)</span>
+            <span class="c1"># Get input row count before processing</span>
+            <span class="n">input_rows</span> <span class="o">=</span> <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
+            <span class="n">start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
 
-                <span class="c1"># Get input row count before processing</span>
-                <span class="n">input_rows</span> <span class="o">=</span> <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
-                <span class="n">start_time</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+            <span class="c1"># Pre-execute DAG monitoring (log operation start events)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_pre_execute_operations_with_dag_monitoring</span><span class="p">(</span><span class="n">group_ops</span><span class="p">,</span> <span class="n">partition_id</span><span class="o">=</span><span class="n">partition_id</span><span class="p">)</span>
 
-                <span class="c1"># Pre-execute DAG monitoring (log operation start events)</span>
-                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="p">:</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">_pre_execute_operations_with_dag_monitoring</span><span class="p">(</span><span class="n">group_ops</span><span class="p">,</span> <span class="n">partition_id</span><span class="o">=</span><span class="n">partition_id</span><span class="p">)</span>
-
-                <span class="c1"># Execute operations (lazy)</span>
+            <span class="c1"># Execute operations (lazy)</span>
+            <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_plan_on_resume"</span><span class="p">,</span> <span class="kc">False</span><span class="p">):</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_compute_flow_session</span><span class="o">.</span><span class="n">release</span><span class="p">()</span>
+                <span class="k">if</span> <span class="n">input_rows</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">_configure_pre_partition_resources</span><span class="p">(</span><span class="n">current_dataset</span><span class="p">,</span> <span class="n">group_ops</span><span class="p">)</span>
+                    <span class="n">current_dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_process_execution_interval</span><span class="p">(</span><span class="n">current_dataset</span><span class="p">,</span> <span class="n">group_ops</span><span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
                 <span class="n">current_dataset</span> <span class="o">=</span> <span class="n">current_dataset</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">group_ops</span><span class="p">)</span>
 
-                <span class="c1"># Force materialization (required for checkpointing anyway)</span>
-                <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
+            <span class="c1"># Force materialization (required for checkpointing anyway)</span>
+            <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">materialize</span><span class="p">()</span>
 
-                <span class="c1"># Get metrics after execution</span>
-                <span class="n">duration</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">start_time</span>
-                <span class="n">output_rows</span> <span class="o">=</span> <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
+            <span class="c1"># Get metrics after execution</span>
+            <span class="n">duration</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">start_time</span>
+            <span class="n">output_rows</span> <span class="o">=</span> <span class="n">current_dataset</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">count</span><span class="p">()</span>
 
-                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                    <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">, group </span><span class="si">{</span><span class="n">group_idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">: Processed </span><span class="si">{</span><span class="n">input_rows</span><span class="si">}</span><span class="s2">→</span><span class="si">{</span><span class="n">output_rows</span><span class="si">}</span><span class="s2"> rows in </span><span class="si">{</span><span class="n">duration</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">s"</span>
-                <span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">, group </span><span class="si">{</span><span class="n">group_idx</span><span class="w"> </span><span class="o">+</span><span class="w"> </span><span class="mi">1</span><span class="si">}</span><span class="s2">: Processed </span><span class="si">{</span><span class="n">input_rows</span><span class="si">}</span><span class="s2">→</span><span class="si">{</span><span class="n">output_rows</span><span class="si">}</span><span class="s2"> rows in </span><span class="si">{</span><span class="n">duration</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">s"</span>
+            <span class="p">)</span>
 
-                <span class="c1"># Post-execute DAG monitoring with real metrics</span>
-                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="p">:</span>
-                    <span class="n">metrics</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"duration"</span><span class="p">:</span> <span class="n">duration</span><span class="p">,</span> <span class="s2">"input_rows"</span><span class="p">:</span> <span class="n">input_rows</span><span class="p">,</span> <span class="s2">"output_rows"</span><span class="p">:</span> <span class="n">output_rows</span><span class="p">}</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">_post_execute_operations_with_dag_monitoring</span><span class="p">(</span>
-                        <span class="n">group_ops</span><span class="p">,</span> <span class="n">partition_id</span><span class="o">=</span><span class="n">partition_id</span><span class="p">,</span> <span class="n">metrics</span><span class="o">=</span><span class="n">metrics</span>
-                    <span class="p">)</span>
+            <span class="c1"># Post-execute DAG monitoring with real metrics</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="p">:</span>
+                <span class="n">metrics</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"duration"</span><span class="p">:</span> <span class="n">duration</span><span class="p">,</span> <span class="s2">"input_rows"</span><span class="p">:</span> <span class="n">input_rows</span><span class="p">,</span> <span class="s2">"output_rows"</span><span class="p">:</span> <span class="n">output_rows</span><span class="p">}</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_post_execute_operations_with_dag_monitoring</span><span class="p">(</span><span class="n">group_ops</span><span class="p">,</span> <span class="n">partition_id</span><span class="o">=</span><span class="n">partition_id</span><span class="p">,</span> <span class="n">metrics</span><span class="o">=</span><span class="n">metrics</span><span class="p">)</span>
 
             <span class="c1"># Checkpoint after the last operation in the group</span>
-            <span class="k">if</span> <span class="n">group_ops</span><span class="p">:</span>
-                <span class="n">last_op_idx</span> <span class="o">=</span> <span class="n">end_idx</span> <span class="o">-</span> <span class="mi">1</span>
-                <span class="n">last_op_name</span> <span class="o">=</span> <span class="n">ops</span><span class="p">[</span><span class="n">last_op_idx</span><span class="p">]</span><span class="o">.</span><span class="n">_name</span>
-                <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">should_checkpoint</span><span class="p">(</span><span class="n">last_op_idx</span><span class="p">,</span> <span class="n">last_op_name</span><span class="p">):</span>
-                    <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
-                        <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Creating checkpoint after operation </span><span class="si">{</span><span class="n">last_op_idx</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">last_op_name</span><span class="si">}</span><span class="s2">"</span>
-                    <span class="p">)</span>
-                    <span class="c1"># Data already materialized above, safe to checkpoint</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">save_checkpoint</span><span class="p">(</span>
-                        <span class="n">current_dataset</span><span class="p">,</span> <span class="n">last_op_idx</span><span class="p">,</span> <span class="n">last_op_name</span><span class="p">,</span> <span class="n">partition_id</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span>
-                    <span class="p">)</span>
+            <span class="n">last_op_idx</span> <span class="o">=</span> <span class="n">end_idx</span> <span class="o">-</span> <span class="mi">1</span>
+            <span class="n">last_op_name</span> <span class="o">=</span> <span class="n">ops</span><span class="p">[</span><span class="n">last_op_idx</span><span class="p">]</span><span class="o">.</span><span class="n">_name</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">should_checkpoint</span><span class="p">(</span><span class="n">last_op_idx</span><span class="p">,</span> <span class="n">last_op_name</span><span class="p">):</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span>
+                    <span class="sa">f</span><span class="s2">"Partition </span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">: Creating checkpoint after operation </span><span class="si">{</span><span class="n">last_op_idx</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">last_op_name</span><span class="si">}</span><span class="s2">"</span>
+                <span class="p">)</span>
+                <span class="c1"># Data already materialized above, safe to checkpoint</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">save_checkpoint</span><span class="p">(</span>
+                    <span class="n">current_dataset</span><span class="p">,</span> <span class="n">last_op_idx</span><span class="p">,</span> <span class="n">last_op_name</span><span class="p">,</span> <span class="n">partition_id</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span>
+                <span class="p">)</span>
 
         <span class="k">return</span> <span class="n">current_dataset</span>
 

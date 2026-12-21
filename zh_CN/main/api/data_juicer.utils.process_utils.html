@@ -505,6 +505,13 @@ contention. This function limits threads per worker to prevent this issue.</p>
 <dd><p>Calculate the optimum number of processes for the given OP automatically。</p>
 </dd></dl>
 
+<dl class="py exception">
+<dt class="sig sig-object py" id="data_juicer.utils.process_utils.RayActorResourceError">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.utils.process_utils.</span></span><span class="sig-name descname"><span class="pre">RayActorResourceError</span></span><a class="reference internal" href="../_modules/data_juicer/utils/process_utils.html#RayActorResourceError"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.process_utils.RayActorResourceError" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">ValueError</span></code></p>
+<p>The minimum Ray actor pools exceed available CPU or GPU resources.</p>
+</dd></dl>
+
 <dl class="py function">
 <dt class="sig sig-object py" id="data_juicer.utils.process_utils.calculate_ray_np">
 <span class="sig-prename descclassname"><span class="pre">data_juicer.utils.process_utils.</span></span><span class="sig-name descname"><span class="pre">calculate_ray_np</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">operators</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/process_utils.html#calculate_ray_np"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.process_utils.calculate_ray_np" title="链接到此定义。">¶</a></dt>
@@ -583,6 +590,7 @@ operator when others are idle</p></li>
 <li><a class="reference internal" href="#data_juicer.utils.process_utils.setup_mp"><code class="docutils literal notranslate"><span class="pre">setup_mp()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.process_utils.get_min_cuda_memory"><code class="docutils literal notranslate"><span class="pre">get_min_cuda_memory()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.process_utils.calculate_np"><code class="docutils literal notranslate"><span class="pre">calculate_np()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.process_utils.RayActorResourceError"><code class="docutils literal notranslate"><span class="pre">RayActorResourceError</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.utils.process_utils.calculate_ray_np"><code class="docutils literal notranslate"><span class="pre">calculate_ray_np()</span></code></a></li>
 </ul>
 </li>

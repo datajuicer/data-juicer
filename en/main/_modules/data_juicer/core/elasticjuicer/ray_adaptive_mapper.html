@@ -547,13 +547,14 @@
         <span class="n">profile_store</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
         <span class="n">profile_request</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
         <span class="n">profile_resource_envelope</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+        <span class="n">initial_batch_size</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
     <span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">op</span> <span class="o">=</span> <span class="n">op_class</span><span class="p">(</span><span class="o">*</span><span class="n">op_args</span><span class="p">,</span> <span class="o">**</span><span class="n">op_kwargs</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">stage_id</span><span class="p">:</span>
             <span class="nb">setattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">op</span><span class="p">,</span> <span class="n">STAGE_IDENTITY_ATTR</span><span class="p">,</span> <span class="n">stage_id</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">stage_id</span> <span class="o">=</span> <span class="n">stage_id</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">op</span><span class="o">.</span><span class="n">_name</span> <span class="ow">or</span> <span class="n">op_class</span><span class="o">.</span><span class="vm">__name__</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">controller</span> <span class="o">=</span> <span class="n">AdaptiveBatchController</span><span class="p">(</span>
-            <span class="n">initial_batch_size</span><span class="o">=</span><span class="n">max_batch_size</span><span class="p">,</span>
+            <span class="n">initial_batch_size</span><span class="o">=</span><span class="n">max_batch_size</span> <span class="k">if</span> <span class="n">initial_batch_size</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">initial_batch_size</span><span class="p">,</span>
             <span class="n">max_batch_size</span><span class="o">=</span><span class="n">max_batch_size</span><span class="p">,</span>
             <span class="n">max_oom_reprobes</span><span class="o">=</span><span class="mi">4</span><span class="p">,</span>
             <span class="n">minimum_growth_fraction</span><span class="o">=</span><span class="mf">0.25</span><span class="p">,</span>
@@ -575,7 +576,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">mapper</span> <span class="o">=</span> <span class="n">OOMSafeAdaptiveMapper</span><span class="p">(</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_process_slice</span><span class="p">,</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">controller</span><span class="p">,</span>
-            <span class="n">oom_cleanup</span><span class="o">=</span><span class="n">_cleanup_cuda</span><span class="p">,</span>
+            <span class="n">oom_cleanup</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_cleanup_after_oom</span><span class="p">,</span>
             <span class="n">label</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">stage_id</span><span class="p">,</span>
             <span class="n">observation_callback</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_observe</span><span class="p">,</span>
         <span class="p">)</span></div>
@@ -705,6 +706,12 @@
         <span class="n">observations</span> <span class="o">=</span> <span class="p">{</span><span class="n">kind</span><span class="p">:</span> <span class="nb">sorted</span><span class="p">(</span><span class="n">sizes</span><span class="p">)</span> <span class="k">for</span> <span class="n">kind</span><span class="p">,</span> <span class="n">sizes</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_observations</span><span class="o">.</span><span class="n">items</span><span class="p">()}</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_profile_rpc</span><span class="p">(</span><span class="s2">"publish"</span><span class="p">,</span> <span class="n">request</span><span class="p">,</span> <span class="n">observations</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">actor_id</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_seeded_context</span> <span class="o">==</span> <span class="n">context</span><span class="p">):</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">profile_diagnostics</span><span class="p">[</span><span class="s2">"published"</span><span class="p">]</span> <span class="o">+=</span> <span class="mi">1</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_cleanup_after_oom</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="n">_cleanup_cuda</span><span class="p">()</span>
+        <span class="n">backend_cleanup</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">op</span><span class="p">,</span> <span class="s2">"elastic_juicer_oom_cleanup"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">backend_cleanup</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">backend_cleanup</span><span class="p">()</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_process_slice</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">batch</span><span class="p">):</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">batch</span><span class="p">,</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="p">):</span>

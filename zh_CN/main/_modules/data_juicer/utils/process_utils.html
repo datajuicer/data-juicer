@@ -720,6 +720,13 @@
     <span class="p">)</span>
 
 
+<div class="viewcode-block" id="RayActorResourceError">
+<a class="viewcode-back" href="../../../api/data_juicer.utils.process_utils.html#data_juicer.utils.process_utils.RayActorResourceError">[文档]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">RayActorResourceError</span><span class="p">(</span><span class="ne">ValueError</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""The minimum Ray actor pools exceed available CPU or GPU resources."""</span></div>
+
+
+
 <div class="viewcode-block" id="calculate_ray_np">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.process_utils.html#data_juicer.utils.process_utils.calculate_ray_np">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">calculate_ray_np</span><span class="p">(</span><span class="n">operators</span><span class="p">):</span>
@@ -939,7 +946,7 @@
             <span class="s2">"Please consider configuring the 'num_gpus' of cuda operators to a smaller value or increase the number of GPUs."</span>
         <span class="p">)</span>
     <span class="k">if</span> <span class="n">error_str</span><span class="p">:</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="n">error_str</span><span class="p">)</span>
+        <span class="k">raise</span> <span class="n">RayActorResourceError</span><span class="p">(</span><span class="n">error_str</span><span class="p">)</span>
 
     <span class="k">if</span> <span class="n">total_required_min_cpu</span> <span class="o">&gt;</span> <span class="mi">1</span> <span class="ow">or</span> <span class="n">total_required_min_gpu</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
         <span class="c1"># back to batch processing</span>

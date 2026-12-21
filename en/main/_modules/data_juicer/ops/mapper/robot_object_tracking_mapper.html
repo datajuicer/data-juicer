@@ -476,7 +476,7 @@
 
 
 <div class="viewcode-block" id="RobotObjectTrackingMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper">[docs]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="nd">@UNFORKABLE</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">RobotObjectTrackingMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
@@ -485,7 +485,7 @@
     <span class="n">_accelerator</span> <span class="o">=</span> <span class="s2">"cuda"</span>
 
 <div class="viewcode-block" id="RobotObjectTrackingMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -512,7 +512,7 @@
 
 
 <div class="viewcode-block" id="RobotObjectTrackingMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">robot_perception_utils</span> <span class="k">as</span> <span class="n">perception</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.robot_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">decode_camera_views</span>

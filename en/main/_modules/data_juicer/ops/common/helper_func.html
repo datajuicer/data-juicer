@@ -524,7 +524,7 @@
 
 
 <div class="viewcode-block" id="strip">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.strip">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.strip">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">strip</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">strip_characters</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Way faster than document.strip(strip_characters) since strip_characters is</span>
@@ -555,7 +555,7 @@
 
 
 <div class="viewcode-block" id="split_on_whitespace">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.split_on_whitespace">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.split_on_whitespace">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">split_on_whitespace</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">new_line</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">tab</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    This method also removes concatenated spaces.</span>
@@ -581,7 +581,7 @@
 
 
 <div class="viewcode-block" id="split_on_newline_tab_whitespace">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.split_on_newline_tab_whitespace">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.split_on_newline_tab_whitespace">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">split_on_newline_tab_whitespace</span><span class="p">(</span><span class="n">document</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    This method is used to split the document into different levels of sub-</span>
@@ -599,7 +599,7 @@
 
 
 <div class="viewcode-block" id="merge_on_whitespace_tab_newline">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.merge_on_whitespace_tab_newline">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.merge_on_whitespace_tab_newline">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">merge_on_whitespace_tab_newline</span><span class="p">(</span><span class="n">sentences</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    This method is used to merge different levels of sub-sentences into one</span>
@@ -619,7 +619,7 @@
 
 
 <div class="viewcode-block" id="words_augmentation">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.words_augmentation">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.words_augmentation">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">words_augmentation</span><span class="p">(</span><span class="n">words</span><span class="p">,</span> <span class="n">group_size</span><span class="p">,</span> <span class="n">join_char</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Augment words, especially for Chinese (without a space between words) and</span>
@@ -636,7 +636,7 @@
 
 
 <div class="viewcode-block" id="get_words_from_document">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.get_words_from_document">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.get_words_from_document">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_words_from_document</span><span class="p">(</span>
     <span class="n">document</span><span class="p">,</span>
     <span class="n">token_func</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
@@ -663,7 +663,7 @@
 
 
 <div class="viewcode-block" id="words_refinement">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.words_refinement">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.words_refinement">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">words_refinement</span><span class="p">(</span>
     <span class="n">words</span><span class="p">,</span> <span class="n">lower_case</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">strip_chars</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">use_words_aug</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">words_aug_group_sizes</span><span class="o">=</span><span class="p">[</span><span class="mi">2</span><span class="p">],</span> <span class="n">words_aug_join_char</span><span class="o">=</span><span class="s2">""</span>
 <span class="p">):</span>
@@ -724,7 +724,7 @@
 
 
 <div class="viewcode-block" id="get_sentences_from_document">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.get_sentences_from_document">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.get_sentences_from_document">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_sentences_from_document</span><span class="p">(</span><span class="n">document</span><span class="p">,</span> <span class="n">model_func</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Get sentences from a document.</span>
@@ -744,7 +744,7 @@
 
 
 <div class="viewcode-block" id="split_text_by_punctuation">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.helper_func.html#data_juicer.ops.common.split_text_by_punctuation">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.common.html#data_juicer.ops.common.split_text_by_punctuation">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">split_text_by_punctuation</span><span class="p">(</span><span class="n">text</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Split text by any zh and en punctuation</span>

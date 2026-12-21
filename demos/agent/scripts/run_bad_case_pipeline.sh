@@ -69,7 +69,7 @@ run_report() {
   if [[ ${#rest[@]} -eq 0 ]]; then
     inputs=("$FULL_OUT")
   else
-    local last="${rest[-1]}"
+    local last="${rest[${#rest[@]} - 1]}"
     if [[ "$last" == *.html ]] || [[ "$last" == *.htm ]]; then
       out="$last"
       if [[ ${#rest[@]} -gt 1 ]]; then

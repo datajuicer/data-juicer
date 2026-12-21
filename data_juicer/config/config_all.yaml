@@ -1435,6 +1435,29 @@ process:
       upper_percentile:                                       # the upper bound of the percentile to be sampled
       lower_rank:                                             # the lower rank of the percentile to be sampled
       upper_rank:                                             # the upper rank of the percentile to be sampled
+  - ray_quality_diversity_selector:                         # select a quality-diversity coreset across Ray blocks
+      selection_strategy: k_center                            # k_center, facility_location or d4
+      top_ratio: 0.1                                          # fraction to retain, rounded down
+      topk:                                                   # fixed count, exclusive with top_ratio
+      embedding_key: embedding                                # dotted vector field, omit to encode inputs
+      quality_key:                                            # optional dotted quality field
+      quality_weight: 0.5                                     # quality weight from 0 to 1
+      higher_is_better: True                                  # prefer larger scores
+      missing_quality_policy: min                             # min, median or drop
+      invalid_embedding_policy: tail                          # tail, drop or raise
+      modality: text                                          # text, image or video
+      model_path:                                             # Hugging Face model for encoding
+      model_params:                                           # model and processor options
+      frame_sampling_method: uniform                          # uniform or all_keyframes
+      frame_num: 3                                            # uniform frames per video
+      num_clusters: 16                                        # target cluster count for all strategies
+      kmeans_max_iter: 20                                     # maximum spherical k-means iterations
+      centroid_sample_size: 100000                            # maximum training vectors on the driver
+      anchor_size:                                            # facility anchor count, defaults to all
+      block_size: 2048                                        # facility tile width and centroid assignment batch size
+      encode_batch_size: 32                                   # texts, images or frames per forward pass
+      preserve_order: True                                    # restore original input order
+      seed: 42                                                # random seed for initialization and anchor sampling
   - tags_specified_field_selector:                          # Selector to select samples based on the tags of specified field.
       field_key: '__dj__meta__.query_sentiment_label'         # the target keys corresponding to multi-level field information need to be separated by '.'
       target_tags: ['happy', 'sad']                           # Target tags to be select.

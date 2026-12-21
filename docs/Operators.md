@@ -48,7 +48,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
 | [mapper](#mapper) | 157 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
-| [selector](#selector) | 7 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
+| [selector](#selector) | 8 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
 All the specific operators are listed below, each featured with several capability tags. 
 下面列出所有具体算子，每种算子都通过多个标签来注明其主要功能。
@@ -360,6 +360,7 @@ All the specific operators are listed below, each featured with several capabili
 | quality_diversity_selector | 🔮Multimodal 🚀GPU 🧩HF 🟡Beta | Select a high-quality, diverse subset using K-Center, Facility Location or D4 in embedding space. 使用 K-Center、Facility Location 或 D4 在向量空间中选取优质且多样的子集。 | [info](operators/selector/quality_diversity_selector.md) | - |
 | random_selector | 💻CPU 🟢Stable | Randomly selects a subset of samples from the dataset. 从数据集中随机选择样本子集。 | [info](operators/selector/random_selector.md) | - |
 | range_specified_field_selector | 💻CPU 🟢Stable | Selects a range of samples based on the sorted values of a specified field. 根据指定字段的排序值选择采样范围。 | [info](operators/selector/range_specified_field_selector.md) | - |
+| ray_quality_diversity_selector | 🔮Multimodal 🚀GPU 🧩HF 🟡Beta | Select a high-quality, diverse coreset across Ray Data blocks. 在 Ray 数据块之间全局选取优质且多样的核心集。 | [info](operators/selector/ray_quality_diversity_selector.md) | - |
 | tags_specified_field_selector | 💻CPU 🟢Stable | Selector to filter samples based on the tags of a specified field. 选择器根据指定字段的标签过滤样本。 | [info](operators/selector/tags_specified_field_selector.md) | - |
 | topk_specified_field_selector | 💻CPU 🟢Stable | Selects top samples based on the sorted values of a specified field. 根据指定字段的排序值选择顶部样本。 | [info](operators/selector/topk_specified_field_selector.md) | - |
 

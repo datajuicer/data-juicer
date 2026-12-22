@@ -81,14 +81,17 @@ class ImageNSFWFilter(Filter):
 
         model, processor = get_model(self.model_key, rank, self.use_cuda())
 
-        images = [images[key] for key in images]
-        inputs = processor(images=images, return_tensors="pt").to(model.device)
+        unique_image_keys = list(images.keys())
+        unique_images = [images[key] for key in unique_image_keys]
+        inputs = processor(images=unique_images, return_tensors="pt").to(model.device)
         with torch.no_grad():
             outputs = model(**inputs)
         logits = outputs.logits
         nsfw_scores = [float(scores[1]) for scores in torch.softmax(logits, dim=-1)]
 
-        sample[Fields.stats][StatsKeys.image_nsfw_score] = nsfw_scores
+        key_to_score = dict(zip(unique_image_keys, nsfw_scores))
+
+        sample[Fields.stats][StatsKeys.image_nsfw_score] = [key_to_score[key] for key in loaded_image_keys]
 
         return sample
 

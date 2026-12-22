@@ -1024,87 +1024,113 @@
     <span class="p">)</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_has_null_child</span><span class="p">(</span><span class="n">dtype</span><span class="p">:</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">DataType</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+    <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">dtype</span><span class="o">.</span><span class="n">num_fields</span><span class="p">):</span>
+        <span class="n">child</span> <span class="o">=</span> <span class="n">dtype</span><span class="o">.</span><span class="n">field</span><span class="p">(</span><span class="n">i</span><span class="p">)</span><span class="o">.</span><span class="n">type</span>
+        <span class="k">if</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_null</span><span class="p">(</span><span class="n">child</span><span class="p">)</span> <span class="ow">or</span> <span class="n">_has_null_child</span><span class="p">(</span><span class="n">child</span><span class="p">):</span>
+            <span class="k">return</span> <span class="kc">True</span>
+    <span class="k">return</span> <span class="kc">False</span>
+
+
 <div class="viewcode-block" id="JSONStreamDatasource">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.JSONStreamDatasource">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">JSONStreamDatasource</span><span class="p">(</span><span class="n">_JSONDatasourceBase</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    A temp Datasource for reading json stream.</span>
-
-<span class="sd">    Note:</span>
-
-<span class="sd">        Depends on a customized `pyarrow` with `open_json` method.</span>
-<span class="sd">    """</span>
+<span class="w">    </span><span class="sd">"""Stream JSON batches, retrying with file-wide inference if Arrow's schema changes."""</span>
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_read_stream</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">f</span><span class="p">:</span> <span class="s2">"pyarrow.NativeFile"</span><span class="p">,</span> <span class="n">path</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
-        <span class="c1"># Check if open_json is available (PyArrow 20.0.0+)</span>
-        <span class="k">try</span><span class="p">:</span>
-            <span class="kn">from</span><span class="w"> </span><span class="nn">pyarrow.json</span><span class="w"> </span><span class="kn">import</span> <span class="n">open_json</span>
-        <span class="k">except</span> <span class="ne">ImportError</span><span class="p">:</span>
-            <span class="c1"># Fall back to read_json for older PyArrow versions</span>
-            <span class="c1"># This will read the entire file into memory, but works with older PyArrow</span>
-            <span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow.json</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">js</span>
-
-            <span class="k">try</span><span class="p">:</span>
-                <span class="c1"># Read the entire file as a table</span>
-                <span class="n">table</span> <span class="o">=</span> <span class="n">js</span><span class="o">.</span><span class="n">read_json</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">table</span><span class="o">.</span><span class="n">num_rows</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
-                    <span class="k">yield</span> <span class="n">table</span>
-            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to read JSON file: </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">. Error: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
-            <span class="k">return</span>
-
         <span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow.json</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">paj</span>
 
-        <span class="k">def</span><span class="w"> </span><span class="nf">_full_file_fallback</span><span class="p">():</span>
-<span class="w">            </span><span class="sd">"""Re-read the entire file with paj.read_json which handles</span>
-<span class="sd">            schema inference across all rows in a single pass."""</span>
-            <span class="n">fs</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_filesystem"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">fs</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">with</span> <span class="n">fs</span><span class="o">.</span><span class="n">open_input_file</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">as</span> <span class="n">f2</span><span class="p">:</span>
-                    <span class="k">return</span> <span class="n">paj</span><span class="o">.</span><span class="n">read_json</span><span class="p">(</span>
-                        <span class="n">f2</span><span class="p">,</span>
-                        <span class="n">read_options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="p">,</span>
-                        <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">,</span>
-                    <span class="p">)</span>
-            <span class="k">return</span> <span class="n">paj</span><span class="o">.</span><span class="n">read_json</span><span class="p">(</span>
-                <span class="n">path</span><span class="p">,</span>
-                <span class="n">read_options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="p">,</span>
-                <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">,</span>
-            <span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">paj</span><span class="p">,</span> <span class="s2">"open_json"</span><span class="p">):</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">table</span> <span class="o">=</span> <span class="n">paj</span><span class="o">.</span><span class="n">read_json</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">read_options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">)</span>
+            <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to read JSON file: </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">. Error: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span>
+            <span class="k">if</span> <span class="n">table</span><span class="o">.</span><span class="n">num_rows</span><span class="p">:</span>
+                <span class="k">yield</span> <span class="n">table</span>
+            <span class="k">return</span>
 
+        <span class="n">schema</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="n">yielded_rows</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">reader</span> <span class="o">=</span> <span class="n">open_json</span><span class="p">(</span>
-                <span class="n">f</span><span class="p">,</span>
-                <span class="n">read_options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="p">,</span>
-                <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">,</span>
-            <span class="p">)</span>
-            <span class="n">schema</span> <span class="o">=</span> <span class="kc">None</span>
-            <span class="n">batches</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="n">schema_evolved</span> <span class="o">=</span> <span class="kc">False</span>
+            <span class="n">reader</span> <span class="o">=</span> <span class="n">paj</span><span class="o">.</span><span class="n">open_json</span><span class="p">(</span><span class="n">f</span><span class="p">,</span> <span class="n">read_options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">)</span>
             <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
                 <span class="k">try</span><span class="p">:</span>
                     <span class="n">batch</span> <span class="o">=</span> <span class="n">reader</span><span class="o">.</span><span class="n">read_next_batch</span><span class="p">()</span>
                 <span class="k">except</span> <span class="ne">StopIteration</span><span class="p">:</span>
-                    <span class="k">break</span>
-                <span class="n">batches</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">batch</span><span class="p">)</span>
+                    <span class="k">return</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">batch</span><span class="o">.</span><span class="n">num_rows</span><span class="p">:</span>
+                    <span class="k">continue</span>
+
+                <span class="n">table</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_batches</span><span class="p">([</span><span class="n">batch</span><span class="p">])</span>
                 <span class="k">if</span> <span class="n">schema</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
                     <span class="n">schema</span> <span class="o">=</span> <span class="n">batch</span><span class="o">.</span><span class="n">schema</span>
+                    <span class="c1"># Ray can promote top-level null columns but fails to combine</span>
+                    <span class="c1"># struct children of different types (e.g. meta.url in #936).</span>
+                    <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">types</span><span class="o">.</span><span class="n">is_struct</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">type</span><span class="p">)</span> <span class="ow">and</span> <span class="n">_has_null_child</span><span class="p">(</span><span class="n">field</span><span class="o">.</span><span class="n">type</span><span class="p">)</span> <span class="k">for</span> <span class="n">field</span> <span class="ow">in</span> <span class="n">schema</span><span class="p">):</span>
+                        <span class="k">break</span>
                 <span class="k">elif</span> <span class="ow">not</span> <span class="n">schema</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">schema</span><span class="p">):</span>
-                    <span class="n">schema</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">unify_schemas</span><span class="p">([</span><span class="n">schema</span><span class="p">,</span> <span class="n">batch</span><span class="o">.</span><span class="n">schema</span><span class="p">])</span>
-                    <span class="n">schema_evolved</span> <span class="o">=</span> <span class="kc">True</span>
-            <span class="c1"># Yield all batches with consistent schema.</span>
-            <span class="c1"># Use .cast() when schema evolved (from_batches does NOT cast).</span>
-            <span class="k">if</span> <span class="n">schema_evolved</span><span class="p">:</span>
-                <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">batches</span><span class="p">:</span>
-                    <span class="k">yield</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_batches</span><span class="p">([</span><span class="n">batch</span><span class="p">])</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">schema</span><span class="p">)</span>
+                    <span class="c1"># Ray combines earlier blocks. Keep later batches from narrowing</span>
+                    <span class="c1"># a field that has already been promoted (e.g. string -&gt; null).</span>
+                    <span class="n">schema</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">unify_schemas</span><span class="p">([</span><span class="n">schema</span><span class="p">,</span> <span class="n">batch</span><span class="o">.</span><span class="n">schema</span><span class="p">],</span> <span class="n">promote_options</span><span class="o">=</span><span class="s2">"permissive"</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">table</span><span class="o">.</span><span class="n">column_names</span> <span class="o">!=</span> <span class="n">schema</span><span class="o">.</span><span class="n">names</span><span class="p">:</span>
+                        <span class="n">table</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">concat_tables</span><span class="p">([</span><span class="n">schema</span><span class="o">.</span><span class="n">empty_table</span><span class="p">(),</span> <span class="n">table</span><span class="p">],</span> <span class="n">promote_options</span><span class="o">=</span><span class="s2">"permissive"</span><span class="p">)</span>
+                    <span class="k">elif</span> <span class="ow">not</span> <span class="n">table</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">equals</span><span class="p">(</span><span class="n">schema</span><span class="p">):</span>
+                        <span class="n">table</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">cast</span><span class="p">(</span><span class="n">schema</span><span class="p">)</span>
+                <span class="n">yielded_rows</span> <span class="o">+=</span> <span class="n">table</span><span class="o">.</span><span class="n">num_rows</span>
+                <span class="k">yield</span> <span class="n">table</span>
+        <span class="k">except</span> <span class="p">(</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">ArrowInvalid</span><span class="p">,</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">ArrowTypeError</span><span class="p">)</span> <span class="k">as</span> <span class="n">error</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">yielded_rows</span> <span class="ow">and</span> <span class="nb">str</span><span class="p">(</span><span class="n">error</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"Empty JSON stream"</span><span class="p">:</span>
+                <span class="k">return</span>
+            <span class="c1"># open_json fixes its schema from the first block. A later null -&gt;</span>
+            <span class="c1"># concrete change requires re-reading the file, including the prefix.</span>
+            <span class="k">yield from</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_json_fallback</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">skip</span><span class="o">=</span><span class="n">yielded_rows</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">yield from</span> <span class="bp">self</span><span class="o">.</span><span class="n">_read_json_fallback</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">nested</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_reopen_json</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">):</span>
+        <span class="n">fs</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_filesystem"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">fs</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">input_stream</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">fs</span><span class="o">.</span><span class="n">open_input_stream</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="o">**</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"_open_stream_args"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}))</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_read_json_fallback</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">skip</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="n">nested</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">io</span>
+
+        <span class="kn">import</span><span class="w"> </span><span class="nn">pyarrow.json</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">paj</span>
+
+        <span class="n">parse_options</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"parse_options"</span><span class="p">)</span>
+        <span class="n">multiline</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">parse_options</span><span class="p">,</span> <span class="s2">"newlines_in_values"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">nested</span> <span class="ow">or</span> <span class="n">multiline</span><span class="p">:</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reopen_json</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+                    <span class="n">table</span> <span class="o">=</span> <span class="n">paj</span><span class="o">.</span><span class="n">read_json</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="n">read_options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">)</span>
+            <span class="k">except</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">ArrowNotImplementedError</span><span class="p">:</span>
+                <span class="c1"># Even read_json cannot convert a null block to list/struct.</span>
+                <span class="k">if</span> <span class="n">multiline</span><span class="p">:</span>
+                    <span class="k">raise</span>
             <span class="k">else</span><span class="p">:</span>
-                <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">batches</span><span class="p">:</span>
-                    <span class="k">yield</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_batches</span><span class="p">([</span><span class="n">batch</span><span class="p">])</span>
-        <span class="k">except</span> <span class="p">(</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">lib</span><span class="o">.</span><span class="n">ArrowInvalid</span><span class="p">,</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">lib</span><span class="o">.</span><span class="n">ArrowTypeError</span><span class="p">):</span>
-            <span class="c1"># PyArrow's streaming reader cannot handle schema evolution</span>
-            <span class="c1"># across block boundaries (e.g. null -&gt; string). Fall back to</span>
-            <span class="c1"># paj.read_json() which infers schema across the entire file.</span>
-            <span class="k">yield</span> <span class="n">_full_file_fallback</span><span class="p">()</span></div>
+                <span class="k">if</span> <span class="n">table</span><span class="o">.</span><span class="n">num_rows</span> <span class="o">&gt;</span> <span class="n">skip</span><span class="p">:</span>
+                    <span class="k">yield</span> <span class="n">table</span><span class="o">.</span><span class="n">slice</span><span class="p">(</span><span class="n">skip</span><span class="p">)</span>
+                <span class="k">return</span>
+
+        <span class="c1"># Infer each group of complete JSON lines independently and retain only</span>
+        <span class="c1"># its schema. Replay with concrete nested types even for null-only blocks.</span>
+        <span class="n">schema</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">schema</span><span class="p">([])</span>
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reopen_json</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">,</span> <span class="n">io</span><span class="o">.</span><span class="n">BufferedReader</span><span class="p">(</span><span class="n">stream</span><span class="p">)</span> <span class="k">as</span> <span class="n">buffered</span><span class="p">:</span>
+            <span class="k">while</span> <span class="n">lines</span> <span class="o">:=</span> <span class="n">buffered</span><span class="o">.</span><span class="n">readlines</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="o">.</span><span class="n">block_size</span><span class="p">):</span>
+                <span class="n">data</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">lines</span><span class="p">)</span>
+                <span class="n">options</span> <span class="o">=</span> <span class="n">paj</span><span class="o">.</span><span class="n">ReadOptions</span><span class="p">(</span><span class="n">block_size</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">data</span><span class="p">),</span> <span class="n">use_threads</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+                <span class="n">block</span> <span class="o">=</span> <span class="n">paj</span><span class="o">.</span><span class="n">read_json</span><span class="p">(</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">BufferReader</span><span class="p">(</span><span class="n">data</span><span class="p">),</span> <span class="n">read_options</span><span class="o">=</span><span class="n">options</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">arrow_json_args</span><span class="p">)</span>
+                <span class="n">schema</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">unify_schemas</span><span class="p">([</span><span class="n">schema</span><span class="p">,</span> <span class="n">block</span><span class="o">.</span><span class="n">schema</span><span class="p">],</span> <span class="n">promote_options</span><span class="o">=</span><span class="s2">"permissive"</span><span class="p">)</span>
+
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_reopen_json</span><span class="p">(</span><span class="n">path</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+            <span class="n">behavior</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">parse_options</span><span class="p">,</span> <span class="s2">"unexpected_field_behavior"</span><span class="p">,</span> <span class="s2">"error"</span><span class="p">)</span>
+            <span class="n">options</span> <span class="o">=</span> <span class="n">paj</span><span class="o">.</span><span class="n">ParseOptions</span><span class="p">(</span><span class="n">explicit_schema</span><span class="o">=</span><span class="n">schema</span><span class="p">,</span> <span class="n">unexpected_field_behavior</span><span class="o">=</span><span class="n">behavior</span><span class="p">)</span>
+            <span class="n">reader</span> <span class="o">=</span> <span class="n">paj</span><span class="o">.</span><span class="n">open_json</span><span class="p">(</span><span class="n">stream</span><span class="p">,</span> <span class="n">read_options</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">read_options</span><span class="p">,</span> <span class="n">parse_options</span><span class="o">=</span><span class="n">options</span><span class="p">)</span>
+            <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">reader</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">skip</span> <span class="o">&lt;</span> <span class="n">batch</span><span class="o">.</span><span class="n">num_rows</span><span class="p">:</span>
+                    <span class="k">yield</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_batches</span><span class="p">([</span><span class="n">batch</span><span class="o">.</span><span class="n">slice</span><span class="p">(</span><span class="n">skip</span><span class="p">)])</span>
+                <span class="n">skip</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">skip</span> <span class="o">-</span> <span class="n">batch</span><span class="o">.</span><span class="n">num_rows</span><span class="p">)</span></div>
 
 
 

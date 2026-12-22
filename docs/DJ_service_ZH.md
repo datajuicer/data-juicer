@@ -98,7 +98,8 @@ dj-mcp
 1. 调用 `overview` 了解 Python 能力。当前服务实际开放的操作以 MCP 工具列表为准。
 2. 用 `ops_search` 搜索算子，调用 `ops_describe` 并传入 `include_common=true` 查看完整参数。用 `config_list` 枚举字段，沿 `config_describe` 返回的 `option_keys` 查询嵌套选项。
 3. 向 `recipe_validate` 传入配方对象。设置 `operation` 为 `analysis` 可提前识别不产生统计或标签的步骤。即使状态是 `valid`，也要检查告警。
-4. 将同一份 `source` 传给 `recipe_run` 或 `recipe_analyze`。每次调用在独立解释器中运行，完成后返回结果。
+4. 调用 `recipe_dependencies` 查看服务端解释器中的直接依赖。此工具只读，无法远程安装依赖。
+5. 将同一份 `source` 传给 `recipe_run` 或 `recipe_analyze`。每次调用在独立解释器中运行，完成后返回结果。
 
 ```json
 {"source":{"dataset_path":"input.jsonl","process":[{"text_length_filter":{"min_len":10}}]}}

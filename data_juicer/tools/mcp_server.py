@@ -99,6 +99,12 @@ def create_mcp_server(port=8080, *, job_root="outputs"):
         check_source(source)
         return dj.recipe.validate(source, operation=operation)
 
+    @server.tool()
+    def recipe_dependencies(source: dict) -> dict[str, object]:
+        """Inspect direct Python dependencies on this server without installing packages or running a job."""
+        check_source(source)
+        return dj.recipe.dependencies(source)
+
     async def execute(operation, source):
         check_source(source)
         source = dict(source)

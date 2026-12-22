@@ -12,10 +12,11 @@ from data_juicer.config.config import (
     init_recipe_mapping,
     resolve_recipe_config,
 )
+from data_juicer.config.recipe_dependencies import dependencies, install
 from data_juicer.core.data.dataset_builder import data_backend, resolve_dataset_input
 from data_juicer.core.preflight import process_issues
 
-__all__ = ["validate", "run", "analyze"]
+__all__ = ["validate", "dependencies", "install", "run", "analyze"]
 
 
 def _issue(code, path, message):
@@ -75,7 +76,11 @@ def _execution_config(source, *, allow_auto=False):
 
 
 def run(source: dict | str | Path | Namespace, **run_options):
-    """Process a recipe from a mapping, file path, or initialized configuration."""
+    """Process a recipe from a mapping, file path, or initialized configuration.
+
+    Return the executor result (normally a dataset for local processing).
+    Query dj.job.status separately with the resolved work directory including the job ID.
+    """
     from data_juicer.core.executor import ExecutorFactory
 
     cfg = _execution_config(source)

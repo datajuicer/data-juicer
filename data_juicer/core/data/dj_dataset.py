@@ -406,6 +406,11 @@ class NestedDataset(Dataset, DJDataset):
             ):
                 kargs["with_rank"] = True
 
+        # HF datasets may create a pool and a manager socket even for one worker.
+        # Keep single-process CPU steps in the caller. Ranked jobs need their worker rank.
+        if kargs.get("num_proc") == 1 and not kargs.get("with_rank"):
+            kargs["num_proc"] = None
+
         if "new_fingerprint" not in kargs or kargs["new_fingerprint"] is None:
             new_fingerprint = generate_fingerprint(self, *args, **kargs)
             kargs["new_fingerprint"] = new_fingerprint

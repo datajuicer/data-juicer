@@ -18,7 +18,6 @@ from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
 from data_juicer.core.ray_exporter import RayExporter
-from data_juicer.core.tracer.ray_tracer import RayTracer
 from data_juicer.ops import Filter, Mapper, OPEnvManager, load_ops
 from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -130,6 +129,8 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         self.open_tracer = self.cfg.open_tracer
         if self.open_tracer:
             logger.info("Preparing tracer...")
+            from data_juicer.core.tracer.ray_tracer import RayTracer
+
             self.tracer = RayTracer.remote(
                 self.work_dir,
                 self.cfg.op_list_to_trace,

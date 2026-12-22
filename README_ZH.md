@@ -70,7 +70,23 @@ dj.recipe.validate("demos/process_simple/process.yaml")
 
 用 `dj.recipe.run(source)` 执行处理，`dj.recipe.analyze(source)` 做分析，`dj.job.status(work_dir)` 查看作业状态。
 
-接入 Agent 可参考 [Skill](.agents/skills/data-juicer/SKILL.md) 或启动 [`dj-mcp`](docs/DJ_service_ZH.md#mcp服务器)。
+**让 Agent 使用本地安装的 DJ**
+
+在项目根目录运行 `dj-skill install`，将安装包内的 [Skill](.agents/skills/data-juicer/SKILL.md) 写入 `.agents/skills/data-juicer/`。新会话即可发现它。Skill 默认通过 Python API 处理配方，包括 YAML 文件。需要编写 Shell 脚本时，可参考其中的 CLI 对照表。远端服务可用 [`dj-mcp`](docs/DJ_service_ZH.md#mcp服务器)。
+
+```bash
+dj-skill preview                    # 查看随包发布的说明
+dj-skill install --global           # 安装到用户目录
+dj-skill install --agent claude     # 使用项目的 .claude/skills
+dj-skill install --dest DIR         # 写入 DIR/data-juicer/SKILL.md
+dj-skill status                     # 比较当前项目与安装包中的内容
+```
+
+升级后用相同的目标参数检查状态。若内容不同，先核对本地修改，再用 `install --force` 更新。安装 Skill 无需联网。
+
+**检查配方依赖**
+
+`dj.recipe.dependencies(source)` 接收字典或 YAML 路径，报告当前解释器中可推断的直接算子依赖。检查 `missing`、`conflicts` 和 `unresolved`。对于可信配方，确认可以修改当前环境后，用 `dj.recipe.install(source)` 或 `dj-install --config recipe.yaml` 安装缺失的包。CLI 会加载配方指定的插件。版本冲突、额外依赖组和直接 URL 需人工处理。检查范围不含模型、硬件或远端 worker。
 
 ---
 

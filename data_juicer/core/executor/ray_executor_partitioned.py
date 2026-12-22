@@ -8,6 +8,8 @@ This module implements a streamlined partitioned execution strategy for Ray mode
 5. Supports convergence points for global operations (like deduplicators)
 """
 
+from __future__ import annotations
+
 import copy
 import hashlib
 import json
@@ -18,7 +20,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
 from urllib.parse import urlparse
 
 from jsonargparse import Namespace
@@ -29,7 +31,6 @@ from data_juicer.core.data.dataset_builder import (
     DatasetBuilder,
     deprecated_load_data_np_kwargs,
 )
-from data_juicer.core.data.ray_dataset import RayDataset
 from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 from data_juicer.core.elasticjuicer.stage_identity import (
     assign_stage_identities,
@@ -56,6 +57,9 @@ from data_juicer.utils.config_utils import ConfigAccessor
 from data_juicer.utils.file_utils import is_remote_path
 from data_juicer.utils.lazy_loader import LazyLoader
 
+if TYPE_CHECKING:
+    from data_juicer.core.data.ray_dataset import RayDataset
+
 ray = LazyLoader("ray")
 
 _AUTO_CPU_PARTITION_CAP = 4
@@ -66,6 +70,13 @@ _LOGICAL_PARTITION_COLUMN = "__data_juicer_logical_partition_id__"
 _PARTITION_CONTENT_HASH_ALGORITHM = "sha256-sequence-v1"
 _PARTITION_CONTENT_HASH_MODULUS = 1 << 256
 _PARTITION_CONTENT_HASH_BASE = int.from_bytes(hashlib.sha256(b"data-juicer-partition-sequence-v1").digest(), "big") | 1
+
+
+def _wrap_ray_dataset(dataset, *, cfg):
+    # Importing ray.data while discovering executors would require Ray even for local jobs.
+    from data_juicer.core.data.ray_dataset import RayDataset
+
+    return RayDataset(dataset, cfg=cfg)
 
 
 def _canonical_row_bytes(row: Dict) -> bytes:
@@ -1210,7 +1221,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                 merged_dataset = merged_dataset.union(partition)
 
         # Return as RayDataset wrapper
-        return RayDataset(merged_dataset, cfg=self.cfg)
+        return _wrap_ray_dataset(merged_dataset, cfg=self.cfg)
 
     def _should_use_execution_groups(self, dataset: RayDataset, ops: List) -> bool:
         """Return whether logical partitions can safely share one GPU execution."""
@@ -1358,7 +1369,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                 )
 
         merged = self._concatenate_in_order(processed_groups)
-        return RayDataset(merged, cfg=self.cfg)
+        return _wrap_ray_dataset(merged, cfg=self.cfg)
 
     @staticmethod
     def _concatenate_in_order(datasets):
@@ -2160,7 +2171,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
     def _wrap_with_precomputed_parallelism(self, dataset) -> RayDataset:
         """Wrap data without recalculating shared operator resources."""
-        wrapped = RayDataset(dataset, cfg=self.cfg)
+        wrapped = _wrap_ray_dataset(dataset, cfg=self.cfg)
         wrapped._auto_proc = False
         return wrapped
 
@@ -2217,7 +2228,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             return final_dataset
         else:
             # No post-convergence operations, just return the merged result
-            return RayDataset(merged_dataset, cfg=self.cfg)
+            return _wrap_ray_dataset(merged_dataset, cfg=self.cfg)
 
     def _process_with_checkpointing(self, dataset: RayDataset, partition_id: int, ops: List) -> RayDataset:
         """

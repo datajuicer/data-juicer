@@ -1,42 +1,66 @@
 ---
 name: data-juicer
-description: Discover Data-Juicer operators and configuration, validate a recipe, try processing or analysis, and inspect job artifacts.
+description: Use Data-Juicer (DJ) to clean, filter or analyze datasets, write and validate recipes, check operator dependencies, run jobs and inspect results.
 ---
 
 # Data-Juicer
 
-Start in the execution environment. For MCP use the server's tool list and `overview`. In Python, start with the installed version.
+Use the public Python API for local work, including YAML recipes. For a requested shell command see [CLI alternatives](#cli-alternatives). If execution belongs on a DJ MCP server, use [MCP](#mcp) for discovery, validation and execution in that environment.
+
+## Discover and build a recipe
 
 ```python
 import data_juicer as dj
 
 print(dj.overview())
-print(dj.overview("ops"))
+print(dj.ops.search("text length", op_type="filter", top_k=5))
 ```
 
-## Discover
+- Inspect a few authorized rows for column names, types and missing values. Verify local paths first. DJ can interpret a missing dataset path as a remote dataset.
+- Use `dj.overview("ops")` for signatures and `dj.ops.describe(name, include_common=True)` for parameters, defaults and supported modes. Check uncertain behavior on boundary samples.
+- Find recipe fields with `dj.overview("config")`, `dj.config.list(group)` and `dj.config.describe(key)`. Follow `option_keys` for nested choices. Set `text_keys` globally or `text_key` per step for non-default text columns. Use `keep_stats_in_res_ds: false` to keep computed statistics out of output rows. A separate `*_stats.jsonl` file may still be created.
+- Keep outputs outside input directories. For a sandboxed local CPU trial, use a writable project cache from the first run. For example:
 
-1. Check a few authorized input rows for field names, types and missing values. Verify local paths. A missing dataset path may be interpreted as a remote dataset.
-2. Search with `dj.ops.search("text length", op_type="filter", top_k=5)`. Inspect candidates with `dj.ops.describe(name, include_common=True)`. Check execution modes, input keys, resource needs and conditional parameters. A registered operator may require additional dependencies or hardware.
-3. Use `dj.overview("config")` to find groups, then `dj.config.list(group)` and `dj.config.describe(key)`. Follow returned `option_keys` for nested choices. Inspect `executor_type` for output formats and backend run options.
+```yaml
+np: 1
+ds_cache_dir: ./.cache/datasets
+work_dir: ./jobs
+```
 
-## Validate and try a sample
+## Validate and prepare dependencies
 
-Use a recipe mapping or YAML path with a small sample, a fresh job ID and a distinct output path. Keep outputs outside input directories.
+Use the same YAML path or Python mapping throughout. For analysis pass `operation="analysis"` to validation.
 
-- Run `dj.recipe.validate(source)` before processing. For analysis pass `operation="analysis"` and check which steps contribute statistics or tags.
-- Read every issue. Fix invalid settings. Resolve incomplete operator or class references in the target environment. Review warnings even for a valid recipe. Unknown step parameters can still reach the operator.
-- Static validation skips recipe-specified Python plugins. For trusted local extensions use `dj.config.init_configs(["--config", "trial.yaml"], load_configs_only=True)` in a fresh interpreter, then inspect the registered name. Loading plugins executes code.
-- Use `dj.recipe.run(source)` for processing or `dj.recipe.analyze(source)` for statistics. Analysis measures filters without removing rows. Compare actual outputs and edge cases before scaling up.
+```python
+source = "recipe.yaml"
+print(dj.recipe.validate(source))
+print(dj.recipe.dependencies(source))
+```
 
-MCP accepts a recipe object in `source`. Call `recipe_validate`, then `recipe_run` or `recipe_analyze`. Install plugins in the server environment first.
+- Review every issue, including warnings about unknown step parameters. Resolve invalid settings and incomplete references before running. Static checks skip recipe plugins. Only load trusted extensions. Loading them executes code.
+- Inspect `missing`, `conflicts` and `unresolved`. This checks direct distributions in the current interpreter. Check model files, hardware and remote workers separately.
+- For a check-only request, report findings and stop. Resolve conflicts and unverified sources before installation. If packages are missing, the recipe is trusted and installation is authorized, call `dj.recipe.install(source)`. It uses uv in the current interpreter, respects offline package sources and returns a fresh report. Check that report before running.
 
-## Inspect a job
+## Run and verify
 
-Use the resolved directory including the job ID. A known ID allows progress checks from a second process. `dj.overview("job")` describes available readers. MCP uses names such as `job_status`.
+- Call `dj.recipe.run(source)` for processing or `dj.recipe.analyze(source)` for statistics and tags. Analysis measures filters without removing rows.
+- The local executor normally returns a dataset. Locate the job separately. DJ appends the job ID to the configured work directory. Use the ID recorded for this run, or set a fresh `job_id` in the recipe before validation. For example, with `work_dir: ./jobs` and `job_id: trial-01`, call `dj.job.status("jobs/trial-01")` and `dj.job.events("jobs/trial-01", limit=10)`.
+- Pass the returned cursor as `after` for new events. Confirm liveness on the host if progress stalls.
+- Use `dj.overview("job")` for other readers. Enable `open_monitor` before a run for host metrics. Logs and traces can include raw data. Inspect them only with permission.
+- Verify actual outputs against expected rows and edge cases. Report input and output counts, artifact paths and any limitations.
 
-- Check `dj.job.status(work_dir)` for recorded progress and artifacts. Confirm liveness and exit codes on the host. A stale start event can survive a crash.
-- Read `dj.job.events(work_dir, limit=10)`. Pass the returned cursor as `after` for new events. A new stream requires a fresh cursor. Verify recovery independently of recorded checkpoint paths.
-- Enable `open_monitor` before a run for host samples. Utilization is a fraction and memory is in MiB. Other processes can affect readings.
-- Logs and traces may contain raw data. Inspect them only with permission. For local sample traces enable `open_tracer`, select `op_list_to_trace` and bound `trace_num`.
-- Report input and output counts, artifact locations, the scope of the run and any remaining uncertainty.
+## CLI alternatives
+
+For shell scripts or command-line reproduction, use the same trusted YAML in the same environment. Choose the command for the requested action. The CLI loads recipe plugins.
+
+| Python | Shell |
+| --- | --- |
+| `dj.recipe.install(source)` | `dj-install --config recipe.yaml` |
+| `dj.recipe.run(source)` | `dj-process --config recipe.yaml` |
+| `dj.recipe.analyze(source)` | `dj-analyze --config recipe.yaml` |
+
+## MCP
+
+Discover the connected server's tools with `overview`. Use `ops_search`, `ops_describe`, `config_list` and `config_describe` against its registry. Paths must be accessible to the server.
+
+Pass the recipe **object** as `source` to `recipe_validate` and `recipe_dependencies`. Report missing server packages or plugins for provisioning there. Installing packages on the client cannot prepare the server. For an authorized run, pass the same object to `recipe_run` or `recipe_analyze`, then use the returned `work_dir` with `job_status` and `job_events`.

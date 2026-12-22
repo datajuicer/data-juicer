@@ -98,7 +98,8 @@ Use a trusted environment. Recipes run with the server user's file and network a
 1. Call `overview` for Python capabilities. Use the MCP tool list for the operations exposed by this server.
 2. Search with `ops_search`, then use `ops_describe` with `include_common=true`. Follow `option_keys` from `config_describe` to inspect nested choices. Use `config_list` to enumerate fields.
 3. Send an inline object to `recipe_validate`. Set `operation` to `analysis` to identify steps that produce no statistics or tags. Check warnings even when the status is `valid`.
-4. Pass the same `source` to `recipe_run` or `recipe_analyze`. Each call runs in a separate interpreter and waits for completion.
+4. Call `recipe_dependencies` with the same inline object to inspect direct dependencies in the server interpreter. This tool cannot install packages.
+5. Pass the same `source` to `recipe_run` or `recipe_analyze`. Each call runs in a separate interpreter and waits for completion.
 
 ```json
 {"source":{"dataset_path":"input.jsonl","process":[{"text_length_filter":{"min_len":10}}]}}

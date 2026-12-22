@@ -34,7 +34,7 @@ def overview(module):
             "modules": {
                 "ops": "Find operators with search() and inspect one with describe(name).",
                 "config": "List recipe fields with list(group) and follow option_keys with describe(key).",
-                "recipe": "Validate a recipe, run processing or analyze statistics and tags.",
+                "recipe": "Validate recipes, inspect or install dependencies, process data or analyze statistics and tags.",
                 "job": "Read status, events, logs, metrics and traces from a job directory.",
             },
             "commands": _commands(),

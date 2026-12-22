@@ -1153,7 +1153,6 @@ def _init_configs(args, allow_auto, load_configs_only, exit_on_error, *, mapping
         with timing_context("Updating operator process"):
             cfg = update_op_process(cfg, parser)
 
-
         if not load_configs_only:
             _record_job_recipe(cfg, document, args, from_mapping=mapping is not None)
             display_config(cfg)
@@ -1544,7 +1543,6 @@ def _record_job_recipe(cfg, document, args, *, from_mapping):
 
 
 def save_cli_arguments(cfg: Namespace, original_args: Optional[List[str]] = None):
-
     """Save CLI arguments to cli.yaml in the work directory."""
     if not hasattr(cfg, "work_dir") or not cfg.work_dir:
         return

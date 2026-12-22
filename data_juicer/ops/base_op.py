@@ -608,7 +608,7 @@ class OP(metaclass=OPMetaClass):
     def _infer_requirements(cls):
         import inspect
 
-        return analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(cls))
+        return analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(cls), include_optional_imports=True)
 
     def get_env_spec(self) -> OPEnvSpec:
         return op_requirements_to_op_env_spec(self._name, self._requirements, self._infer_requirements())

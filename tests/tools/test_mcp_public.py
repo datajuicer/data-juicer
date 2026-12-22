@@ -44,6 +44,7 @@ def test_tool_discovery_and_scope(tmp_path, monkeypatch):
                 "config_describe",
                 "recipe_run",
                 "recipe_validate",
+                "recipe_dependencies",
                 "recipe_analyze",
                 "job_status",
                 "job_events",
@@ -66,6 +67,7 @@ def test_tool_discovery_and_scope(tmp_path, monkeypatch):
                 ("config_list", {"group": "analysis"}, dj.config.list("analysis")),
                 ("config_describe", {"key": "executor_type"}, dj.config.describe("executor_type")),
                 ("recipe_validate", {"source": {"process": []}}, dj.recipe.validate({"process": []})),
+                ("recipe_dependencies", {"source": {"process": []}}, dj.recipe.dependencies({"process": []})),
                 ("job_status", {"work_dir": "one"}, dj.job.status(job)),
                 ("job_events", {"work_dir": "one", "limit": 1}, dj.job.events(job, limit=1)),
             ]:
@@ -77,6 +79,9 @@ def test_tool_discovery_and_scope(tmp_path, monkeypatch):
                 assert actual == json.loads(json.dumps(expected)), name
             for name, args in [
                 ("recipe_validate", {"source": "file.yaml"}),
+                ("recipe_dependencies", {"source": "file.yaml"}),
+                ("recipe_dependencies", {"source": {"custom_operator_paths": ["script.py"]}}),
+                ("recipe_dependencies", {"source": {"process": [{"suffix_filter": {}}]}}),
                 ("ops_describe", {"name": "suffix_filter"}),
                 ("recipe_run", {"source": {"process": [{"suffix_filter": {}}]}}),
                 ("job_logs", {"work_dir": "one", "log_dir": "../logs"}),

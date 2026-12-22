@@ -756,6 +756,26 @@ def build_base_parser() -> ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--partition.gpu_probe_profile_configured_ops",
+        type=bool,
+        default=True,
+        help=(
+            "Profile CUDA Mapper/Filter operators even when resource hints are supplied. "
+            "Set false to use explicit memory/num_gpus across non-replayable Pipeline stages; "
+            "operators without resource hints still require preflight."
+        ),
+    )
+    parser.add_argument(
+        "--partition.gpu_probe_oom_policy",
+        type=Literal["fail", "adaptive"],
+        default="fail",
+        help=(
+            "Preflight OOM policy. Adaptive retries eligible retry-safe CUDA Mappers at smaller "
+            "batches and caps runtime execution at the measured batch. Requires "
+            "elastic_juicer_adaptive_batching=true and skip_op_error=false."
+        ),
+    )
+    parser.add_argument(
         "--partition.gpu_probe_timeout_seconds",
         type=Optional[float],
         default=None,
@@ -805,6 +825,12 @@ def build_base_parser() -> ArgumentParser:
             "Seed for the shuffled GPU preflight sample, keeping repeated runs and cached probe "
             "reports comparable. Set null for a different sample on every run."
         ),
+    )
+    parser.add_argument(
+        "--compute_flow",
+        type=Optional[Dict],
+        default=None,
+        help="Resident GPU scheduling for ray and ray_partitioned. See docs/elasticjuicer_compute_flow.md.",
     )
     parser.add_argument(
         "--partition.execution_group_size",
@@ -1082,6 +1108,10 @@ def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
     :param cfg: an original cfg
     :param cfg: an updated cfg
     """
+
+    from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
+
+    compute_flow_config(cfg)
 
     if cfg.get("elastic_juicer_adaptive_batching", False):
         if cfg.get("executor_type", "default") not in ("ray", "ray_partitioned"):

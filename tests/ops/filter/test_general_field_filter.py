@@ -117,6 +117,25 @@ class GeneralFieldFilterTest(DataJuicerTestCaseBase):
         op = GeneralFieldFilter(filter_condition="tag not in allowed_tags")
         self._run_general_field_filter(dataset, op, target_list)
 
+    def test_compare_with_literal_none(self):
+        ds_list = [
+            {'text': 'sample1', 'tag': 'news'},
+            {'text': 'sample2', 'tag': None},
+            {'text': 'sample3'},
+        ]
+        for condition, target in [
+            ("tag != None", ['sample1']),
+            ("tag == None", ['sample2', 'sample3']),
+            ("None != tag", ['sample1']),
+            ("tag != None and tag == 'news'", ['sample1']),
+            # comparisons with other values keep treating a missing tag as no match
+            ("tag != 'qa'", ['sample1']),
+        ]:
+            with self.subTest(condition=condition):
+                dataset = Dataset.from_list(ds_list)
+                op = GeneralFieldFilter(filter_condition=condition)
+                self._run_general_field_filter(dataset, op, [{'text': text} for text in target])
+
     def test_nested_field(self):
         ds_list = [
             {'text': 'sample1', '__dj__meta__': {'a': 1}},

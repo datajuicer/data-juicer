@@ -80,24 +80,35 @@ class VideoMotionScoreRaftFilter(VideoMotionScoreFilter):
             **kwargs,
         )
 
-    def setup_model(self, rank=None):
-        self.model = tvm.optical_flow.raft_large(weights=tvm.optical_flow.Raft_Large_Weights.DEFAULT, progress=False)
+        self.device = None
+        self.transforms = None
+
+    def _resolve_device(self, rank=None):
         if self.use_cuda():
             rank = rank if rank is not None else 0
             rank = rank % cuda_device_count()
-            self.device = f"cuda:{rank}"
-        else:
-            self.device = "cpu"
-        self.model.to(self.device)
-        self.model.eval()
+            return f"cuda:{rank}"
+        return "cpu"
 
-        self.transforms = tvt.Compose(
+    def setup_model(self, rank=None):
+        target_device = self._resolve_device(rank)
+        if self.model is not None and self.transforms is not None and getattr(self, "device", None) == target_device:
+            return
+
+        model = tvm.optical_flow.raft_large(weights=tvm.optical_flow.Raft_Large_Weights.DEFAULT, progress=False)
+        model.to(target_device)
+        model.eval()
+        transforms = tvt.Compose(
             [
                 tvt.ToTensor(),
                 tvt.Normalize(mean=0.5, std=0.5),  # map [0, 1] into [-1, 1]
                 tvt.Lambda(lambda img: img.flip(-3).unsqueeze(0)),  # BGR to RGB
             ]
         )
+
+        self.model = model
+        self.device = target_device
+        self.transforms = transforms
 
     def compute_flow(self, prev_frame, curr_frame):
         curr_frame = self.transforms(curr_frame).to(self.device)

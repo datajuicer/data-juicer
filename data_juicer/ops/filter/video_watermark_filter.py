@@ -151,17 +151,18 @@ class VideoWatermarkFilter(Filter):
             if len(frame_images) > 0:
                 inputs = processor(images=frame_images, return_tensors="pt")
                 inputs = inputs.to(model.device)
-                outputs = model(**inputs)
-                logits = outputs.logits
-                cur_probs = [probs[1] for probs in torch.softmax(logits, dim=-1)]
-                cur_probs = torch.Tensor(cur_probs)
+                with torch.no_grad():
+                    outputs = model(**inputs)
+                    logits = outputs.logits
+                    cur_probs = [probs[1] for probs in torch.softmax(logits, dim=-1)]
+                    cur_probs = torch.Tensor(cur_probs)
 
-                if self.reduce_mode == "avg":
-                    cur_prob = cur_probs.mean()
-                elif self.reduce_mode == "max":
-                    cur_prob = cur_probs.max()
-                else:
-                    cur_prob = cur_probs.min()
+                    if self.reduce_mode == "avg":
+                        cur_prob = cur_probs.mean()
+                    elif self.reduce_mode == "max":
+                        cur_prob = cur_probs.max()
+                    else:
+                        cur_prob = cur_probs.min()
             else:
                 cur_prob = 0.0
             watermark_probs.append(float(cur_prob))

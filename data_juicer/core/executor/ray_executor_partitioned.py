@@ -30,6 +30,7 @@ from data_juicer.core.data.dataset_builder import (
     deprecated_load_data_np_kwargs,
 )
 from data_juicer.core.data.ray_dataset import RayDataset
+from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 from data_juicer.core.elasticjuicer.stage_identity import (
     assign_stage_identities,
     stamped_stage_identity,
@@ -37,6 +38,16 @@ from data_juicer.core.elasticjuicer.stage_identity import (
 from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin, EventType
+from data_juicer.core.executor.ray_gpu_resources import (
+    _DEFAULT_GPU_PROBE_SAMPLE_SEED,
+    _DEFAULT_GPU_PROBE_STEADY_BATCHES,
+    _DEFAULT_GPU_PROBE_WARMUP_BATCHES,
+    _DEFAULT_MAX_GPU_WORKERS_PER_DEVICE,
+    _IntervalResourceError,
+    gpu_actor_requests_fit,
+    make_gpu_probe,
+    validate_ray_fallback,
+)
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, load_ops
 from data_juicer.ops.op_fusion import fuse_operators
@@ -50,10 +61,6 @@ ray = LazyLoader("ray")
 _AUTO_CPU_PARTITION_CAP = 4
 _AUTO_GPU_PIPELINE_CPU_FRACTION = 0.80
 _AUTO_GPU_PIPELINE_MEMORY_FRACTION = 0.90
-_DEFAULT_MAX_GPU_WORKERS_PER_DEVICE = 5
-_DEFAULT_GPU_PROBE_WARMUP_BATCHES = 1
-_DEFAULT_GPU_PROBE_STEADY_BATCHES = 3
-_DEFAULT_GPU_PROBE_SAMPLE_SEED = 42
 _DEFAULT_MAX_INITIALIZATION_OVERHEAD_RATIO = 0.10
 _LOGICAL_PARTITION_COLUMN = "__data_juicer_logical_partition_id__"
 _PARTITION_CONTENT_HASH_ALGORITHM = "sha256-sequence-v1"
@@ -457,6 +464,14 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             num_of_partitions = max(1, int(num_of_partitions))
 
         self._partitions_per_node_cfg = partitions_per_node
+        self.gpu_probe_profile_configured_ops = ConfigAccessor.get(
+            partition_cfg, "gpu_probe_profile_configured_ops", True
+        )
+        if type(self.gpu_probe_profile_configured_ops) is not bool:
+            raise ValueError("partition.gpu_probe_profile_configured_ops must be a boolean")
+        self.gpu_probe_oom_policy = ConfigAccessor.get(partition_cfg, "gpu_probe_oom_policy", "fail")
+        if self.gpu_probe_oom_policy not in ("fail", "adaptive"):
+            raise ValueError("partition.gpu_probe_oom_policy must be fail or adaptive")
         self.partition_mode = mode
         self.num_partitions = num_of_partitions
         self.max_concurrent_partitions = max_concurrent_partitions
@@ -496,7 +511,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         else:
             try:
                 timeout = float(gpu_probe_timeout_seconds)
-                if isinstance(gpu_probe_timeout_seconds, bool) or timeout <= 0:
+                if isinstance(gpu_probe_timeout_seconds, bool) or not math.isfinite(timeout) or timeout <= 0:
                     raise ValueError
                 self.gpu_probe_timeout_seconds = timeout
             except (TypeError, ValueError):
@@ -829,6 +844,14 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             try:
                 return self._run_impl(load_data_np, skip_return)
             finally:
+                compute_flow = getattr(self, "_compute_flow_session", None)
+                if compute_flow is not None:
+                    try:
+                        self.cfg._resolved_compute_flow_summary = compute_flow.finish()
+                    except Exception as error:
+                        logger.warning(f"Compute-flow finalization failed: {type(error).__name__}")
+                    finally:
+                        self._compute_flow_session = None
                 session = getattr(self, "_stage_profile_session", None)
                 if session is not None:
                     try:
@@ -839,6 +862,24 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                     finally:
                         self.cfg._stage_profile_session = None
                         self._stage_profile_session = None
+
+    def _start_compute_flow(self):
+        options = compute_flow_config(self.cfg)
+        self._compute_flow_session = None
+        if options.enabled:
+            from data_juicer.core.elasticjuicer.ray_compute_flow import (
+                RayComputeFlowSession,
+            )
+
+            self._compute_flow_session = RayComputeFlowSession(options, self.work_dir, cfg=self.cfg, settings=self)
+
+    def _process_execution_interval(self, dataset, ops):
+        """The partition executor owns grouping and checkpoint boundaries."""
+        session = getattr(self, "_compute_flow_session", None)
+        if session is None:
+            return dataset.process(ops)
+        required = tuple(map(id, ops)) in getattr(self, "_resident_required_intervals", ())
+        return session.process(dataset, ops, required=required)
 
     def _start_stage_profiles(self, ops):
         if not self.cfg.get("elastic_juicer_profile_seed", False):
@@ -973,7 +1014,17 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
         # Profile unresolved GPU resources and plan per-operator parallelism
         # only after the generic schema/environment validation has succeeded.
-        self._configure_pre_partition_resources(dataset, ops)
+        self._dag_ops = ops
+        convergence_points = self._execution_boundaries(ops)
+        self._plan_on_resume = (
+            is_resuming
+            and self.ckpt_manager.checkpoint_enabled
+            and compute_flow_config(self.cfg).enabled
+            and not convergence_points
+            and all(isinstance(op, (Mapper, Filter)) for op in ops)
+        )
+        if not self._plan_on_resume:
+            self._configure_pre_partition_resources(dataset, ops)
 
         # A resumed job must reuse the saved partition count before DAG
         # initialization. Auto mode can otherwise choose a different count if
@@ -993,7 +1044,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         # per-worker requests used by the cluster-aware bounds.
         if not resume_requested and self.partition_mode == "auto":
             self._configure_auto_partitioning(dataset, ops)
-        elif self.partition_size_cfg is not None:
+        elif not resume_requested and self.partition_size_cfg is not None:
             # split_at_indices() materializes the input too. Retaining that
             # materialization here lets counting and splitting share one stable
             # snapshot instead of executing the lazy input plan repeatedly.
@@ -1008,6 +1059,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         # Pass ops to avoid redundant loading
         self._initialize_dag_execution(self.cfg, ops=ops)
         self._start_stage_profiles(ops)
+        self._start_compute_flow()
 
         # Log job start with DAG context
         # Handle both dataset_path (string) and dataset (dict) configurations
@@ -1028,13 +1080,6 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         }
         self.log_job_start(job_config, self.num_partitions)
 
-        # Detect convergence points for global operations
-        convergence_points = self._detect_convergence_points(self.cfg)
-        # Mappers that derive output types across blocks need every partition's schema.
-        convergence_points.extend(
-            index for index, op in enumerate(ops) if isinstance(op, Mapper) and op._requires_shared_arrow_schema
-        )
-
         if convergence_points:
             logger.info(f"Found convergence points at operations: {convergence_points}")
             final_dataset = self._process_with_convergence(dataset, ops, convergence_points)
@@ -1042,11 +1087,21 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             logger.info("No convergence points found, processing with simple partitioning")
             final_dataset = self._process_with_simple_partitioning(dataset, ops)
 
+        compute_flow = getattr(self, "_compute_flow_session", None)
+        if compute_flow is not None:
+            compute_flow.release()
+
         # Export final dataset
         logger.info("Exporting final dataset...")
         self.exporter.export(final_dataset.data, columns=columns)
 
         return final_dataset
+
+    def _execution_boundaries(self, ops):
+        # A Mapper inferring one Arrow schema across blocks must see all partitions.
+        points = set(self._detect_convergence_points(self.cfg))
+        points.update(i for i, op in enumerate(ops) if isinstance(op, Mapper) and op._requires_shared_arrow_schema)
+        return sorted(points)
 
     def cleanup_temp_files(self):
         """Manually clean up temporary files from previous runs."""
@@ -1078,8 +1133,21 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             f"{partitioning_info.total_rows} total rows"
         )
 
+        if getattr(self, "_plan_on_resume", False):
+            # GPU preflight and the resident pool can each use the whole node.
+            # Give each partition its original unplanned operator settings.
+            results = [
+                self._process_partition(partition, index, len(partitions), ops)[1]
+                for index, partition in enumerate(partitions)
+            ]
+            return self._wrap_with_precomputed_parallelism(self._concatenate_in_order(results))
+
         if self._should_use_execution_groups(dataset, ops):
             return self._process_partition_execution_groups(partitions, partitioning_info, ops)
+
+        compute_flow = getattr(self, "_compute_flow_session", None)
+        if compute_flow is not None and any(op.accelerator == "cuda" for op in ops):
+            compute_flow.fallback("resume or non-groupable operators use the existing per-partition path")
 
         # Process partitions concurrently. Each worker thread drives one Ray
         # Dataset execution; the actual data processing still runs on Ray.
@@ -1132,10 +1200,11 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
         # Merge all processed partitions back into a single dataset
         logger.info("Merging processed partitions...")
-        if len(processed_partitions) == 1:
-            merged_dataset = processed_partitions[0]
+        if getattr(self, "_is_resuming", False):
+            # Saved row boundaries define the order, even when partitions resume
+            # on the ordinary per-partition path at different checkpoints.
+            merged_dataset = self._concatenate_in_order(processed_partitions)
         else:
-            # Union all partitions
             merged_dataset = processed_partitions[0]
             for partition in processed_partitions[1:]:
                 merged_dataset = merged_dataset.union(partition)
@@ -1265,9 +1334,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                 self._tag_execution_partition(partition, partition_id)
                 for partition, partition_id in zip(group_partitions, partition_ids)
             ]
-            combined = tagged[0]
-            for tagged_partition in tagged[1:]:
-                combined = combined.union(tagged_partition)
+            combined = self._concatenate_in_order(tagged)
             try:
                 processed = self._process_execution_group_with_checkpointing(
                     self._wrap_with_precomputed_parallelism(combined),
@@ -1290,10 +1357,16 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                     partition_id=partition_id,
                 )
 
-        merged = processed_groups[0]
-        for processed in processed_groups[1:]:
-            merged = merged.union(processed)
+        merged = self._concatenate_in_order(processed_groups)
         return RayDataset(merged, cfg=self.cfg)
+
+    @staticmethod
+    def _concatenate_in_order(datasets):
+        """Ray union can interleave blocks from different partitions."""
+        if len(datasets) == 1:
+            return datasets[0]
+        refs = [ref for dataset in datasets for ref in dataset.to_arrow_refs()]
+        return ray.data.from_arrow_refs(refs)
 
     def _process_execution_group_with_checkpointing(
         self,
@@ -1303,7 +1376,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
     ) -> RayDataset:
         """Execute once, while writing independent checkpoints for each tag."""
         if not self.ckpt_manager.checkpoint_enabled:
-            current = dataset.process(ops)
+            current = self._process_execution_interval(dataset, ops)
             current.data = current.data.materialize()
             if _LOGICAL_PARTITION_COLUMN not in self._schema_names(current.data):
                 raise RuntimeError(
@@ -1323,7 +1396,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             for partition_id in partition_ids:
                 if self.pipeline_dag:
                     self._pre_execute_operations_with_dag_monitoring(group_ops, partition_id=partition_id)
-            current = current.process(group_ops)
+            current = self._process_execution_interval(current, group_ops)
             current.data = current.data.materialize()
             if _LOGICAL_PARTITION_COLUMN not in self._schema_names(current.data):
                 raise RuntimeError(f"Operation group {group_idx + 1} removed the internal logical-partition tag.")
@@ -1427,8 +1500,21 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         self._auto_parallel_op_ids = {id(op) for op in auto_ops}
         calculate_ray_np(ops)
 
+    def _gpu_probe(self, options, fresh_probe):
+        return make_gpu_probe(getattr(self, "cfg", {}), self.work_dir, self, options, fresh_probe=fresh_probe)
+
     def _configure_pre_partition_resources(self, dataset, ops: List) -> None:
         """Resolve worker resources before partition sizing and execution."""
+        self._resident_required_intervals = set()
+        cfg = getattr(self, "cfg", {})
+        options = compute_flow_config(cfg)
+        if options.auto_plan:
+            if not all(isinstance(op, (Mapper, Filter)) for op in ops) or self._execution_boundaries(ops):
+                raise ValueError("auto_plan requires a linear Mapper/Filter pipeline")
+            # Plan on the actual input after CPU stages and checkpoint recovery.
+            self.max_concurrent_partitions = 1
+            self._configure_operator_parallelism([op for op in ops if op.accelerator != "cuda"])
+            return
         if not getattr(self, "gpu_preflight_enabled", True):
             logger.info(
                 "GPU preflight is disabled by partition.gpu_preflight_enabled=false; "
@@ -1441,38 +1527,23 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         # Resource profiling is independent from the logical partition policy.
         # Manual partition counts still need measured GPU memory and throughput
         # for actor planning.
-        from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
-
-        GPUMemoryProbe(
-            self.work_dir,
-            max_gpu_workers_per_device=getattr(
-                self,
-                "max_gpu_workers_per_device",
-                _DEFAULT_MAX_GPU_WORKERS_PER_DEVICE,
-            ),
-            max_concurrent_probes=getattr(self, "max_concurrent_gpu_probes", None),
-            probe_timeout_seconds=getattr(self, "gpu_probe_timeout_seconds", None),
-            warmup_batches=getattr(
-                self,
-                "gpu_probe_warmup_batches",
-                _DEFAULT_GPU_PROBE_WARMUP_BATCHES,
-            ),
-            steady_batches=getattr(
-                self,
-                "gpu_probe_steady_batches",
-                _DEFAULT_GPU_PROBE_STEADY_BATCHES,
-            ),
-            sample_offset=getattr(self, "gpu_probe_sample_offset", 0),
-            sample_shuffle=getattr(self, "gpu_probe_sample_shuffle", False),
-            sample_seed=getattr(self, "gpu_probe_sample_seed", _DEFAULT_GPU_PROBE_SAMPLE_SEED),
-        ).resolve(dataset, ops)
+        fresh_probe = options.enabled and (
+            not getattr(self, "_is_resuming", False) or getattr(self, "_plan_on_resume", False)
+        )
+        consider_resident = (
+            fresh_probe and all(isinstance(op, (Mapper, Filter)) for op in ops) and not self._execution_boundaries(ops)
+        )
+        self._gpu_probe(options, fresh_probe).resolve(dataset, ops)
 
         total_samples = self._count_dataset_rows(dataset)
         if total_samples is not None:
             self._auto_total_samples = total_samples
 
-        # Every partition shares the same operator objects. Automatic actor
-        # parallelism and outer partition concurrency must see probe results.
+        if consider_resident and self._configure_compute_flow_resources(ops, options, total_samples):
+            return
+        self._configure_ray_data_resources(ops, total_samples)
+
+    def _configure_ray_data_resources(self, ops, total_samples):
         self._configure_operator_parallelism(ops)
         self._configure_throughput_aware_gpu_parallelism(ops, total_samples=total_samples)
         self._resolve_max_concurrent_partitions(ops, total_samples=total_samples)
@@ -1482,72 +1553,53 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             total_samples=total_samples,
         )
 
+    def _configure_compute_flow_resources(self, ops, options, total_samples):
+        """Plan the ordinary fallback separately for eligible resident intervals."""
+        from data_juicer.core.elasticjuicer.ray_compute_flow import (
+            _PoolUnavailable,
+            pool_resources,
+            segment_rejection,
+        )
+        from data_juicer.utils.process_utils import RayActorResourceError
+
+        intervals = (
+            self.ckpt_manager.group_operations_for_checkpointing(ops)
+            if self.ckpt_manager.checkpoint_enabled and not getattr(self, "_plan_on_resume", False)
+            else [(0, len(ops), ops)]
+        )
+        eligible = [not segment_rejection(interval, options) for _, _, interval in intervals]
+        if not any(eligible):
+            return False
+
+        throughput_ids = set()
+        for (_, _, interval), can_use_resident in zip(intervals, eligible):
+            try:
+                self._configure_ray_data_resources(interval, total_samples)
+                if can_use_resident:
+                    validate_ray_fallback(interval, self)
+            except (RayActorResourceError, _IntervalResourceError):
+                if not can_use_resident:
+                    raise
+                try:
+                    pool_resources(interval, options, ray.nodes())
+                except _PoolUnavailable as error:
+                    raise _IntervalResourceError(f"Neither Ray Data nor the resident pool fits: {error}") from error
+                self._resident_required_intervals.add(tuple(map(id, interval)))
+            else:
+                throughput_ids.update(self._throughput_planned_op_ids)
+
+        self._throughput_planned_op_ids = throughput_ids
+        self.max_concurrent_partitions = 1
+        if len(intervals) > 1 or self._resident_required_intervals:
+            self._resolved_throughput_actor_plan = None
+            self.cfg._resolved_throughput_actor_plan = None
+        return True
+
     def _configure_auto_operator_parallelism(self, ops: List) -> None:
         """Compatibility wrapper for the former auto-only planner."""
         self._configure_operator_parallelism(ops)
 
-    @staticmethod
-    def _gpu_actor_requests_fit(
-        stage_specs: List[Dict[str, Any]], counts: List[int], total_gpus: float, gpu_devices_per_node=None
-    ) -> bool:
-        """Check scheduling and measured-memory fractions on individual GPUs.
-
-        Requests are processed largest first and placed with a best-fit policy,
-        preserving the largest remaining contiguous shares for later requests.
-        """
-        device_count = int(math.floor(total_gpus + 1e-9))
-        if device_count < 1:
-            return False
-        requests = []
-        for spec, count in zip(stage_specs, counts):
-            requests.extend([(spec["num_gpus"], spec["memory_fraction"], spec["max_per_device"])] * count)
-        requests.sort(key=lambda item: (max(item[0], item[1]), item[1]), reverse=True)
-        node_sizes = gpu_devices_per_node if gpu_devices_per_node is not None else (device_count,)
-        devices = [
-            {"gpu": 0.0, "memory": 0.0, "workers": 0, "node": node}
-            for node, size in enumerate(node_sizes)
-            for _ in range(size)
-        ]
-        for gpu_fraction, memory_fraction, max_per_device in requests:
-            if gpu_fraction > 1:
-                if not float(gpu_fraction).is_integer():
-                    return False
-                # Ray reserves whole, same-node devices for integer requests.
-                for node in range(len(node_sizes)):
-                    free = [device for device in devices if device["node"] == node and device["workers"] == 0]
-                    if len(free) >= int(gpu_fraction):
-                        for device in free[: int(gpu_fraction)]:
-                            device.update(gpu=1.0, memory=1.0, workers=1)
-                        break
-                else:
-                    return False
-                continue
-            eligible = [
-                device
-                for device in devices
-                if (
-                    device["gpu"] + gpu_fraction <= 1.0 + 1e-9
-                    and device["memory"] + memory_fraction <= 1.0 + 1e-9
-                    and device["workers"] < max_per_device
-                )
-            ]
-            if not eligible:
-                return False
-
-            # Best fit avoids fragmenting devices by putting the request in the
-            # eligible device with the least remaining dominant resource share.
-            device = min(
-                eligible,
-                key=lambda item: (
-                    max(1.0 - item["gpu"] - gpu_fraction, 1.0 - item["memory"] - memory_fraction),
-                    2.0 - item["gpu"] - gpu_fraction - item["memory"] - memory_fraction,
-                    max_per_device - item["workers"] - 1,
-                ),
-            )
-            device["gpu"] += gpu_fraction
-            device["memory"] += memory_fraction
-            device["workers"] += 1
-        return True
+    _gpu_actor_requests_fit = staticmethod(gpu_actor_requests_fit)
 
     def _configure_throughput_aware_gpu_parallelism(
         self,
@@ -1678,7 +1730,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
         if not resources_fit(counts):
             names = ", ".join(spec["name"] for spec in stage_specs)
-            raise RuntimeError(
+            raise _IntervalResourceError(
                 "The Ray cluster cannot host the minimum throughput-aware GPU actor plan "
                 f"(one actor for each profiled stage: {names}). Reduce per-actor GPU memory, "
                 "reduce explicit actor budgets, or add GPU/CPU resources."
@@ -2137,6 +2189,10 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             logger.info("No pre-convergence operations, using original dataset...")
             processed_dataset = dataset
 
+        compute_flow = getattr(self, "_compute_flow_session", None)
+        if compute_flow is not None:
+            compute_flow.fallback("global convergence boundary uses existing Ray Data execution")
+
         # Merge partitions for global operations
         logger.info("Merging partitions for global operations...")
         merged_dataset = processed_dataset.data
@@ -2200,102 +2256,75 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
             return processed_dataset
 
-        # check the latest checkpoint for the partition
-        latest_checkpoint = self.ckpt_manager.find_latest_checkpoint(partition_id)
-
-        # Group operations based on checkpoint strategy
-        op_groups = self.ckpt_manager.group_operations_for_checkpointing(ops)
-        logger.info(f"Grouped {len(ops)} operations into {len(op_groups)} groups for checkpointing")
-        logger.info(f"Detailed op groups: {op_groups}")
-
         current_dataset = dataset
+        next_op = 0
+        for op_idx, _, path in self.ckpt_manager.list_checkpoints(partition_id):
+            if not 0 <= op_idx < len(ops):
+                continue
+            restored = self.ckpt_manager.load_checkpoint(op_idx, ops[op_idx]._name, partition_id, cfg=self.cfg)
+            if restored is None:
+                continue
+            try:
+                restored.data = restored.data.materialize()
+            except (ray.exceptions.RayError, ValueError, OSError) as error:
+                logger.warning(f"Skipping unreadable checkpoint {path}: {error}")
+                continue
+            restored._auto_proc = False
+            current_dataset, next_op = restored, op_idx + 1
+            break
 
-        for group_idx, (start_idx, end_idx, group_ops) in enumerate(op_groups):
-            logger.info(
-                f"Processing partition {partition_id}, group {group_idx + 1}/{len(op_groups)}: operations {start_idx}-{end_idx-1}"
-            )
-
-            if latest_checkpoint and latest_checkpoint[0] >= end_idx:
-                logger.info(
-                    f"Partition {partition_id}: All operations in group {group_idx + 1} already processed (checkpoint at op {latest_checkpoint[0]}, group ends at {end_idx-1}), skipping"
-                )
+        op_groups = self.ckpt_manager.group_operations_for_checkpointing(ops)
+        for group_idx, (start_idx, end_idx, _) in enumerate(op_groups):
+            group_ops = ops[max(start_idx, next_op) : end_idx]
+            if not group_ops:
                 continue
 
-            if latest_checkpoint and latest_checkpoint[0] >= start_idx:
-                logger.info(f"Partition {partition_id}: Resuming from checkpoint at operation {latest_checkpoint[0]}")
-                current_dataset = self.ckpt_manager.load_checkpoint(
-                    latest_checkpoint[0], latest_checkpoint[1], partition_id, cfg=self.cfg
-                )
-                if current_dataset is None:
-                    logger.warning(f"Partition {partition_id}: Failed to load checkpoint, starting from beginning")
-                    current_dataset = dataset
-                    group_ops = ops[start_idx:end_idx]  # Start from beginning of group
-                    logger.info(
-                        f"Partition {partition_id}: Will process {len(group_ops)} operations from beginning of group"
-                    )
-                else:
-                    current_dataset._auto_proc = False
-                    logger.info(
-                        f"Partition {partition_id}: Successfully loaded checkpoint, resuming from operation {latest_checkpoint[0] + 1}"
-                    )
-                    group_ops = ops[latest_checkpoint[0] + 1 : end_idx]  # Resume from checkpoint
-                    if not group_ops:
-                        logger.info(
-                            f"Partition {partition_id}: All operations in this group already processed, skipping"
-                        )
-                        continue
-                    else:
-                        logger.info(
-                            f"Partition {partition_id}: Will process {len(group_ops)} remaining operations from checkpoint"
-                        )
+            logger.info(f"Partition {partition_id}: Processing {len(group_ops)} operations in group {group_idx + 1}")
 
-            # Process the group of operations
-            if group_ops:
-                logger.info(
-                    f"Partition {partition_id}: Processing {len(group_ops)} operations in group {group_idx + 1}"
-                )
+            # Get input row count before processing
+            input_rows = current_dataset.data.count()
+            start_time = time.time()
 
-                # Get input row count before processing
-                input_rows = current_dataset.data.count()
-                start_time = time.time()
+            # Pre-execute DAG monitoring (log operation start events)
+            if self.pipeline_dag:
+                self._pre_execute_operations_with_dag_monitoring(group_ops, partition_id=partition_id)
 
-                # Pre-execute DAG monitoring (log operation start events)
-                if self.pipeline_dag:
-                    self._pre_execute_operations_with_dag_monitoring(group_ops, partition_id=partition_id)
-
-                # Execute operations (lazy)
+            # Execute operations (lazy)
+            if getattr(self, "_plan_on_resume", False):
+                self._compute_flow_session.release()
+                if input_rows > 0:
+                    self._configure_pre_partition_resources(current_dataset, group_ops)
+                    current_dataset = self._process_execution_interval(current_dataset, group_ops)
+            else:
                 current_dataset = current_dataset.process(group_ops)
 
-                # Force materialization (required for checkpointing anyway)
-                current_dataset.data = current_dataset.data.materialize()
+            # Force materialization (required for checkpointing anyway)
+            current_dataset.data = current_dataset.data.materialize()
 
-                # Get metrics after execution
-                duration = time.time() - start_time
-                output_rows = current_dataset.data.count()
+            # Get metrics after execution
+            duration = time.time() - start_time
+            output_rows = current_dataset.data.count()
 
-                logger.info(
-                    f"Partition {partition_id}, group {group_idx + 1}: Processed {input_rows}→{output_rows} rows in {duration:.2f}s"
-                )
+            logger.info(
+                f"Partition {partition_id}, group {group_idx + 1}: Processed {input_rows}→{output_rows} rows in {duration:.2f}s"
+            )
 
-                # Post-execute DAG monitoring with real metrics
-                if self.pipeline_dag:
-                    metrics = {"duration": duration, "input_rows": input_rows, "output_rows": output_rows}
-                    self._post_execute_operations_with_dag_monitoring(
-                        group_ops, partition_id=partition_id, metrics=metrics
-                    )
+            # Post-execute DAG monitoring with real metrics
+            if self.pipeline_dag:
+                metrics = {"duration": duration, "input_rows": input_rows, "output_rows": output_rows}
+                self._post_execute_operations_with_dag_monitoring(group_ops, partition_id=partition_id, metrics=metrics)
 
             # Checkpoint after the last operation in the group
-            if group_ops:
-                last_op_idx = end_idx - 1
-                last_op_name = ops[last_op_idx]._name
-                if self.ckpt_manager.should_checkpoint(last_op_idx, last_op_name):
-                    logger.info(
-                        f"Partition {partition_id}: Creating checkpoint after operation {last_op_idx}: {last_op_name}"
-                    )
-                    # Data already materialized above, safe to checkpoint
-                    self.ckpt_manager.save_checkpoint(
-                        current_dataset, last_op_idx, last_op_name, partition_id, cfg=self.cfg
-                    )
+            last_op_idx = end_idx - 1
+            last_op_name = ops[last_op_idx]._name
+            if self.ckpt_manager.should_checkpoint(last_op_idx, last_op_name):
+                logger.info(
+                    f"Partition {partition_id}: Creating checkpoint after operation {last_op_idx}: {last_op_name}"
+                )
+                # Data already materialized above, safe to checkpoint
+                self.ckpt_manager.save_checkpoint(
+                    current_dataset, last_op_idx, last_op_name, partition_id, cfg=self.cfg
+                )
 
         return current_dataset
 

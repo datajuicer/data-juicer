@@ -1,4 +1,4 @@
-"""Smoke test for generate_bad_case_report (no charts, no LLM)."""
+"""Smoke tests for the bad-case report generator and pipeline (no LLM)."""
 
 import json
 import os
@@ -15,6 +15,31 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class TestGenerateBadCaseReportSmoke(DataJuicerTestCaseBase):
+    @unittest.skipUnless(Path("/bin/bash").is_file(), "requires /bin/bash")
+    def test_pipeline_report_input_order_and_output_path(self) -> None:
+        pipeline = _SCRIPT.with_name("run_bad_case_pipeline.sh")
+        row = {"__dj__meta__": {"agent_bad_case_tier": "none", "agent_bad_case_signals": []}}
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            first, second = tdir / "b.jsonl", tdir / "a.jsonl"
+            for inp in (first, second):
+                inp.write_text(json.dumps(row) + "\n", encoding="utf-8")
+            cmd = ["/bin/bash", pipeline, "report", "--no-llm-summary", "--no-bilingual", first, second]
+            custom = tdir / "custom.html"
+            for args, out in [(cmd, tdir / "b_bad_case_report.html"), (cmd + [custom], custom)]:
+                with self.subTest(output=out.name):
+                    proc = subprocess.run(
+                        args,
+                        cwd=_REPO,
+                        env=dict(os.environ, PYTHON=sys.executable, BAD_CASE_REPORT_LLM="0"),
+                        capture_output=True,
+                        text=True,
+                        timeout=120,
+                    )
+                    self.assertEqual(proc.returncode, 0, proc.stderr + proc.stdout)
+                    html = out.read_text(encoding="utf-8")
+                    self.assertLess(html.index(first.name), html.index(second.name))
+
     def test_report_minimal_jsonl_no_charts(self) -> None:
         row = {
             "query": "hello",

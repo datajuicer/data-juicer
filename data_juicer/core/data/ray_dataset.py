@@ -509,85 +509,111 @@ if _JSONDatasourceBase is None:
     )
 
 
+def _has_null_child(dtype: pyarrow.DataType) -> bool:
+    for i in range(dtype.num_fields):
+        child = dtype.field(i).type
+        if pyarrow.types.is_null(child) or _has_null_child(child):
+            return True
+    return False
+
+
 class JSONStreamDatasource(_JSONDatasourceBase):
-    """
-    A temp Datasource for reading json stream.
-
-    Note:
-
-        Depends on a customized `pyarrow` with `open_json` method.
-    """
+    """Stream JSON batches, retrying with file-wide inference if Arrow's schema changes."""
 
     def _read_stream(self, f: "pyarrow.NativeFile", path: str):
-        # Check if open_json is available (PyArrow 20.0.0+)
-        try:
-            from pyarrow.json import open_json
-        except ImportError:
-            # Fall back to read_json for older PyArrow versions
-            # This will read the entire file into memory, but works with older PyArrow
-            import pyarrow.json as js
-
-            try:
-                # Read the entire file as a table
-                table = js.read_json(f, **self.arrow_json_args)
-                if table.num_rows > 0:
-                    yield table
-            except Exception as e:
-                raise ValueError(f"Failed to read JSON file: {path}. Error: {e}") from e
-            return
-
         import pyarrow.json as paj
 
-        def _full_file_fallback():
-            """Re-read the entire file with paj.read_json which handles
-            schema inference across all rows in a single pass."""
-            fs = getattr(self, "_filesystem", None)
-            if fs is not None:
-                with fs.open_input_file(path) as f2:
-                    return paj.read_json(
-                        f2,
-                        read_options=self.read_options,
-                        **self.arrow_json_args,
-                    )
-            return paj.read_json(
-                path,
-                read_options=self.read_options,
-                **self.arrow_json_args,
-            )
+        if not hasattr(paj, "open_json"):
+            try:
+                table = paj.read_json(f, read_options=self.read_options, **self.arrow_json_args)
+            except Exception as e:
+                raise ValueError(f"Failed to read JSON file: {path}. Error: {e}") from e
+            if table.num_rows:
+                yield table
+            return
 
+        schema = None
+        yielded_rows = 0
         try:
-            reader = open_json(
-                f,
-                read_options=self.read_options,
-                **self.arrow_json_args,
-            )
-            schema = None
-            batches = []
-            schema_evolved = False
+            reader = paj.open_json(f, read_options=self.read_options, **self.arrow_json_args)
             while True:
                 try:
                     batch = reader.read_next_batch()
                 except StopIteration:
-                    break
-                batches.append(batch)
+                    return
+                if not batch.num_rows:
+                    continue
+
+                table = pyarrow.Table.from_batches([batch])
                 if schema is None:
                     schema = batch.schema
+                    # Ray can promote top-level null columns but fails to combine
+                    # struct children of different types (e.g. meta.url in #936).
+                    if any(pyarrow.types.is_struct(field.type) and _has_null_child(field.type) for field in schema):
+                        break
                 elif not schema.equals(batch.schema):
-                    schema = pyarrow.unify_schemas([schema, batch.schema])
-                    schema_evolved = True
-            # Yield all batches with consistent schema.
-            # Use .cast() when schema evolved (from_batches does NOT cast).
-            if schema_evolved:
-                for batch in batches:
-                    yield pyarrow.Table.from_batches([batch]).cast(schema)
+                    # Ray combines earlier blocks. Keep later batches from narrowing
+                    # a field that has already been promoted (e.g. string -> null).
+                    schema = pyarrow.unify_schemas([schema, batch.schema], promote_options="permissive")
+                    if table.column_names != schema.names:
+                        table = pyarrow.concat_tables([schema.empty_table(), table], promote_options="permissive")
+                    elif not table.schema.equals(schema):
+                        table = table.cast(schema)
+                yielded_rows += table.num_rows
+                yield table
+        except (pyarrow.ArrowInvalid, pyarrow.ArrowTypeError) as error:
+            if not yielded_rows and str(error) == "Empty JSON stream":
+                return
+            # open_json fixes its schema from the first block. A later null ->
+            # concrete change requires re-reading the file, including the prefix.
+            yield from self._read_json_fallback(path, skip=yielded_rows)
+        else:
+            yield from self._read_json_fallback(path, nested=True)
+
+    def _reopen_json(self, path):
+        fs = getattr(self, "_filesystem", None)
+        if fs is None:
+            return pyarrow.input_stream(path)
+        return fs.open_input_stream(path, **(getattr(self, "_open_stream_args", None) or {}))
+
+    def _read_json_fallback(self, path, skip=0, nested=False):
+        import io
+
+        import pyarrow.json as paj
+
+        parse_options = self.arrow_json_args.get("parse_options")
+        multiline = getattr(parse_options, "newlines_in_values", False)
+        if not nested or multiline:
+            try:
+                with self._reopen_json(path) as stream:
+                    table = paj.read_json(stream, read_options=self.read_options, **self.arrow_json_args)
+            except pyarrow.ArrowNotImplementedError:
+                # Even read_json cannot convert a null block to list/struct.
+                if multiline:
+                    raise
             else:
-                for batch in batches:
-                    yield pyarrow.Table.from_batches([batch])
-        except (pyarrow.lib.ArrowInvalid, pyarrow.lib.ArrowTypeError):
-            # PyArrow's streaming reader cannot handle schema evolution
-            # across block boundaries (e.g. null -> string). Fall back to
-            # paj.read_json() which infers schema across the entire file.
-            yield _full_file_fallback()
+                if table.num_rows > skip:
+                    yield table.slice(skip)
+                return
+
+        # Infer each group of complete JSON lines independently and retain only
+        # its schema. Replay with concrete nested types even for null-only blocks.
+        schema = pyarrow.schema([])
+        with self._reopen_json(path) as stream, io.BufferedReader(stream) as buffered:
+            while lines := buffered.readlines(self.read_options.block_size):
+                data = b"".join(lines)
+                options = paj.ReadOptions(block_size=len(data), use_threads=False)
+                block = paj.read_json(pyarrow.BufferReader(data), read_options=options, **self.arrow_json_args)
+                schema = pyarrow.unify_schemas([schema, block.schema], promote_options="permissive")
+
+        with self._reopen_json(path) as stream:
+            behavior = getattr(parse_options, "unexpected_field_behavior", "error")
+            options = paj.ParseOptions(explicit_schema=schema, unexpected_field_behavior=behavior)
+            reader = paj.open_json(stream, read_options=self.read_options, parse_options=options)
+            for batch in reader:
+                if skip < batch.num_rows:
+                    yield pyarrow.Table.from_batches([batch.slice(skip)])
+                skip = max(0, skip - batch.num_rows)
 
 
 def read_json_stream(

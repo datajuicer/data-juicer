@@ -1,6 +1,6 @@
 import json
-import unittest
 import os
+import unittest
 from unittest.mock import MagicMock, patch
 
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
@@ -46,12 +46,11 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         """Set up test data"""
         super().setUp()
 
-        import ray
         from data_juicer.core.data.ray_dataset import (
-            get_abs_path,
             convert_to_absolute_paths,
-            set_dataset_to_absolute_path,
+            get_abs_path,
             preprocess_dataset,
+            set_dataset_to_absolute_path,
         )
 
         self.get_abs_path = get_abs_path
@@ -131,7 +130,10 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
                 self.assertEqual(
                     actual,
                     [
-                        {"videos": [f"{base}/videos/clip.mp4", "s3://other/copy.mp4"], "audio": f"{base}/tracks/clip.wav"},
+                        {
+                            "videos": [f"{base}/videos/clip.mp4", "s3://other/copy.mp4"],
+                            "audio": f"{base}/tracks/clip.wav",
+                        },
                         samples[1],
                     ],
                 )
@@ -188,8 +190,9 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
     @TEST_TAG("ray")
     def test_read_json_stream(self):
         """Test reading JSON stream with RayDataset"""
-        from data_juicer.core.data.ray_dataset import read_json_stream
         import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         LONG_TEXT_MULTIPLIER = 100_000
         BLOCK_SIZE_MB = 3
@@ -212,8 +215,9 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
     @TEST_TAG("ray")
     def test_read_json_stream_schema_evolution(self):
         """Regression test for #936: null -> concrete type schema evolution."""
-        from data_juicer.core.data.ray_dataset import read_json_stream
         import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         jsonl_path = os.path.join(self.tmp_dir, "schema_evolution.jsonl")
         rows = [{"id": i, "meta": {"url": None}} for i in range(30)]
@@ -225,16 +229,108 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         read_options = js.ReadOptions(use_threads=False, block_size=256)
         dataset = read_json_stream(jsonl_path, override_num_blocks=1, read_options=read_options)
         result = dataset.take_all()
-        self.assertEqual(len(result), 31)
-        self.assertEqual(result[-1]["id"], 999)
-        self.assertEqual(result[-1]["meta"]["url"], "https://example.com")
+        self.assertEqual(result, rows)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_mid_file_promotion(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        # Force Ray to publish null-only blocks before the reader sees a concrete value.
+        context = ray.data.DataContext.get_current()
+        with patch.object(context, "target_min_block_size", 1), patch.object(context, "target_max_block_size", 128):
+            for suffix, value in (("", "value"), ("", [1, 2]), ("", {"k": 1}), (".gz", "gzip"), (".zst", [3])):
+                with self.subTest(suffix=suffix, value=value):
+                    rows = [{"id": i, "x": None if i < 40 else value} for i in range(50)]
+                    path = self._write_rows("promotion.jsonl" + suffix, rows)
+
+                    options = js.ReadOptions(use_threads=False, block_size=128)
+                    dataset = RayDataset.read_json(path, override_num_blocks=1, read_options=options)
+                    result = dataset.map_batches(
+                        lambda batch: batch, batch_format="pyarrow", batch_size=None
+                    ).materialize()
+                    self.assertGreater(result.num_blocks(), 1)
+                    self.assertEqual(result.take_all(), rows)
+                    self.assertEqual(pa.Table.from_pandas(result.to_pandas()).to_pylist(), rows)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_local_compressed_fallback(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import JSONStreamDatasource
+
+        rows = [{"id": i, "x": None if i < 40 else "value"} for i in range(50)]
+        for suffix in (".gz", ".zst"):
+            with self.subTest(suffix=suffix):
+                path = self._write_rows("local.jsonl" + suffix, rows)
+
+                options = js.ReadOptions(use_threads=False, block_size=128)
+                source = JSONStreamDatasource(path, arrow_json_args={"read_options": options})
+                with patch.object(source, "_filesystem", None), pa.input_stream(path) as stream:
+                    tables = source._read_stream(stream, path)
+                    self.assertEqual([row for table in tables for row in table.to_pylist()], rows)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_progressive_schema(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+        import ray
+
+        from data_juicer.core.data.ray_dataset import JSONStreamDatasource
+
+        path = self._write_rows("progressive.jsonl", [])
+        source = JSONStreamDatasource(path)
+        first = pa.record_batch({"id": pa.array([1], type=pa.int32()), "x": [None]})
+        second = pa.record_batch({"id": [2], "x": ["value"]})
+        third = pa.record_batch({"id": pa.array([3], type=pa.int32()), "x": [None]})
+        fourth = pa.record_batch({"id": [4]})
+        with patch.object(js, "open_json") as open_json, pa.input_stream(path) as stream:
+            read = open_json.return_value.read_next_batch
+            read.side_effect = [first, first.slice(0, 0), second, third, fourth, StopIteration]
+            tables = source._read_stream(stream, path)
+            prefix = next(tables)
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(prefix.schema, first.schema)
+            rest = list(tables)
+            self.assertEqual([table.schema for table in rest], [second.schema] * 3)
+
+        expected = [{"id": 1, "x": None}, {"id": 2, "x": "value"}, {"id": 3, "x": None}, {"id": 4, "x": None}]
+        dataset = ray.data.from_arrow([prefix, *rest])
+        self.assertEqual(dataset.take_all(), expected)
+        self.assertEqual(dataset.to_pandas().to_dict(orient="records"), expected)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_fallback_after_last_row(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import JSONStreamDatasource
+
+        path = self._write_rows("complete.jsonl", [{"id": 1}])
+        source = JSONStreamDatasource(path)
+        with patch.object(js, "open_json") as open_json, pa.input_stream(path) as stream:
+            open_json.return_value.read_next_batch.side_effect = [pa.record_batch({"id": [1]}), pa.ArrowTypeError()]
+            tables = list(source._read_stream(stream, path))
+        self.assertEqual([table.to_pylist() for table in tables], [[{"id": 1}]])
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_empty(self):
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        path = self._write_rows("empty.jsonl", [])
+        self.assertEqual(RayDataset.read_json(path, override_num_blocks=1).take_all(), [])
 
     @TEST_TAG("ray")
     def test_read_json_stream_schema_evolution_with_filesystem(self):
         """Regression test: schema evolution fallback works with filesystem abstraction."""
-        from data_juicer.core.data.ray_dataset import read_json_stream
-        import pyarrow.json as js
         import pyarrow.fs as pafs
+        import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         jsonl_path = os.path.join(self.tmp_dir, "schema_evolution_fs.jsonl")
         rows = [{"id": i, "meta": {"url": None}} for i in range(30)]
@@ -254,15 +350,14 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
             read_options=read_options,
         )
         result = dataset.take_all()
-        self.assertEqual(len(result), 31)
-        self.assertEqual(result[-1]["id"], 999)
-        self.assertEqual(result[-1]["meta"]["url"], "https://example.com")
+        self.assertEqual(result, rows)
 
     @TEST_TAG("ray")
     def test_read_json_stream_stable_schema_no_fallback(self):
         """Verify stable-schema files stream without buffering (no fallback)."""
-        from data_juicer.core.data.ray_dataset import read_json_stream
         import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         jsonl_path = os.path.join(self.tmp_dir, "stable_schema.jsonl")
         rows = [{"id": i, "meta": {"url": f"https://example.com/{i}"}} for i in range(100)]
@@ -278,10 +373,12 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         self.assertEqual(result[99]["meta"]["url"], "https://example.com/99")
 
     def _write_rows(self, filename, rows):
+        import pyarrow as pa
+
         path = os.path.join(self.tmp_dir, filename)
-        with open(path, "w") as f:
+        with pa.output_stream(path) as f:
             for row in rows:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.write((json.dumps(row, ensure_ascii=False) + "\n").encode())
         return path
 
     @TEST_TAG("ray")
@@ -366,6 +463,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
         super().setUp()
 
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         self.data = [
@@ -423,6 +521,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
         # Ray's take() defaults to 20 rows, so explicitly requesting or
         # retrieving all rows must not truncate larger datasets.
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         large_data = [{"text": str(i)} for i in range(25)]
@@ -447,6 +546,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
     def test_get_column_empty_dataset(self):
         """Test with empty dataset"""
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         empty_dataset = RayDataset(ray.data.from_items([]))
@@ -491,6 +591,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
     def test_get(self):
         """Test get method for RayDataset"""
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         # Test with simple data
@@ -555,6 +656,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
         skipped instead of running operators on zero rows."""
         import pyarrow
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
         from data_juicer.ops.mapper.punctuation_normalization_mapper import (
             PunctuationNormalizationMapper,

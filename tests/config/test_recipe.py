@@ -1,11 +1,13 @@
 from argparse import ArgumentError
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import pytest
 import yaml
 
 from data_juicer import recipe
 from data_juicer.config.config import build_base_parser
+from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 @pytest.mark.parametrize("example", ["process_simple/process.yaml", "analyze_simple/analyzer.yaml"])
@@ -231,6 +233,59 @@ def test_cross_field_errors_match_execution_before_setup(tmp_path):
         recipe.run(data)
     assert str(error.value) == next(i["message"] for i in result["issues"] if i["path"] == "fusion_strategy")
     assert not list(tmp_path.iterdir())
+
+
+class RecipeComputeFlowValidationTest(DataJuicerTestCaseBase):
+    def test_compute_flow_issue_matches_execution(self):
+        cases = [
+            ({"workers": 0}, "compute_flow.workers"),
+            ({"ewma_alpha": 0}, "compute_flow.ewma_alpha"),
+            ({"auto_plan": False}, "compute_flow"),
+        ]
+        for options, path in cases:
+            with self.subTest(options=options):
+                data = {"executor_type": "ray", "compute_flow": {"enabled": True, **options}}
+                (issue,) = recipe.validate(data)["issues"]
+                self.assertEqual(issue["path"], path)
+                with self.assertRaises(ValueError) as error:
+                    recipe.run(data)
+                self.assertEqual(str(error.exception), issue["message"])
+
+    def test_adaptive_probe_rejected_before_setup(self):
+        from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
+        from data_juicer.core.executor.ray_gpu_resources import make_gpu_probe
+
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            data = {
+                "executor_type": "ray_partitioned",
+                "work_dir": str(tmp_path / "job"),
+                "partition": {"gpu_probe_oom_policy": "adaptive"},
+            }
+            with self.assertRaisesRegex(ValueError, "elastic_juicer_adaptive_batching") as error:
+                make_gpu_probe(data, tmp_path, data["partition"], compute_flow_config(data))
+            report = recipe.validate(data)
+            self.assertEqual(report["status"], "invalid")
+            (issue,) = report["issues"]
+            self.assertEqual(issue["path"], "partition.gpu_probe_oom_policy")
+            self.assertEqual(issue["message"], str(error.exception))
+            with self.assertRaises(ValueError) as error:
+                recipe.run(data)
+            self.assertEqual(str(error.exception), issue["message"])
+            self.assertEqual(list(tmp_path.iterdir()), [])
+
+    def test_adaptive_probe_allowed_when_supported_or_unused(self):
+        cases = [
+            {"elastic_juicer_adaptive_batching": True},
+            {"compute_flow": {"enabled": True}},
+            {"partition": {"gpu_preflight_enabled": False, "gpu_probe_oom_policy": "adaptive"}},
+            {"executor_type": "ray"},
+            {"executor_type": "default"},
+        ]
+        for overrides in cases:
+            with self.subTest(overrides=overrides):
+                data = {"executor_type": "ray_partitioned", "partition": {"gpu_probe_oom_policy": "adaptive"}, **overrides}
+                self.assertEqual(recipe.validate(data), {"status": "valid", "issues": []})
 
 
 def test_global_resolution_matches_cli_overrides_and_runs_once(tmp_path, monkeypatch):

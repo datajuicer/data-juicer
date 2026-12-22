@@ -1045,9 +1045,11 @@ def _normalize_fusion_config(cfg):
 
 
 def _normalize_recipe_config(cfg, issues=None):
-    def apply(path, rule):
+    from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
+
+    def apply(path, rule, *args):
         try:
-            rule(cfg)
+            return rule(cfg, *args)
         except (AttributeError, TypeError, ValueError, NotImplementedError) as exc:
             if issues is None:
                 raise
@@ -1056,7 +1058,17 @@ def _normalize_recipe_config(cfg, issues=None):
             issues.append(dict(code="invalid_combination", path=getattr(exc, "path", path), message=str(exc)))
 
     apply("partition", _normalize_partition_size_config)
+    options = apply("compute_flow", compute_flow_config)
     apply("elastic_juicer_adaptive_batching", validate_adaptive_batching_config)
+    # Plain Ray only probes inside Compute Flow. Partitioned Ray also probes ordinary jobs.
+    if options is not None and (cfg.get("executor_type") == "ray_partitioned" or options.enabled):
+        from data_juicer.core.executor.ray_gpu_resources import (
+            validate_gpu_probe_oom_policy,
+        )
+
+        partition = cfg.get("partition") or {}
+        if partition.get("gpu_preflight_enabled", True):
+            apply("partition.gpu_probe_oom_policy", validate_gpu_probe_oom_policy, partition, options)
     if cfg.get("op_fusion", False):
         apply("fusion_strategy", _normalize_fusion_config)
 
@@ -1193,10 +1205,6 @@ def normalize_fusion_strategy(value):
 
 
 def validate_adaptive_batching_config(cfg):
-    from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
-
-    compute_flow_config(cfg)
-
     if cfg.get("elastic_juicer_adaptive_batching", False):
         if cfg.get("executor_type", "default") not in ("ray", "ray_partitioned"):
             raise ValueError("elastic_juicer_adaptive_batching requires a Ray executor")

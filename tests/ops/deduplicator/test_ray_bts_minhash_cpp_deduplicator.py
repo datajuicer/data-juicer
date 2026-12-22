@@ -78,12 +78,17 @@ class RayBTSMinhashCppDeduplicatorTest(unittest.TestCase):
                             window_size=2,
                         )
                         calculator.calc_minhash(pa.array([duplicate, duplicate, distinct, ""]), 10, thread_num=threads)
-                    pairs = hash_aggregator.set_hash_pairs.remote.call_args.args[0]
+                    pairs, duplicate_links = hash_aggregator.set_hash_pairs.remote.call_args.args
                     signatures = {
                         uid: {(partition, signature) for partition, signature, row_uid in pairs if row_uid == uid}
                         for uid in range(10, 14)
                     }
-                    self.assertEqual(len(pairs), 13)
+                    # Exact-text duplicates are hashed once and reported as
+                    # (uid, anchor) links instead of repeated band signatures.
+                    self.assertEqual(len(pairs), 9)
+                    self.assertEqual(list(duplicate_links), [(11, 10)])
+                    for uid, anchor in duplicate_links:
+                        signatures[uid] = signatures[anchor]
                     self.assertEqual(signatures[10], signatures[11])
                     self.assertNotEqual(signatures[10], signatures[12])
                     self.assertEqual(signatures[13], {(0, calculator.empty_hash_value)})

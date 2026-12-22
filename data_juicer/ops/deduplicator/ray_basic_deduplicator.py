@@ -1,7 +1,10 @@
 from abc import ABC, abstractmethod
+from collections import defaultdict
 from typing import Union
 
-from data_juicer.utils.constant import HashKeys
+from loguru import logger
+
+from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.lazy_loader import LazyLoader
 
 from ..base_op import Filter
@@ -23,6 +26,9 @@ class DedupSet:
         else:
             return False
 
+    def is_unique_batch(self, keys: list[str]) -> list[bool]:
+        return [self.is_unique(key) for key in keys]
+
 
 def get_remote_dedup_set():
     """Get the remote version of DedupSet with Ray decorator applied at runtime."""
@@ -40,6 +46,11 @@ class Backend(ABC):
 
     @abstractmethod
     def is_unique(self, md5_value: str):
+        pass
+
+    @abstractmethod
+    def is_unique_batch(self, keys: list[str]) -> list[bool]:
+        """Claim keys in order and return one flag per input key."""
         pass
 
 
@@ -79,9 +90,24 @@ class ActorBackend(Backend):
         self._ensure_actors()
 
     def is_unique(self, md5_value: str):
+        return self.is_unique_batch([md5_value])[0]
+
+    def is_unique_batch(self, keys: list[str]) -> list[bool]:
         self._ensure_actors()
-        dedup_set_id = int.from_bytes(md5_value.encode(), byteorder="little") % MERSENNE_PRIME % self.dedup_set_num
-        return ray.get(self._dedup_sets[dedup_set_id].is_unique.remote(md5_value))
+        indices_by_shard = defaultdict(list)
+        for index, key in enumerate(keys):
+            dedup_set_id = int.from_bytes(key.encode(), byteorder="little") % MERSENNE_PRIME % self.dedup_set_num
+            indices_by_shard[dedup_set_id].append(index)
+
+        refs = [
+            self._dedup_sets[shard].is_unique_batch.remote([keys[i] for i in indices])
+            for shard, indices in indices_by_shard.items()
+        ]
+        results = [False] * len(keys)
+        for indices, flags in zip(indices_by_shard.values(), ray.get(refs), strict=True):
+            for index, flag in zip(indices, flags, strict=True):
+                results[index] = flag
+        return results
 
 
 class RedisBackend(Backend):
@@ -94,8 +120,22 @@ class RedisBackend(Backend):
         self.redis_client = redis.from_url(url=self.redis_address)
         self.redis_client.flushdb(0)
 
+    def __getstate__(self):
+        # Ray workers need their own connection pool, without flushing shared state.
+        return {"redis_address": self.redis_address}
+
+    def __setstate__(self, state):
+        self.redis_address = state["redis_address"]
+        self.redis_client = redis.from_url(url=self.redis_address)
+
     def is_unique(self, md5_value: str):
-        return self.redis_client.setnx(md5_value, 1)
+        return bool(self.redis_client.setnx(md5_value, 1))
+
+    def is_unique_batch(self, keys: list[str]) -> list[bool]:
+        with self.redis_client.pipeline(transaction=False) as pipe:
+            for key in keys:
+                pipe.setnx(key, 1)
+            return [bool(flag) for flag in pipe.execute()]
 
 
 class RayBasicDeduplicator(Filter):
@@ -107,6 +147,7 @@ class RayBasicDeduplicator(Filter):
 
     # TODO: Set a more reasonable value
     EMPTY_HASH_VALUE = "EMPTY"
+    _batched_op = True
     _supported_exec_modes = ("ray", "ray_partitioned")
 
     def __init__(
@@ -154,6 +195,41 @@ class RayBasicDeduplicator(Filter):
         # check existing
         sample[HashKeys.is_unique] = md5_value is None or self.backend.is_unique(md5_value)
         return sample
+
+    def compute_stats_batched(self, samples, context=False):
+        first_indices = {}
+        flags = []
+        failed = set()
+        for index, values in enumerate(zip(*samples.values(), strict=True)):
+            sample = dict(zip(samples, values))
+            try:
+                key = self.calculate_hash(sample, context)
+            except Exception:
+                if not self.skip_op_error:
+                    raise
+                # The batch-level error wrapper would discard valid neighbors too.
+                logger.exception(f"Skipping sample {index} in {self._name} after a hashing error")
+                failed.add(index)
+                continue
+            if context and Fields.context in samples:
+                samples[Fields.context][index] = sample[Fields.context]
+            if key is not None:
+                first_indices.setdefault(key, len(flags))
+            flags.append(key is None)
+
+        if failed:
+            samples = {key: [v for i, v in enumerate(column) if i not in failed] for key, column in samples.items()}
+
+        # Later copies stay False even if the first occurrence lost to another worker.
+        if first_indices:
+            unique = self.backend.is_unique_batch(list(first_indices))
+            for index, flag in zip(first_indices.values(), unique, strict=True):
+                flags[index] = flag
+        samples[HashKeys.is_unique] = flags
+        return samples
+
+    def process_batched(self, samples):
+        return samples[HashKeys.is_unique]
 
     def process_single(self, sample):
         return sample[HashKeys.is_unique]

@@ -100,6 +100,61 @@ class TestUsageCounterMapper(DataJuicerTestCaseBase):
                     expected,
                 )
 
+    def test_normalizes_string_and_invalid_token_values(self):
+        """Numeric string counts/totals are coerced to int; invalid totals fall back to prompt+completion."""
+        op = UsageCounterMapper(choices_key="choices", usage_key="usage", dedupe_identical_usage=True)
+        cases = [
+            (
+                # Single block with numeric string total_tokens
+                {
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": "15"},
+                    Fields.meta: {},
+                },
+                (10, 5, 15),
+            ),
+            (
+                # Multiple blocks with numeric strings across fields
+                {
+                    "usage": {"prompt_tokens": "10", "completion_tokens": "5", "total_tokens": "17"},
+                    "choices": [{"usage": {"prompt_tokens": "20", "completion_tokens": "8", "total_tokens": "28"}}],
+                    Fields.meta: {},
+                },
+                (30, 13, 45),
+            ),
+            (
+                # Invalid total_tokens falls back to prompt_tokens + completion_tokens
+                {
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": "not-a-number"},
+                    "choices": [{"usage": {"prompt_tokens": 20, "completion_tokens": 8, "total_tokens": "30"}}],
+                    Fields.meta: {},
+                },
+                (30, 13, 45),
+            ),
+            (
+                # Invalid total_tokens with zero counts yields None
+                {
+                    "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": "not-a-number"},
+                    Fields.meta: {},
+                },
+                (0, 0, None),
+            ),
+            (
+                # Explicit numeric string zero total_tokens is preserved as 0
+                {
+                    "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": "0"},
+                    Fields.meta: {},
+                },
+                (0, 0, 0),
+            ),
+        ]
+        for sample, expected in cases:
+            with self.subTest(expected=expected):
+                meta = op.process_single(sample)[Fields.meta]
+                self.assertEqual(
+                    (meta[MetaKeys.prompt_tokens], meta[MetaKeys.completion_tokens], meta[MetaKeys.total_tokens]),
+                    expected,
+                )
+
     def test_dedupe_off_preserves_double_count(self):
         op = UsageCounterMapper(
             choices_key="response_choices",

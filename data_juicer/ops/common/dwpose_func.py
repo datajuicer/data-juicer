@@ -1,5 +1,6 @@
 # Adapted from https://github.com/IDEA-Research/DWPose.git
 
+import json
 import math
 from typing import List, Tuple
 
@@ -13,14 +14,58 @@ onnxruntime = LazyLoader("onnxruntime")
 matplotlib = LazyLoader("matplotlib")
 
 
-class Wholebody:
-    def __init__(self, onnx_det, onnx_pose, device):
-        providers = ["CPUExecutionProvider"] if device == "cpu" else ["CUDAExecutionProvider"]
-        # onnx_det = 'annotator/ckpts/yolox_l.onnx'
-        # onnx_pose = 'annotator/ckpts/dw-ll_ucoco_384.onnx'
+def _configure_openvino(options, precision, inference_threads):
+    try:
+        import onnxruntime_ep_openvino as openvino_ep
+    except ImportError as exc:
+        raise ImportError("Install onnxruntime-ep-openvino to use the DWPose OpenVINO backend.") from exc
 
-        self.session_det = onnxruntime.InferenceSession(path_or_bytes=onnx_det, providers=providers)
-        self.session_pose = onnxruntime.InferenceSession(path_or_bytes=onnx_pose, providers=providers)
+    if not hasattr(onnxruntime, "get_ep_devices") or not hasattr(options, "add_provider_for_devices"):
+        raise RuntimeError("Upgrade onnxruntime to a version supporting execution provider plugins.")
+    name = openvino_ep.get_ep_name()
+    if not any(device.ep_name == name for device in onnxruntime.get_ep_devices()):
+        onnxruntime.register_execution_provider_library("openvino_ep", openvino_ep.get_library_path())
+    devices = [
+        device
+        for device in onnxruntime.get_ep_devices()
+        if device.ep_name == name and device.ep_metadata.get("ov_device") == "CPU"
+    ]
+    if not devices:
+        raise RuntimeError("The OpenVINO execution provider did not expose a CPU device.")
+    config = {
+        "INFERENCE_PRECISION_HINT": precision or "f32",
+        "PERFORMANCE_HINT": "LATENCY",
+        "NUM_STREAMS": "1",
+        "ENABLE_CPU_PINNING": "NO",
+    }
+    if inference_threads is not None:
+        config["INFERENCE_NUM_THREADS"] = str(inference_threads)
+    options.add_provider_for_devices(devices, {"load_config": json.dumps({"CPU": config})})
+    return name
+
+
+class Wholebody:
+    def __init__(self, onnx_det, onnx_pose, device, backend="onnxruntime", precision=None, inference_threads=None):
+        providers = ["CPUExecutionProvider"] if device == "cpu" else ["CUDAExecutionProvider"]
+        options = onnxruntime.SessionOptions()
+        if inference_threads is not None:
+            options.intra_op_num_threads = inference_threads
+        if backend == "openvino":
+            if device != "cpu":
+                raise ValueError("OpenVINO requires a CPU device.")
+            provider = _configure_openvino(options, precision, inference_threads)
+            providers = None
+
+        def create_session(path):
+            session = onnxruntime.InferenceSession(path_or_bytes=path, providers=providers, sess_options=options)
+            if backend == "openvino":
+                session.disable_fallback()
+                if provider not in session.get_providers():
+                    raise RuntimeError(f"OpenVINO execution provider is not active for {path}.")
+            return session
+
+        self.session_det = create_session(onnx_det)
+        self.session_pose = create_session(onnx_pose)
 
     def __call__(self, oriImg):
         det_result = inference_detector(self.session_det, oriImg)
@@ -895,9 +940,9 @@ def draw_pose(pose, H, W):
 
 
 class DWposeDetector:
-    def __init__(self, onnx_det, onnx_pose, device):
+    def __init__(self, onnx_det, onnx_pose, device, **session_kwargs):
 
-        self.pose_estimation = Wholebody(onnx_det, onnx_pose, device)
+        self.pose_estimation = Wholebody(onnx_det, onnx_pose, device, **session_kwargs)
 
     def __call__(self, oriImg):
         oriImg = oriImg.copy()

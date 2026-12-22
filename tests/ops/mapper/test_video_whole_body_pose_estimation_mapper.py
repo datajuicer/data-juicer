@@ -1,18 +1,82 @@
 import json
 import os
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
+from data_juicer.ops.common import dwpose_func
 from data_juicer.ops.mapper.video_whole_body_pose_estimation_mapper import VideoWholeBodyPoseEstimationMapper
 from data_juicer.utils.mm_utils import SpecialTokens
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
 from data_juicer.utils.cache_utils import DATA_JUICER_ASSETS_CACHE
+
+
+class DWPoseBackendTest(unittest.TestCase):
+    def test_default_providers(self):
+        for device, provider in [("cpu", "CPUExecutionProvider"), ("cuda:0", "CUDAExecutionProvider")]:
+            with self.subTest(device=device), patch.object(dwpose_func, "onnxruntime") as runtime:
+                dwpose_func.Wholebody("det", "pose", device)
+                self.assertEqual(runtime.InferenceSession.call_count, 2)
+                for call in runtime.InferenceSession.call_args_list:
+                    self.assertEqual(call.kwargs["providers"], [provider])
+
+    def test_invalid_options(self):
+        for options in [
+            {"backend": "unknown"},
+            {"backend": "openvino", "accelerator": "cuda"},
+            {"backend": "openvino", "accelerator": "cpu", "precision": "f16"},
+            {"precision": "bf16"},
+            {"inference_threads": 0},
+        ]:
+            with self.subTest(options=options), self.assertRaises(ValueError):
+                VideoWholeBodyPoseEstimationMapper(**options)
+
+    def test_openvino_recipe_options(self):
+        for options, expected in [({}, "f32"), ({"precision": "f32"}, "f32"), ({"precision": "bf16"}, "bf16")]:
+            with self.subTest(options=options):
+                self._check_openvino_recipe_options(options, expected)
+
+    def _check_openvino_recipe_options(self, recipe_options, expected_precision):
+        plugin = MagicMock()
+        plugin.get_ep_name.return_value = "OpenVINOExecutionProvider"
+        cpu = MagicMock(ep_name=plugin.get_ep_name(), ep_metadata={"ov_device": "CPU"})
+        with patch.dict(sys.modules, onnxruntime_ep_openvino=plugin), patch.object(dwpose_func, "onnxruntime") as runtime:
+            runtime.get_ep_devices.side_effect = [[], [cpu]]
+            runtime.InferenceSession.return_value.get_providers.return_value = [cpu.ep_name]
+            mapper = VideoWholeBodyPoseEstimationMapper(
+                onnx_det_model=__file__, onnx_pose_model=__file__, accelerator="cpu",
+                backend="openvino", inference_threads=2, **recipe_options,
+            )
+            mapper.model_key(device="cpu")
+            runtime.register_execution_provider_library.assert_called_once()
+            options = runtime.SessionOptions.return_value
+            self.assertEqual(options.intra_op_num_threads, 2)
+            devices, config = options.add_provider_for_devices.call_args.args
+            self.assertEqual(devices, [cpu])
+            settings = json.loads(config["load_config"])["CPU"]
+            self.assertEqual(settings["INFERENCE_PRECISION_HINT"], expected_precision)
+            self.assertEqual(settings["INFERENCE_NUM_THREADS"], "2")
+            self.assertEqual(runtime.InferenceSession.call_count, 2)
+            for call in runtime.InferenceSession.call_args_list:
+                self.assertIsNone(call.kwargs["providers"])
+                self.assertIs(call.kwargs["sess_options"], options)
+            self.assertEqual(runtime.InferenceSession.return_value.disable_fallback.call_count, 2)
+
+    def test_reject_session_fallback(self):
+        with patch.object(dwpose_func, "_configure_openvino", return_value="OpenVINOExecutionProvider"), patch.object(
+            dwpose_func, "onnxruntime"
+        ) as runtime:
+            runtime.InferenceSession.return_value.get_providers.side_effect = [
+                ["OpenVINOExecutionProvider"], ["CPUExecutionProvider"]
+            ]
+            with self.assertRaisesRegex(RuntimeError, "not active for pose"):
+                dwpose_func.Wholebody("det", "pose", "cpu", backend="openvino")
 
 
 class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):

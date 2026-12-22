@@ -6,7 +6,7 @@ Input a video containing people, and use the DWPose model to extract the body, h
 
 Type 算子类型: **mapper**
 
-Tags 标签: gpu, video
+Tags 标签: cpu, gpu, video
 
 ## 🔧 Parameter Configuration 参数配置
 | name 参数名 | type 类型 | default 默认值 | desc 说明 |
@@ -19,8 +19,80 @@ Tags 标签: gpu, video
 | `frame_dir` | <class 'str'> | `DATA_JUICER_ASSETS_CACHE` | Output directory to save extracted frames. |
 | `if_save_visualization` | <class 'bool'> | `False` | Whether to save visualization results. |
 | `save_visualization_dir` | <class 'str'> | `DATA_JUICER_ASSETS_CACHE` | The path for saving visualization results. |
+| `backend` | str | `'onnxruntime'` | Use the standard ONNX Runtime providers or select `'openvino'` for CPU inference. |
+| `precision` | str | `None` | OpenVINO CPU precision hint: `'f32'` (default) or `'bf16'`. Leave unset for the standard backend. |
+| `inference_threads` | int | `None` | Positive thread count per session. Leave unset to use runtime defaults. |
 | `args` |  | `''` | extra args |
 | `kwargs` |  | `''` | extra args |
+
+## Optional OpenVINO CPU inference
+
+Existing recipes keep their original CUDA or CPU provider selection. To use the standard
+ONNX Runtime CPU provider, set only `accelerator: cpu`. To use OpenVINO for both YOLOX
+and DWPose, install the optional plugin with a compatible ONNX Runtime on each worker:
+
+```bash
+pip install onnxruntime==1.31.1 onnxruntime-ep-openvino==1.8.1
+```
+
+The following recipe uses the default OpenVINO FP32 hint. Add `precision: bf16`
+to opt in to BF16. The thread count below matches the reference
+run. Omit `inference_threads` to let the runtime choose, or reduce it when multiple
+workers share a CPU to avoid oversubscription.
+
+```yaml
+process:
+  - video_whole_body_pose_estimation_mapper:
+      accelerator: cpu
+      backend: openvino
+      inference_threads: 32
+      frame_num: 3
+      duration: 0
+      num_proc: 1
+      auto_op_parallelism: false
+```
+
+OpenVINO requires `accelerator: cpu`. Session creation fails if either model does not
+activate the requested provider. Precision is a hint: hardware and runtime support
+determine kernel selection, including Intel AMX. BF16 can change keypoint coordinates
+and detection scores. Use `f32` when comparing results with the standard CPU provider.
+
+### Reference CPU performance
+
+Run the example above for OpenVINO FP32, then add `precision: bf16` for BF16.
+Remove `backend` from the original example for the standard ONNX Runtime CPU baseline.
+Keep the same videos, weights, frame cache and
+CPU allocation. The following results use the package versions above, YOLOX-L and
+DWPose on an Intel Xeon 6982P-C, with one worker pinned to 32 physical cores
+(one logical CPU per core), 32 threads per session and visualization disabled.
+
+| ONNX Runtime provider | Relative throughput |
+| --- | ---: |
+| CPU (FP32 baseline) | 1.00x |
+| OpenVINO CPU (FP32 hint) | 3.99x |
+| OpenVINO CPU (BF16 hint) | 4.90x |
+
+Throughput is the median of three runs per configuration, normalized to the CPU FP32
+baseline. Each run covers 30 videos (90 sampled frames) in a fresh process, from input
+discovery through mapper completion, including session initialization and compilation
+but excluding Python startup, imports and report generation. OpenVINO BF16 delivered
+1.23x the throughput of OpenVINO FP32 on this workload. This does not isolate the effect of AMX.
+
+### Output differences
+
+All three configurations produced 124 person detections. We matched boxes per frame
+to the standard CPU FP32 results by maximizing total intersection over union (IoU).
+All matches had IoU above 0.97. For each matched body keypoint, we measured the larger
+of the absolute horizontal and vertical shifts divided by image width and height,
+respectively. We excluded frames without detections and applied no confidence filter.
+
+| OpenVINO precision hint | 95th percentile shift | Body keypoints with shift above 5% |
+| --- | ---: | ---: |
+| FP32 | 0.000016% | 0 / 2,232 |
+| BF16 | 0.598% | 39 / 2,232 |
+
+These figures measure agreement with the baseline, not accuracy against labeled data.
+Use `precision: f32` when close agreement matters and validate BF16 on your own data.
 
 ## 📊 Effect demonstration 效果演示
 ### test

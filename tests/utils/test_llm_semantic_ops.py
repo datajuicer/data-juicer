@@ -7,6 +7,7 @@ from data_juicer.ops.mapper.llm_extract_mapper import LLMExtractMapper
 from data_juicer.utils.llm_semantic_ops import (
     LLMCallUsage,
     RecordRow,
+    condition_filter_one,
     get_condition_prompt,
     get_extract_prompt,
     record_batch_from_dicts,
@@ -150,6 +151,44 @@ class TestPrompts(DataJuicerTestCaseBase):
                 self.assertIsNone(op_cls(**args).strategy)
                 with self.assertRaises(ValueError):
                     op_cls(strategy="unknown", **args)
+
+
+class TestConditionAnswer(DataJuicerTestCaseBase):
+    def _run(self, reply, strategy):
+        messages = []
+
+        def model(msgs, **kwargs):
+            messages.extend(msgs)
+            return reply
+
+        result, _ = condition_filter_one("t", "c", model, strategy=strategy)
+        return result, messages
+
+    def test_reasoning_before_final_answer(self):
+        cases = [
+            ("It asks for help, so it is a question.\nAnswer: yes", True),
+            ("It asks for help. **Answer:** Yes.", True),
+            ("Yes, it looks like a question at first, but it is not.\nAnswer: no", False),
+            ("Answer: yes would need a question. There is none.\nAnswer: no", False),
+            ("yes", True),
+            ("no", False),
+        ]
+        for strategy in ("cot", "cot_shot"):
+            for reply, expected in cases:
+                with self.subTest(strategy=strategy, reply=reply):
+                    result, messages = self._run(reply, strategy)
+                    self.assertIs(result, expected)
+                    for message in messages:
+                        self.assertIn("Answer: yes", message["content"])
+                        self.assertNotIn("nothing else", message["content"])
+
+    def test_direct_answers_are_unchanged(self):
+        for strategy in (None, "direct", "few_shot"):
+            for reply, expected in [("Yes.", True), ("y", True), ("no", False), ("Answer: yes", False)]:
+                with self.subTest(strategy=strategy, reply=reply):
+                    result, messages = self._run(reply, strategy)
+                    self.assertIs(result, expected)
+                    self.assertIn("nothing else", messages[0]["content"])
 
 
 if __name__ == "__main__":

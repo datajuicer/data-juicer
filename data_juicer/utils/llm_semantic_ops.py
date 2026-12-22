@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
@@ -145,6 +146,11 @@ DEFAULT_EXTRACT_COT_SHOT_TEMPLATE = (
 
 DEFAULT_CONDITION_SYSTEM = "You are a binary classifier. Answer only 'yes' or 'no', nothing else."
 
+DEFAULT_CONDITION_COT_SYSTEM = (
+    "You are a binary classifier. Explain your reasoning first, "
+    "then end with a separate line: 'Answer: yes' or 'Answer: no'."
+)
+
 DEFAULT_CONDITION_USER_TEMPLATE = (
     "# Text\n{text}\n\n# Condition\n{condition}\n\n" "Does the text satisfy the condition? Answer yes or no."
 )  # noqa: E501
@@ -152,7 +158,7 @@ DEFAULT_CONDITION_USER_TEMPLATE = (
 DEFAULT_CONDITION_COT_TEMPLATE = (
     "# Text\n{text}\n\n# Condition\n{condition}\n\n"
     "Think step by step: analyze the text and condition, then determine if the text satisfies the condition. "
-    "Answer yes or no."
+    "End with a separate line: 'Answer: yes' or 'Answer: no'."
 )
 
 DEFAULT_CONDITION_FEW_SHOT_TEMPLATE = (
@@ -165,7 +171,8 @@ DEFAULT_CONDITION_COT_SHOT_TEMPLATE = (
     "# Examples\n{examples}\n\n"
     "# Text\n{text}\n\n# Condition\n{condition}\n\n"
     "Think step by step: analyze the text and condition based on the examples, "
-    "then determine if the text satisfies the condition. Answer yes or no."
+    "then determine if the text satisfies the condition. "
+    "End with a separate line: 'Answer: yes' or 'Answer: no'."
 )
 
 
@@ -391,9 +398,11 @@ def condition_filter_one(
     sampling_params: Optional[Dict] = None,
 ) -> tuple[bool, LLMCallUsage]:
     """True iff the model says the text satisfies the condition (yes/no). Returns (result, usage)."""
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
+    use_cot = strategy in (InferenceStrategy.COT, InferenceStrategy.COT_SHOT)
     user_content = get_condition_prompt(text, condition, knowledge_grounding, strategy, examples)
     messages = [
-        {"role": "system", "content": DEFAULT_CONDITION_SYSTEM},
+        {"role": "system", "content": DEFAULT_CONDITION_COT_SYSTEM if use_cot else DEFAULT_CONDITION_SYSTEM},
         {"role": "user", "content": user_content},
     ]
     raw, usage = call_llm_sync(
@@ -406,4 +415,9 @@ def condition_filter_one(
     if not raw:
         return False, usage
     low = raw.strip().lower()
+    if use_cot:
+        # the answer comes after the reasoning, e.g. "... Answer: yes" or "**Answer:** yes"
+        answers = re.findall(r"\banswer\s*:\W*(yes|no)\b", low)
+        if answers:
+            return answers[-1] == "yes", usage
     return (low.startswith("yes") or low == "y"), usage

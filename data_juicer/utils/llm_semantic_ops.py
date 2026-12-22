@@ -94,6 +94,13 @@ class InferenceStrategy(Enum):
     FEW_SHOT = "few_shot"  # Direct with examples
     COT_SHOT = "cot_shot"  # Reasoning with examples
 
+    @classmethod
+    def _missing_(cls, value):
+        # configs pass the strategy as a string, in lower or upper case
+        if isinstance(value, str):
+            return next((s for s in cls if s.value == value.lower()), None)
+        return None
+
 
 # ---- Default prompts for user-configurable schema/condition ----
 
@@ -171,7 +178,7 @@ def get_extract_prompt(
 ) -> str:
     """Build user prompt for extraction. output_schema: {key: instruction}."""
     instructions = "\n".join(f"- {k}: {v}" for k, v in output_schema.items())
-    strategy = strategy or InferenceStrategy.DIRECT
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
 
     template_map = {
         InferenceStrategy.DIRECT: lambda: DEFAULT_EXTRACT_USER_TEMPLATE.format(
@@ -194,7 +201,7 @@ def get_extract_prompt(
         ),
     }
 
-    body = template_map.get(strategy, template_map[InferenceStrategy.DIRECT])()
+    body = template_map[strategy]()
 
     if knowledge_grounding:
         body = f"# Background / grounding\n{knowledge_grounding}\n\n" + body
@@ -209,7 +216,7 @@ def get_condition_prompt(
     examples: Optional[str] = None,
 ) -> str:
     """Build user prompt for LLM condition filter (yes/no)."""
-    strategy = strategy or InferenceStrategy.DIRECT
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
 
     template_map = {
         InferenceStrategy.DIRECT: lambda: DEFAULT_CONDITION_USER_TEMPLATE.format(text=text, condition=condition),
@@ -226,7 +233,7 @@ def get_condition_prompt(
         ),
     }
 
-    body = template_map.get(strategy, template_map[InferenceStrategy.DIRECT])()
+    body = template_map[strategy]()
 
     if knowledge_grounding:
         body = f"# Background\n{knowledge_grounding}\n\n" + body

@@ -2,6 +2,8 @@
 
 import unittest
 
+from data_juicer.ops.filter.llm_condition_filter import LLMConditionFilter
+from data_juicer.ops.mapper.llm_extract_mapper import LLMExtractMapper
 from data_juicer.utils.llm_semantic_ops import (
     LLMCallUsage,
     RecordRow,
@@ -125,6 +127,29 @@ class TestPrompts(DataJuicerTestCaseBase):
         self.assertIn(examples, few)
         self.assertIn("Background", cot_shot)
         self.assertIn("B -> yes", cot_shot)
+
+    def test_string_strategies_match_enum(self):
+        for strategy in InferenceStrategy:
+            for value in (strategy.value, strategy.name):
+                with self.subTest(value=value):
+                    self.assertEqual(
+                        get_extract_prompt("t", {"k": "i"}, strategy=value, examples="ex"),
+                        get_extract_prompt("t", {"k": "i"}, strategy=strategy, examples="ex"),
+                    )
+                    self.assertEqual(
+                        get_condition_prompt("t", "c", strategy=value, examples="ex"),
+                        get_condition_prompt("t", "c", strategy=strategy, examples="ex"),
+                    )
+
+    def test_ops_convert_string_strategy(self):
+        extract_args = {"input_keys": ["text"], "output_schema": {"k": "i"}}
+        for op_cls, args in [(LLMConditionFilter, {}), (LLMExtractMapper, extract_args)]:
+            with self.subTest(op=op_cls.__name__):
+                op = op_cls(strategy="cot_shot", **args)
+                self.assertIs(op.strategy, InferenceStrategy.COT_SHOT)
+                self.assertIsNone(op_cls(**args).strategy)
+                with self.assertRaises(ValueError):
+                    op_cls(strategy="unknown", **args)
 
 
 if __name__ == "__main__":

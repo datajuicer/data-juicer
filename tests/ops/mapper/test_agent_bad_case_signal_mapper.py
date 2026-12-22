@@ -384,6 +384,26 @@ class TestAgentBadCaseSignalMapper(DataJuicerTestCaseBase):
                 out = op.process_single(sample)
                 self.assertEqual(out[Fields.meta][MetaKeys.agent_bad_case_tier], tier)
 
+    def test_missing_llm_scores_are_not_low_scores(self):
+        """Filters store 0 for a reply without dimension scores, even if it says discard."""
+        op = AgentBadCaseSignalMapper(min_tool_fail_count_for_signal=5, high_precision_on_tool_fail_alone=False)
+        record = json.dumps({"recommendation": ["discard"]})
+        for fail_count, tier in [(0, "none"), (5, "watchlist")]:
+            with self.subTest(fail_count=fail_count):
+                sample = {
+                    Fields.meta: {MetaKeys.tool_fail_count: fail_count},
+                    Fields.stats: {
+                        StatsKeys.llm_analysis_score: 0.0,
+                        StatsKeys.llm_analysis_record: record,
+                        StatsKeys.llm_quality_score: 0.0,
+                        StatsKeys.llm_quality_record: record,
+                    },
+                    "query": "q",
+                    "response": "r",
+                }
+                out = op.process_single(sample)
+                self.assertEqual(out[Fields.meta][MetaKeys.agent_bad_case_tier], tier)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -342,7 +342,8 @@ class AgentBadCaseSignalMapper(Mapper):
         score = stats.get(score_key)
         record = stats.get(record_key)
         rec_norm = _normalize_recommendation(record)
-        if score is None:
+        # 0 means that the evaluation failed or returned no dimension scores
+        if score is None or float(score) <= 0:
             return
         if float(score) > score_max:
             return

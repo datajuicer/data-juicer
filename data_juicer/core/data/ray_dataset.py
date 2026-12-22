@@ -12,14 +12,21 @@ import ray
 from jsonargparse import Namespace
 from loguru import logger
 from ray.data import ActorPoolStrategy, TaskPoolStrategy
+from ray.data.block import BlockAccessor
 
 from data_juicer.core.data import DJDataset
 from data_juicer.core.data.schema import Schema
 from data_juicer.core.tracer import should_trace_op
 from data_juicer.ops import Deduplicator, Filter, Mapper, Pipeline
-from data_juicer.ops.base_op import DEFAULT_BATCH_SIZE, TAGGING_OPS
+from data_juicer.ops.base_op import (
+    DEFAULT_BATCH_SIZE,
+    NON_STATS_FILTERS,
+    TAGGING_OPS,
+    wrap_filter_with_tracer,
+)
+from data_juicer.ops.deduplicator.ray_basic_deduplicator import RayBasicDeduplicator
 from data_juicer.ops.grouper.key_value_grouper import KeyValueGrouper
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.file_utils import is_remote_path
 from data_juicer.utils.webdataset_utils import _custom_default_decoder
 
@@ -129,9 +136,30 @@ def preprocess_dataset(dataset: ray.data.Dataset, dataset_path, cfg) -> ray.data
     return dataset
 
 
-def filter_batch(batch, filter_func):
-    mask = pyarrow.array(filter_func(batch.to_pydict()))
-    return batch.filter(mask)
+def _filter_column(op: Filter) -> Optional[str]:
+    # Only project known predicates. Plugins and fused filters can inspect arbitrary fields.
+    predicate = op.process_batched if op.is_batched_op() else op.process_single
+    if getattr(op.process, "__wrapped__", None) != predicate:
+        return None
+    if getattr(predicate, "__func__", None) is RayBasicDeduplicator.process_batched:
+        return HashKeys.is_unique
+    if type(op).__module__.startswith("data_juicer.ops.filter.") and op._name not in NON_STATS_FILTERS.modules:
+        return Fields.stats
+    return None
+
+
+def filter_batch(batch: pyarrow.Table, filter_func, is_batched=True, column=None):
+    if not len(batch):
+        return batch
+
+    inputs = batch.select([column]) if column is not None else batch
+    if is_batched:
+        mask = filter_func(inputs.to_pydict())
+    else:
+        # Match Dataset.filter's public row representation, including Ray tensor columns.
+        rows = BlockAccessor.for_block(inputs).iter_rows(public_row_format=True)
+        mask = (bool(filter_func(row)) for row in rows)
+    return batch.filter(pyarrow.array(mask, type=pyarrow.bool_()))
 
 
 def _serialize_block_schema(batch):
@@ -419,35 +447,21 @@ class RayDataset(DJDataset):
                 if op.stats_export_path is not None:
                     self.data.write_json(op.stats_export_path, force_ascii=False)
                 if not stats_only:
-                    # Wrap process method with tracer for sample-level collection
-                    original_process = None
+                    is_batched = op.is_batched_op()
+                    process = op.process
                     if tracer and should_trace_op(tracer, op._name):
-                        from data_juicer.ops.base_op import wrap_filter_with_tracer
-
-                        original_process = op.process
-                        op.process = wrap_filter_with_tracer(original_process, op._name, tracer, op.is_batched_op())
-
-                    try:
-                        if op.is_batched_op():
-                            # The core computation have been done in compute_stats,
-                            # and the filter process only performs simple filtering.
-                            # cpu and parallelism are not set here
-                            self.data = self.data.map_batches(
-                                partial(filter_batch, filter_func=op.process),
-                                batch_format="pyarrow",
-                                zero_copy_batch=True,
-                                batch_size=DEFAULT_BATCH_SIZE,
-                                runtime_env=op.runtime_env,
-                            )
-                        else:
-                            self.data = self.data.filter(
-                                op.process,
-                                runtime_env=op.runtime_env,
-                            )
-                    finally:
-                        # Restore original process method
-                        if tracer and should_trace_op(tracer, op._name) and original_process:
-                            op.process = original_process
+                        # The tracer records complete rejected samples.
+                        process = wrap_filter_with_tracer(process, op._name, tracer, is_batched)
+                        column = None
+                    else:
+                        column = _filter_column(op)
+                    self.data = self.data.map_batches(
+                        partial(filter_batch, filter_func=process, is_batched=is_batched, column=column),
+                        batch_format="pyarrow",
+                        zero_copy_batch=True,
+                        batch_size=DEFAULT_BATCH_SIZE,
+                        runtime_env=op.runtime_env,
+                    )
             elif isinstance(op, KeyValueGrouper):
                 self.data = op.run_ray(self.data)
             elif isinstance(op, (Deduplicator, Pipeline)):

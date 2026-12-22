@@ -87,6 +87,10 @@ read_options: {}                                           # PyArrow JSON ReadOp
 ray_address: auto                                           # the address of the Ray cluster.
 override_num_blocks: null                                   # override the number of output blocks for Ray Data read operations. Useful for controlling parallelism when reading large datasets. Default is null (no override).
 
+# Optional resident GPU scheduling for ray and ray_partitioned.
+# Example: {enabled: true, max_gpus: 2}. See docs/elasticjuicer_compute_flow.md.
+compute_flow: null
+
 # partition configuration (for ray_partitioned executor)
 partition:
   mode: auto                                                # partition mode: "auto" (use optimizer) or "manual" (specify count or sample target)
@@ -97,6 +101,8 @@ partition:
   max_gpu_workers_per_device: 5                             # conservative Ray scheduling cap for auto-probed GPU operators; implies a 0.2 scheduling floor while retaining measured memory separately
   max_concurrent_gpu_probes: auto                           # dependency-safe preflight concurrency; auto probes one target at a time because storage bandwidth is not a Ray resource, set a positive integer to opt into parallel model loading
   gpu_preflight_enabled: true                               # set false to skip preflight and use explicitly configured GPU resources/actor counts
+  gpu_probe_profile_configured_ops: true
+  gpu_probe_oom_policy: fail
   gpu_probe_timeout_seconds: null                           # optional per-probe timeout; null disables termination while progress heartbeats remain enabled
   gpu_probe_warmup_batches: 1                               # warmup batches before steady-state GPU throughput measurement
   gpu_probe_steady_batches: 3                               # measured batches used for steady-state throughput and output-ratio estimation

@@ -106,6 +106,17 @@ class BuildOpDocTest(DataJuicerTestCaseBase):
         with self.assertRaisesRegex(ValueError, "Cannot statically resolve registered OP name"):
             self.builder.get_op_list_from_code()
 
+    def test_analyze_model_tags_deduplicates_preserving_order(self):
+        code = (
+            'a = prepare_model(model_type="api")\n'
+            'b = prepare_model(model_type="api")\n'
+            'c = prepare_model(model_type="huggingface")\n'
+            'd = prepare_model(model_type="diffusion")\n'
+            'e = prepare_model(model_type="vllm")\n'
+            'f = prepare_model(model_type="vllm")\n'
+        )
+        self.assertEqual(self.builder.analyze_model_tags(code), ["api", "hf", "vllm"])
+
 
 if __name__ == "__main__":
     unittest.main()

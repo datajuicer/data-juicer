@@ -616,5 +616,80 @@ class RayComputeStrategyTest(DataJuicerTestCaseBase):
                 self.assertEqual(compute.max_size, 3)
 
 
+class RayMemoryResourceTest(DataJuicerTestCaseBase):
+    def _get_op_map_batches_kwargs(self, op):
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        ray_data = MagicMock()
+        ray_data.map_batches.return_value = ray_data
+        dataset = RayDataset.__new__(RayDataset)
+        dataset.data = ray_data
+
+        dataset._run_single_op(op, {"text"})
+
+        op_calls = [call.kwargs for call in ray_data.map_batches.call_args_list if "compute" in call.kwargs]
+        self.assertEqual(len(op_calls), 1)
+        return op_calls[0]
+
+    @TEST_TAG("ray")
+    def test_cpu_operator_float_memory_forwarded(self):
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
+
+        expected_bytes = int(12.1 * 1024**3)
+        for op_class in (PythonLambdaMapper, TextLengthFilter):
+            for mode in ("task", "actor"):
+                with self.subTest(op=op_class.__name__, mode=mode):
+                    op = op_class(auto_op_parallelism=False, num_proc=2, ray_execution_mode=mode, memory=12.1)
+                    kwargs = self._get_op_map_batches_kwargs(op)
+                    self.assertEqual(kwargs["memory"], expected_bytes)
+
+    @TEST_TAG("ray")
+    def test_cpu_operator_string_memory_forwarded(self):
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
+
+        expected_bytes = 2 * 1024**3
+        for op_class in (PythonLambdaMapper, TextLengthFilter):
+            for mode in ("task", "actor"):
+                with self.subTest(op=op_class.__name__, mode=mode):
+                    op = op_class(auto_op_parallelism=False, num_proc=2, ray_execution_mode=mode, memory="2GB")
+                    kwargs = self._get_op_map_batches_kwargs(op)
+                    self.assertEqual(kwargs["memory"], expected_bytes)
+
+    @TEST_TAG("ray")
+    def test_cpu_operator_unset_or_non_positive_memory_omitted(self):
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
+
+        for memory in (None, 0, -1):
+            for op_class in (PythonLambdaMapper, TextLengthFilter):
+                for mode in ("task", "actor"):
+                    with self.subTest(memory=memory, op=op_class.__name__, mode=mode):
+                        op = op_class(auto_op_parallelism=False, num_proc=2, ray_execution_mode=mode, memory=memory)
+                        kwargs = self._get_op_map_batches_kwargs(op)
+                        self.assertNotIn("memory", kwargs)
+
+    @TEST_TAG("ray")
+    def test_cuda_operator_does_not_forward_cpu_memory(self):
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
+
+        for op_class in (PythonLambdaMapper, TextLengthFilter):
+            for mode in ("actor", "task"):
+                with self.subTest(op=op_class.__name__, mode=mode):
+                    op = op_class(
+                        auto_op_parallelism=False,
+                        num_proc=1,
+                        accelerator="cuda",
+                        num_gpus=1,
+                        ray_execution_mode=mode,
+                        memory=8,
+                    )
+                    with patch.object(op, "use_cuda", return_value=True):
+                        kwargs = self._get_op_map_batches_kwargs(op)
+                    self.assertNotIn("memory", kwargs)
+
+
 if __name__ == "__main__":
     unittest.main()

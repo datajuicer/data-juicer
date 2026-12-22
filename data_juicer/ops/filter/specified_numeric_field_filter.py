@@ -80,9 +80,15 @@ class SpecifiedNumericFieldFilter(Filter):
         if is_number(field_value):
             # compare ints as Python ints so large values (e.g. ns timestamps) stay exact
             if isinstance(field_value, numbers.Integral):
-                field_value = int(field_value)
+                value = int(field_value)
             else:
-                field_value = float(field_value)
-            return self.get_keep_boolean(field_value, self.min_value, self.max_value)
+                value = float(field_value)
+                # Recover exact integer strings, keeping float semantics for decimals, exponents and infinities.
+                if isinstance(field_value, str) and value.is_integer():
+                    try:
+                        value = int(field_value)
+                    except ValueError:
+                        pass
+            return self.get_keep_boolean(value, self.min_value, self.max_value)
         else:
             return False

@@ -175,12 +175,15 @@ def analyze_model_tags(code):
     groups = re.findall(pattern, code)
     tags = []
     for group in groups:
+        tag = None
         if group == "api":
-            tags.append("api")
+            tag = "api"
         elif group == "vllm":
-            tags.append("vllm")
+            tag = "vllm"
         elif group in {"huggingface", "diffusion", "simple_aesthetics", "video_blip"}:
-            tags.append("hf")
+            tag = "hf"
+        if tag and tag not in tags:
+            tags.append(tag)
     return tags
 
 

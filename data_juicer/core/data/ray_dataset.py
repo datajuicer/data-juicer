@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+import math
 import os
 import posixpath
 from functools import partial
+from numbers import Real
 from typing import Any, Dict, List, Literal, Optional, Tuple, Union
 
 import pyarrow
@@ -30,6 +32,32 @@ def _build_actor_pool_strategy(num_proc: Union[int, Tuple[int, int], List[int]])
         min_size, max_size = num_proc
         return ActorPoolStrategy(min_size=min_size, max_size=max_size)
     return ActorPoolStrategy(size=num_proc)
+
+
+def _get_ray_memory_bytes(op) -> Optional[int]:
+    """Return Ray worker memory reservation in bytes for CPU operators, or None."""
+    if op.use_cuda():
+        return None
+    memory = getattr(op, "memory", None)
+    if memory is None or isinstance(memory, bool) or not isinstance(memory, Real):
+        return None
+    if not math.isfinite(memory) or memory <= 0:
+        return None
+    memory_bytes = int(memory * 1024**3)
+    return memory_bytes if memory_bytes > 0 else None
+
+
+def _build_ray_resource_kwargs(op) -> Dict[str, Any]:
+    """Build Ray scheduling resource kwargs for an operator's map_batches call."""
+    kwargs: Dict[str, Any] = {
+        "num_cpus": op.num_cpus,
+        "num_gpus": op.num_gpus,
+        "runtime_env": op.runtime_env,
+    }
+    memory_bytes = _get_ray_memory_bytes(op)
+    if memory_bytes is not None:
+        kwargs["memory"] = memory_bytes
+    return kwargs
 
 
 def get_abs_path(path, dataset_dir):
@@ -271,6 +299,7 @@ class RayDataset(DJDataset):
 
         try:
             batch_size = getattr(op, "batch_size", 1) if op.is_batched_op() else 1
+            resource_kwargs = _build_ray_resource_kwargs(op)
             if isinstance(op, Mapper):
                 fn_kwargs = None
                 if op._requires_shared_arrow_schema:
@@ -325,11 +354,9 @@ class RayDataset(DJDataset):
                             fn_constructor_args=actor_args,
                             fn_constructor_kwargs=actor_kwargs,
                             batch_size=batch_size,
-                            num_cpus=op.num_cpus,
-                            num_gpus=op.num_gpus,
                             compute=compute,
                             batch_format="pyarrow",
-                            runtime_env=op.runtime_env,
+                            **resource_kwargs,
                         )
                     else:
                         compute = TaskPoolStrategy(size=op.num_proc)
@@ -338,10 +365,8 @@ class RayDataset(DJDataset):
                             fn_kwargs=fn_kwargs,
                             batch_size=batch_size,
                             batch_format="pyarrow",
-                            num_cpus=op.num_cpus,
-                            num_gpus=op.num_gpus,
                             compute=compute,
-                            runtime_env=op.runtime_env,
+                            **resource_kwargs,
                         )
                 finally:
                     # Restore original process method
@@ -376,11 +401,9 @@ class RayDataset(DJDataset):
                         fn_constructor_args=op._init_args,
                         fn_constructor_kwargs=op._init_kwargs,
                         batch_size=batch_size,
-                        num_cpus=op.num_cpus,
-                        num_gpus=op.num_gpus,
                         compute=compute,
                         batch_format="pyarrow",
-                        runtime_env=op.runtime_env,
+                        **resource_kwargs,
                     )
                 else:
                     compute = TaskPoolStrategy(size=op.num_proc)
@@ -388,10 +411,8 @@ class RayDataset(DJDataset):
                         op.compute_stats,
                         batch_size=batch_size,
                         batch_format="pyarrow",
-                        num_cpus=op.num_cpus,
-                        num_gpus=op.num_gpus,
                         compute=compute,
-                        runtime_env=op.runtime_env,
+                        **resource_kwargs,
                     )
                     if use_instance_for_ray_tasks:
                         self.data = self.data.materialize()

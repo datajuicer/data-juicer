@@ -8845,6 +8845,45 @@ to generate caption</p>
 
 </dd></dl>
 
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.AgentToolLatencyMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">AgentToolLatencyMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_tool_latency_mapper.html#AgentToolLatencyMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.AgentToolLatencyMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Measure tool call latency from paired agent trajectory events.</p>
+<p>Use call and result message indices produced by the trajectory mapper.
+Timestamps are milliseconds on one shared clock. Missing, non-finite,
+or backwards timestamps produce null latencies and are counted.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.AgentToolLatencyMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">messages_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'messages'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trajectory_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'trajectory'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timestamp_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'timestamp_ms'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'tool_latency'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_tool_latency_mapper.html#AgentToolLatencyMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.AgentToolLatencyMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>messages_field</strong> – Ordered source messages.</p></li>
+<li><p><strong>trajectory_field</strong> – Paired trajectory produced by agent_trace_to_trajectory_mapper.</p></li>
+<li><p><strong>timestamp_key</strong> – Millisecond timestamp key in each message.</p></li>
+<li><p><strong>output_field</strong> – Field containing per-call latency and summary counts.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.AgentToolLatencyMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_tool_latency_mapper.html#AgentToolLatencyMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.AgentToolLatencyMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -9780,6 +9819,11 @@ to generate caption</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.VideoHumantrackFaceDemographicMapper.find_median"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.find_median()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.VideoHumantrackFaceDemographicMapper.most_frequent_element_ratio"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.most_frequent_element_ratio()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.VideoHumantrackFaceDemographicMapper.top_3_emotions"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.top_3_emotions()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.AgentToolLatencyMapper"><code class="docutils literal notranslate"><span class="pre">AgentToolLatencyMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.AgentToolLatencyMapper.__init__"><code class="docutils literal notranslate"><span class="pre">AgentToolLatencyMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.AgentToolLatencyMapper.process_single"><code class="docutils literal notranslate"><span class="pre">AgentToolLatencyMapper.process_single()</span></code></a></li>
 </ul>
 </li>
 </ul>

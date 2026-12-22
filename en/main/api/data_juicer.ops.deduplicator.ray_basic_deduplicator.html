@@ -481,6 +481,11 @@
 <span class="sig-name descname"><span class="pre">is_unique</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#DedupSet.is_unique"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.DedupSet.is_unique" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.DedupSet.is_unique_batch">
+<span class="sig-name descname"><span class="pre">is_unique_batch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">keys</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">bool</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#DedupSet.is_unique_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.DedupSet.is_unique_batch" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
 </dd></dl>
 
 <dl class="py function">
@@ -503,6 +508,12 @@
 <dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend.is_unique">
 <span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">is_unique</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">md5_value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#Backend.is_unique"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend.is_unique" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend.is_unique_batch">
+<span class="property"><span class="k"><span class="pre">abstractmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">is_unique_batch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">keys</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">bool</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#Backend.is_unique_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend.is_unique_batch" title="Link to this definition">¶</a></dt>
+<dd><p>Claim keys in order and return one flag per input key.</p>
+</dd></dl>
 
 </dd></dl>
 
@@ -535,6 +546,12 @@ allowing the cluster to autoscale before actors consume resources.</p>
 <span class="sig-name descname"><span class="pre">is_unique</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">md5_value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#ActorBackend.is_unique"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend.is_unique" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend.is_unique_batch">
+<span class="sig-name descname"><span class="pre">is_unique_batch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">keys</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">bool</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#ActorBackend.is_unique_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend.is_unique_batch" title="Link to this definition">¶</a></dt>
+<dd><p>Claim keys in order and return one flag per input key.</p>
+</dd></dl>
+
 </dd></dl>
 
 <dl class="py class">
@@ -551,6 +568,12 @@ allowing the cluster to autoscale before actors consume resources.</p>
 <dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend.is_unique">
 <span class="sig-name descname"><span class="pre">is_unique</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">md5_value</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#RedisBackend.is_unique"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend.is_unique" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend.is_unique_batch">
+<span class="sig-name descname"><span class="pre">is_unique_batch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">keys</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">bool</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#RedisBackend.is_unique_batch"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend.is_unique_batch" title="Link to this definition">¶</a></dt>
+<dd><p>Claim keys in order and return one flag per input key.</p>
+</dd></dl>
 
 </dd></dl>
 
@@ -604,6 +627,16 @@ vars in the sample temporarily.</p></li>
 </dd></dl>
 
 <dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.compute_stats_batched">
+<span class="sig-name descname"><span class="pre">compute_stats_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#RayBasicDeduplicator.compute_stats_batched"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.compute_stats_batched" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.process_batched">
+<span class="sig-name descname"><span class="pre">process_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#RayBasicDeduplicator.process_batched"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.process_batched" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.process_single">
 <span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/deduplicator/ray_basic_deduplicator.html#RayBasicDeduplicator.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.process_single" title="Link to this definition">¶</a></dt>
 <dd><p>For sample level, sample –&gt; Boolean.</p>
@@ -631,12 +664,14 @@ vars in the sample temporarily.</p></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.DedupSet"><code class="docutils literal notranslate"><span class="pre">DedupSet</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.DedupSet.__init__"><code class="docutils literal notranslate"><span class="pre">DedupSet.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.DedupSet.is_unique"><code class="docutils literal notranslate"><span class="pre">DedupSet.is_unique()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.DedupSet.is_unique_batch"><code class="docutils literal notranslate"><span class="pre">DedupSet.is_unique_batch()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.get_remote_dedup_set"><code class="docutils literal notranslate"><span class="pre">get_remote_dedup_set()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend"><code class="docutils literal notranslate"><span class="pre">Backend</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend.__init__"><code class="docutils literal notranslate"><span class="pre">Backend.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend.is_unique"><code class="docutils literal notranslate"><span class="pre">Backend.is_unique()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.Backend.is_unique_batch"><code class="docutils literal notranslate"><span class="pre">Backend.is_unique_batch()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend"><code class="docutils literal notranslate"><span class="pre">ActorBackend</span></code></a><ul>
@@ -644,11 +679,13 @@ vars in the sample temporarily.</p></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend.dedup_set_num"><code class="docutils literal notranslate"><span class="pre">ActorBackend.dedup_set_num</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend.prepare_for_ray_execution"><code class="docutils literal notranslate"><span class="pre">ActorBackend.prepare_for_ray_execution()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend.is_unique"><code class="docutils literal notranslate"><span class="pre">ActorBackend.is_unique()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.ActorBackend.is_unique_batch"><code class="docutils literal notranslate"><span class="pre">ActorBackend.is_unique_batch()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend"><code class="docutils literal notranslate"><span class="pre">RedisBackend</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend.__init__"><code class="docutils literal notranslate"><span class="pre">RedisBackend.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend.is_unique"><code class="docutils literal notranslate"><span class="pre">RedisBackend.is_unique()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RedisBackend.is_unique_batch"><code class="docutils literal notranslate"><span class="pre">RedisBackend.is_unique_batch()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator"><code class="docutils literal notranslate"><span class="pre">RayBasicDeduplicator</span></code></a><ul>
@@ -656,6 +693,8 @@ vars in the sample temporarily.</p></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.__init__"><code class="docutils literal notranslate"><span class="pre">RayBasicDeduplicator.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.calculate_hash"><code class="docutils literal notranslate"><span class="pre">RayBasicDeduplicator.calculate_hash()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.compute_stats_single"><code class="docutils literal notranslate"><span class="pre">RayBasicDeduplicator.compute_stats_single()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.compute_stats_batched"><code class="docutils literal notranslate"><span class="pre">RayBasicDeduplicator.compute_stats_batched()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.process_batched"><code class="docutils literal notranslate"><span class="pre">RayBasicDeduplicator.process_batched()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.deduplicator.ray_basic_deduplicator.RayBasicDeduplicator.process_single"><code class="docutils literal notranslate"><span class="pre">RayBasicDeduplicator.process_single()</span></code></a></li>
 </ul>
 </li>

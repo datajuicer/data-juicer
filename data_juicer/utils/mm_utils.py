@@ -3,7 +3,10 @@ import datetime
 import io
 import os
 import re
+from bisect import bisect_left, bisect_right
+from contextlib import contextmanager
 from fractions import Fraction
+from itertools import groupby
 from typing import ClassVar, Dict, List, Optional, Tuple, Union
 
 import numpy as np
@@ -360,17 +363,9 @@ def load_video(path, mode="r"):
     return container
 
 
-def get_video_duration(input_video: Union[str, "av.container.InputContainer"], video_stream_index: int = 0):
-    """
-    Get the video's duration from the container
-
-    :param input_video: the container object form PyAv library, which
-        contains all streams in this video (video/audio/...) and can be used
-        to decode these streams to frames.
-    :param video_stream_index: the video stream index to decode,
-        default set to 0.
-    :return: duration of the video in second
-    """
+@contextmanager
+def _video_container(input_video):
+    """Close only containers opened here, including on early returns and errors."""
     if isinstance(input_video, str):
         container = load_video(input_video)
     elif isinstance(input_video, av.container.InputContainer):
@@ -382,9 +377,27 @@ def get_video_duration(input_video: Union[str, "av.container.InputContainer"], v
             f"[{type(input_video)}]."
         )
 
-    input_video_stream = container.streams.video[video_stream_index]
-    duration = input_video_stream.duration * input_video_stream.time_base
-    return float(duration)
+    try:
+        yield container
+    finally:
+        if isinstance(input_video, str):
+            close_video(container)
+
+
+def get_video_duration(input_video: Union[str, "av.container.InputContainer"], video_stream_index: int = 0):
+    """
+    Get the video's duration from the container
+
+    :param input_video: the container object form PyAv library, which
+        contains all streams in this video (video/audio/...) and can be used
+        to decode these streams to frames.
+    :param video_stream_index: the video stream index to decode,
+        default set to 0.
+    :return: duration of the video in second
+    """
+    with _video_container(input_video) as container:
+        stream = container.streams.video[video_stream_index]
+        return float(stream.duration * stream.time_base)
 
 
 def get_decoded_frames_from_video(input_video: Union[str, "av.container.InputContainer"], video_stream_index: int = 0):
@@ -608,31 +621,27 @@ def extract_key_frames_by_seconds(input_video: Union[str, "av.container.InputCon
     :param input_video: input video path or av.container.InputContainer.
     :param duration: duration of each video split in seconds.
     """
-    # load the input video
-    if isinstance(input_video, str):
-        container = load_video(input_video)
-    elif isinstance(input_video, av.container.InputContainer):
-        container = input_video
+    with _video_container(input_video) as container:
+        video_duration = get_video_duration(container)
+        timestamps = np.arange(0, video_duration, duration).tolist()
+
+        all_key_frames = []
+        for i in range(1, len(timestamps)):
+            output_buffer = cut_video_by_seconds(container, None, timestamps[i - 1], timestamps[i])
+            if output_buffer:
+                cut_inp_container = av.open(output_buffer, format="mp4", mode="r")
+                key_frames = extract_key_frames(cut_inp_container)
+                all_key_frames.extend(key_frames)
+                close_video(cut_inp_container)
+
+        return all_key_frames
+
+
+def _rewind_stream(container, stream):
+    if stream.start_time is not None and stream.start_time < 0:
+        container.seek(stream.start_time, stream=stream)
     else:
-        raise ValueError(
-            f"Unsupported type of input_video. Should be one of "
-            f"[str, av.container.InputContainer], but given "
-            f"[{type(input_video)}]."
-        )
-
-    video_duration = get_video_duration(container)
-    timestamps = np.arange(0, video_duration, duration).tolist()
-
-    all_key_frames = []
-    for i in range(1, len(timestamps)):
-        output_buffer = cut_video_by_seconds(container, None, timestamps[i - 1], timestamps[i])
-        if output_buffer:
-            cut_inp_container = av.open(output_buffer, format="mp4", mode="r")
-            key_frames = extract_key_frames(cut_inp_container)
-            all_key_frames.extend(key_frames)
-            close_video(cut_inp_container)
-
-    return all_key_frames
+        container.seek(0)
 
 
 def extract_key_frames(input_video: Union[str, "av.container.InputContainer"], video_stream_index: int = 0):
@@ -645,39 +654,23 @@ def extract_key_frames(input_video: Union[str, "av.container.InputContainer"], v
         default set to 0.
     :return: a list of key frames.
     """
-    # load the input video
-    if isinstance(input_video, str):
-        container = load_video(input_video)
-    elif isinstance(input_video, av.container.InputContainer):
-        container = input_video
-    else:
-        raise ValueError(
-            f"Unsupported type of input_video. Should be one of "
-            f"[str, av.container.InputContainer], but given "
-            f"[{type(input_video)}]."
-        )
+    with _video_container(input_video) as container:
+        stream = container.streams.video[video_stream_index]
+        original_skip = stream.codec_context.skip_frame
+        try:
+            stream.codec_context.skip_frame = "NONKEY"
+            _rewind_stream(container, stream)
+            key_frames = list(container.decode(stream))
+        finally:
+            stream.codec_context.skip_frame = original_skip
 
-    key_frames = []
-    input_video_stream = container.streams.video[video_stream_index]
-    ori_skip_method = input_video_stream.codec_context.skip_frame
-    input_video_stream.codec_context.skip_frame = "NONKEY"
-    # restore to the beginning of the video
-    container.seek(0)
-    for frame in container.decode(input_video_stream):
-        key_frames.append(frame)
-    # restore to the original skip_type
-    input_video_stream.codec_context.skip_frame = ori_skip_method
-
-    if len(key_frames) == 0:
-        logger.warning(f"No keyframes in this video [{input_video}]. Return " f"the first frame instead.")
-        container.seek(0)
-        for frame in container.decode(input_video_stream):
-            key_frames.append(frame)
-            break
-
-    if isinstance(input_video, str):
-        close_video(container)
-    return key_frames
+        if not key_frames:
+            logger.warning(f"No keyframes in this video [{input_video}]. Return the first frame instead.")
+            _rewind_stream(container, stream)
+            for frame in container.decode(stream):
+                key_frames.append(frame)
+                break
+        return key_frames
 
 
 def get_key_frame_seconds(input_video: Union[str, "av.container.InputContainer"]):
@@ -690,6 +683,67 @@ def get_key_frame_seconds(input_video: Union[str, "av.container.InputContainer"]
     return ts
 
 
+def _uniform_pts(start, duration, count):
+    if count == 1:
+        yield start + Fraction(duration, 2)
+    else:
+        for i in range(count):
+            yield start + Fraction(i * duration, count - 1)
+
+
+def _index_stream_pts(container, stream):
+    """Index packet timestamps in presentation order without decoding images."""
+    _rewind_stream(container, stream)
+    pts = []
+    key_pts = []
+    for packet in container.demux(stream):
+        if packet.pts is not None:
+            pts.append(packet.pts)
+            if packet.is_keyframe:
+                key_pts.append(packet.pts)
+    pts.sort()
+    key_pts.sort()
+    return pts, key_pts
+
+
+def _stream_pts_span(stream, pts):
+    """Return (origin_pts, span_pts) in stream.time_base units."""
+    origin_pts = stream.start_time if stream.start_time is not None else pts[0]
+    if stream.duration is not None:
+        span_pts = stream.duration
+    elif stream.average_rate:
+        frame_step = Fraction(1, stream.average_rate) / stream.time_base
+        span_pts = (pts[-1] - origin_pts) + frame_step
+    elif len(pts) >= 2:
+        span_pts = (pts[-1] - origin_pts) + (pts[-1] - pts[-2])
+    else:
+        span_pts = max(1, pts[-1] - origin_pts + 1)
+    return origin_pts, span_pts
+
+
+def _decode_uniform_frames(container, stream, key_pts, targets, origin_pts=0):
+    """Seek once per requested keyframe group, even across window boundaries."""
+    frames = []
+    for index, group in groupby(targets, key=lambda pts: bisect_right(key_pts, pts)):
+        container.seek(key_pts[index - 1] if index else origin_pts, stream=stream)
+        target = next(group)
+        last_frame = None
+        for frame in container.decode(stream):
+            if frame.pts is None:
+                continue
+            last_frame = frame
+            # Adjacent inclusive windows can request the same boundary frame.
+            while target is not None and frame.pts >= target:
+                frames.append(frame)
+                target = next(group, None)
+            if target is None:
+                break
+        if target is not None and last_frame is not None:
+            # The whole-video endpoint lies just beyond the final frame.
+            frames.append(last_frame)
+    return frames
+
+
 def extract_video_frames_uniformly_by_seconds(
     input_video: Union[str, "av.container.InputContainer"], frame_num: PositiveInt, duration: float = 1
 ):
@@ -699,31 +753,34 @@ def extract_video_frames_uniformly_by_seconds(
         each video split by duration.
     :param duration: duration of each video split in seconds.
     """
-    # load the input video
-    if isinstance(input_video, str):
-        container = load_video(input_video)
-    elif isinstance(input_video, av.container.InputContainer):
-        container = input_video
-    else:
-        raise ValueError(
-            f"Unsupported type of input_video. Should be one of "
-            f"[str, av.container.InputContainer], but given "
-            f"[{type(input_video)}]."
-        )
+    with _video_container(input_video) as container:
+        stream = container.streams.video[0]
+        # Index packet timestamps in presentation order without decoding or
+        # retaining images. Frame rates alone cannot count frames in VFR clips.
+        pts, key_pts = _index_stream_pts(container, stream)
+        if not pts:
+            return []
 
-    video_duration = get_video_duration(container)
-    timestamps = np.arange(0, video_duration, duration).tolist()
+        origin_pts, span_pts = _stream_pts_span(stream, pts)
+        timestamps = np.arange(0, float(span_pts * stream.time_base), duration).tolist()
+        if len(timestamps) < 2:
+            return []
 
-    all_frames = []
-    for i in range(1, len(timestamps)):
-        output_buffer = cut_video_by_seconds(container, None, timestamps[i - 1], timestamps[i])
-        if output_buffer:
-            cut_inp_container = av.open(output_buffer, format="mp4", mode="r")
-            key_frames = extract_video_frames_uniformly(cut_inp_container, frame_num=frame_num)
-            all_frames.extend(key_frames)
-            close_video(cut_inp_container)
+        stream_end = origin_pts + span_pts
+        targets = []
+        for start, end in zip(timestamps, timestamps[1:]):
+            # cut_video_by_seconds includes both endpoints. The clip duration
+            # also includes the display time of its last frame.
+            first = bisect_left(pts, origin_pts + int(start / stream.time_base))
+            stop = bisect_right(pts, origin_pts + end / stream.time_base)
+            if first == stop:
+                continue
+            clip_end = pts[stop] if stop < len(pts) else stream_end
+            count = min(frame_num, stop - first)
+            for target in _uniform_pts(pts[first], clip_end - pts[first], count):
+                targets.append(min(target, pts[stop - 1]))
 
-    return all_frames
+        return _decode_uniform_frames(container, stream, key_pts, targets, origin_pts)
 
 
 def extract_video_frames_uniformly(
@@ -741,113 +798,18 @@ def extract_video_frames_uniformly(
         within the video duration.
     :return: a list of extracted frames.
     """
-    # load the input video
-    if isinstance(input_video, str):
-        container = load_video(input_video)
-    elif isinstance(input_video, av.container.InputContainer):
-        container = input_video
-    else:
-        raise ValueError(
-            f"Unsupported type of input_video. Should be one of "
-            f"[str, av.container.InputContainer], but given "
-            f"[{type(input_video)}]."
-        )
-
-    input_video_stream = container.streams.video[0]
-    total_frame_num = input_video_stream.frames
-    if total_frame_num < frame_num:
-        logger.warning(
-            "Number of frames to be extracted is larger than the "
-            "total number of frames in this video. Set it to the "
-            "total number of frames."
-        )
-        frame_num = total_frame_num
-    # calculate the frame seconds to be extracted
-    duration = input_video_stream.duration * input_video_stream.time_base
-    if frame_num == 1:
-        extract_seconds = [duration / 2]
-    else:
-        step = duration / (frame_num - 1)
-        extract_seconds = [step * i for i in range(0, frame_num)]
-
-    # group durations according to the seconds of key frames
-    key_frame_seconds = get_key_frame_seconds(container)
-    if 0.0 not in key_frame_seconds:
-        key_frame_seconds = [0.0] + key_frame_seconds
-    if len(key_frame_seconds) == 1:
-        second_groups = [extract_seconds]
-    else:
-        second_groups = []
-        idx = 0
-        group_id = 0
-        curr_group = []
-        curr_upper_bound_ts = key_frame_seconds[group_id + 1]
-        while idx < len(extract_seconds):
-            curr_ts = extract_seconds[idx]
-            if curr_ts < curr_upper_bound_ts:
-                curr_group.append(curr_ts)
-                idx += 1
-            else:
-                second_groups.append(curr_group)
-                group_id += 1
-                curr_group = []
-                if group_id >= len(key_frame_seconds) - 1:
-                    break
-                curr_upper_bound_ts = key_frame_seconds[group_id + 1]
-        if len(curr_group) > 0:
-            second_groups.append(curr_group)
-        if idx < len(extract_seconds):
-            second_groups.append(extract_seconds[idx:])
-
-    # extract frames by their group's key frames
-    extracted_frames = []
-    time_base = input_video_stream.time_base
-    for i, second_group in enumerate(second_groups):
-        key_frame_second = key_frame_seconds[i]
-        if len(second_group) == 0:
-            continue
-        if key_frame_second == 0.0:
-            # search from the beginning
-            container.seek(0)
-            search_idx = 0
-            curr_pts = second_group[search_idx] / time_base
-            find_all = False
-            for frame in container.decode(input_video_stream):
-                if frame.pts >= curr_pts:
-                    extracted_frames.append(frame)
-                    search_idx += 1
-                    if search_idx >= len(second_group):
-                        find_all = True
-                        break
-                    curr_pts = second_group[search_idx] / time_base
-            if not find_all and frame is not None:
-                # add the last frame
-                extracted_frames.append(frame)
-        else:
-            # search from a key frame
-            container.seek(int(key_frame_second * 1e6))
-            search_idx = 0
-            curr_pts = second_group[search_idx] / time_base
-            find_all = False
-            for packet in container.demux(input_video_stream):
-                for frame in packet.decode():
-                    if frame.pts >= curr_pts:
-                        extracted_frames.append(frame)
-                        search_idx += 1
-                        if search_idx >= len(second_group):
-                            find_all = True
-                            break
-                        curr_pts = second_group[search_idx] / time_base
-                if find_all:
-                    break
-            if not find_all and frame is not None:
-                # add the last frame
-                extracted_frames.append(frame)
-
-    # if the container is opened in this function, close it
-    if isinstance(input_video, str):
-        close_video(container)
-    return extracted_frames
+    with _video_container(input_video) as container:
+        stream = container.streams.video[0]
+        pts, key_pts = _index_stream_pts(container, stream)
+        if not pts:
+            return []
+        total_frames = stream.frames or len(pts)
+        if total_frames < frame_num:
+            logger.warning("Requested more frames than available. Extracting all frames.")
+            frame_num = total_frames
+        origin_pts, span_pts = _stream_pts_span(stream, pts)
+        targets = _uniform_pts(origin_pts, span_pts, frame_num)
+        return _decode_uniform_frames(container, stream, key_pts, targets, origin_pts)
 
 
 def extract_audio_from_video(
@@ -876,86 +838,77 @@ def extract_audio_from_video(
         extracted. It can be a single index or a list of indexes. If it's None,
         all audio streams will be extracted. Default: None.
     """
-    if isinstance(input_video, str):
-        input_container = load_video(input_video)
-    elif isinstance(input_video, av.container.InputContainer):
-        input_container = input_video
-    else:
-        raise ValueError(
-            f"Unsupported type of input_video. Should be one of "
-            f"[str, av.container.InputContainer], but given "
-            f"[{type(input_video)}]."
-        )
+    with _video_container(input_video) as input_container:
+        if output_audio and not output_audio.endswith("mp3"):
+            raise ValueError(
+                f"Now we only support export the audios into `mp3` "
+                f"format, but given "
+                f"[{os.path.splitext(output_audio)[1]}"
+            )
 
-    if output_audio and not output_audio.endswith("mp3"):
-        raise ValueError(
-            f"Now we only support export the audios into `mp3` "
-            f"format, but given "
-            f"[{os.path.splitext(output_audio)[1]}"
-        )
+        # no audios in the video
+        num_audio_streams = len(input_container.streams.audio)
+        if stream_indexes is None:
+            valid_stream_indexes = list(range(num_audio_streams))
+        elif isinstance(stream_indexes, int):
+            valid_stream_indexes = [stream_indexes] if stream_indexes < num_audio_streams else []
+        else:
+            # remove indexes that are larger than the total number of audio streams
+            valid_stream_indexes = [idx for idx in stream_indexes if idx < num_audio_streams]
+        # no valid expected audio streams
+        if len(valid_stream_indexes) == 0:
+            return [], [], valid_stream_indexes
 
-    # no audios in the video
-    num_audio_streams = len(input_container.streams.audio)
-    if stream_indexes is None:
-        valid_stream_indexes = list(range(num_audio_streams))
-    elif isinstance(stream_indexes, int):
-        valid_stream_indexes = [stream_indexes]
-    else:
-        # remove indexes that are larger than the total number of audio streams
-        valid_stream_indexes = [idx for idx in stream_indexes if idx < num_audio_streams]
-    # no valid expected audio streams
-    if len(valid_stream_indexes) == 0:
-        return [], [], valid_stream_indexes
+        audio_data_list = []
+        audio_sampling_rate_list = []
+        for idx in valid_stream_indexes:
+            input_audio_stream = input_container.streams.audio[idx]
+            _rewind_stream(input_container, input_audio_stream)
+            # get the sampling rate
+            audio_sampling_rate_list.append(float(1 / input_audio_stream.time_base))
 
-    audio_data_list = []
-    audio_sampling_rate_list = []
-    for idx in valid_stream_indexes:
-        # read the current audio stream
-        input_audio_stream = input_container.streams.audio[idx]
-        # get the sampling rate
-        audio_sampling_rate_list.append(float(1 / input_audio_stream.time_base))
+            output_container = None
+            try:
+                if output_audio:
+                    # if the output_audio is not None, prepare the output audio file
+                    this_output_audio = add_suffix_to_filename(output_audio, f"_{idx}")
+                    output_container = load_video(this_output_audio, "w")
+                    output_stream = output_container.add_stream("mp3")
 
-        if output_audio:
-            # if the output_audio is not None, prepare the output audio file
-            this_output_audio = add_suffix_to_filename(output_audio, f"_{idx}")
-            output_container = load_video(this_output_audio, "w")
-            output_stream = output_container.add_stream("mp3")
+                # get the start/end pts relative to the stream presentation origin
+                audio_origin = input_audio_stream.start_time or 0
+                start_pts = audio_origin + int(start_seconds / input_audio_stream.time_base)
+                end_pts = audio_origin + end_seconds / input_audio_stream.time_base if end_seconds is not None else None
 
-        # get the start/end pts
-        start_pts = int(start_seconds / input_audio_stream.time_base)
-        end_pts = end_seconds / input_audio_stream.time_base if end_seconds else None
+                audio_data = []
+                for frame in input_container.decode(input_audio_stream):
+                    if frame.pts is None or frame.dts is None:
+                        continue
+                    if frame.pts < start_pts:
+                        continue
+                    if end_pts is not None and frame.pts >= end_pts:
+                        break
+                    # get frame data
+                    array = frame.to_ndarray()[0]
+                    audio_data.append(array)
 
-        audio_data = []
-        for frame in input_container.decode(input_audio_stream):
-            if frame.pts is None or frame.dts is None:
-                continue
-            if frame.pts < start_pts:
-                continue
-            if end_pts and frame.pts > end_pts:
-                break
-            # get frame data
-            array = frame.to_ndarray()[0]
-            audio_data.append(array)
+                    if output_audio:
+                        # compute the right pts when writing an audio file
+                        frame.pts -= start_pts
+                        frame.dts -= start_pts
+                        for packet in output_stream.encode(frame):
+                            output_container.mux(packet)
 
-            if output_audio:
-                # compute the right pts when writing an audio file
-                frame.pts -= start_pts
-                frame.dts -= start_pts
-                for packet in output_stream.encode(frame):
-                    output_container.mux(packet)
+                # flush
+                if output_audio:
+                    for packet in output_stream.encode(None):
+                        output_container.mux(packet)
+            finally:
+                if output_container is not None:
+                    close_video(output_container)
+            audio_data_list.append(np.concatenate(audio_data) if audio_data else np.array([], dtype=np.float32))
 
-        # flush
-        if output_audio:
-            for packet in output_stream.encode(None):
-                output_container.mux(packet)
-
-        if isinstance(input_video, str):
-            close_video(input_container)
-        if output_audio:
-            close_video(output_container)
-        audio_data_list.append(np.concatenate(audio_data))
-
-    return audio_data_list, audio_sampling_rate_list, valid_stream_indexes
+        return audio_data_list, audio_sampling_rate_list, valid_stream_indexes
 
 
 # Others

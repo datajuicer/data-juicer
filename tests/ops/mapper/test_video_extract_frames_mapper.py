@@ -710,6 +710,23 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
                     f'Frame count mismatch for frame_num={frame_num}, '
                     f'duration={duration}: av={av_count}, ffmpeg={ff_count}')
 
+    def test_mixed_video_batch(self):
+        op = VideoExtractFramesMapper(
+            frame_sampling_method="uniform",
+            frame_num=1,
+            output_format="bytes",
+            frame_field="frames",
+            legacy_split_by_text_token=False,
+        )
+        batch = {"text": ["before", "video", "after"], "videos": [[], [self.vid1_path], None]}
+        result = op.process_batched(batch)
+        self.assertEqual(result["text"], ["before", "video", "after"])
+        before, video, after = result["frames"]
+        self.assertEqual(before, [])
+        self.assertEqual(after, [])
+        self.assertIsInstance(video[0][0], bytes)
+        self.assertEqual(op.process_single({"text": "only"}), {"text": "only", "frames": []})
+
 
 if __name__ == '__main__':
     unittest.main()

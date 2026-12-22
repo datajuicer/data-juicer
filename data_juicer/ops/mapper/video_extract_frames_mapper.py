@@ -279,9 +279,9 @@ class VideoExtractFramesMapper(Mapper):
         if self.frame_field in sample and sample[self.frame_field]:
             return sample
 
-        # there is no videos in this sample
         if self.video_key not in sample or not sample[self.video_key]:
-            return []
+            sample[self.frame_field] = []
+            return sample
 
         # load videos
         loaded_video_keys = sample[self.video_key]

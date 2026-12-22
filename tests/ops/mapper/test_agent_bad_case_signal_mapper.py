@@ -349,6 +349,41 @@ class TestAgentBadCaseSignalMapper(DataJuicerTestCaseBase):
 
         self.assertEqual(out[Fields.meta][MetaKeys.agent_bad_case_tier], "watchlist")
 
+    def test_tool_failures_do_not_lower_llm_tier(self):
+        op = AgentBadCaseSignalMapper(min_tool_fail_count_for_signal=5, high_precision_on_tool_fail_alone=False)
+        cases = [
+            (4, 0.2, "discard", "high_precision"),
+            (5, 0.2, "discard", "high_precision"),
+            (5, 1.0, "keep", "watchlist"),
+            (0, 1.0, "keep", "none"),
+        ]
+        for fail_count, score, recommendation, tier in cases:
+            with self.subTest(fail_count=fail_count, score=score):
+                sample = {
+                    Fields.meta: {MetaKeys.tool_fail_count: fail_count},
+                    Fields.stats: {
+                        StatsKeys.llm_analysis_score: score,
+                        StatsKeys.llm_analysis_record: json.dumps({"recommendation": [recommendation]}),
+                    },
+                    "query": "q",
+                    "response": "r",
+                }
+                out = op.process_single(sample)
+                self.assertEqual(out[Fields.meta][MetaKeys.agent_bad_case_tier], tier)
+
+    def test_failed_quality_eval_is_not_poor_reply(self):
+        op = AgentBadCaseSignalMapper(signal_hard_query_poor_reply=True)
+        for score, tier in [(0.0, "none"), (0.2, "watchlist")]:
+            with self.subTest(score=score):
+                sample = {
+                    Fields.meta: {},
+                    Fields.stats: {StatsKeys.llm_difficulty_score: 0.9, StatsKeys.llm_quality_score: score},
+                    "query": "q",
+                    "response": "r",
+                }
+                out = op.process_single(sample)
+                self.assertEqual(out[Fields.meta][MetaKeys.agent_bad_case_tier], tier)
+
 
 if __name__ == "__main__":
     unittest.main()

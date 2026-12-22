@@ -475,7 +475,8 @@ class AgentBadCaseSignalMapper(Mapper):
                 d is not None
                 and qs is not None
                 and float(d) >= self.hard_query_difficulty_min
-                and float(qs) <= self.poor_reply_quality_max
+                # 0 means that the quality evaluation failed
+                and 0 < float(qs) <= self.poor_reply_quality_max
             ):
                 self._append(
                     signals,
@@ -528,10 +529,10 @@ class AgentBadCaseSignalMapper(Mapper):
         )
 
         tier = "none"
-        if tool_fail_high:
-            tier = "high_precision" if self.high_precision_on_tool_fail_alone else "watchlist"
-        elif llm_high:
+        if llm_high:
             tier = "high_precision"
+        elif tool_fail_high:
+            tier = "high_precision" if self.high_precision_on_tool_fail_alone else "watchlist"
         elif len(mediums) >= self.min_medium_signals_for_watchlist:
             tier = "watchlist"
         elif len(signals) == 1 and signals[0].get("weight") == "medium":

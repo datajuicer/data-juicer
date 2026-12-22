@@ -318,16 +318,16 @@ json
         start = text.find("{")
         while start != -1:
             try:
-                data, end = decoder.raw_decode(text, start)
+                data, _ = decoder.raw_decode(text, start)
             except json.JSONDecodeError:
                 malformed = True
-                end = start + 1
             else:
                 if "dimension_scores" in data:
                     return data
                 if first is None and not malformed:
                     first = data
-            start = text.find("{", end)
+            # also look inside the object, the result may be wrapped in another one
+            start = text.find("{", start + 1)
         return first
 
     def parse_output(self, raw_output):

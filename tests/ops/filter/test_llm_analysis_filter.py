@@ -134,6 +134,12 @@ class LLMAnalysisFilterParseOutputTest(DataJuicerTestCaseBase):
                 score, _, _ = op.parse_output(prefix + result)
                 self.assertAlmostEqual(score, 1.0)
 
+    def test_parse_output_result_in_outer_object(self):
+        op = self._make_op()
+        data = {'result': {'dimension_scores': dict.fromkeys(op.dim_required_keys, 5)}}
+        score, _, _ = op.parse_output(json.dumps(data))
+        self.assertAlmostEqual(score, 1.0)
+
     def test_parse_output_malformed_result_can_be_retried(self):
         """Inner objects of a malformed result must not be taken as the result."""
         op = self._make_op()

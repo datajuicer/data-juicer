@@ -1,14 +1,32 @@
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
-
-from data_juicer.ops.filter.special_characters_filter import \
-    SpecialCharactersFilter
-from data_juicer.utils.constant import Fields
+from data_juicer.ops.common import SPECIAL_CHARACTERS
+from data_juicer.ops.filter.special_characters_filter import (
+    _CHUNK_CHARS,
+    SpecialCharactersFilter,
+)
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class SpecialCharactersFilterTest(DataJuicerTestCaseBase):
+
+    def test_long_documents(self):
+        ascii_chunk = ''.join(map(chr, range(128))) * (_CHUNK_CHARS // 128)
+        texts = ['', ascii_chunk[:-1], ascii_chunk, ascii_chunk + '!',
+                 ascii_chunk + '中，😀' * _CHUNK_CHARS + 'a',
+                 '，' * (_CHUNK_CHARS + 1)]
+        key = StatsKeys.special_char_ratio
+        samples = {'text': texts + ['!'],
+                   Fields.stats: [{} for _ in texts] + [{key: 0.125}]}
+        op = SpecialCharactersFilter(max_ratio=0.5)
+        op.compute_stats_batched(samples)
+        expected = [sum(c in SPECIAL_CHARACTERS for c in text) / len(text)
+                    if text else 0.0 for text in texts] + [0.125]
+        self.assertEqual([s[key] for s in samples[Fields.stats]], expected)
+        self.assertEqual(list(op.process_batched(samples)),
+                         [ratio <= 0.5 for ratio in expected])
 
     def _run_special_characters_filter(self, dataset: Dataset, target_list,
                                        op):

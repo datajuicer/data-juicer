@@ -39,8 +39,8 @@ class InstructionFollowingDifficultyFilter(LLMPerplexityFilter):
         sample_w_msg_wo_query = dict(**sample_w_msgs)
         sample_w_msg_wo_query.update({"messages": msgs_wo_query})
 
-        loss_w_query = self._loss(sample_w_msgs, rank)
-        loss_wo_query = self._loss(sample_w_msg_wo_query, rank)
+        loss_w_query = self._loss(sample_w_msgs, rank=rank)
+        loss_wo_query = self._loss(sample_w_msg_wo_query, rank=rank)
         sample[Fields.stats][StatsKeys.ifd_score] = loss_w_query / loss_wo_query
 
         return sample

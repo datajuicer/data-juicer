@@ -66,7 +66,9 @@ def get_diversity(dataset, top_k_verbs=20, top_k_nouns=4, **kwargs):
     :param kwargs: extra args
     :return: the diversity results
     """
-    phrases = pd.DataFrame(dataset).dropna()
+    # compute() keeps every column of the dataset next to verb/noun, so a
+    # null in any other column must not drop a valid verb-noun pair
+    phrases = pd.DataFrame(dataset).dropna(subset=["verb", "noun"])
     logger.info(
         f"find valid verb-noun structure \
                 {phrases.shape[0]} of {dataset.shape[0]}"

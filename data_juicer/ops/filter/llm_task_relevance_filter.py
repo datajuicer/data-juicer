@@ -110,7 +110,8 @@ json
         super().__init__(api_or_hf_model, min_score, is_hf_model, **kwargs)
         self.valid_feature = {}
         if valid_dataset is not None or task_desc is not None:
-            self.prepare_valid_feature(Dataset.from_list(valid_dataset), task_desc, n_shot)
+            valid_ds = Dataset.from_list(valid_dataset) if valid_dataset is not None else None
+            self.prepare_valid_feature(valid_ds, task_desc, n_shot)
         else:
             logger.warning(
                 f"valid_dataset and task_desc are both None when initializing {OP_NAME}. \

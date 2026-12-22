@@ -73,13 +73,14 @@ class RayAdaptiveMapperActor:
         profile_store=None,
         profile_request=None,
         profile_resource_envelope=None,
+        initial_batch_size=None,
     ):
         self.op = op_class(*op_args, **op_kwargs)
         if stage_id:
             setattr(self.op, STAGE_IDENTITY_ATTR, stage_id)
         self.stage_id = stage_id or self.op._name or op_class.__name__
         self.controller = AdaptiveBatchController(
-            initial_batch_size=max_batch_size,
+            initial_batch_size=max_batch_size if initial_batch_size is None else initial_batch_size,
             max_batch_size=max_batch_size,
             max_oom_reprobes=4,
             minimum_growth_fraction=0.25,
@@ -101,7 +102,7 @@ class RayAdaptiveMapperActor:
         self.mapper = OOMSafeAdaptiveMapper(
             self._process_slice,
             self.controller,
-            oom_cleanup=_cleanup_cuda,
+            oom_cleanup=self._cleanup_after_oom,
             label=self.stage_id,
             observation_callback=self._observe,
         )
@@ -230,6 +231,12 @@ class RayAdaptiveMapperActor:
         observations = {kind: sorted(sizes) for kind, sizes in self._observations.items()}
         if self._profile_rpc("publish", request, observations, self.actor_id, self._seeded_context == context):
             self.profile_diagnostics["published"] += 1
+
+    def _cleanup_after_oom(self):
+        _cleanup_cuda()
+        backend_cleanup = getattr(self.op, "elastic_juicer_oom_cleanup", None)
+        if backend_cleanup is not None:
+            backend_cleanup()
 
     def _process_slice(self, batch):
         if isinstance(batch, pa.Table):

@@ -22,7 +22,7 @@ import threading
 import time
 from collections import defaultdict, deque
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
@@ -30,6 +30,8 @@ from typing import Any, Dict, Generator, List, Optional
 from uuid import uuid4
 
 from loguru import logger
+
+from data_juicer.utils.config_utils import redact_sensitive_config
 
 
 class EventType(Enum):
@@ -124,6 +126,8 @@ class EventLogger:
         """Log an event (to memory, loguru, and JSONL for resumability)."""
         with self.event_lock:
             event.job_id = self.job_id
+            # Events are diagnostics; execution and resume configuration retain their original values.
+            event = replace(event, **redact_sensitive_config(vars(event)))
             self.events.append(event)
             # Log to file (loguru)
             log_message = self._format_event_for_logging(event)

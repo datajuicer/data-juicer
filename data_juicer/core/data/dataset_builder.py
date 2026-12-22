@@ -11,6 +11,7 @@ from data_juicer.core.data import DJDataset, NestedDataset
 from data_juicer.core.data.config_validator import ConfigValidationError
 from data_juicer.core.data.data_validator import DataValidatorRegistry
 from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry
+from data_juicer.utils.config_utils import redact_sensitive_config
 from data_juicer.utils.file_utils import is_absolute_path
 from data_juicer.utils.sample import random_sample
 
@@ -78,10 +79,10 @@ class DatasetBuilder(object):
             self.generated_dataset_config = cfg.generated_dataset_config
             return
         elif hasattr(cfg, "dataset_path") and cfg.dataset_path:
-            logger.info(f"found dataset_path setting: {cfg.dataset_path}")
+            logger.info(f"found dataset_path setting: {redact_sensitive_config(cfg.dataset_path)}")
             ds_configs = rewrite_cli_datapath(cfg.dataset_path)
         elif hasattr(cfg, "dataset") and cfg.dataset:
-            logger.info(f"found dataset setting: {cfg.dataset}")
+            logger.info(f"found dataset setting: {redact_sensitive_config(cfg.dataset)}")
             ds_configs = cfg.dataset
         else:
             logger.warning(
@@ -125,7 +126,7 @@ class DatasetBuilder(object):
 
         # failed to initialize any load strategy
         if not self.load_strategies:
-            logger.error(f"No data load strategies found for {ds_configs}")
+            logger.error(f"No data load strategies found for {redact_sensitive_config(ds_configs)}")
             raise ConfigValidationError("No data load strategies found")
 
         # initialzie the sample numbers

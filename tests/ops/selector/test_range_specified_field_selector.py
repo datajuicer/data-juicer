@@ -706,6 +706,35 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         self.assertEqual(op.lower_percentile, 0)
         self.assertEqual(op.upper_percentile, 1)
 
+    def test_equal_values_at_lower_bound_select_the_requested_ranks(self):
+        # Ranked by score, then by row: b, c, d, e (score 1), a (3), f (5).
+        scores = {'a': 3, 'b': 1, 'c': 1, 'd': 1, 'e': 1, 'f': 5}
+        dataset = Dataset.from_list(
+            [{'text': text, 'score': score} for text, score in scores.items()])
+
+        cases = [
+            (dict(upper_rank=2), ['b', 'c']),
+            (dict(lower_rank=2, upper_rank=4), ['d', 'e']),
+            (dict(lower_rank=4), ['a', 'f']),
+            (dict(upper_percentile=0.5), ['b', 'c', 'd']),
+            (dict(lower_percentile=0.5), ['a', 'e', 'f']),
+        ]
+        for kwargs, expected in cases:
+            with self.subTest(**kwargs):
+                op = RangeSpecifiedFieldSelector(field_key='score', **kwargs)
+                self.assertEqual(sorted(op.process(dataset)['text']), expected)
+
+    def test_complementary_ranges_split_equal_values(self):
+        dataset = Dataset.from_list(
+            [{'text': text, 'score': 1} for text in 'abcd'])
+        lower = RangeSpecifiedFieldSelector(
+            field_key='score', upper_percentile=0.5).process(dataset)
+        upper = RangeSpecifiedFieldSelector(
+            field_key='score', lower_percentile=0.5).process(dataset)
+
+        self.assertEqual(sorted(lower['text']), ['a', 'b'])
+        self.assertEqual(sorted(upper['text']), ['c', 'd'])
+
 
 if __name__ == '__main__':
     unittest.main()

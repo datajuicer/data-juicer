@@ -998,7 +998,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process)
+            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type)
 
         # Load the full dataset using single DatasetBuilder
         logger.info("Loading dataset with single DatasetBuilder...")

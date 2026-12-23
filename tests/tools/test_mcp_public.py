@@ -57,6 +57,7 @@ def test_tool_discovery_and_scope(tmp_path, monkeypatch):
             for name, args, expected in [
                 ("overview", {}, dj.overview()),
                 ("ops_search", {}, ["text_length_filter"]),
+                ("ops_search", {"executor_type": "ray"}, ["text_length_filter"]),
                 ("ops_search", {"query": "text length", "top_k": 1}, ["text_length_filter"]),
                 ("ops_search", {"query": "zzzzmissing"}, []),
                 (

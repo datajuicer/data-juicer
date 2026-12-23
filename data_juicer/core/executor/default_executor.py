@@ -164,7 +164,7 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process)
+            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type)
 
         # 1. format data
         if dataset is not None:

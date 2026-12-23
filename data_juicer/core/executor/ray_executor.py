@@ -195,7 +195,7 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process)
+            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type)
 
         # LLM data contains very large single json objects (lines). PyArrow's default block_size
         # for open_json is only 1MB. We increase it massively (e.g. 256MB) to avoid the

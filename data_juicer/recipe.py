@@ -50,7 +50,10 @@ def validate(
     issues.extend(
         issue.as_issue()
         for issue in process_issues(
-            cfg.process, custom_paths=cfg.custom_operator_paths, analysis=operation == "analysis"
+            cfg.process,
+            custom_paths=cfg.custom_operator_paths,
+            analysis=operation == "analysis",
+            executor_type=cfg.executor_type,
         )
     )
     resolve_dataset_input(cfg, cfg.executor_type, issues=issues)

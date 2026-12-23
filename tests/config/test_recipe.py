@@ -454,3 +454,42 @@ def test_ray_checks_only_sources_allocated_samples():
     dataset = {"max_sample_num": 1, "configs": [{"type": "local", "path": x} for x in ("a", "b")]}
     assert recipe.validate({"executor_type": "ray", "dataset": dataset}) == {"status": "valid", "issues": []}
     assert DatasetBuilder(Namespace(dataset=dataset), "ray").sample_numbers == [1, 0]
+
+
+@pytest.mark.parametrize(
+    "executor, allowed, rejected",
+    [
+        ("default", "document_deduplicator", "ray_document_deduplicator"),
+        ("ray", "ray_document_deduplicator", "document_deduplicator"),
+        ("ray_partitioned", "ray_document_deduplicator", "document_deduplicator"),
+    ],
+)
+def test_executor_support_matches_search_and_early_preflight(executor, allowed, rejected):
+    from data_juicer import ops
+    from data_juicer.core.preflight import PipelineConfigError, pre_instantiation_check
+
+    names = ops.search(executor_type=executor)
+    assert allowed in names and rejected not in names
+    assert ops.search(
+        "^(ray_)?document_deduplicator$", mode="regex", fields=["name"], executor_type=executor, top_k=1
+    ) == [allowed]
+    data = {"process": [{"text_length_filter": {}}, {allowed: {}}]}
+    if executor != "default":
+        data["executor_type"] = executor
+    assert recipe.validate(data)["status"] == "valid"
+    data["process"][1] = {rejected: {}}
+    result = recipe.validate(data)
+    assert result["status"] == "invalid"
+    (issue,) = result["issues"]
+    assert issue["code"] == "unsupported_executor"
+    assert issue["path"] == f"process[1].{rejected}"
+    with pytest.raises(PipelineConfigError) as exc:
+        pre_instantiation_check(data["process"], executor_type=executor)
+    assert exc.value.errors[0].as_issue() == issue
+
+
+def test_analysis_skips_incompatible_non_stats_operator():
+    data = {"executor_type": "ray", "process": [{"document_deduplicator": {}}]}
+    result = recipe.validate(data, operation="analysis")
+    assert result["status"] == "valid"
+    assert [issue["code"] for issue in result["issues"]] == ["analysis_operator_skipped"]

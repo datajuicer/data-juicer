@@ -90,7 +90,7 @@ class RayAnalyzer:
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process)
+            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type, analysis=True)
         if dataset is None:
             logger.info("Loading dataset via Ray...")
             dataset = self.dataset_builder.load_dataset(

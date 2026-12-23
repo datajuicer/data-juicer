@@ -125,7 +125,21 @@ def _validate_value(parser, action, value, scalar):
     parser.validate(field, skip_required=True, skip_none=False)
 
 
-def process_issues(process, *, custom_paths=None, overrides=None, resolve_classes=False, analysis=False):
+def _executor_issue(op, name, executor_type, *, path=None):
+    modes = getattr(op, "_supported_exec_modes", None)
+    if not executor_type or modes is None or executor_type in modes:
+        return None
+    return PreflightError(
+        name,
+        f"Operator '{name}' does not support executor mode '{executor_type}'. Supported modes: {modes}",
+        code="unsupported_executor",
+        path=path,
+    )
+
+
+def process_issues(
+    process, *, custom_paths=None, overrides=None, resolve_classes=False, analysis=False, executor_type=None
+):
     """Check one effective process list. No operators or plugins are instantiated."""
     from data_juicer.config.operator_parameters import (
         operator_scalar_type,
@@ -157,10 +171,12 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
             suggestions = [] if custom_paths else get_close_matches(name, OPERATORS.modules, n=3)
             issues.append(PreflightError(name, f"Unknown operator {name!r}.", suggestions, code=code, path=path))
             continue
+        selected = True
         if analysis:
             from data_juicer.ops.base_op import produces_meta, produces_stats
 
-            if not (produces_stats(cls) or produces_meta(cls)):
+            selected = produces_stats(cls) or produces_meta(cls)
+            if not selected:
                 issues.append(
                     PreflightError(
                         name,
@@ -170,6 +186,10 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
                         severity="warning",
                     )
                 )
+        if selected:
+            issue = _executor_issue(cls, name, executor_type, path=path)
+            if issue:
+                issues.append(issue)
         if params is None:
             params = {}
         if not isinstance(params, dict):
@@ -233,10 +253,10 @@ def process_issues(process, *, custom_paths=None, overrides=None, resolve_classe
     return issues
 
 
-def pre_instantiation_check(process_list: List[Dict]) -> None:
+def pre_instantiation_check(process_list: List[Dict], *, executor_type=None, analysis=False) -> None:
     """Log non-blocking diagnostics and raise collected errors before loading operators."""
     errors = []
-    for issue in process_issues(process_list, resolve_classes=True):
+    for issue in process_issues(process_list, resolve_classes=True, executor_type=executor_type, analysis=analysis):
         if issue.severity == "warning":
             logger.warning("[{}] {}", issue.path, issue.as_issue()["message"])
         else:
@@ -294,19 +314,9 @@ def post_instantiation_check(
             )
 
         # Check: op type is supported by the current executor mode
-        if executor_type and executor_type not in op._supported_exec_modes:
-            op_type_name = next(
-                (b.__name__ for b in type(op).__mro__[1:] if issubclass(b, OP) and b is not OP),
-                type(op).__name__,
-            )
-            errors.append(
-                PreflightError(
-                    op_display_name,
-                    f"Operator type '{op_type_name}' does not support "
-                    f"executor mode '{executor_type}'. "
-                    f"Supported modes: {op._supported_exec_modes}",
-                )
-            )
+        issue = _executor_issue(op, op_display_name, executor_type)
+        if issue:
+            errors.append(issue)
 
     # Check config-level constraints
     if cfg:

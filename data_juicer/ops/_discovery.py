@@ -30,6 +30,7 @@ def _make_search(names=None):
         mode: Literal["bm25", "regex"] = "bm25",
         tags: list[str] | None = None,
         op_type: str | None = None,
+        executor_type: Literal["default", "ray", "ray_partitioned"] | None = None,
         fields: list[str] | None = None,
         match_all: bool = True,
         top_k: int | None = None,
@@ -39,13 +40,22 @@ def _make_search(names=None):
 
         Searchable text fields include name, desc and param_desc. BM25 returns the
         best ten matches by default. With no arguments, return all registered names.
+        Filter by declared executor support before ranking or applying top_k.
         Filter-only and regex queries return all matches.
         """
+        candidates = names
+        if executor_type is not None:
+            registry = _registry()
+            candidates = [
+                name
+                for name in (registry if names is None else names)
+                if executor_type in getattr(registry.get(name), "_supported_exec_modes", ())
+            ]
         if query is None and mode == "bm25" and not tags and not op_type and (top_k is None or top_k >= 0):
-            return sorted(_registry() if names is None else names)[:top_k]
+            return sorted(_registry() if candidates is None else candidates)[:top_k]
         records = _search_records(
             query,
-            names=names,
+            names=candidates,
             mode=mode,
             tags=tags,
             op_type=op_type,

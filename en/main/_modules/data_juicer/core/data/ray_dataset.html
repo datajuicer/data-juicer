@@ -480,14 +480,21 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">jsonargparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">ray.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">ActorPoolStrategy</span><span class="p">,</span> <span class="n">TaskPoolStrategy</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">ray.data.block</span><span class="w"> </span><span class="kn">import</span> <span class="n">BlockAccessor</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DJDataset</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.schema</span><span class="w"> </span><span class="kn">import</span> <span class="n">Schema</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.tracer</span><span class="w"> </span><span class="kn">import</span> <span class="n">should_trace_op</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops</span><span class="w"> </span><span class="kn">import</span> <span class="n">Deduplicator</span><span class="p">,</span> <span class="n">Filter</span><span class="p">,</span> <span class="n">Mapper</span><span class="p">,</span> <span class="n">Pipeline</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">DEFAULT_BATCH_SIZE</span><span class="p">,</span> <span class="n">TAGGING_OPS</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">DEFAULT_BATCH_SIZE</span><span class="p">,</span>
+    <span class="n">NON_STATS_FILTERS</span><span class="p">,</span>
+    <span class="n">TAGGING_OPS</span><span class="p">,</span>
+    <span class="n">wrap_filter_with_tracer</span><span class="p">,</span>
+<span class="p">)</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.deduplicator.ray_basic_deduplicator</span><span class="w"> </span><span class="kn">import</span> <span class="n">RayBasicDeduplicator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.grouper.key_value_grouper</span><span class="w"> </span><span class="kn">import</span> <span class="n">KeyValueGrouper</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fields</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">HashKeys</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.file_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_remote_path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.webdataset_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">_custom_default_decoder</span>
 
@@ -609,11 +616,32 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_filter_column</span><span class="p">(</span><span class="n">op</span><span class="p">:</span> <span class="n">Filter</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+    <span class="c1"># Only project known predicates. Plugins and fused filters can inspect arbitrary fields.</span>
+    <span class="n">predicate</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">process_batched</span> <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">is_batched_op</span><span class="p">()</span> <span class="k">else</span> <span class="n">op</span><span class="o">.</span><span class="n">process_single</span>
+    <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">process</span><span class="p">,</span> <span class="s2">"__wrapped__"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="o">!=</span> <span class="n">predicate</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">predicate</span><span class="p">,</span> <span class="s2">"__func__"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">is</span> <span class="n">RayBasicDeduplicator</span><span class="o">.</span><span class="n">process_batched</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">HashKeys</span><span class="o">.</span><span class="n">is_unique</span>
+    <span class="k">if</span> <span class="nb">type</span><span class="p">(</span><span class="n">op</span><span class="p">)</span><span class="o">.</span><span class="vm">__module__</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"data_juicer.ops.filter."</span><span class="p">)</span> <span class="ow">and</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">NON_STATS_FILTERS</span><span class="o">.</span><span class="n">modules</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">Fields</span><span class="o">.</span><span class="n">stats</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
 <div class="viewcode-block" id="filter_batch">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.ray_dataset.html#data_juicer.core.data.ray_dataset.filter_batch">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">filter_batch</span><span class="p">(</span><span class="n">batch</span><span class="p">,</span> <span class="n">filter_func</span><span class="p">):</span>
-    <span class="n">mask</span> <span class="o">=</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">filter_func</span><span class="p">(</span><span class="n">batch</span><span class="o">.</span><span class="n">to_pydict</span><span class="p">()))</span>
-    <span class="k">return</span> <span class="n">batch</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">mask</span><span class="p">)</span></div>
+<span class="k">def</span><span class="w"> </span><span class="nf">filter_batch</span><span class="p">(</span><span class="n">batch</span><span class="p">:</span> <span class="n">pyarrow</span><span class="o">.</span><span class="n">Table</span><span class="p">,</span> <span class="n">filter_func</span><span class="p">,</span> <span class="n">is_batched</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">column</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">batch</span>
+
+    <span class="n">inputs</span> <span class="o">=</span> <span class="n">batch</span><span class="o">.</span><span class="n">select</span><span class="p">([</span><span class="n">column</span><span class="p">])</span> <span class="k">if</span> <span class="n">column</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">batch</span>
+    <span class="k">if</span> <span class="n">is_batched</span><span class="p">:</span>
+        <span class="n">mask</span> <span class="o">=</span> <span class="n">filter_func</span><span class="p">(</span><span class="n">inputs</span><span class="o">.</span><span class="n">to_pydict</span><span class="p">())</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="c1"># Match Dataset.filter's public row representation, including Ray tensor columns.</span>
+        <span class="n">rows</span> <span class="o">=</span> <span class="n">BlockAccessor</span><span class="o">.</span><span class="n">for_block</span><span class="p">(</span><span class="n">inputs</span><span class="p">)</span><span class="o">.</span><span class="n">iter_rows</span><span class="p">(</span><span class="n">public_row_format</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">mask</span> <span class="o">=</span> <span class="p">(</span><span class="nb">bool</span><span class="p">(</span><span class="n">filter_func</span><span class="p">(</span><span class="n">row</span><span class="p">))</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">batch</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">mask</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="n">pyarrow</span><span class="o">.</span><span class="n">bool_</span><span class="p">()))</span></div>
 
 
 
@@ -919,35 +947,21 @@
                 <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">stats_export_path</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">write_json</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">stats_export_path</span><span class="p">,</span> <span class="n">force_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
                 <span class="k">if</span> <span class="ow">not</span> <span class="n">stats_only</span><span class="p">:</span>
-                    <span class="c1"># Wrap process method with tracer for sample-level collection</span>
-                    <span class="n">original_process</span> <span class="o">=</span> <span class="kc">None</span>
+                    <span class="n">is_batched</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">is_batched_op</span><span class="p">()</span>
+                    <span class="n">process</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">process</span>
                     <span class="k">if</span> <span class="n">tracer</span> <span class="ow">and</span> <span class="n">should_trace_op</span><span class="p">(</span><span class="n">tracer</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="p">):</span>
-                        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">wrap_filter_with_tracer</span>
-
-                        <span class="n">original_process</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">process</span>
-                        <span class="n">op</span><span class="o">.</span><span class="n">process</span> <span class="o">=</span> <span class="n">wrap_filter_with_tracer</span><span class="p">(</span><span class="n">original_process</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="n">tracer</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">is_batched_op</span><span class="p">())</span>
-
-                    <span class="k">try</span><span class="p">:</span>
-                        <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">is_batched_op</span><span class="p">():</span>
-                            <span class="c1"># The core computation have been done in compute_stats,</span>
-                            <span class="c1"># and the filter process only performs simple filtering.</span>
-                            <span class="c1"># cpu and parallelism are not set here</span>
-                            <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
-                                <span class="n">partial</span><span class="p">(</span><span class="n">filter_batch</span><span class="p">,</span> <span class="n">filter_func</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">process</span><span class="p">),</span>
-                                <span class="n">batch_format</span><span class="o">=</span><span class="s2">"pyarrow"</span><span class="p">,</span>
-                                <span class="n">zero_copy_batch</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
-                                <span class="n">batch_size</span><span class="o">=</span><span class="n">DEFAULT_BATCH_SIZE</span><span class="p">,</span>
-                                <span class="n">runtime_env</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">runtime_env</span><span class="p">,</span>
-                            <span class="p">)</span>
-                        <span class="k">else</span><span class="p">:</span>
-                            <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">filter</span><span class="p">(</span>
-                                <span class="n">op</span><span class="o">.</span><span class="n">process</span><span class="p">,</span>
-                                <span class="n">runtime_env</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">runtime_env</span><span class="p">,</span>
-                            <span class="p">)</span>
-                    <span class="k">finally</span><span class="p">:</span>
-                        <span class="c1"># Restore original process method</span>
-                        <span class="k">if</span> <span class="n">tracer</span> <span class="ow">and</span> <span class="n">should_trace_op</span><span class="p">(</span><span class="n">tracer</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="p">)</span> <span class="ow">and</span> <span class="n">original_process</span><span class="p">:</span>
-                            <span class="n">op</span><span class="o">.</span><span class="n">process</span> <span class="o">=</span> <span class="n">original_process</span>
+                        <span class="c1"># The tracer records complete rejected samples.</span>
+                        <span class="n">process</span> <span class="o">=</span> <span class="n">wrap_filter_with_tracer</span><span class="p">(</span><span class="n">process</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="n">tracer</span><span class="p">,</span> <span class="n">is_batched</span><span class="p">)</span>
+                        <span class="n">column</span> <span class="o">=</span> <span class="kc">None</span>
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="n">column</span> <span class="o">=</span> <span class="n">_filter_column</span><span class="p">(</span><span class="n">op</span><span class="p">)</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">map_batches</span><span class="p">(</span>
+                        <span class="n">partial</span><span class="p">(</span><span class="n">filter_batch</span><span class="p">,</span> <span class="n">filter_func</span><span class="o">=</span><span class="n">process</span><span class="p">,</span> <span class="n">is_batched</span><span class="o">=</span><span class="n">is_batched</span><span class="p">,</span> <span class="n">column</span><span class="o">=</span><span class="n">column</span><span class="p">),</span>
+                        <span class="n">batch_format</span><span class="o">=</span><span class="s2">"pyarrow"</span><span class="p">,</span>
+                        <span class="n">zero_copy_batch</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span>
+                        <span class="n">batch_size</span><span class="o">=</span><span class="n">DEFAULT_BATCH_SIZE</span><span class="p">,</span>
+                        <span class="n">runtime_env</span><span class="o">=</span><span class="n">op</span><span class="o">.</span><span class="n">runtime_env</span><span class="p">,</span>
+                    <span class="p">)</span>
             <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">KeyValueGrouper</span><span class="p">):</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">data</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">run_ray</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">data</span><span class="p">)</span>
             <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="p">(</span><span class="n">Deduplicator</span><span class="p">,</span> <span class="n">Pipeline</span><span class="p">)):</span>

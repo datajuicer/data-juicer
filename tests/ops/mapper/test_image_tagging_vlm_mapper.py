@@ -12,7 +12,8 @@ from unittest.mock import Mock
 from unittest.mock import patch
 from PIL import Image
 from data_juicer.ops.mapper import image_tagging_vlm_mapper as vlm
-from tests.ops.mapper.test_image_detection_yolo_mapper import _image_bytes
+
+from .test_image_detection_yolo_mapper import _image_bytes
 
 
 class ImageTaggingVLMMapperTest(DataJuicerTestCaseBase):

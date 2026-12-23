@@ -6,7 +6,8 @@ from data_juicer.ops.mapper import image_segment_mapper
 from data_juicer.ops.mapper.image_segment_mapper import ImageSegmentMapper
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
-from tests.ops.mapper.test_image_detection_yolo_mapper import BoxMapperInputCases
+
+from .test_image_detection_yolo_mapper import BoxMapperInputCases
 
 
 class ImageSegmentMapperTest(DataJuicerTestCaseBase):

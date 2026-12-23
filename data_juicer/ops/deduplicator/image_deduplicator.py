@@ -1,10 +1,12 @@
 from collections import Counter
+from contextlib import ExitStack, contextmanager
+from functools import wraps
 
 import numpy as np
 
-from data_juicer.utils.constant import HashKeys
+from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import load_data_with_context, load_image
+from data_juicer.utils.mm_utils import load_image, load_mm_bytes_from_sample
 
 from ..base_op import OPERATORS, Deduplicator
 from ..op_fusion import LOADED_IMAGES
@@ -28,6 +30,62 @@ def get_hash_method(method_name):
     return mapping[method_name]
 
 
+def _media_hash_dispatch(op, media_key):
+    mapped = op.compute_hash
+
+    @wraps(mapped)
+    def compute_hash(sample, *args, **kwargs):
+        # The generic single-map wrapper treats equal-length list columns as
+        # a batch. A media-only row has flat slots, a batch has nested slots.
+        paths = sample.get(media_key) if isinstance(sample, dict) else None
+        if (
+            isinstance(paths, list)
+            and (not paths or isinstance(paths[0], (str, bytes)))
+            and all(isinstance(value, list) and len(value) == len(paths) for value in sample.values())
+        ):
+            return op._compute_hash(sample.copy(), *args, **kwargs)
+        return mapped(sample, *args, **kwargs)
+
+    return compute_hash
+
+
+@contextmanager
+def _load_media_slots(sample, context, paths, bytes_key, load, close):
+    """Preserve slot order while loading each distinct source once."""
+    cache = sample.setdefault(Fields.context, {}) if context else {}
+    slots = []
+    media = {}
+    with ExitStack() as cleanup:
+        for index, path in enumerate(paths):
+            payload = load_mm_bytes_from_sample(sample, index, bytes_key)
+            # A path can be a placeholder shared by unrelated byte payloads.
+            key = path if payload is None else (bytes_key, payload)
+            slots.append(key)
+            if key in media:
+                continue
+            item = cache.get(key)
+            if item is None:
+                item = load(path if payload is None else payload)
+                cleanup.callback(close, item)
+            media[key] = item
+
+        yield slots, media
+        # Transfer ownership only after hashing succeeds. A failed load or
+        # hash must release new handles without closing borrowed ones.
+        if context:
+            cache.update(media)
+            cleanup.pop_all()
+
+
+def _hash_images(sample, context, op, loader):
+    with _load_media_slots(
+        sample, context, sample[op.image_key], op.image_bytes_key, loader, lambda img: img.close()
+    ) as (slots, images):
+        hashes = {key: op.hasher.encode_image(image_array=np.array(image)) for key, image in images.items()}
+        # Each image digest has a fixed width of 16 hex characters.
+        return "".join(hashes[key] for key in slots)
+
+
 @OPERATORS.register_module(OP_NAME)
 @LOADED_IMAGES.register_module(OP_NAME)
 class ImageDeduplicator(Deduplicator):
@@ -40,7 +98,7 @@ class ImageDeduplicator(Deduplicator):
     - The key metric, `imagehash`, is computed for each sample. If `consider_text`
     is enabled, an additional `hash` field is used.
     - Duplicates are identified by comparing these hash values. Samples with
-    identical hashes are considered duplicates.
+    identical hashes are considered duplicates. Image order and repetitions are significant.
     - When `show_num` is greater than 0, the operator also returns a subset of
     duplicate pairs for tracing purposes.
     - The operator caches the `imagehash` and, if applicable, the `hash` fields."""
@@ -59,6 +117,7 @@ class ImageDeduplicator(Deduplicator):
         if method not in HASH_METHOD:
             raise ValueError(f"Keep strategy [{method}] is not supported. " f"Can only be one of {HASH_METHOD}.")
         self.hasher = get_hash_method(method)()
+        self.compute_hash = _media_hash_dispatch(self, self.image_key)
         self.consider_text = consider_text
         self.text_dedup_op = None
         if self.consider_text:
@@ -77,15 +136,7 @@ class ImageDeduplicator(Deduplicator):
         if self.image_key not in sample or not sample[self.image_key]:
             return sample
 
-        # load images
-        loaded_image_keys = sample[self.image_key]
-        sample, images = load_data_with_context(
-            sample, context, loaded_image_keys, load_image, mm_bytes_key=self.image_bytes_key
-        )
-
-        # compute hash
-        for key in images:
-            sample[HashKeys.imagehash] += self.hasher.encode_image(image_array=np.array(images[key]))
+        sample[HashKeys.imagehash] = _hash_images(sample, context, self, load_image)
         return sample
 
     def process(self, dataset, show_num=0):

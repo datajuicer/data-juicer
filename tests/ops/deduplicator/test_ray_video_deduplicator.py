@@ -1,8 +1,12 @@
 import os
 import unittest
-from unittest.mock import Mock
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from data_juicer.ops.deduplicator.ray_video_deduplicator import RayVideoDeduplicator
+from data_juicer.ops.deduplicator.video_deduplicator import VideoDeduplicator
+from data_juicer.utils.constant import Fields, HashKeys
+from data_juicer.utils.mm_utils import close_video
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
 
 
@@ -40,6 +44,53 @@ class RayVideoDeduplicatorTest(DataJuicerTestCaseBase):
         dataset.process([op])
         rows = dataset.data.take_all()
         self.assertEqual([{key: row[key] for key in samples[0]} for row in rows], target_list)
+
+    @TEST_TAG("ray")
+    def test_order_and_repeated_slots(self):
+        a, b = self.video1_path, self.video2_path
+        sequences = [[a], [a, a], [a, b], [b, a], [a, b, a], [a, a, b]]
+        samples = [{"videos": paths} for paths in sequences]
+        self._run_video_deduplicator(samples + [samples[2]], samples)
+
+    @TEST_TAG("ray")
+    def test_byte_hash_parity(self):
+        a, b = Path(self.video1_path).read_bytes(), Path(self.video2_path).read_bytes()
+        ray_op, standalone = RayVideoDeduplicator(), VideoDeduplicator()
+        hashes = []
+        for data in ([a], [a, a], [a, b], [b, a], [a, b, a]):
+            sample = {"videos": ["placeholder"] * len(data), "video_bytes": data}
+            digest = ray_op.calculate_hash(sample)
+            self.assertEqual(digest, standalone.compute_hash(sample)[HashKeys.videohash])
+            hashes.append(digest)
+        self.assertEqual(len(set(hashes)), len(hashes))
+
+    @TEST_TAG("ray")
+    def test_video_context(self):
+        op = RayVideoDeduplicator()
+        sample = {"videos": [self.video1_path], Fields.context: {}}
+        expected = op.calculate_hash(sample)
+        self.assertEqual(op.calculate_hash(sample, context=True), expected)
+        video = sample[Fields.context][self.video1_path]
+        self.addCleanup(close_video, video)
+        self.assertTrue(any(packet.size for packet in video.demux(video=0)))
+        borrowed = Mock(wraps=video)
+        sample[Fields.context][self.video1_path] = borrowed
+        sample["videos"].append(self.video1_path)
+        self.assertEqual(op.calculate_hash(sample, context=True), f"{expected}:{expected}")
+        borrowed.demux.assert_called_once_with()
+        borrowed.close.assert_not_called()
+        self.assertTrue(any(packet.size for packet in video.demux(video=0)))
+
+    @TEST_TAG("ray")
+    def test_corrupt_video_cleanup(self):
+        op = RayVideoDeduplicator(skip_op_error=True)
+        video = Mock()
+        video.streams.video = []
+        video.demux.side_effect = ValueError("corrupt")
+        with patch("data_juicer.ops.deduplicator.ray_video_deduplicator.load_video", return_value=video):
+            batch = op.compute_stats({"videos": [["a", "a"], []]})
+        self.assertEqual(op.process(batch), [True])
+        video.close.assert_called_once_with()
 
     @TEST_TAG("ray")
     def test_missing_videos_bypass_backend(self):

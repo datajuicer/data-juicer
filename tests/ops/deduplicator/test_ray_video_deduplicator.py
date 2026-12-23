@@ -46,6 +46,11 @@ class RayVideoDeduplicatorTest(DataJuicerTestCaseBase):
         self.assertEqual([{key: row[key] for key in samples[0]} for row in rows], target_list)
 
     @TEST_TAG("ray")
+    def test_batch_size(self):
+        self.assertEqual(RayVideoDeduplicator().batch_size, 64)
+        self.assertEqual(RayVideoDeduplicator(batch_size=7).batch_size, 7)
+
+    @TEST_TAG("ray")
     def test_order_and_repeated_slots(self):
         a, b = self.video1_path, self.video2_path
         sequences = [[a], [a, a], [a, b], [b, a], [a, b, a], [a, a, b]]

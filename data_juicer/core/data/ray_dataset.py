@@ -409,9 +409,8 @@ class RayDataset(DJDataset):
                         new_talbe = table.append_column(Fields.stats, [new_column_data])
                         return new_talbe
 
-                    self.data = self.data.map_batches(
-                        process_batch_arrow, batch_format="pyarrow", batch_size=DEFAULT_BATCH_SIZE
-                    )
+                    # A row target here would bundle small media blocks before compute_stats.
+                    self.data = self.data.map_batches(process_batch_arrow, batch_format="pyarrow", batch_size=None)
                     cached_columns.add(Fields.stats)
                 prepare_for_ray_map_batches = getattr(op, "_prepare_for_ray_map_batches", None)
                 use_instance_for_ray_tasks = bool(prepare_for_ray_map_batches and prepare_for_ray_map_batches())
@@ -459,7 +458,8 @@ class RayDataset(DJDataset):
                         partial(filter_batch, filter_func=process, is_batched=is_batched, column=column),
                         batch_format="pyarrow",
                         zero_copy_batch=True,
-                        batch_size=DEFAULT_BATCH_SIZE,
+                        # Apply the mask per block without rebatching the full media payload.
+                        batch_size=None,
                         runtime_env=op.runtime_env,
                     )
             elif isinstance(op, KeyValueGrouper):

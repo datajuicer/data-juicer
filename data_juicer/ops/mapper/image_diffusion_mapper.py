@@ -176,7 +176,7 @@ class ImageDiffusionMapper(Mapper):
             captions = [remove_special_tokens(c) if isinstance(c, str) else "" for c in captions]
         else:
             caption_samples = {
-                self.text_key: [SpecialTokens.image] * len(images),
+                self.text_key: [SpecialTokens.image] * len(loaded_image_keys),
                 self.image_key: [[k] for k in loaded_image_keys],
             }
             caption_samples = self.op_generate_caption.process(caption_samples, rank=rank)

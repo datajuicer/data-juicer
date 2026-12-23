@@ -67,6 +67,8 @@ from .imgdiff_difference_caption_generator_mapper import (
 from .latex_figure_context_extractor_mapper import LatexFigureContextExtractorMapper
 from .latex_merge_tex_mapper import LatexMergeTexMapper
 from .llm_extract_mapper import LLMExtractMapper
+from .llm_judge_aggregate_mapper import LLMJudgeAggregateMapper
+from .llm_judge_arbitration_mapper import LLMJudgeArbitrationMapper
 from .mllm_mapper import MllmMapper
 from .nlpaug_en_mapper import NlpaugEnMapper
 from .nlpcda_zh_mapper import NlpcdaZhMapper
@@ -277,6 +279,8 @@ __all__ = [
     "RobotObjectTrackingMapper",
     "S3DownloadFileMapper",
     "LLMExtractMapper",
+    "LLMJudgeAggregateMapper",
+    "LLMJudgeArbitrationMapper",
     "S3UploadFileMapper",
     "ScaffoldQuestionMapper",
     "SDXLPrompt2PromptMapper",

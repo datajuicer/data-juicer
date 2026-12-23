@@ -477,12 +477,39 @@
 
 <span class="n">SUPPORTED_LANGUAGES</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"python"</span><span class="p">,)</span>
 
+<span class="n">_LINE_CHUNK_SIZE</span> <span class="o">=</span> <span class="mi">256</span> <span class="o">*</span> <span class="mi">1024</span>
+<span class="n">_LINE_BREAKS</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029</span><span class="s2">"</span>
+
 <span class="n">_STATS_KEYS</span> <span class="o">=</span> <span class="p">(</span>
     <span class="n">StatsKeys</span><span class="o">.</span><span class="n">code_parse_ok</span><span class="p">,</span>
     <span class="n">StatsKeys</span><span class="o">.</span><span class="n">code_comment_ratio</span><span class="p">,</span>
     <span class="n">StatsKeys</span><span class="o">.</span><span class="n">code_avg_function_length</span><span class="p">,</span>
     <span class="n">StatsKeys</span><span class="o">.</span><span class="n">code_docstring_ratio</span><span class="p">,</span>
 <span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_line_chunk_end</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">start</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">int</span><span class="p">:</span>
+    <span class="c1"># Extend to a complete line. Search disjoint windows for long lines.</span>
+    <span class="k">for</span> <span class="n">offset</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">start</span> <span class="o">+</span> <span class="n">_LINE_CHUNK_SIZE</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">),</span> <span class="n">_LINE_CHUNK_SIZE</span><span class="p">):</span>
+        <span class="k">for</span> <span class="n">sep</span> <span class="ow">in</span> <span class="n">_LINE_BREAKS</span><span class="p">:</span>
+            <span class="n">pos</span> <span class="o">=</span> <span class="n">text</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="n">sep</span><span class="p">,</span> <span class="n">offset</span><span class="p">,</span> <span class="n">offset</span> <span class="o">+</span> <span class="n">_LINE_CHUNK_SIZE</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">pos</span> <span class="o">&gt;=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">sep</span> <span class="o">==</span> <span class="s2">"</span><span class="se">\r</span><span class="s2">"</span> <span class="ow">and</span> <span class="n">text</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="n">pos</span> <span class="o">+</span> <span class="mi">1</span><span class="p">):</span>
+                    <span class="k">return</span> <span class="n">pos</span> <span class="o">+</span> <span class="mi">2</span>
+                <span class="k">return</span> <span class="n">pos</span> <span class="o">+</span> <span class="mi">1</span>
+    <span class="k">return</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_comment_ratio</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Count complete lines in chunks and release them before parsing the AST."""</span>
+    <span class="n">total_lines</span> <span class="o">=</span> <span class="n">comment_lines</span> <span class="o">=</span> <span class="n">start</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="k">while</span> <span class="n">start</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">):</span>
+        <span class="n">end</span> <span class="o">=</span> <span class="n">_line_chunk_end</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">start</span><span class="p">)</span> <span class="k">if</span> <span class="n">start</span> <span class="o">+</span> <span class="n">_LINE_CHUNK_SIZE</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span> <span class="k">else</span> <span class="nb">len</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+        <span class="n">lines</span> <span class="o">=</span> <span class="n">text</span><span class="p">[</span><span class="n">start</span><span class="p">:</span><span class="n">end</span><span class="p">]</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
+        <span class="n">total_lines</span> <span class="o">+=</span> <span class="nb">len</span><span class="p">(</span><span class="n">lines</span><span class="p">)</span>
+        <span class="n">comment_lines</span> <span class="o">+=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">lines</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="n">lstrip</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"#"</span><span class="p">))</span>
+        <span class="n">start</span> <span class="o">=</span> <span class="n">end</span>
+    <span class="k">return</span> <span class="n">comment_lines</span> <span class="o">/</span> <span class="n">total_lines</span> <span class="k">if</span> <span class="n">total_lines</span> <span class="k">else</span> <span class="mf">0.0</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_compute_code_stats</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">,</span> <span class="nb">float</span><span class="p">]:</span>
@@ -492,10 +519,7 @@
 <span class="sd">    :return: a tuple of (parse_ok, comment_ratio, avg_function_length,</span>
 <span class="sd">        docstring_ratio). When the sample does not parse, the ratios are 0.0.</span>
 <span class="sd">    """</span>
-    <span class="n">lines</span> <span class="o">=</span> <span class="n">text</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
-    <span class="n">total_lines</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">lines</span><span class="p">)</span>
-    <span class="n">comment_lines</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">lines</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"#"</span><span class="p">))</span>
-    <span class="n">comment_ratio</span> <span class="o">=</span> <span class="n">comment_lines</span> <span class="o">/</span> <span class="n">total_lines</span> <span class="k">if</span> <span class="n">total_lines</span> <span class="k">else</span> <span class="mf">0.0</span>
+    <span class="n">comment_ratio</span> <span class="o">=</span> <span class="n">_comment_ratio</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
 
     <span class="k">try</span><span class="p">:</span>
         <span class="n">tree</span> <span class="o">=</span> <span class="n">ast</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>

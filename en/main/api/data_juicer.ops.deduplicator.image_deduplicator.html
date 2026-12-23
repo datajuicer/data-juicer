@@ -485,7 +485,7 @@ using a text deduplicator in conjunction with the image hashes.
 - The key metric, <cite>imagehash</cite>, is computed for each sample. If <cite>consider_text</cite>
 is enabled, an additional <cite>hash</cite> field is used.
 - Duplicates are identified by comparing these hash values. Samples with
-identical hashes are considered duplicates.
+identical hashes are considered duplicates. Image order and repetitions are significant.
 - When <cite>show_num</cite> is greater than 0, the operator also returns a subset of
 duplicate pairs for tracing purposes.
 - The operator caches the <cite>imagehash</cite> and, if applicable, the <cite>hash</cite> fields.</p>

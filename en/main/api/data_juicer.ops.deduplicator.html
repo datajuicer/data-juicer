@@ -501,7 +501,7 @@ using a text deduplicator in conjunction with the image hashes.
 - The key metric, <cite>imagehash</cite>, is computed for each sample. If <cite>consider_text</cite>
 is enabled, an additional <cite>hash</cite> field is used.
 - Duplicates are identified by comparing these hash values. Samples with
-identical hashes are considered duplicates.
+identical hashes are considered duplicates. Image order and repetitions are significant.
 - When <cite>show_num</cite> is greater than 0, the operator also returns a subset of
 duplicate pairs for tracing purposes.
 - The operator caches the <cite>imagehash</cite> and, if applicable, the <cite>hash</cite> fields.</p>
@@ -706,6 +706,7 @@ nothing to deduplicate on (e.g. no image), which keeps it.</p>
 <p>This operator computes the MD5 hash of video streams in each sample and compares them to
 identify duplicates. It uses Ray distributed mode for parallel processing. The hash is
 computed by demuxing the video streams and updating the MD5 hash with each video packet.
+Per-video digests are joined in slot order, preserving repeated videos.
 If a sample does not contain a valid video, it is always kept. The
 operator supports ‘ray_actor’ or ‘redis’ backends for deduplication.</p>
 <dl class="py method">
@@ -714,6 +715,7 @@ operator supports ‘ray_actor’ or ‘redis’ backends for deduplication.</p>
 <dd><p>Initialization.
 :param backend: the backend for dedup, either ‘ray_actor’ or ‘redis’
 :param redis_address: the address of redis server
+:param video_bytes_key: optional column of per-slot video bytes (default: “video_bytes”).
 :param args: extra args
 :param kwargs: extra args</p>
 </dd></dl>
@@ -951,7 +953,8 @@ sentencepiece tokenization.</p></li>
 <p>This operator computes a hash for each video in the sample and uses it to identify and
 remove duplicate documents. If <cite>consider_text</cite> is set to True, it also considers the
 text hash alongside the video hash for deduplication. The video hash is computed by
-hashing the video data, including all video streams in the container. The operator
+hashing all video streams in each container and joining the per-video digests in
+slot order, preserving repeated videos. The operator
 supports sampling and tracing of duplicate pairs when the <cite>show_num</cite> parameter is
 greater than 0. Important fields used for caching include ‘videohash’ and optionally
 ‘hash’ if text is considered.</p>
@@ -964,6 +967,7 @@ greater than 0. Important fields used for caching include ‘videohash’ and op
 <dd class="field-odd"><ul class="simple">
 <li><p><strong>consider_text</strong> – whether to consider text hash together with video
 hash when applying deduplication.</p></li>
+<li><p><strong>video_bytes_key</strong> – optional column of per-slot video bytes (default: “video_bytes”).</p></li>
 <li><p><strong>args</strong> – extra args</p></li>
 <li><p><strong>kwargs</strong> – extra args</p></li>
 </ul>

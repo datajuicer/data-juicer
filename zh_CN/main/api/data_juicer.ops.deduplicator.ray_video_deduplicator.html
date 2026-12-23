@@ -484,6 +484,7 @@
 <p>This operator computes the MD5 hash of video streams in each sample and compares them to
 identify duplicates. It uses Ray distributed mode for parallel processing. The hash is
 computed by demuxing the video streams and updating the MD5 hash with each video packet.
+Per-video digests are joined in slot order, preserving repeated videos.
 If a sample does not contain a valid video, it is always kept. The
 operator supports 'ray_actor' or 'redis' backends for deduplication.</p>
 <dl class="py method">
@@ -492,6 +493,7 @@ operator supports 'ray_actor' or 'redis' backends for deduplication.</p>
 <dd><p>Initialization.
 :param backend: the backend for dedup, either 'ray_actor' or 'redis'
 :param redis_address: the address of redis server
+:param video_bytes_key: optional column of per-slot video bytes (default: &quot;video_bytes&quot;).
 :param args: extra args
 :param kwargs: extra args</p>
 </dd></dl>

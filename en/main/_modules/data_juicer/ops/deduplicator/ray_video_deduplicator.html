@@ -466,13 +466,12 @@
       <div class="content-wrapper">
         <article class="article" role="main">
   <h1>Source code for data_juicer.ops.deduplicator.ray_video_deduplicator</h1><div class="highlight"><pre>
-<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
-
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.mm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">close_video</span><span class="p">,</span> <span class="n">load_data_with_context</span><span class="p">,</span> <span class="n">load_video</span>
+<span></span><span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.mm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_video</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">..base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">..op_fusion</span><span class="w"> </span><span class="kn">import</span> <span class="n">LOADED_VIDEOS</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">.ray_basic_deduplicator</span><span class="w"> </span><span class="kn">import</span> <span class="n">RayBasicDeduplicator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.video_deduplicator</span><span class="w"> </span><span class="kn">import</span> <span class="n">_hash_videos</span>
 
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"ray_video_deduplicator"</span>
 
@@ -487,6 +486,7 @@
 <span class="sd">    This operator computes the MD5 hash of video streams in each sample and compares them to</span>
 <span class="sd">    identify duplicates. It uses Ray distributed mode for parallel processing. The hash is</span>
 <span class="sd">    computed by demuxing the video streams and updating the MD5 hash with each video packet.</span>
+<span class="sd">    Per-video digests are joined in slot order, preserving repeated videos.</span>
 <span class="sd">    If a sample does not contain a valid video, it is always kept. The</span>
 <span class="sd">    operator supports 'ray_actor' or 'redis' backends for deduplication."""</span>
 
@@ -497,10 +497,12 @@
 <span class="sd">        Initialization.</span>
 <span class="sd">        :param backend: the backend for dedup, either 'ray_actor' or 'redis'</span>
 <span class="sd">        :param redis_address: the address of redis server</span>
+<span class="sd">        :param video_bytes_key: optional column of per-slot video bytes (default: "video_bytes").</span>
 <span class="sd">        :param args: extra args</span>
 <span class="sd">        :param kwargs: extra args</span>
 <span class="sd">        """</span>
-        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">backend</span><span class="o">=</span><span class="n">backend</span><span class="p">,</span> <span class="n">redis_address</span><span class="o">=</span><span class="n">redis_address</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span></div>
+        <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">backend</span><span class="o">=</span><span class="n">backend</span><span class="p">,</span> <span class="n">redis_address</span><span class="o">=</span><span class="n">redis_address</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">video_bytes_key</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"video_bytes_key"</span><span class="p">,</span> <span class="s2">"video_bytes"</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="RayVideoDeduplicator.calculate_hash">
@@ -510,21 +512,7 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">]:</span>
             <span class="k">return</span> <span class="kc">None</span>
 
-        <span class="c1"># load videos</span>
-        <span class="n">loaded_video_keys</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">]</span>
-        <span class="n">sample</span><span class="p">,</span> <span class="n">videos</span> <span class="o">=</span> <span class="n">load_data_with_context</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">loaded_video_keys</span><span class="p">,</span> <span class="n">load_video</span><span class="p">)</span>
-        <span class="c1"># compute hash</span>
-        <span class="n">md5_hash</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">md5</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">videos</span><span class="p">:</span>
-            <span class="c1"># consider the multi stream of video in one container</span>
-            <span class="k">for</span> <span class="n">packet</span> <span class="ow">in</span> <span class="n">videos</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">demux</span><span class="p">():</span>
-                <span class="k">if</span> <span class="n">packet</span><span class="o">.</span><span class="n">stream</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="s2">"video"</span><span class="p">:</span>
-                    <span class="n">md5_hash</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">bytes</span><span class="p">(</span><span class="n">packet</span><span class="p">))</span>
-
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">videos</span><span class="p">:</span>
-            <span class="n">close_video</span><span class="p">(</span><span class="n">videos</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
-
-        <span class="k">return</span> <span class="n">md5_hash</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span></div>
+        <span class="k">return</span> <span class="n">_hash_videos</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="bp">self</span><span class="p">,</span> <span class="n">load_video</span><span class="p">)</span></div>
 </div>
 
 </pre></div>

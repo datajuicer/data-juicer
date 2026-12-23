@@ -468,15 +468,44 @@
   <h1>Source code for data_juicer.ops.deduplicator.video_deduplicator</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">io</span><span class="w"> </span><span class="kn">import</span> <span class="n">BytesIO</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">HashKeys</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.mm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">close_video</span><span class="p">,</span> <span class="n">load_data_with_context</span><span class="p">,</span> <span class="n">load_video</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">HashKeys</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.mm_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">av</span><span class="p">,</span> <span class="n">close_video</span><span class="p">,</span> <span class="n">load_video</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">..base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span><span class="p">,</span> <span class="n">Deduplicator</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">..op_fusion</span><span class="w"> </span><span class="kn">import</span> <span class="n">LOADED_VIDEOS</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">.document_deduplicator</span><span class="w"> </span><span class="kn">import</span> <span class="n">DocumentDeduplicator</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">.image_deduplicator</span><span class="w"> </span><span class="kn">import</span> <span class="n">_load_media_slots</span><span class="p">,</span> <span class="n">_media_hash_dispatch</span>
 
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"video_deduplicator"</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_hash_videos</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">op</span><span class="p">,</span> <span class="n">loader</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">open_video</span><span class="p">(</span><span class="n">source</span><span class="p">):</span>
+        <span class="k">return</span> <span class="n">av</span><span class="o">.</span><span class="n">open</span><span class="p">(</span><span class="n">BytesIO</span><span class="p">(</span><span class="n">source</span><span class="p">))</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">)</span> <span class="k">else</span> <span class="n">loader</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+
+    <span class="k">with</span> <span class="n">_load_media_slots</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">sample</span><span class="p">[</span><span class="n">op</span><span class="o">.</span><span class="n">video_key</span><span class="p">],</span> <span class="n">op</span><span class="o">.</span><span class="n">video_bytes_key</span><span class="p">,</span> <span class="n">open_video</span><span class="p">,</span> <span class="n">close_video</span><span class="p">)</span> <span class="k">as</span> <span class="p">(</span>
+        <span class="n">slots</span><span class="p">,</span>
+        <span class="n">videos</span><span class="p">,</span>
+    <span class="p">):</span>
+        <span class="n">hashes</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">video</span> <span class="ow">in</span> <span class="n">videos</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="n">context</span> <span class="ow">and</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">context</span><span class="p">]:</span>
+                <span class="c1"># An upstream operator may have consumed the container.</span>
+                <span class="n">video</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+            <span class="n">digest</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">md5</span><span class="p">()</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="k">for</span> <span class="n">packet</span> <span class="ow">in</span> <span class="n">video</span><span class="o">.</span><span class="n">demux</span><span class="p">():</span>
+                    <span class="k">if</span> <span class="n">packet</span><span class="o">.</span><span class="n">stream</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="s2">"video"</span><span class="p">:</span>
+                        <span class="n">digest</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">bytes</span><span class="p">(</span><span class="n">packet</span><span class="p">))</span>
+            <span class="k">finally</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">context</span><span class="p">:</span>
+                    <span class="n">video</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+            <span class="n">hashes</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">digest</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+
+        <span class="c1"># Separate video boundaries without changing the single-video digest.</span>
+        <span class="k">return</span> <span class="s2">":"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">hashes</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">slots</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="VideoDeduplicator">
@@ -489,7 +518,8 @@
 <span class="sd">    This operator computes a hash for each video in the sample and uses it to identify and</span>
 <span class="sd">    remove duplicate documents. If `consider_text` is set to True, it also considers the</span>
 <span class="sd">    text hash alongside the video hash for deduplication. The video hash is computed by</span>
-<span class="sd">    hashing the video data, including all video streams in the container. The operator</span>
+<span class="sd">    hashing all video streams in each container and joining the per-video digests in</span>
+<span class="sd">    slot order, preserving repeated videos. The operator</span>
 <span class="sd">    supports sampling and tracing of duplicate pairs when the `show_num` parameter is</span>
 <span class="sd">    greater than 0. Important fields used for caching include 'videohash' and optionally</span>
 <span class="sd">    'hash' if text is considered."""</span>
@@ -502,10 +532,13 @@
 
 <span class="sd">        :param consider_text: whether to consider text hash together with video</span>
 <span class="sd">            hash when applying deduplication.</span>
+<span class="sd">        :param video_bytes_key: optional column of per-slot video bytes (default: "video_bytes").</span>
 <span class="sd">        :param args: extra args</span>
 <span class="sd">        :param kwargs: extra args</span>
 <span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">compute_hash</span> <span class="o">=</span> <span class="n">_media_hash_dispatch</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">video_bytes_key</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"video_bytes_key"</span><span class="p">,</span> <span class="s2">"video_bytes"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">consider_text</span> <span class="o">=</span> <span class="n">consider_text</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">text_dedup_op</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">consider_text</span><span class="p">:</span>
@@ -527,22 +560,7 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">video_key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">sample</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">]:</span>
             <span class="k">return</span> <span class="n">sample</span>
 
-        <span class="c1"># load videos</span>
-        <span class="n">loaded_video_keys</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">video_key</span><span class="p">]</span>
-        <span class="n">sample</span><span class="p">,</span> <span class="n">videos</span> <span class="o">=</span> <span class="n">load_data_with_context</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="n">loaded_video_keys</span><span class="p">,</span> <span class="n">load_video</span><span class="p">)</span>
-
-        <span class="c1"># compute hash</span>
-        <span class="n">md5_hash</span> <span class="o">=</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">md5</span><span class="p">()</span>
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">videos</span><span class="p">:</span>
-            <span class="c1"># consider the multi stream of video in one container</span>
-            <span class="k">for</span> <span class="n">packet</span> <span class="ow">in</span> <span class="n">videos</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">demux</span><span class="p">():</span>
-                <span class="k">if</span> <span class="n">packet</span><span class="o">.</span><span class="n">stream</span><span class="o">.</span><span class="n">type</span> <span class="o">==</span> <span class="s2">"video"</span><span class="p">:</span>
-                    <span class="n">md5_hash</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="nb">bytes</span><span class="p">(</span><span class="n">packet</span><span class="p">))</span>
-
-        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">videos</span><span class="p">:</span>
-            <span class="n">close_video</span><span class="p">(</span><span class="n">videos</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
-
-        <span class="n">sample</span><span class="p">[</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">videohash</span><span class="p">]</span> <span class="o">=</span> <span class="n">md5_hash</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
+        <span class="n">sample</span><span class="p">[</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">videohash</span><span class="p">]</span> <span class="o">=</span> <span class="n">_hash_videos</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="p">,</span> <span class="bp">self</span><span class="p">,</span> <span class="n">load_video</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">sample</span></div>
 
 

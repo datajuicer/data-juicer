@@ -1126,6 +1126,7 @@ process:
       enable_vllm: false                                      # If true, use VLLM for loading hugging face or local llm. Otherwise, use API for reference.
       model_params: {}                                        # Parameters for initializing the API model.
       sampling_params: {}                                     # Extra parameters passed to the API call. e.g {'temperature': 0.9, 'top_p': 0.95}
+      judge_name: null                                        # Optional judge name. If set, results are stored under stats keys with the suffix '__{judge_name}'.
   - llm_perplexity_filter:                                  # filter to keep samples with perplexity score, computed using a specified llm, within a specific range.
       hf_model: 'Qwen/Qwen2.5-0.5B'                           # Huggingface embedding model name.
       model_params: null                                      # Parameters for initializing the API model.
@@ -1148,6 +1149,7 @@ process:
       enable_vllm: false                                      # If true, use VLLM for loading hugging face or local llm. Otherwise, use API for reference.
       model_params: {}                                        # Parameters for initializing the API model.
       sampling_params: {}                                     # Extra parameters passed to the API call. e.g {'temperature': 0.9, 'top_p': 0.95}
+      judge_name: null                                        # Optional judge name. If set, results are stored under stats keys with the suffix '__{judge_name}'.
   - llm_task_relevance_filter:                              # filter to keep sample with high relevance score to validation tasks estimated by LLM.
       api_or_hf_model: 'gpt-4o'                               # API or huggingface model name.
       min_score: 0.5                                          # The lowest quality score threshold to keep the sample.
@@ -1162,6 +1164,7 @@ process:
       enable_vllm: false                                      # If true, use VLLM for loading hugging face or local llm. Otherwise, use API for reference.
       model_params: {}                                        # Parameters for initializing the API model.
       sampling_params: {}                                     # Extra parameters passed to the API call. e.g {'temperature': 0.9, 'top_p': 0.95}
+      judge_name: null                                        # Optional judge name. If set, results are stored under stats keys with the suffix '__{judge_name}'.
       valid_dataset: null                                     # The dataset to use for validation
       task_desc: null                                         # The description of the validation task.
       n_shot: null                                           # The number of shots in validation.

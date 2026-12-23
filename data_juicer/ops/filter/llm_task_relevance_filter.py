@@ -169,24 +169,24 @@ json
 
     def compute_stats_single(self, sample, rank=None, context=False):
         # check if it's computed already
-        if sample[Fields.stats].get(StatsKeys.llm_task_relevance, -1) >= 0:
+        if sample[Fields.stats].get(self._stats_key(StatsKeys.llm_task_relevance), -1) >= 0:
             return sample
 
         assert self.valid_feature_ready, "Validation feature not ready yet. Call prepare_valid_feature first."
 
         score, record, tags = self.generate_llm_analysis(sample, rank)
 
-        sample[Fields.stats][StatsKeys.llm_task_relevance] = score
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_task_relevance)] = score
         # Normalize record to ensure stable Arrow schema (handles nested None values)
-        sample[Fields.stats][StatsKeys.llm_task_relevance_record] = self._normalize_record(record)
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_task_relevance_record)] = self._normalize_record(record)
 
         # Store all tags under a single fixed key to avoid dynamic key schema conflicts.
-        sample[Fields.stats][StatsKeys.llm_task_relevance_tags] = self._normalize_tags_to_str(tags)
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_task_relevance_tags)] = self._normalize_tags_to_str(tags)
 
         return sample
 
     def process_single(self, sample, rank=None):
-        itm_score = sample[Fields.stats].get(StatsKeys.llm_task_relevance, 0.0)
+        itm_score = sample[Fields.stats].get(self._stats_key(StatsKeys.llm_task_relevance), 0.0)
         if not itm_score:  # 0.0 means LLM analysis failed
             return True
 

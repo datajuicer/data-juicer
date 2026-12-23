@@ -127,7 +127,9 @@ class RangeSpecifiedFieldSelector(Selector):
             for key in field_keys[1:]:
                 assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
                 field_value = field_value[key]
-            field_value = stats_to_number(field_value)
+            # Converting adjacent integers above 2**53 to float can turn them into ties.
+            if not isinstance(field_value, (int, float)):
+                field_value = stats_to_number(field_value)
 
             neg_value = -field_value
             # Use -idx as second tuple element so that, on ties, the later row

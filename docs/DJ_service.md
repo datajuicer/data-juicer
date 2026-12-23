@@ -96,7 +96,7 @@ The default is Streamable HTTP at `http://127.0.0.1:8080/mcp`. Change the port w
 Use a trusted environment. Recipes run with the server user's file and network access. Job logs and sample traces can contain sensitive data.
 
 1. Call `overview` for Python capabilities. Use the MCP tool list for the operations exposed by this server.
-2. Search with `ops_search`, then use `ops_describe` with `include_common=true`. Follow `option_keys` from `config_describe` to inspect nested choices. Use `config_list` to enumerate fields.
+2. Pass the recipe’s `executor_type` to `ops_search` to filter compatible operators before ranking. Then use `ops_describe` with `include_common=true`. Follow `option_keys` from `config_describe` to inspect nested choices. Use `config_list` to enumerate fields.
 3. Send an inline object to `recipe_validate`. Set `operation` to `analysis` to identify steps that produce no statistics or tags. Check warnings even when the status is `valid`.
 4. Call `recipe_dependencies` with the same inline object to inspect direct dependencies in the server interpreter. This tool cannot install packages.
 5. Pass the same `source` to `recipe_run` or `recipe_analyze`. Each call runs in a separate interpreter and waits for completion.
@@ -106,6 +106,8 @@ Use a trusted environment. Recipes run with the server user's file and network a
 ```
 
 The response includes `job_id` and `work_dir`. Use that directory with `job_status`, `job_events`, `job_logs`, `job_metrics` and `job_traces`. Use a known job ID to query while it runs. For analysis, check the status artifacts for reports. A recorded event alone cannot establish process liveness.
+
+Set `open_tracer: true` before processing to inspect rejected filter samples with `job_traces`. The default `trace_num` caps collection at 10 samples per operator. Sample counts do not measure total removals. Ray deduplication does not emit duplicate pairs.
 
 Job directories are relative to `--job-root` (default `outputs`). Absolute job directories must be inside it. The default export path is `<root>/{job_id}/processed_data.jsonl`, with one process by default. The root limits job queries. Explicit recipe inputs and exports can use other server paths.
 

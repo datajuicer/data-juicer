@@ -500,6 +500,32 @@ class MMTest(DataJuicerTestCaseBase):
                 self.assertEqual(data[0].dtype, np.float32)
             container.seek(0)
 
+    def test_audio_window_with_delayed_track(self):
+        for extension in ("mp4", "mkv"):
+            with self.subTest(extension=extension):
+                path = os.path.join(self.temp_output_path, f"delayed.{extension}")
+                subprocess.run(
+                    [
+                        "ffmpeg", "-v", "error",
+                        "-f", "lavfi", "-i", "color=s=64x64:r=10:d=6",
+                        "-itsoffset", "1.5",
+                        "-f", "lavfi", "-i", "anoisesrc=seed=42:sample_rate=48000:duration=4.5",
+                        "-c:v", "libx264", "-c:a", "aac", "-y", path,
+                    ],
+                    check=True,
+                )
+                with av.open(path) as container:
+                    audio = container.streams.audio[0]
+                    self.assertEqual(container.start_time, 0)
+                    # AAC priming can move the first packet back by one frame.
+                    self.assertAlmostEqual(float(audio.start_time * audio.time_base), 1.5, delta=0.03)
+                    expected = np.concatenate(
+                        [frame.to_ndarray()[0] for frame in container.decode(audio) if 3 <= frame.time < 4]
+                    )
+
+                data, _, _ = extract_audio_from_video(path, start_seconds=3, end_seconds=4)
+                np.testing.assert_array_equal(data[0], expected)
+
     def test_nonzero_start_time_uniform_and_audio_sampling(self):
         offset_path = os.path.join(self.temp_output_path, "offset.mp4")
         zero_path = os.path.join(self.temp_output_path, "zero.mp4")

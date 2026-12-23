@@ -875,10 +875,11 @@ def extract_audio_from_video(
                     output_container = load_video(this_output_audio, "w")
                     output_stream = output_container.add_stream("mp3")
 
-                # get the start/end pts relative to the stream presentation origin
-                audio_origin = input_audio_stream.start_time or 0
-                start_pts = audio_origin + int(start_seconds / input_audio_stream.time_base)
-                end_pts = audio_origin + end_seconds / input_audio_stream.time_base if end_seconds is not None else None
+                # Windows follow the container timeline even when the audio track starts later.
+                time_base = input_audio_stream.time_base
+                origin_pts = round(Fraction(input_container.start_time or 0, av.time_base) / time_base)
+                start_pts = origin_pts + int(start_seconds / time_base)
+                end_pts = origin_pts + end_seconds / time_base if end_seconds is not None else None
 
                 audio_data = []
                 for frame in input_container.decode(input_audio_stream):

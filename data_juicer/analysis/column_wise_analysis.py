@@ -133,8 +133,9 @@ class ColumnWiseAnalysis:
             subfigs = fig.subfigures(rec_row, rec_col, wspace=0.01)
         for i, column_name in enumerate(tqdm(all_columns, desc="Column")):
             data = stats_and_meta[column_name]
-            # explode data to flatten inner list
-            data = data.explode().infer_objects()
+            # explode data to flatten inner list. Samples without a value (None or
+            # an empty list) become NaN, which matplotlib and wordcloud can't handle
+            data = data.explode().infer_objects().dropna()
             grid = grid_indexes[i]
             if self.save_stats_in_one_file:
                 if rec_col == 1:

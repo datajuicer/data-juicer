@@ -72,6 +72,17 @@ class CorrelationAnalysisTest(DataJuicerTestCaseBase):
         self.assertIsNone(ret)
 
 
+    def test_samples_without_values_are_skipped(self):
+        # width = 40 - height for the three samples that have a value
+        df = pd.DataFrame({
+            'width': [[10], [20], [30], [], None],
+            'height': [[30], [20], [10], [], None],
+        })
+        corr_analyzer = CorrelationAnalysis({Fields.stats: df}, self.temp_output_path)
+        for method in ('pearson', 'spearman', 'kendall'):
+            ret = corr_analyzer.analyze(method=method, skip_export=True)
+            self.assertAlmostEqual(ret.loc['width', 'height'], -1.0)
+
     def test_extension_dtypes_no_typeerror(self):
         """Regression: pandas extension dtypes (StringDtype, Int64) must not
         raise TypeError in the numeric column filter."""

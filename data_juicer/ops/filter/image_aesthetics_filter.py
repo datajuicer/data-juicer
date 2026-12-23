@@ -93,7 +93,9 @@ class ImageAestheticsFilter(Filter):
 
         # compute aesthetics_scores
         model, processor = get_model(self.model_key, rank, self.use_cuda())
-        inputs = processor(images=list(images.values()), return_tensors="pt").to(model.device)
+        unique_image_keys = list(images.keys())
+        unique_images = [images[key] for key in unique_image_keys]
+        inputs = processor(images=unique_images, return_tensors="pt").to(model.device)
         with torch.no_grad():
             outputs = model(**inputs)
         if self.need_normalized_by_ten:
@@ -101,7 +103,10 @@ class ImageAestheticsFilter(Filter):
         else:
             aesthetics_scores = outputs.logits
 
-        aesthetics_scores = [aesthetics_score.item() for aesthetics_score in aesthetics_scores]
+        unique_scores = [aesthetics_score.item() for aesthetics_score in aesthetics_scores]
+        key_to_score = dict(zip(unique_image_keys, unique_scores))
+        # map scores back to the original image order, including repeated paths
+        aesthetics_scores = [key_to_score[key] for key in loaded_image_keys]
 
         logger.debug(f"aesthetics_scores: {aesthetics_scores}")
 

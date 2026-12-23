@@ -250,6 +250,9 @@ class ExportToLeRobotMapper(Mapper):
                     if os.path.exists(output_path):
                         os.remove(output_path)
                     return None
+        except FileNotFoundError:
+            # A missing encoder would silently drop every segment.
+            raise
         except Exception as e:
             logger.warning(f"ffmpeg encode error: {e}")
             if os.path.exists(output_path):
@@ -292,17 +295,19 @@ class ExportToLeRobotMapper(Mapper):
 
         all_frames = self._get_frame_paths(sample)
         exported_episodes = []
+        sample_action_dim = next((len(row) for seg in segments for row in (seg.get("actions") or []) if row), 7)
 
         for seg in segments:
             states = seg.get("states", [])
-            actions = seg.get("actions", [])
+            actions = seg.get("actions") or []
 
             if len(states) < 2:
                 continue
 
-            # Pad actions with zeros if missing (e.g. last segment)
-            if not actions or len(actions) < len(states):
-                actions = [[0.0] * 7] * len(states)
+            # Keep recorded actions and pad only the missing tail.
+            if len(actions) < len(states):
+                action_dim = len(actions[0]) if actions else sample_action_dim
+                actions = actions + [[0.0] * action_dim] * (len(states) - len(actions))
 
             # Task description from VLM caption
             caption = seg.get("caption", {})
@@ -595,11 +600,19 @@ class ExportToLeRobotMapper(Mapper):
         # 2. Sort for deterministic ordering
         episodes.sort(key=lambda e: e["uuid"])
 
-        # 3. Assign sequential episode_index, build task index
+        # 3. Check all schemas before publishing any episode files.
+        feature_dims = None
         task_to_index = {}
         global_frame_offset = 0
 
         for ep_idx, ep in enumerate(episodes):
+            ep_uuid = ep["uuid"]
+            schema = pq.read_schema(os.path.join(staging_data, f"{ep_uuid}.parquet"))
+            dims = (schema.field("observation.state").type.list_size, schema.field("action").type.list_size)
+            if feature_dims is not None and feature_dims != dims:
+                raise ValueError(f"Episode {ep_uuid} has state/action dimensions {dims}, expected {feature_dims}")
+            feature_dims = dims
+
             ep["episode_index"] = ep_idx
             ep["global_frame_offset"] = global_frame_offset
             global_frame_offset += ep["length"]
@@ -620,17 +633,12 @@ class ExportToLeRobotMapper(Mapper):
             os.makedirs(os.path.join(output_dir, "videos", chunk_name, "observation.images.image"), exist_ok=True)
 
         # 5. Process each episode: rewrite parquet, move video
-        feature_dims = None
         for ep in episodes:
             ep_uuid = ep["uuid"]
             ep_idx = ep["episode_index"]
             chunk_name = f"chunk-{ep_idx // chunks_size:03d}"
             src_parquet = os.path.join(staging_data, f"{ep_uuid}.parquet")
             table = pq.read_table(src_parquet)
-            dims = (table["observation.state"].type.list_size, table["action"].type.list_size)
-            if feature_dims is not None and feature_dims != dims:
-                raise ValueError(f"Episode {ep_uuid} has state/action dimensions {dims}, expected {feature_dims}")
-            feature_dims = dims
 
             # Global row indices are independent of source video frame IDs.
             offset = ep["global_frame_offset"]

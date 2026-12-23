@@ -451,6 +451,28 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
         self.assertIn('Pick up object 0', task_names)
         self.assertIn('Pick up object 1', task_names)
 
+    def test_segment_export_pads_bimanual_actions(self):
+        import pyarrow.parquet as pq
+
+        sample = self._make_segment_sample(n_frames=6, n_segments=3)
+        segments = sample[Fields.meta]["atomic_action_segments"]
+        segments[0]["actions"] = [[1.0] * 14, [2.0] * 14]
+        segments[1]["actions"] = [[3.0] * 14]
+        del segments[2]["actions"]
+        op = ExportToLeRobotMapper(output_dir=self.output_dir, segment_field="atomic_action_segments")
+        op.process_single(sample)
+        op.finalize_dataset(self.output_dir)
+
+        data_dir = os.path.join(self.output_dir, "data", "chunk-000")
+        actions = [pq.read_table(os.path.join(data_dir, name))["action"].to_pylist() for name in os.listdir(data_dir)]
+        self.assertCountEqual(actions, [[[1.0] * 14, [2.0] * 14], [[3.0] * 14, [0.0] * 14], [[0.0] * 14] * 2])
+
+    def test_missing_ffmpeg_raises(self):
+        sample = self._make_segment_sample(n_frames=2, n_segments=1)
+        op = ExportToLeRobotMapper(output_dir=self.output_dir, segment_field="atomic_action_segments")
+        with patch.dict(os.environ, PATH=""), self.assertRaisesRegex(FileNotFoundError, "ffmpeg"):
+            op.process_single(sample)
+
     def test_segment_export_skips_na(self):
         """Segments with N/A caption should be skipped."""
         sample = self._make_segment_sample(n_frames=20, n_segments=2)
@@ -680,13 +702,17 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
             self.assertEqual(hf_features[name], Sequence(Value("float32"), length=size))
 
     def test_inconsistent_episode_dimensions(self):
-        op = ExportToLeRobotMapper(output_dir=self.output_dir)
-        for uid, width in (("a", 8), ("b", 6)):
-            op._stage_parquet(np.zeros((2, width)), np.zeros((2, 7)), uid)
-            op._stage_episode_meta(uid, 2, "pick", op._stage_video(self.vid3_path, uid))
-        with self.assertRaisesRegex(ValueError, "state/action dimensions"):
-            op.finalize_dataset(self.output_dir)
-        self.assertTrue(os.path.exists(os.path.join(op.staging_video_dir, "a.mp4")))
+        for dims in ((6, 7), (8, 14)):
+            with self.subTest(dims=dims):
+                out_dir = tempfile.mkdtemp(dir=self.output_dir)
+                op = ExportToLeRobotMapper(output_dir=out_dir)
+                for uid, (state_dim, action_dim) in (("a", (8, 7)), ("b", dims)):
+                    op._stage_parquet(np.zeros((2, state_dim)), np.zeros((2, action_dim)), uid)
+                    op._stage_episode_meta(uid, 2, "pick", op._stage_video(self.vid3_path, uid))
+                with self.assertRaisesRegex(ValueError, "state/action dimensions"):
+                    op.finalize_dataset(out_dir)
+                self.assertTrue(os.path.exists(os.path.join(op.staging_video_dir, "a.mp4")))
+                self.assertFalse(any(files for _, _, files in os.walk(os.path.join(out_dir, "data"))))
 
 
 if __name__ == '__main__':

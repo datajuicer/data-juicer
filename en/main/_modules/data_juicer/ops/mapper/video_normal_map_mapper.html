@@ -489,7 +489,7 @@
 
 
 <div class="viewcode-block" id="VideoNormalMapMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoNormalMapMapper">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_normal_map_mapper.html#data_juicer.ops.mapper.video_normal_map_mapper.VideoNormalMapMapper">[docs]</a>
 <span class="nd">@TAGGING_OPS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="nd">@UNFORKABLE</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
@@ -500,7 +500,7 @@
     <span class="n">_accelerator</span> <span class="o">=</span> <span class="s2">"cuda"</span>
 
 <div class="viewcode-block" id="VideoNormalMapMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoNormalMapMapper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_normal_map_mapper.html#data_juicer.ops.mapper.video_normal_map_mapper.VideoNormalMapMapper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">model_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"onnx-community/metric3d-vit-large/onnx/model.onnx"</span><span class="p">,</span>
@@ -569,7 +569,7 @@
 
 
 <div class="viewcode-block" id="VideoNormalMapMapper.get_env_spec">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoNormalMapMapper.get_env_spec">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_normal_map_mapper.html#data_juicer.ops.mapper.video_normal_map_mapper.VideoNormalMapMapper.get_env_spec">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_env_spec</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="c1"># Static analysis collects both branches; keep only the selected runtime.</span>
         <span class="n">spec</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">get_env_spec</span><span class="p">()</span>
@@ -580,7 +580,7 @@
 
 
 <div class="viewcode-block" id="VideoNormalMapMapper.prepare_input">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoNormalMapMapper.prepare_input">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_normal_map_mapper.html#data_juicer.ops.mapper.video_normal_map_mapper.VideoNormalMapMapper.prepare_input">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">prepare_input</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">rgb_image</span><span class="p">):</span>
 
         <span class="n">input_size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">input_size</span>
@@ -612,7 +612,7 @@
 
 
 <div class="viewcode-block" id="VideoNormalMapMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoNormalMapMapper.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_normal_map_mapper.html#data_juicer.ops.mapper.video_normal_map_mapper.VideoNormalMapMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">metadata</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">,</span> <span class="p">{})</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span> <span class="ow">in</span> <span class="n">metadata</span><span class="p">:</span>

@@ -1,6 +1,6 @@
 import os
-import shutil
 import tempfile
+from contextlib import ExitStack
 from multiprocessing import Pool
 from typing import Optional
 
@@ -202,10 +202,19 @@ class TextFormatter(LocalFormatter):
         """
         Load a dataset from local text-type files.
 
+        :raises RuntimeError: if a DOCX or PDF worker reports an extraction error.
+
         :param num_proc: number of processes when loading the dataset
         :param global_cfg: the global cfg used in consequent processes,
         :return: unified_format_dataset.
         """
+        with ExitStack() as extracts:
+            return self._load_dataset(num_proc, global_cfg, extracts)
+
+    def _load_dataset(self, num_proc, global_cfg, extracts):
+        # Keep source paths intact for a retry if a later extraction fails.
+        data_files = self.data_files.copy()
+        kwargs = self.kwargs.copy()
         # extract text to cache directory
         extracted_dataset_path = os.path.join(
             DATA_JUICER_CACHE_HOME, os.path.basename(os.path.abspath(self.dataset_path))
@@ -223,11 +232,10 @@ class TextFormatter(LocalFormatter):
             fernet = Fernet(fernet_key_bytes)
 
         # Resolve num_proc early so Pool() calls below use the correct value.
-        _num_proc = self.kwargs.pop("num_proc", 1)
+        _num_proc = kwargs.pop("num_proc", 1)
         num_proc = num_proc or _num_proc
 
-        extract_dirs = []
-        for file_type in self.data_files:
+        for file_type in data_files:
             # extract text from docx or pdf files, and save as txt type
             if file_type == ".docx" or file_type == ".pdf":
                 # Extracted files are named after their source's basename and
@@ -236,16 +244,15 @@ class TextFormatter(LocalFormatter):
                 # the same directory name) and a sub-directory per source file
                 # (same-named files would overwrite each other).
                 os.makedirs(extracted_dataset_path, exist_ok=True)
-                extracted_filetype_path = tempfile.mkdtemp(
-                    prefix=file_type.strip(".") + "_", dir=extracted_dataset_path
+                extracted_filetype_path = extracts.enter_context(
+                    tempfile.TemporaryDirectory(prefix=file_type.strip(".") + "_", dir=extracted_dataset_path)
                 )
-                extract_dirs.append(extracted_filetype_path)
                 logger.info("Extracting text from {} files...".format(file_type.strip(".")))
 
                 extract_func = extract_txt_from_docx if file_type == ".docx" else extract_txt_from_pdf
                 with Pool(num_proc) as pool:
                     pending = []
-                    for idx, data_file in enumerate(self.data_files[file_type]):
+                    for idx, data_file in enumerate(data_files[file_type]):
                         file_out_dir = os.path.join(extracted_filetype_path, str(idx))
                         os.makedirs(file_out_dir)
                         if decrypt and fernet is not None:
@@ -266,7 +273,7 @@ class TextFormatter(LocalFormatter):
                 logger.info(f"Extracted text files are stored in directory " f"{extracted_filetype_path}")
 
                 # look for extracted txt files
-                self.data_files[file_type] = find_files_with_suffix(extracted_filetype_path, ".txt")[".txt"]
+                data_files[file_type] = find_files_with_suffix(extracted_filetype_path, ".txt")[".txt"]
 
         # load text dataset, one text file as one sample
         logger.info(f"Loading dataset with num_proc: {num_proc}")
@@ -282,7 +289,7 @@ class TextFormatter(LocalFormatter):
             decrypted_data_files = {}
             tmp_paths = []
             tmp_dir = get_secure_tmpdir()
-            for ext, paths in self.data_files.items():
+            for ext, paths in data_files.items():
                 # PDF/DOCX paths now point to plaintext extracted above.
                 if ext in (".docx", ".pdf"):
                     decrypted_data_files[ext.strip(".")] = paths
@@ -302,7 +309,7 @@ class TextFormatter(LocalFormatter):
                     data_files=decrypted_data_files,
                     sample_by="document",
                     num_proc=num_proc,
-                    **self.kwargs,
+                    **kwargs,
                 )
             finally:
                 for tp in tmp_paths:
@@ -313,14 +320,11 @@ class TextFormatter(LocalFormatter):
         else:
             datasets = load_dataset(
                 "text",
-                data_files={key.strip("."): self.data_files[key] for key in self.data_files},
+                data_files={key.strip("."): paths for key, paths in data_files.items()},
                 sample_by="document",
                 num_proc=num_proc,
-                **self.kwargs,
+                **kwargs,
             )
-        # the loaded dataset holds the text now, so drop the extracted copies
-        for extract_dir in extract_dirs:
-            shutil.rmtree(extract_dir, ignore_errors=True)
         # whether to add file suffix to dataset meta info
         if self.add_suffix:
             logger.info("Add suffix info into dataset...")

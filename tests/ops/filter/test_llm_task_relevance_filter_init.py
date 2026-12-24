@@ -19,6 +19,16 @@ class LLMTaskRelevanceFilterInitTest(DataJuicerTestCaseBase):
         self.assertIn("# Validation Data", op.valid_feature["valid_info"])
         self.assertNotIn("# Task Description", op.valid_feature["valid_info"])
 
+    def test_backend_selection(self):
+        for is_hf_model, loader in [(False, "prepare_api_model"), (True, "prepare_huggingface_model")]:
+            with self.subTest(is_hf_model=is_hf_model):
+                op = LLMTaskRelevanceFilter(
+                    api_or_hf_model="fake", is_hf_model=is_hf_model, task_desc="Solve math problems."
+                )
+                self.assertEqual(op.is_hf_model, is_hf_model)
+                self.assertEqual(op.max_score, 1.0)
+                self.assertEqual(op.model_key.func.__name__, loader)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -233,6 +233,8 @@ def process_issues(
                     )
                 )
                 continue
+            if value is None and actions[key].required:
+                continue  # Report nulls alongside missing parameters below.
             scalar = operator_scalar_type(cls, key, actions[key])
             if not resolve_classes and scalar is None and has_class_reference(value):
                 issues.append(

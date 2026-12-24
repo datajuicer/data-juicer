@@ -26,6 +26,18 @@ class OperatorParametersTest(unittest.TestCase):
         cfg = parser.parse_object({"step": {"path": "input"}})
         self.assertEqual(cfg.step.path, "input")
 
+    def test_extract_schema_is_required_only_on_the_effective_step(self):
+        from data_juicer.ops.mapper.llm_extract_mapper import OP_NAME, LLMExtractMapper
+
+        field = describe_operator_parameters(OP_NAME, LLMExtractMapper)["output_schema"]
+        self.assertTrue(field["required"])
+        self.assertNotIn("default", field)
+
+        parser = ArgumentParser(exit_on_error=False)
+        add_operator_arguments(parser, OP_NAME, LLMExtractMapper, step_defaults=True)
+        cfg = parser.parse_object({OP_NAME: {"input_keys": ["body"]}})
+        self.assertEqual(cfg[OP_NAME].input_keys, ["body"])
+
     def test_schema_fills_missing_base_fields_without_replacing_explicit_ones(self):
         class Reader:
             _BASE_PARAMS = {"limit": (int, 10), "enabled": (bool, False), "columns": (list, [])}

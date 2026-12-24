@@ -42,6 +42,9 @@ def operator_schema(name, cls):
             parser.add_argument(f"--{dest}", type=hint or Any, default=default, help=_base_help().get(key, ""))
             keys.append(dest)
     actions = {a.dest[len(name) + 1 :]: a for a in parser._actions if a.dest in keys}
+    # Some parameters have defaults for YAML parsing but are required on the effective step.
+    for key in getattr(cls, "_required_params", ()):
+        actions[key].required = True
     for selector, variants in getattr(cls, "_extra_params_by_value", {}).items():
         if selector in actions:
             actions[selector].extra_params_by_value = variants

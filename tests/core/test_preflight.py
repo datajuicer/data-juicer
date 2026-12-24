@@ -56,6 +56,22 @@ class TestPreflightPreInstantiation(unittest.TestCase):
         self.assertIn("default or inherited value", message)
         self.assertIn("unexpected results", message)
 
+    def test_extract_mapper_requires_nonempty_output_schema(self):
+        from data_juicer.core.preflight import process_issues
+
+        name = "llm_extract_mapper"
+        for params, code in (
+            ({}, "missing_parameter"),
+            ({"output_schema": None}, "missing_parameter"),
+            ({"output_schema": {}}, "invalid_value"),
+        ):
+            with self.subTest(params=params):
+                (issue,) = process_issues([{name: params}])
+                self.assertEqual(issue.code, code)
+                self.assertEqual(issue.path, f"process[0].{name}.output_schema")
+        overrides = {name: {"output_schema": {"label": "topic"}}}
+        self.assertEqual(process_issues([{name: {}}], overrides=overrides), [])
+
     def test_wrong_param_type_detected(self):
         """Should catch type mismatches based on annotations."""
         from data_juicer.core.preflight import (

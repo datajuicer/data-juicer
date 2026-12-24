@@ -985,5 +985,118 @@ class TestRayHdfsDataLoadStrategy(DataJuicerTestCaseBase):
 
 
 
+class TabSeparatedLoadTest(DataJuicerTestCaseBase):
+    """Remote and Ray readers must split .tsv sources on tabs, as TsvFormatter does."""
+
+    def setUp(self):
+        super().setUp()
+        self.cfg = Namespace(text_keys=["text"])
+        self.tmp_dir = tempfile.mkdtemp()
+        self.tsv_path = osp.join(self.tmp_dir, "demo-dataset.tsv")
+        with open(self.tsv_path, "w") as fh:
+            # Commas inside the fields make a comma-split parse visibly wrong.
+            fh.write("text\tlabel\n")
+            fh.write("hello, world\tpos\n")
+            fh.write("bye, now\tneg\n")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        super().tearDown()
+
+    def test_s3_strategy_parses_tsv_columns(self):
+        """The S3 strategy reads tab-separated rows into their own columns."""
+        strategy = DefaultS3DataLoadStrategy(
+            {"type": "remote", "source": "s3", "path": "s3://bucket/demo-dataset.tsv"}, self.cfg
+        )
+
+        import datasets as hf_datasets
+
+        local_path = self.tsv_path
+        real_load_dataset = hf_datasets.load_dataset
+
+        def fake_load_dataset(data_format, **kwargs):
+            # Read the local fixture instead of S3, but keep every other argument.
+            kwargs.pop("storage_options", None)
+            kwargs["data_files"] = local_path
+            return real_load_dataset(data_format, **kwargs)
+
+        with patch("data_juicer.core.data.load_strategy.datasets.load_dataset", side_effect=fake_load_dataset):
+            ds = strategy.load_data(num_proc=1)
+
+        self.assertEqual(ds.column_names, ["text", "label"])
+        self.assertEqual(
+            ds.to_list(),
+            [{"text": "hello, world", "label": "pos"}, {"text": "bye, now", "label": "neg"}],
+        )
+
+    def test_s3_strategy_keeps_comma_for_csv(self):
+        """A .csv source keeps the comma delimiter."""
+        strategy = DefaultS3DataLoadStrategy(
+            {"type": "remote", "source": "s3", "path": "s3://bucket/demo-dataset.csv"}, self.cfg
+        )
+        from datasets import Dataset
+
+        with patch("data_juicer.core.data.load_strategy.datasets.load_dataset") as mock_load:
+            mock_load.return_value = Dataset.from_dict({"text": ["a"]})
+            strategy.load_data(num_proc=1)
+        self.assertNotIn("sep", mock_load.call_args.kwargs)
+
+    def test_explicit_separator_is_preserved(self):
+        from datasets import Dataset
+
+        strategy = DefaultS3DataLoadStrategy(
+            {"type": "remote", "source": "s3", "path": "s3://bucket/demo.tsv"}, self.cfg
+        )
+        with patch("data_juicer.core.data.load_strategy.datasets.load_dataset") as mock_load:
+            mock_load.return_value = Dataset.from_dict({"text": ["a"]})
+            strategy.load_data(num_proc=1, sep="|")
+        self.assertEqual(mock_load.call_args.kwargs["sep"], "|")
+
+    def test_hdfs_strategy_requests_tab_delimiter(self):
+        """The HDFS strategy passes the tab delimiter for .tsv paths."""
+        strategy = DefaultHdfsDataLoadStrategy(
+            {"type": "remote", "source": "hdfs", "path": "hdfs://nn:8020/data/demo.tsv"}, self.cfg
+        )
+        from datasets import Dataset
+
+        with patch(
+            "data_juicer.utils.hdfs_utils.create_pyarrow_hdfs_filesystem", return_value=MagicMock()
+        ), patch("data_juicer.core.data.load_strategy.datasets.load_dataset") as mock_load:
+            mock_load.return_value = Dataset.from_dict({"text": ["a"]})
+            strategy.load_data(num_proc=1)
+        self.assertEqual(mock_load.call_args.kwargs.get("sep"), "\t")
+
+    def test_ray_local_strategy_requests_tab_delimiter(self):
+        """The Ray local strategy passes tab parse options for .tsv paths."""
+        strategy = RayLocalJsonDataLoadStrategy({"type": "local", "path": self.tsv_path}, self.cfg)
+        with patch("data_juicer.core.data.ray_dataset.RayDataset") as mock_ray_dataset:
+            mock_ray_dataset.read.return_value = MagicMock()
+            strategy.load_data()
+        parse_options = mock_ray_dataset.read.call_args.kwargs.get("parse_options")
+        self.assertIsNotNone(parse_options)
+        self.assertEqual(parse_options.delimiter, "\t")
+
+    def test_ray_remote_tsv_readers(self):
+        from pyarrow.csv import read_csv
+
+        cases = (
+            (RayS3DataLoadStrategy, "s3", "s3://bucket/demo.tsv"),
+            (RayHdfsDataLoadStrategy, "hdfs", "hdfs://nn:8020/data/demo.tsv"),
+        )
+        for strategy_cls, source, path in cases:
+            with self.subTest(source=source):
+                strategy = strategy_cls({"type": "remote", "source": source, "path": path}, self.cfg)
+                with patch(
+                    f"data_juicer.core.data.load_strategy.create_pyarrow_{source}_filesystem"
+                ), patch("ray.data.read_csv") as mock_read_csv, patch(
+                    "data_juicer.core.data.ray_dataset.RayDataset"
+                ):
+                    strategy.load_data()
+                options = mock_read_csv.call_args.kwargs["parse_options"]
+                table = read_csv(self.tsv_path, parse_options=options)
+                self.assertEqual(table.column_names, ["text", "label"])
+                self.assertEqual(table["text"].to_pylist(), ["hello, world", "bye, now"])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -853,6 +853,10 @@ process:
       stride: 4                                              # Distance in decoded frames between window starts.
       max_gap_seconds: null                                  # Optional maximum elapsed time between selected frames.
       output_field: "video_prediction_windows"                # Top-level output field.
+  - video_speech_activity_mapper:
+      speech_field: "speech_segments"
+      duration_field: "video_durations_ms"
+      output_field: "speech_activity"
   - video_speech_grounding_mapper:
       speech_field: speech_segments
       visual_field: visual_intervals

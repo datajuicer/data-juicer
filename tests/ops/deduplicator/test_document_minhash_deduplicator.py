@@ -1068,12 +1068,19 @@ class DocumentMinhashDeduplicatorRepeatedCallTest(DataJuicerTestCaseBase):
 
 
 class DocumentMinhashDeduplicatorEmptyInputTest(DataJuicerTestCaseBase):
-    """Tests for samples whose text produces zero tokens.
+    """Empty inputs and nonempty inputs shorter than the configured window."""
 
-    An empty string, or text shorter than window_size, yields no shingles.
-    compute_hash must still produce a well-formed minhash signature for such
-    samples instead of failing on the empty token array.
-    """
+    def test_short_documents_only_deduplicate_matching_content(self):
+        for mode, texts in [
+            ('space', ['hello world', 'goodbye moon', '今天天气很好', '明天下雨']),
+            ('character', ['ab', 'cd']),
+            ('punctuation', ['a,b', 'c,d']),
+        ]:
+            with self.subTest(tokenization=mode):
+                op = DocumentMinhashDeduplicator(tokenization=mode, window_size=5)
+                dataset = Dataset.from_list([{'text': t} for t in texts + [texts[0]]])
+                result, _ = op.process(dataset.map(op.compute_hash))
+                self.assertEqual(result['text'][:], texts)
 
     def test_empty_text_no_crash(self):
         ds_list = [

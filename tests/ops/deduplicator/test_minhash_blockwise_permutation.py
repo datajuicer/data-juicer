@@ -157,6 +157,7 @@ class MinhashBlockwisePermutationTest(DataJuicerTestCaseBase):
         sentencepiece_op = self._new_op(window_size=3)
         sentencepiece_op.tokenization = "sentencepiece"
         sentencepiece_op.tokenizer = _FakeSentencePieceTokenizer()
+        self.assertEqual(list(sentencepiece_op._iter_shingles("ab")), [b"ab"])
         cases = [
             (
                 self._new_op(tokenization="character", window_size=3, ignore_pattern=r"\p{P}"),
@@ -192,12 +193,17 @@ class MinhashBlockwisePermutationTest(DataJuicerTestCaseBase):
 
         # Each band contains four big-endian uint64 MAX_HASH values.
         expected = [int(MAX_HASH).to_bytes(8, "big") * 4] * 4
-        for text in ("", "too short"):
+        for text in ("", "   "):
             with self.subTest(text=text):
                 sample = {"text": text, "ordinal": 17}
                 result = op.compute_hash(sample)
                 self.assertEqual(result, {"text": text, "ordinal": 17, HashKeys.minhash: expected})
                 self.assertEqual(sample, {"text": text, "ordinal": 17})
+
+        # A text with tokens, even fewer than window_size of them, does carry
+        # a shingle and must not fall back to the all-MAX_HASH signature.
+        short = op.compute_hash({"text": "too short", "ordinal": 17})
+        self.assertNotEqual(short[HashKeys.minhash], expected)
 
     def test_randomized_blockwise_hash_matches_full_matrix(self):
         generator = random.Random(20260728)

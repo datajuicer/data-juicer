@@ -820,7 +820,11 @@ def extract_audio_from_video(
     stream_indexes: Union[int, List[int], None] = None,
 ):
     """
-    Extract audio data for the given video.
+    Extract whole audio frames whose start times fall in the half-open
+    interval `[start_seconds, end_seconds)` relative to the container start.
+    Frames starting at or after `end_seconds` are excluded. Earlier versions
+    included a frame starting exactly at the end, duplicating it across
+    adjacent windows.
 
     :param input_video: input video. Can be a video path or an
         av.container.InputContainer.
@@ -830,9 +834,9 @@ def extract_audio_from_video(
         Default: None.
     :param start_seconds: the start seconds to extract audio data. Default: 0,
         which means extract from the start of the video.
-    :param end_seconds: the end seconds to stop extracting audio data. If it's
-        None, the extraction won't stop until the end of the video. Default:
-        None.
+    :param end_seconds: Exclusive end in seconds. `None` (default) extracts
+        to the end of the stream. If `end_seconds <= start_seconds`, including
+        when both are zero, each selected stream returns a zero-sample array.
     :param stream_indexes: there might be multiple audio streams in the video,
         so we need to decide which audio streams with stream_indexes will be
         extracted. It can be a single index or a list of indexes. If it's None,

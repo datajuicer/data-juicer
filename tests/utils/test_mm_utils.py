@@ -500,6 +500,40 @@ class MMTest(DataJuicerTestCaseBase):
                 self.assertEqual(data[0].dtype, np.float32)
             container.seek(0)
 
+    def test_audio_window_excludes_frame_at_end(self):
+        # AAC frames span 1024 samples. At 16 kHz only 8 s is aligned,
+        # while at 32 kHz both 4 s and 8 s are frame boundaries.
+        for rate in (16000, 32000):
+            with self.subTest(rate=rate):
+                path = os.path.join(self.temp_output_path, f"boundary-{rate}.mp4")
+                subprocess.run(
+                    [
+                        "ffmpeg", "-v", "error", "-i", self.vid_path, "-t", "9",
+                        "-c:v", "copy", "-c:a", "aac", "-ar", str(rate), "-y", path,
+                    ],
+                    check=True,
+                )
+                with av.open(path) as container:
+                    starts = [frame.time for frame in container.decode(audio=0)]
+                self.assertIn(8.0, starts)
+                if rate == 32000:
+                    self.assertIn(4.0, starts)
+
+                whole, _, _ = extract_audio_from_video(path, end_seconds=8)
+                first, _, _ = extract_audio_from_video(path, end_seconds=4)
+                second, _, _ = extract_audio_from_video(path, start_seconds=4, end_seconds=8)
+                self.assertEqual(whole[0].size, 8 * rate)
+                np.testing.assert_array_equal(np.concatenate([first[0], second[0]]), whole[0])
+
+    def test_audio_zero_end_vs_end_of_stream(self):
+        with av.open(self.vid_path) as container:
+            samples = sum(frame.samples for frame in container.decode(audio=0))
+        self.assertGreater(samples, 0)
+        for end, expected in [(0, 0), (None, samples)]:
+            with self.subTest(end=end):
+                data, _, _ = extract_audio_from_video(self.vid_path, start_seconds=0, end_seconds=end)
+                self.assertEqual(data[0].size, expected)
+
     def test_audio_window_with_delayed_track(self):
         for extension in ("mp4", "mkv"):
             with self.subTest(extension=extension):

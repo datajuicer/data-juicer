@@ -1,57 +1,31 @@
 """Read one native Lance dataset root as a standalone Data-Juicer dataset."""
 
-import os
-import uuid
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence, Union
 
 import pyarrow as pa
 import pyarrow.compute as pc
-from datasets import Dataset, config
-from datasets.table import InMemoryTable, MemoryMappedTable
+from datasets import Dataset
+from datasets.table import InMemoryTable
 from jsonargparse import Namespace
 
 from data_juicer.format.formatter import FORMATTERS, BaseFormatter
 from data_juicer.utils.constant import Fields
-from data_juicer.utils.file_utils import is_absolute_path
 from data_juicer.utils.lance_utils import (
+    DEFAULT_LANCE_ROW_ID_COLUMN,
     LANCE_SUFFIX,
-    iter_lance_batches,
-    local_lance_path,
+    cache_lance_batches,
+    find_string_list_media_columns,
     matches_lance_suffix_filter,
     normalize_lance_path,
+    normalize_media_path_array,
+    open_lance_scan,
+    resolve_lance_media_anchor,
     take_lance_rows,
     validate_lance_read_options,
 )
 
 if TYPE_CHECKING:
     from data_juicer.core.data import NestedDataset
-
-
-def _media_columns(cfg, schema, path):
-    """Resolve the local anchor and string-list columns without modifying the caller."""
-    if isinstance(cfg, dict):
-        cfg = Namespace(**cfg)
-    anchor = local_lance_path(path)
-    if anchor is None:
-        return None, []
-    if getattr(cfg, "dataset_path", None):
-        anchor = local_lance_path(cfg.dataset_path)
-    if not anchor or not os.path.exists(anchor):
-        return None, []
-    anchor = os.path.abspath(anchor)
-    if not os.path.isdir(anchor):
-        anchor = os.path.dirname(anchor)
-
-    columns = []
-    for option, default in (("image_key", "images"), ("audio_key", "audios"), ("video_key", "videos")):
-        key = getattr(cfg, option, default)
-        if key in schema.names:
-            dtype = schema.field(key).type
-            is_list = pa.types.is_list(dtype) or pa.types.is_large_list(dtype)
-            if is_list and (pa.types.is_string(dtype.value_type) or pa.types.is_large_string(dtype.value_type)):
-                columns.append(schema.get_field_index(key))
-    return anchor, columns
 
 
 def _format_batch(batch, schema, text_keys, anchor, media_columns):
@@ -69,15 +43,7 @@ def _format_batch(batch, schema, text_keys, anchor, media_columns):
     if len(arrays) < len(schema):
         arrays.append(pa.repeat(pa.scalar(LANCE_SUFFIX), batch.num_rows))
     for index in media_columns:
-        paths = arrays[index]
-        rows = paths.to_pylist()
-        for row in rows:
-            if not row:
-                continue
-            for i, path in enumerate(row):
-                if path and "://" not in path and not is_absolute_path(path):
-                    row[i] = os.path.join(anchor, path)
-        arrays[index] = pa.array(rows, type=paths.type)
+        arrays[index] = normalize_media_path_array(arrays[index], anchor)
     return pa.RecordBatch.from_arrays(arrays, schema=schema)
 
 
@@ -107,6 +73,8 @@ class LanceFormatter(BaseFormatter):
         limit: Optional[int] = None,
         offset: Optional[int] = None,
         batch_size: Optional[int] = None,
+        keep_row_id: bool = False,
+        row_id_column: Optional[str] = None,
         **kwargs,
     ):
         self.dataset_path = normalize_lance_path(dataset_path)
@@ -124,16 +92,28 @@ class LanceFormatter(BaseFormatter):
                 limit=limit,
                 offset=offset,
                 batch_size=batch_size,
+                keep_row_id=keep_row_id,
+                row_id_column=row_id_column,
                 **kwargs,
             )
         )
         self.columns = self.options.get("columns")
         self.version = version
         self.storage_options = storage_options
+        self.keep_row_id = self.options["keep_row_id"]
+        self.row_id_column = self.options.get("row_id_column", DEFAULT_LANCE_ROW_ID_COLUMN)
+        self.resolved_version: Optional[int] = None
+
+    @property
+    def source_metadata(self):
+        """Describe the scanned snapshot without copying storage credentials."""
+        return {
+            "dataset_path": self.dataset_path,
+            "version": self.resolved_version,
+            "row_id_column": self.row_id_column,
+        }
 
     def load_dataset(self, num_proc: int = 1, global_cfg=None) -> "NestedDataset":
-        from data_juicer.core.data import NestedDataset
-
         if not matches_lance_suffix_filter(self.suffixes):
             raise IOError("Unable to find files matching the suffix for Lance dataset")
         decrypt = (
@@ -143,7 +123,7 @@ class LanceFormatter(BaseFormatter):
         )
         if decrypt:
             raise ValueError("Lance does not support decrypt_after_reading")
-        schema, batches = iter_lance_batches(self.dataset_path, **self.options)
+        self.resolved_version, schema, batches = open_lance_scan(self.dataset_path, **self.options)
         if self.add_suffix and Fields.suffix not in schema.names:
             schema = schema.append(pa.field(Fields.suffix, pa.string()))
 
@@ -158,27 +138,21 @@ class LanceFormatter(BaseFormatter):
                 )
         anchor, media_columns = None, []
         if keys or global_cfg is not None:
-            anchor, media_columns = _media_columns(global_cfg, schema, self.dataset_path)
+            if isinstance(global_cfg, dict):
+                global_cfg = Namespace(**global_cfg)
+            anchor = resolve_lance_media_anchor(self.dataset_path, getattr(global_cfg, "dataset_path", None))
+            if anchor:
+                media_keys = [
+                    getattr(global_cfg, key, default)
+                    for key, default in (("image_key", "images"), ("audio_key", "audios"), ("video_key", "videos"))
+                ]
+                media_columns = find_string_list_media_columns(schema, media_keys)
 
-        cache_dir = Path(config.HF_DATASETS_CACHE) / "lance_cache"
-        cache_dir.mkdir(parents=True, exist_ok=True)
-        cache_path = cache_dir / f"lance-{uuid.uuid4().hex}.arrow"
-        total_rows = 0
-        try:
-            with pa.OSFile(str(cache_path), "wb") as sink, pa.ipc.new_stream(sink, schema) as writer:
-                for batch in batches:
-                    batch = _format_batch(batch, schema, keys, anchor, media_columns)
-                    if batch.num_rows:
-                        writer.write_batch(batch)
-                        total_rows += batch.num_rows
-                    del batch
-            if total_rows:
-                return NestedDataset(Dataset(MemoryMappedTable.from_file(str(cache_path))))
-        except BaseException:
-            cache_path.unlink(missing_ok=True)
-            raise
-        cache_path.unlink()
-        return NestedDataset(Dataset(InMemoryTable(schema.empty_table())))
+        formatted = (_format_batch(batch, schema, keys, anchor, media_columns) for batch in batches)
+        dataset = cache_lance_batches(schema, formatted)
+        if self.keep_row_id:
+            dataset._lance_source = self.source_metadata
+        return dataset
 
     def take(self, indices: Sequence[int], columns: Optional[List[str]] = None) -> "NestedDataset":
         """Take physical positions in the selected snapshot, independent of scan filters."""

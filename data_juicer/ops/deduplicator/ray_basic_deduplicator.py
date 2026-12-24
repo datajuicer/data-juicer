@@ -1,3 +1,4 @@
+import sys
 from abc import ABC, abstractmethod
 from collections import defaultdict
 from typing import Union
@@ -17,17 +18,18 @@ MERSENNE_PRIME = (1 << 61) - 1
 
 class DedupSet:
     def __init__(self):
-        self.hash_record = set()
+        self.owners = {}
 
     def is_unique(self, key):
-        if key not in self.hash_record:
-            self.hash_record.add(key)
+        if key not in self.owners:
+            self.owners[key] = None
             return True
-        else:
-            return False
+        return False
 
-    def is_unique_batch(self, keys: list[str]) -> list[bool]:
-        return [self.is_unique(key) for key in keys]
+    def is_unique_batch(self, keys: list[str], claim=None) -> list[bool]:
+        if claim is None:
+            return [self.is_unique(key) for key in keys]
+        return [self.owners.setdefault(key, claim) == claim for key in keys]
 
 
 def get_remote_dedup_set():
@@ -49,8 +51,11 @@ class Backend(ABC):
         pass
 
     @abstractmethod
-    def is_unique_batch(self, keys: list[str]) -> list[bool]:
-        """Claim keys in order and return one flag per input key."""
+    def is_unique_batch(self, keys: list[str], claim=None) -> list[bool]:
+        """Claim keys in order and return one flag per input key.
+
+        With a claim, keys must be distinct, and replaying the claim returns its first outcome.
+        """
         pass
 
 
@@ -92,7 +97,7 @@ class ActorBackend(Backend):
     def is_unique(self, md5_value: str):
         return self.is_unique_batch([md5_value])[0]
 
-    def is_unique_batch(self, keys: list[str]) -> list[bool]:
+    def is_unique_batch(self, keys: list[str], claim=None) -> list[bool]:
         self._ensure_actors()
         indices_by_shard = defaultdict(list)
         for index, key in enumerate(keys):
@@ -100,7 +105,7 @@ class ActorBackend(Backend):
             indices_by_shard[dedup_set_id].append(index)
 
         refs = [
-            self._dedup_sets[shard].is_unique_batch.remote([keys[i] for i in indices])
+            self._dedup_sets[shard].is_unique_batch.remote([keys[i] for i in indices], claim)
             for shard, indices in indices_by_shard.items()
         ]
         results = [False] * len(keys)
@@ -131,11 +136,16 @@ class RedisBackend(Backend):
     def is_unique(self, md5_value: str):
         return bool(self.redis_client.setnx(md5_value, 1))
 
-    def is_unique_batch(self, keys: list[str]) -> list[bool]:
+    def is_unique_batch(self, keys: list[str], claim=None) -> list[bool]:
         with self.redis_client.pipeline(transaction=False) as pipe:
+            if claim is None:
+                for key in keys:
+                    pipe.setnx(key, 1)
+                return [bool(flag) for flag in pipe.execute()]
             for key in keys:
-                pipe.setnx(key, 1)
-            return [bool(flag) for flag in pipe.execute()]
+                pipe.setnx(key, claim)
+                pipe.get(key)
+            return [owner == claim.encode() for owner in pipe.execute()[1::2]]
 
 
 class RayBasicDeduplicator(Filter):
@@ -184,6 +194,19 @@ class RayBasicDeduplicator(Filter):
             self.backend.prepare_for_ray_execution()
         return True
 
+    def _next_claim(self):
+        """Name this batch by Ray task ID and batch ordinal so task retries replay the same claim."""
+        if isinstance(ray, LazyLoader) and "ray" not in sys.modules:
+            return None
+        task_id = ray.get_runtime_context().get_task_id() if ray.is_initialized() else None
+        if task_id is None:
+            return None
+        if getattr(self, "_claim_task_id", None) != task_id:
+            self._claim_task_id = task_id
+            self._claim_count = 0
+        self._claim_count += 1
+        return f"{task_id}:{self._claim_count}"
+
     def calculate_hash(self, sample, context=False):
         """Calculate hash value for the sample, or None if the sample has
         nothing to deduplicate on (e.g. no image), which keeps it."""
@@ -222,7 +245,7 @@ class RayBasicDeduplicator(Filter):
 
         # Later copies stay False even if the first occurrence lost to another worker.
         if first_indices:
-            unique = self.backend.is_unique_batch(list(first_indices))
+            unique = self.backend.is_unique_batch(list(first_indices), self._next_claim())
             for index, flag in zip(first_indices.values(), unique, strict=True):
                 flags[index] = flag
         samples[HashKeys.is_unique] = flags

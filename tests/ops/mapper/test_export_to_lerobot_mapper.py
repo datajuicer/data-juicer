@@ -148,8 +148,13 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
         self.assertTrue(os.path.exists(modality_path))
         with open(modality_path, 'r') as f:
             modality = json.load(f)
-        self.assertIn('state', modality)
-        self.assertIn('action', modality)
+        for key, feature in [('state', 'observation.state'), ('action', 'action')]:
+            width = info['features'][feature]['shape'][0]
+            self.assertCountEqual(
+                modality[key].values(),
+                [{'start': i, 'end': i + 1} for i in range(width)],
+            )
+            self.assertEqual(modality[key]['gripper'], {'start': width - 1, 'end': width})
 
         # Check data directory
         data_dir = os.path.join(self.output_dir, 'data', 'chunk-000')
@@ -217,6 +222,11 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
     def test_finalize_dense_frame_indices_multiple_episodes(self):
         """Dense episodes with different lengths must remain contiguous."""
         self._assert_finalized_indices([[0, 1, 2, 3, 4], [0, 1, 2]])
+
+    def test_finalize_without_episodes_skips_modality(self):
+        op = ExportToLeRobotMapper(output_dir=self.output_dir)
+        op.finalize_dataset(self.output_dir)
+        self.assertFalse(os.path.exists(os.path.join(op.meta_dir, "modality.json")))
 
     def test_empty_action_data(self):
         """Test with empty action data - should not export anything."""
@@ -461,7 +471,13 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
         del segments[2]["actions"]
         op = ExportToLeRobotMapper(output_dir=self.output_dir, segment_field="atomic_action_segments")
         op.process_single(sample)
+        # A reused output directory may still contain the previous LIBERO map.
+        op._write_modality_json(op.meta_dir)
         op.finalize_dataset(self.output_dir)
+
+        self.assertFalse(os.path.exists(os.path.join(op.meta_dir, "modality.json")))
+        with open(os.path.join(op.meta_dir, "info.json")) as f:
+            self.assertEqual(json.load(f)["features"]["action"]["shape"], [14])
 
         data_dir = os.path.join(self.output_dir, "data", "chunk-000")
         actions = [pq.read_table(os.path.join(data_dir, name))["action"].to_pylist() for name in os.listdir(data_dir)]
@@ -711,6 +727,7 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
                     op._stage_episode_meta(uid, 2, "pick", op._stage_video(self.vid3_path, uid))
                 with self.assertRaisesRegex(ValueError, "state/action dimensions"):
                     op.finalize_dataset(out_dir)
+                self.assertFalse(os.path.exists(os.path.join(op.meta_dir, "modality.json")))
                 self.assertTrue(os.path.exists(os.path.join(op.staging_video_dir, "a.mp4")))
                 self.assertFalse(any(files for _, _, files in os.walk(os.path.join(out_dir, "data"))))
 

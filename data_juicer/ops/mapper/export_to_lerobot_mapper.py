@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import tempfile
 import uuid
+from pathlib import Path
 
 import numpy as np
 from loguru import logger
@@ -45,7 +46,7 @@ class ExportToLeRobotMapper(Mapper):
           ├── info.json
           ├── tasks.jsonl
           ├── episodes.jsonl
-          └── modality.json
+          └── modality.json (only for the LIBERO layout with 8 state and 7 action dimensions)
     """
 
     def __init__(
@@ -562,6 +563,8 @@ class ExportToLeRobotMapper(Mapper):
 
         Must be called ONCE after all Ray actors have finished.
         This is single-threaded — no concurrency issues.
+        The StarVLA LIBERO map in `meta/modality.json` is only valid for
+        8-dimensional states and 7-dimensional actions.
 
         Steps:
           1. Collect all episode metadata fragments from staging
@@ -577,8 +580,6 @@ class ExportToLeRobotMapper(Mapper):
         staging_video = os.path.join(staging_dir, "videos")
         staging_meta = os.path.join(staging_dir, "meta")
         meta_dir = os.path.join(output_dir, "meta")
-
-        ExportToLeRobotMapper._write_modality_json(meta_dir)
 
         # 1. Collect all episode metadata fragments
         episodes = []
@@ -689,8 +690,16 @@ class ExportToLeRobotMapper(Mapper):
         video_base_dir = os.path.join(output_dir, "videos")
         video_info = ExportToLeRobotMapper._probe_video_resolution(video_base_dir)
 
-        # 9. Write info.json with features
+        # 9. Write feature metadata for the validated layout
         state_dim, action_dim = feature_dims
+        if feature_dims == (8, 7):
+            ExportToLeRobotMapper._write_modality_json(meta_dir)
+        else:
+            (Path(meta_dir) / "modality.json").unlink(missing_ok=True)
+            logger.warning(
+                f"Skipping LIBERO modality.json for state/action dimensions {feature_dims}, expected (8, 7)."
+            )
+
         features = {
             "observation.state": {
                 "dtype": "float32",

@@ -28,6 +28,21 @@ class DataMixtureUtilsTest(DataJuicerTestCaseBase):
             quality_weighted_indices(reversed(scores), alpha=0, seed=42),
         )
 
+    def test_whitespace_count_matches_split_across_blocks(self):
+        count = build_token_counter("whitespace")
+        size = 64 * 1024
+        for text in (
+            "token " * size,
+            b"token " * size,
+            "a" * (size * 3 + 1),
+            "a" * (size - 1) + "\r\nb",
+            "a" * size + "\u3000b",
+            " " * size + "b",
+            "三\u00a0四\t五\n" * size,
+        ):
+            with self.subTest(length=len(text)):
+                self.assertEqual(count(text), len(text.split()))
+
     def test_invalid_token_counts(self):
         for counts, budget, message in [([], 1, "same length"), ([-1], 1, "non-negative"), ([1], 0, "positive")]:
             with self.subTest(counts=counts, budget=budget), self.assertRaisesRegex(ValueError, message):

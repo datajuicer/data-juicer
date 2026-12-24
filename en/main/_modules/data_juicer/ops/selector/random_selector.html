@@ -483,8 +483,9 @@
 
 <span class="sd">    This operator randomly selects a subset of samples based on either a specified ratio or</span>
 <span class="sd">    a fixed number. If both `select_ratio` and `select_num` are provided, the one that</span>
-<span class="sd">    results in fewer samples is used. The selection is skipped if the dataset has only one</span>
-<span class="sd">    or no samples. The `random_sample` function is used to perform the actual sampling.</span>
+<span class="sd">    results in fewer samples is used. Empty datasets are returned unchanged. A singleton</span>
+<span class="sd">    is also returned unchanged unless its configured ratio selects zero samples.</span>
+<span class="sd">    The `random_sample` function is used to perform the actual sampling.</span>
 
 <span class="sd">    - `select_ratio`: The ratio of samples to select (0 to 1).</span>
 <span class="sd">    - `select_num`: The exact number of samples to select.</span>
@@ -525,7 +526,7 @@
 <div class="viewcode-block" id="RandomSelector.process">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.random_selector.html#data_juicer.ops.selector.RandomSelector.process">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">dataset</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">select_ratio</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">select_num</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
@@ -541,6 +542,9 @@
         <span class="c1"># random_sample treats zero as an unspecified count and falls back to its weight.</span>
         <span class="k">if</span> <span class="n">select_num</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">dataset</span><span class="o">.</span><span class="n">select</span><span class="p">([])</span>
+
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">dataset</span>
 
         <span class="k">return</span> <span class="n">random_sample</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">sample_number</span><span class="o">=</span><span class="n">select_num</span><span class="p">,</span> <span class="n">seed</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">seed</span><span class="p">)</span></div>
 </div>

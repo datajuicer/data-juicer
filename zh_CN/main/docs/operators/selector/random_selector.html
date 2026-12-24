@@ -477,7 +477,7 @@
   <section id="random-selector">
 <h1>random_selector<a class="headerlink" href="#random-selector" title="链接到此标题。">¶</a></h1>
 <p>Randomly selects a subset of samples from the dataset.</p>
-<p>This operator randomly selects a subset of samples based on either a specified ratio or a fixed number. If both <code class="docutils literal notranslate"><span class="pre">select_ratio</span></code> and <code class="docutils literal notranslate"><span class="pre">select_num</span></code> are provided, the one that results in fewer samples is used. The selection is skipped if the dataset has only one or no samples. The <code class="docutils literal notranslate"><span class="pre">random_sample</span></code> function is used to perform the actual sampling.</p>
+<p>This operator randomly selects a subset of samples based on either a specified ratio or a fixed number. If both <code class="docutils literal notranslate"><span class="pre">select_ratio</span></code> and <code class="docutils literal notranslate"><span class="pre">select_num</span></code> are provided, the one that results in fewer samples is used. Empty datasets are returned unchanged. A singleton is retained unless its configured ratio selects zero samples. The <code class="docutils literal notranslate"><span class="pre">random_sample</span></code> function is used to perform the actual sampling.</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">select_ratio</span></code>: The ratio of samples to select (0 to 1).</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">select_num</span></code>: The exact number of samples to select.</p></li>
@@ -485,7 +485,7 @@
 <li><p>If neither <code class="docutils literal notranslate"><span class="pre">select_ratio</span></code> nor <code class="docutils literal notranslate"><span class="pre">select_num</span></code> is set, the dataset remains unchanged.</p></li>
 </ul>
 <p>从数据集中随机选择一部分样本。</p>
-<p>该算子根据指定的比例或固定数量随机选择一部分样本。如果同时提供了 <code class="docutils literal notranslate"><span class="pre">select_ratio</span></code> 和 <code class="docutils literal notranslate"><span class="pre">select_num</span></code>，则使用导致样本数量较少的那个。如果数据集中只有一个或没有样本，则跳过选择。实际采样使用 <code class="docutils literal notranslate"><span class="pre">random_sample</span></code> 函数执行。</p>
+<p>该算子根据指定的比例或固定数量随机选择一部分样本。如果同时提供了 <code class="docutils literal notranslate"><span class="pre">select_ratio</span></code> 和 <code class="docutils literal notranslate"><span class="pre">select_num</span></code>，则使用导致样本数量较少的那个。空数据集原样返回。只有一个样本时，若配置的比例对应零个样本，则返回空数据集。实际采样使用 <code class="docutils literal notranslate"><span class="pre">random_sample</span></code> 函数执行。</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">select_ratio</span></code>：要选择的样本比例（0 到 1）。</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">select_num</span></code>：要选择的确切样本数量。</p></li>

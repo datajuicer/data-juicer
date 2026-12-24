@@ -490,7 +490,7 @@
 
 
 <div class="viewcode-block" id="VideoCameraCalibrationMogeMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_camera_calibration_moge_mapper.html#data_juicer.ops.mapper.video_camera_calibration_moge_mapper.VideoCameraCalibrationMogeMapper">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoCameraCalibrationMogeMapper">[docs]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="nd">@LOADED_VIDEOS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">VideoCameraCalibrationMogeMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
@@ -502,7 +502,7 @@
     <span class="n">_file_outputs</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"points"</span><span class="p">,</span> <span class="s2">"depth"</span><span class="p">,</span> <span class="s2">"mask"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="VideoCameraCalibrationMogeMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_camera_calibration_moge_mapper.html#data_juicer.ops.mapper.video_camera_calibration_moge_mapper.VideoCameraCalibrationMogeMapper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoCameraCalibrationMogeMapper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">model_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"Ruicheng/moge-2-vitl"</span><span class="p">,</span>
@@ -785,7 +785,7 @@
         <span class="k">return</span> <span class="n">get_video_output_features</span><span class="p">(</span><span class="n">input_features</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">tag_field_name</span><span class="p">,</span> <span class="n">List</span><span class="p">(</span><span class="n">fields</span><span class="p">))</span>
 
 <div class="viewcode-block" id="VideoCameraCalibrationMogeMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_camera_calibration_moge_mapper.html#data_juicer.ops.mapper.video_camera_calibration_moge_mapper.VideoCameraCalibrationMogeMapper.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoCameraCalibrationMogeMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">meta</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">meta</span><span class="p">,</span> <span class="p">{})</span>
         <span class="n">frames</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">frame_field</span><span class="p">)</span>

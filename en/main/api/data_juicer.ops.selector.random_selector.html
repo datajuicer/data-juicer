@@ -475,8 +475,9 @@
 <p>Randomly selects a subset of samples from the dataset.</p>
 <p>This operator randomly selects a subset of samples based on either a specified ratio or
 a fixed number. If both <cite>select_ratio</cite> and <cite>select_num</cite> are provided, the one that
-results in fewer samples is used. The selection is skipped if the dataset has only one
-or no samples. The <cite>random_sample</cite> function is used to perform the actual sampling.</p>
+results in fewer samples is used. Empty datasets are returned unchanged. A singleton
+is also returned unchanged unless its configured ratio selects zero samples.
+The <cite>random_sample</cite> function is used to perform the actual sampling.</p>
 <ul class="simple">
 <li><p><cite>select_ratio</cite>: The ratio of samples to select (0 to 1).</p></li>
 <li><p><cite>select_num</cite>: The exact number of samples to select.</p></li>

@@ -39,8 +39,8 @@ class LLMExtractMapper(Mapper):
 
     def __init__(
         self,
-        input_keys: List[str],
-        output_schema: Dict[str, str],
+        input_keys: List[str] = ["text"],
+        output_schema: Optional[Dict[str, str]] = None,
         api_or_hf_model: str = "gpt-4o",
         *,
         meta_output_key: Optional[str] = MetaKeys.llm_extract,
@@ -60,7 +60,7 @@ class LLMExtractMapper(Mapper):
     ):
         """Args:
         input_keys: Sample keys to build input text (e.g. ["text"] or ["query","response"]).
-        output_schema: {output_key: "extraction instruction"}.
+        output_schema: {output_key: "extraction instruction"}. Must not be empty.
         api_or_hf_model: Model name for API or HuggingFace.
         meta_output_key: If set, write full result to meta[meta_output_key].
         knowledge_grounding_key: Optional sample key for per-sample grounding.
@@ -70,6 +70,8 @@ class LLMExtractMapper(Mapper):
         try_num: Retries on parse/API failure.
         """
         super().__init__(**kwargs)
+        if not output_schema:
+            raise ValueError("`output_schema` of llm_extract_mapper must not be empty.")
         self.input_keys = input_keys
         self.output_schema = output_schema
         self.meta_output_key = meta_output_key

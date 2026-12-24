@@ -125,7 +125,7 @@ class VideoWatermarkFilter(Filter):
         loaded_video_keys = sample[self.video_key]
         sample, videos = load_data_with_context(sample, context, loaded_video_keys, load_video)
 
-        watermark_probs = []
+        key_to_prob = {}
         model, processor = get_model(self.model_key, rank, self.use_cuda())
 
         for video_key, video in videos.items():
@@ -165,9 +165,10 @@ class VideoWatermarkFilter(Filter):
                         cur_prob = cur_probs.min()
             else:
                 cur_prob = 0.0
-            watermark_probs.append(float(cur_prob))
+            key_to_prob[video_key] = float(cur_prob)
 
-        sample[Fields.stats][StatsKeys.video_watermark_prob] = watermark_probs
+        # map probabilities back to the original video order, including repeated paths
+        sample[Fields.stats][StatsKeys.video_watermark_prob] = [key_to_prob[key] for key in loaded_video_keys]
 
         if not context:
             for vid_key in videos:

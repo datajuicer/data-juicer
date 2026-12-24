@@ -107,7 +107,7 @@ json
             'self.prepare_valid_feature' should be manually called before applying the filter.
         :param n_shot: The number of shots in validation.
         """
-        super().__init__(api_or_hf_model, min_score, is_hf_model, **kwargs)
+        super().__init__(api_or_hf_model, min_score, is_hf_model=is_hf_model, **kwargs)
         self.valid_feature = {}
         if valid_dataset is not None or task_desc is not None:
             valid_ds = Dataset.from_list(valid_dataset) if valid_dataset is not None else None

@@ -36,6 +36,11 @@ class BuildOpDocTest(DataJuicerTestCaseBase):
         paths.start()
         self.addCleanup(paths.stop)
 
+    def test_modality_from_filename_in_nested_directory(self):
+        path = self.ops / "video_sample_pipeline.py"
+        path.write_text("class VideoSamplePipeline:\n    pass\n", encoding="utf-8")
+        self.assertIn("video", self.builder.analyze_tag_from_code(str(path)))
+
     def test_recipe_names_are_independent_of_source_filenames(self):
         cases = [
             ("literal_pipeline", "", '@OPERATORS.register_module("recipe_literal")', "recipe_literal"),

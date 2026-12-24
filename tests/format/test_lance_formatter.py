@@ -110,6 +110,9 @@ class LanceRoutingTest(DataJuicerTestCaseBase):
             ("batch_size", 0),
             ("storage_options", "none"),
             ("scan_in_order", 1),
+            ("keep_row_id", 1),
+            ("row_id_column", "   "),
+            ("row_id_column", 42),
             ("unknown", True),
         ]:
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
@@ -124,12 +127,12 @@ class LanceRoutingTest(DataJuicerTestCaseBase):
 
     def test_remote_media_anchor(self):
         table = pa.table({"images": [["a.png", None]]})
-        with patch("data_juicer.format.lance_formatter.iter_lance_batches") as scan:
+        with patch("data_juicer.format.lance_formatter.open_lance_scan") as scan:
             for scheme in ("s3", "gs", "az", "abfs", "abfss"):
                 uri = f"{scheme}://bucket/data.lance"
-                scan.return_value = table.schema, iter(table.to_batches())
+                scan.return_value = 1, table.schema, iter(table.to_batches())
                 ds = LanceFormatter(uri).load_dataset(global_cfg={"dataset_path": uri})
-                scan.assert_called_with(uri)
+                scan.assert_called_with(uri, keep_row_id=False)
                 self.assertEqual(ds[0]["images"], ["a.png", None])
 
     def test_remote_scan(self):
@@ -199,6 +202,32 @@ class LanceFormatterTest(DataJuicerTestCaseBase):
         self.assertEqual(lu.read_lance_table(self.path, offset=1, limit=1, batch_size=1)["id"].to_pylist(), [1])
         with self.assertRaisesRegex(ValueError, "custom"):
             LanceFormatter(self.path, columns=["id"], text_keys="custom").load_dataset()
+
+    def test_row_id_scan(self):
+        formatter = LanceFormatter(self.path, keep_row_id=True, storage_options={"region": "mock"})
+        self.assertIsNone(formatter.resolved_version)
+        ds = formatter.load_dataset()
+        key = lu.DEFAULT_LANCE_ROW_ID_COLUMN
+        self.assertEqual(ds.column_names, self.table.column_names + [key])
+        self.assertEqual(ds.data.schema.field(key).type, pa.uint64())
+        self.assertEqual(ds._lance_source, {"dataset_path": self.path, "version": 1, "row_id_column": key})
+        self.assertEqual(ds._lance_source, formatter.source_metadata)
+        with self.assertRaisesRegex(ValueError, "collides"):
+            LanceFormatter(self.path, keep_row_id=True, row_id_column="text").load_dataset()
+        schema, batches = lu.iter_lance_batches(
+            self.path, columns=["id"], keep_row_id=True, row_id_column="text", offset=1, limit=1
+        )
+        self.assertEqual(schema.names, ["id", "text"])
+        self.assertEqual(pa.Table.from_batches(batches, schema=schema)["text"].to_pylist(), [1])
+        empty = lu.read_lance_table(self.path, columns=["id"], filter="id < 0", keep_row_id=True)
+        self.assertEqual(empty.schema.field(key).type, pa.uint64())
+        self.assertEqual(len(empty), 0)
+
+    def test_row_id_load_strategy(self):
+        entry = dict(type="lance", path=self.path, columns=["id"], keep_row_id=True, row_id_column="rid")
+        ds = DatasetBuilder(Namespace(dataset={"configs": [entry]})).load_dataset()
+        self.assertEqual(ds.column_names, ["id", "rid"])
+        self.assertEqual(list(ds["rid"]), [0, 1, 2])
 
     def test_media_and_suffix(self):
         cfg = Namespace(dataset_path="", image_key="images", audio_key="audios", video_key="videos")
@@ -319,7 +348,7 @@ class LanceFormatterTest(DataJuicerTestCaseBase):
             self.assertEqual(len(ds), 0)
             self.assertEqual(list(Path(cache).rglob("*.arrow")), [])
             with patch(
-                "data_juicer.format.lance_formatter.iter_lance_batches", return_value=(self.table.schema, broken_scan())
+                "data_juicer.format.lance_formatter.open_lance_scan", return_value=(1, self.table.schema, broken_scan())
             ):
                 with self.assertRaisesRegex(OSError, "interrupted"):
                     LanceFormatter(self.path).load_dataset()

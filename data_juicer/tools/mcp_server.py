@@ -115,7 +115,12 @@ def create_mcp_server(port=8080, *, job_root="outputs"):
             ):
                 raise ValueError(f"Expected a single job name for {key}.")
         source["work_dir"] = _job_path(root, source.get("work_dir") or ".")
-        source.setdefault("export_path", str(root / "{job_id}" / "processed_data.jsonl"))
+        if "export_path" not in source:
+            job_dir = Path(source["work_dir"])
+            job_id = source.get("job_id") or source.get("resume")
+            if not job_dir.name.endswith("{job_id}") and job_dir.name != job_id:
+                job_dir /= "{job_id}"
+            source["export_path"] = str(job_dir / "processed_data.jsonl")
         source.setdefault("np", 1)
         return await _execute(operation, source)
 

@@ -288,6 +288,15 @@ class RecipeComputeFlowValidationTest(DataJuicerTestCaseBase):
                 self.assertEqual(recipe.validate(data), {"status": "valid", "issues": []})
 
 
+def test_empty_work_dir_still_resolves_job_directories():
+    from data_juicer.config.config import resolve_recipe_config
+
+    cfg = resolve_recipe_config(build_base_parser(), {"work_dir": "", "job_id": "run1"})
+    assert Path(cfg.work_dir) == Path("run1")
+    assert Path(cfg.event_log_dir) == Path("run1/logs")
+    assert Path(cfg.checkpoint_dir) == Path("run1/checkpoints")
+
+
 def test_global_resolution_matches_cli_overrides_and_runs_once(tmp_path, monkeypatch):
     from unittest.mock import Mock
 

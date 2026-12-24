@@ -94,6 +94,33 @@ def test_tool_discovery_and_scope(tmp_path, monkeypatch):
     asyncio.run(check())
 
 
+def test_recipe_exports_follow_work_dir(tmp_path, monkeypatch):
+    from data_juicer.config.config import build_base_parser, resolve_recipe_config
+
+    async def resolve(operation, source):
+        cfg = resolve_recipe_config(build_base_parser(), source)
+        return {"export_path": cfg.export_path}
+
+    monkeypatch.setattr(mcp_server, "_execute", resolve)
+    server = mcp_server.create_mcp_server(job_root=tmp_path)
+
+    async def check():
+        async with client_session(server._mcp_server) as client:
+            for directory in ("project-a", "project-b", "project-b/{job_id}", "project-b/run1"):
+                source = {"work_dir": directory, "job_id": "run1"}
+                result = await client.call_tool("recipe_run", {"source": source})
+                assert not result.isError, result.content
+                expected = tmp_path / Path(directory).parts[0] / "run1" / "processed_data.jsonl"
+                assert Path(result.structuredContent["export_path"]) == expected
+
+            source = {"work_dir": "project-a", "export_path": str(tmp_path / "custom.jsonl")}
+            result = await client.call_tool("recipe_analyze", {"source": source})
+            assert not result.isError, result.content
+            assert result.structuredContent["export_path"] == source["export_path"]
+
+    asyncio.run(check())
+
+
 def test_inline_recipe_returns_a_queryable_job(tmp_path, monkeypatch):
     monkeypatch.delenv("DJ_OPS_LIST_PATH", raising=False)
     dataset = tmp_path / "input.jsonl"

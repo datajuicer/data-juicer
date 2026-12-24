@@ -1074,7 +1074,7 @@ def _normalize_recipe_config(cfg, issues=None):
 
     apply("resume", resolve_job_id)
     apply("work_dir", _resolve_work_dir)
-    if cfg.get("job_id") and cfg.get("work_dir"):
+    if cfg.get("job_id") and cfg.get("work_dir") is not None:
         apply("work_dir", _expand_job_directories)
     return cfg
 

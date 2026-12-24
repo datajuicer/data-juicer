@@ -1,11 +1,13 @@
 import os
 import unittest
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from PIL import Image
 
+from data_juicer.ops.deduplicator.image_deduplicator import ImageDeduplicator
 from data_juicer.ops.deduplicator.ray_image_deduplicator import RayImageDeduplicator
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
 
 
@@ -43,6 +45,33 @@ class RayImageDeduplicatorTest(DataJuicerTestCaseBase):
         dataset.process([op])
         rows = dataset.data.take_all()
         self.assertEqual([{key: row[key] for key in samples[0]} for row in rows], target_list)
+
+    @TEST_TAG("ray")
+    def test_order_and_repeated_slots(self):
+        a, b = self.img1_path, self.img2_path
+        sequences = [[a], [a, a], [a, b], [b, a], [a, b, a], [a, a, b]]
+        samples = [{"images": paths} for paths in sequences]
+        self._run_image_deduplicator(samples + [samples[2]], samples)
+
+    @TEST_TAG("ray")
+    def test_byte_hash_parity(self):
+        a, b = Path(self.img1_path).read_bytes(), Path(self.img2_path).read_bytes()
+        ray_op, standalone = RayImageDeduplicator(), ImageDeduplicator()
+        hashes = []
+        for data in ([a], [a, a], [a, b], [b, a], [a, b, a]):
+            sample = {"images": ["placeholder"] * len(data), "image_bytes": data}
+            digest = ray_op.calculate_hash(sample)
+            self.assertEqual(digest, standalone.compute_hash(sample)[HashKeys.imagehash])
+            hashes.append(digest)
+        self.assertEqual(len(set(hashes)), len(hashes))
+
+    @TEST_TAG("ray")
+    def test_repeated_images_encoded_once(self):
+        op = RayImageDeduplicator()
+        with patch.object(op.hasher, "encode_image", wraps=op.hasher.encode_image) as encode:
+            digest = op.calculate_hash({"images": [self.img1_path] * 2})
+            encode.assert_called_once()
+        self.assertEqual(digest, op.calculate_hash({"images": [self.img1_path]}) * 2)
 
     @TEST_TAG("ray")
     def test_image_lifetime(self):

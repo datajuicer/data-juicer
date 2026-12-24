@@ -46,7 +46,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
-| [mapper](#mapper) | 157 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
+| [mapper](#mapper) | 158 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
 | [selector](#selector) | 6 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
@@ -185,6 +185,7 @@ All the specific operators are listed below, each featured with several capabili
 
 | Operator 算子 | Tags 标签 | Description 描述 | Details 详情 | Reference 参考 |
 |----------|------|-------------|-------------|-------------|
+| action_conditioned_video_window_mapper | 💻CPU 🟡Beta | Build action-conditioned video windows from aligned robot episode steps. 从对齐的机器人轨迹构建动作条件视频窗口。 | [info](operators/mapper/action_conditioned_video_window_mapper.md) | - |
 | agent_bad_case_signal_mapper | 💻CPU 🟡Beta | Attach structured bad-case *signals* and a conservative *tier* to each sample. 将结构化的坏情况 * 信号 * 和保守 * 层 * 附加到每个样本。 | [info](operators/mapper/agent_bad_case_signal_mapper.md) | - |
 | agent_dialog_normalize_mapper | 🔤Text 💻CPU 🟡Beta | Normalize agent format (messages + choices) to DJ fields. 将代理格式 (消息选择) 标准化为DJ字段。 | [info](operators/mapper/agent_dialog_normalize_mapper.md) | - |
 | agent_insight_llm_mapper | 💻CPU 🔗API 🟡Beta | Synthesize stats + LLM eval text into ``meta.agent_insight_llm`` (JSON). 将stats LLM eval文本合成为 &#39;&#39;meta.agent_insight_llm &#39;&#39;(JSON)。 | [info](operators/mapper/agent_insight_llm_mapper.md) | - |

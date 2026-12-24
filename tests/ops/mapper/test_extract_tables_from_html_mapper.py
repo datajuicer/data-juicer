@@ -133,6 +133,55 @@ class ExtractTablesFromHtmlMapperTest(DataJuicerTestCaseBase):
             [['Q1', '5'], ['Q2', '7']],
         ])
 
+    def test_resume_only_extracts_tables_for_missing_rows(self):
+        html = "<table><tr><td>A</td></tr></table>"
+        for raw in (True, False):
+            with self.subTest(retain_html_tags=raw):
+                cached = ["cached"] if raw else [[["cached"]]]
+                expected = [html] if raw else [[["A"]]]
+                rows = [
+                    {"text": html, Fields.meta: {"tables": cached, "id": 1}},
+                    {"text": html, Fields.meta: {"id": 2}},
+                    {"text": html, Fields.meta: {"tables": [], "id": 3}},
+                ]
+                op = ExtractTablesFromHtmlMapper(tables_field_name="tables", retain_html_tags=raw, num_proc=1)
+                results = op.run(Dataset.from_list(rows)).to_list()
+                self.assertEqual([row[Fields.meta]["tables"] for row in results], [cached, expected, []])
+                self.assertEqual([row[Fields.meta]["id"] for row in results], [1, 2, 3])
+
+    def test_first_batch_without_tables_does_not_fix_the_cell_type_to_null(self):
+        html = "<table><tr><td>A</td></tr></table>"
+        dataset = Dataset.from_list(
+            [{"text": "no table", Fields.meta: {"id": 1}}, {"text": html, Fields.meta: {"id": 2}}]
+        )
+        for raw in (True, False):
+            with self.subTest(retain_html_tags=raw):
+                op = ExtractTablesFromHtmlMapper(retain_html_tags=raw, batch_size=1, num_proc=1)
+                results = op.run(dataset)
+                self.assertEqual(results[0][Fields.meta][MetaKeys.html_tables], [])
+                self.assertEqual(results[1][Fields.meta][MetaKeys.html_tables], [html] if raw else [[["A"]]])
+
+    def test_does_not_recast_existing_tables_from_another_mode(self):
+        for raw, cached in ((False, ["<table/>"]), (True, [[["A"]]]), (False, "source")):
+            with self.subTest(cached=cached):
+                rows = [{"text": "", Fields.meta: {"tables": cached}}]
+                dataset = Dataset.from_list(rows)
+                op = ExtractTablesFromHtmlMapper(tables_field_name="tables", retain_html_tags=raw, num_proc=1)
+                self.assertEqual(op.run(dataset).to_list(), rows)
+                batch = op(dataset.data.table)
+                if not isinstance(batch, dict):
+                    batch = batch.to_pydict()
+                self.assertEqual(batch[Fields.meta][0], {"tables": cached})
+
+    def test_all_null_metadata_and_cached_empty_lists(self):
+        html = "<table><tr><td>x</td></tr></table>"
+        op = ExtractTablesFromHtmlMapper(tables_field_name="tables", batch_size=1, num_proc=1)
+        for meta in (None, {"tables": []}):
+            with self.subTest(first=meta):
+                rows = [{"text": "no tables", Fields.meta: meta}, {"text": html, Fields.meta: None}]
+                out = op.run(Dataset.from_list(rows)).to_list()
+                self.assertEqual([row[Fields.meta]["tables"] for row in out], [[], [[["x"]]]])
+
     def test_multiple_tables(self):
         ds_list = [{
             'text': self.raw_html + self.raw_html

@@ -227,6 +227,8 @@ class MetaKeys(object):
     tool_unknown_count = "tool_unknown_count"
     tool_success_ratio = "tool_success_ratio"
     tool_results = "tool_results"
+    # # from llm_judge_aggregate_mapper and llm_judge_arbitration_mapper
+    llm_judge_verdict = "llm_judge_verdict"
 
 
 class StatsKeysMeta(type):

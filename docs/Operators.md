@@ -46,7 +46,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
-| [mapper](#mapper) | 157 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
+| [mapper](#mapper) | 159 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
 | [selector](#selector) | 6 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
@@ -249,6 +249,8 @@ All the specific operators are listed below, each featured with several capabili
 | latex_figure_context_extractor_mapper | 🔮Multimodal 💻CPU 🟡Beta | Extracts figures and their citing context from LaTeX source. 从LaTeX源中提取图形及其引用上下文。 | [info](operators/mapper/latex_figure_context_extractor_mapper.md) | - |
 | latex_merge_tex_mapper | 🔤Text 💻CPU 🟡Beta | Extracts and concatenates all ``.tex`` files from a compressed LaTeX project archive into a single text field. 将压缩的LaTeX项目存档中的所有 ".tex&#39;&#39; 文件提取并连接到单个文本字段中。 | [info](operators/mapper/latex_merge_tex_mapper.md) | - |
 | llm_extract_mapper | 🚀GPU 🌊vLLM 🧩HF 🔗API 🟡Beta | Extract structured fields from text using an LLM; write results to meta. 使用LLM从文本中提取结构化字段; 将结果写入meta。 | [info](operators/mapper/llm_extract_mapper.md) | - |
+| llm_judge_aggregate_mapper | 💻CPU 🔴Alpha | Combine scores from several LLM judges and mark samples where they disagree. 汇总多个LLM裁判的分数，并标出意见有分歧的样本。 | [info](operators/mapper/llm_judge_aggregate_mapper.md) | - |
+| llm_judge_arbitration_mapper | 💻CPU 🔴Alpha | Ask another LLM judge to score only the samples on which earlier judges disagreed. 让另一个LLM裁判只给之前裁判意见有分歧的样本重新打分。 | [info](operators/mapper/llm_judge_arbitration_mapper.md) | - |
 | mllm_mapper | 🔮Multimodal 🚀GPU 🧩HF 🟢Stable | Mapper to use MLLMs for visual question answering tasks. Mapper使用MLLMs进行视觉问答任务。 | [info](operators/mapper/mllm_mapper.md) | - |
 | nlpaug_en_mapper | 🔤Text 💻CPU 🟢Stable | Augments English text samples using various methods from the nlpaug library. 使用nlpaug库中的各种方法增强英语文本样本。 | [info](operators/mapper/nlpaug_en_mapper.md) | - |
 | nlpcda_zh_mapper | 🔤Text 💻CPU 🟢Stable | Augments Chinese text samples using the nlpcda library. 使用nlpcda库扩充中文文本样本。 | [info](operators/mapper/nlpcda_zh_mapper.md) | - |

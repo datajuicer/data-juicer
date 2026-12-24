@@ -519,8 +519,8 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.LLMExtractMapper.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
-        <span class="n">input_keys</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">],</span>
-        <span class="n">output_schema</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">],</span>
+        <span class="n">input_keys</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"text"</span><span class="p">],</span>
+        <span class="n">output_schema</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">api_or_hf_model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"gpt-4o"</span><span class="p">,</span>
         <span class="o">*</span><span class="p">,</span>
         <span class="n">meta_output_key</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="n">MetaKeys</span><span class="o">.</span><span class="n">llm_extract</span><span class="p">,</span>
@@ -540,7 +540,7 @@
     <span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Args:</span>
 <span class="sd">        input_keys: Sample keys to build input text (e.g. ["text"] or ["query","response"]).</span>
-<span class="sd">        output_schema: {output_key: "extraction instruction"}.</span>
+<span class="sd">        output_schema: {output_key: "extraction instruction"}. Must not be empty.</span>
 <span class="sd">        api_or_hf_model: Model name for API or HuggingFace.</span>
 <span class="sd">        meta_output_key: If set, write full result to meta[meta_output_key].</span>
 <span class="sd">        knowledge_grounding_key: Optional sample key for per-sample grounding.</span>
@@ -550,6 +550,8 @@
 <span class="sd">        try_num: Retries on parse/API failure.</span>
 <span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">output_schema</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"`output_schema` of llm_extract_mapper must not be empty."</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">input_keys</span> <span class="o">=</span> <span class="n">input_keys</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">output_schema</span> <span class="o">=</span> <span class="n">output_schema</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">meta_output_key</span> <span class="o">=</span> <span class="n">meta_output_key</span>

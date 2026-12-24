@@ -486,13 +486,13 @@
 <tbody>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">input_keys</span></code></p></td>
 <td><p>list</p></td>
-<td><p>required</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">['text']</span></code></p></td>
 <td><p>Sample keys to build input text (e.g. <code class="docutils literal notranslate"><span class="pre">[&quot;text&quot;]</span></code> or <code class="docutils literal notranslate"><span class="pre">[&quot;query&quot;,&quot;response&quot;]</span></code>).</p></td>
 </tr>
 <tr class="row-odd"><td><p><code class="docutils literal notranslate"><span class="pre">output_schema</span></code></p></td>
 <td><p>dict</p></td>
-<td><p>required</p></td>
-<td><p><code class="docutils literal notranslate"><span class="pre">{output_key:</span> <span class="pre">&quot;extraction</span> <span class="pre">instruction&quot;}</span></code>.</p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">None</span></code></p></td>
+<td><p><code class="docutils literal notranslate"><span class="pre">{output_key:</span> <span class="pre">&quot;extraction</span> <span class="pre">instruction&quot;}</span></code>. Must be set to a non-empty dict.</p></td>
 </tr>
 <tr class="row-even"><td><p><code class="docutils literal notranslate"><span class="pre">api_or_hf_model</span></code></p></td>
 <td><p>str</p></td>

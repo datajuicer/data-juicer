@@ -480,7 +480,7 @@
 <ul class="simple">
 <li><p><strong>数据</strong>: <code class="docutils literal notranslate"><span class="pre">demos/local/demo-agent-data-content.jsonl</span></code>（顶层有 messages、response_choices、id 等，<strong>无 text</strong>）</p></li>
 <li><p><strong>输出</strong>: <code class="docutils literal notranslate"><span class="pre">./outputs/agent_minimal/&lt;name&gt;.jsonl</span></code></p></li>
-<li><p><strong>text_keys</strong>: 所有 agent 配置里已设 <code class="docutils literal notranslate"><span class="pre">text_keys:</span> <span class="pre">&quot;id&quot;</span></code>，以便 formatter 用已有字段通过校验；第一个 op <code class="docutils literal notranslate"><span class="pre">agent_dialog_normalize_mapper</span></code> 会从 messages/choices 写出 <code class="docutils literal notranslate"><span class="pre">text</span></code>。</p></li>
+<li><p><strong>text_keys</strong>: 所有 agent 配置里已设 <code class="docutils literal notranslate"><span class="pre">text_keys:</span> <span class="pre">&quot;id&quot;</span></code>，以便 formatter 用已有字段通过校验；第一个 op <code class="docutils literal notranslate"><span class="pre">agent_dialog_normalize_mapper</span></code> 会从 messages/choices 写出 <code class="docutils literal notranslate"><span class="pre">text</span></code>。全局 <code class="docutils literal notranslate"><span class="pre">text_keys</span></code> 也是后续算子的默认 <code class="docutils literal notranslate"><span class="pre">text_key</span></code>，因此读取正文的算子需要显式设置 <code class="docutils literal notranslate"><span class="pre">text_key:</span> <span class="pre">&quot;text&quot;</span></code>。</p></li>
 </ul>
 <section id="docs-developerguide-md">
 <h2>环境与依赖（参考 docs/DeveloperGuide.md）<a class="headerlink" href="#docs-developerguide-md" title="链接到此标题。">¶</a></h2>

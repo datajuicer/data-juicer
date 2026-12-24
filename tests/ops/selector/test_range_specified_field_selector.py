@@ -736,6 +736,22 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 op = RangeSpecifiedFieldSelector(field_key='score', **kwargs)
                 self.assertEqual(sorted(op.process(dataset)['text']), expected)
 
+    def test_nan_ranks_last_across_range_boundaries(self):
+        for scores in ([float('nan'), 4., 1., float('nan'), 2., float('inf')],
+                       ['nan', '4', '1', 'NaN', '2', 'inf']):
+            dataset = Dataset.from_dict({
+                'id': list(range(len(scores))),
+                'meta': [{'score': score} for score in scores],
+            })
+            for bounds, expected in [
+                ({'upper_rank': 2}, [4, 2]),
+                ({'lower_rank': 4}, [0, 3]),
+                ({'lower_rank': 1, 'upper_rank': 5}, [5, 1, 4, 0]),
+            ]:
+                with self.subTest(scores=scores, bounds=bounds):
+                    op = RangeSpecifiedFieldSelector(field_key='meta.score', **bounds)
+                    self.assertEqual(list(op.process(dataset)['id']), expected)
+
     def test_complementary_ranges_split_equal_values(self):
         dataset = Dataset.from_list(
             [{'text': text, 'score': 1} for text in 'abcd'])

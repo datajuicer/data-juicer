@@ -8,6 +8,12 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class SpecialCharactersTest(DataJuicerTestCaseBase):
 
+    def test_sentence_punctuation_is_stripped(self):
+        self.assertEqual(
+            words_refinement(['है।', 'हैं॥', 'ہے۔', 'کیا؟', 'هو؛'],
+                             strip_chars=SPECIAL_CHARACTERS),
+            ['है', 'हैं', 'ہے', 'کیا', 'هو'])
+
     def test_no_letters_or_vowel_signs(self):
         # ordinal indicators and modifier letters used as apostrophes or
         # stress marks are symbols here, not letters of a word
@@ -25,6 +31,12 @@ class SpecialCharactersTest(DataJuicerTestCaseBase):
         self.assertEqual(
             words_refinement(["«هذا»،", "(altı)."], strip_chars=SPECIAL_CHARACTERS),
             ["هذا", "altı"])
+
+    def test_no_break_space(self):
+        self.assertEqual(
+            words_refinement(['pourquoi\u00a0?', '«\u00a0oui\u00a0»', '\u00a0'],
+                             strip_chars=SPECIAL_CHARACTERS),
+            ['pourquoi', 'oui'])
 
 
 if __name__ == '__main__':

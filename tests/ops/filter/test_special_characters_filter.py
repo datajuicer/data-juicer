@@ -80,6 +80,14 @@ class SpecialCharactersFilterTest(DataJuicerTestCaseBase):
         op = SpecialCharactersFilter(min_ratio=0.0, max_ratio=0.25, batch_size=2)
         self._run_special_characters_filter(dataset, ds_list, op)
 
+    def test_no_break_space_counts_like_a_space(self):
+        text = 'Il a dit\u00a0: «\u00a0oui\u00a0». Pourquoi\u00a0?'
+        samples = {'text': [text, text.replace('\u00a0', ' ')],
+                   Fields.stats: [{}, {}]}
+        SpecialCharactersFilter().compute_stats_batched(samples)
+        ratios = [s[StatsKeys.special_char_ratio] for s in samples[Fields.stats]]
+        self.assertEqual(ratios[0], ratios[1])
+
 
 if __name__ == '__main__':
     unittest.main()

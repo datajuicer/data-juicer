@@ -6,6 +6,7 @@ Predicts the topic label and its corresponding score for a given query. The inpu
 - Optionally translates Chinese queries to English using another Hugging Face model.
 - Stores the predicted topic label in 'query_topic_label'.
 - Stores the corresponding score in 'query_topic_label_score'.
+- Skips samples with both a non-null label and a non-null score.
 
 预测给定查询的主题标签及其对应分数。输入来自指定的查询键。输出包括预测的主题标签及其分数，存储在 Data-Juicer meta 字段的 'query_topic_label' 和 'query_topic_label_score' 字段中。此算子使用 Hugging Face 模型进行主题分类。如果提供了中文到英文的翻译模型，它会先将查询从中文翻译成英文再预测主题。
 
@@ -13,6 +14,7 @@ Predicts the topic label and its corresponding score for a given query. The inpu
 - 可选地使用另一个 Hugging Face 模型将中文查询翻译成英文。
 - 将预测的主题标签存储在 'query_topic_label' 中。
 - 将相应的分数存储在 'query_topic_label_score' 中。
+- 标签和分数均不为 `null` 时跳过该样本，已有的零分也会保留。
 
 Type 算子类型: **mapper**
 

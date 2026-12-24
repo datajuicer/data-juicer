@@ -815,7 +815,8 @@
         <span class="n">score</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">score_key</span><span class="p">)</span>
         <span class="n">record</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">record_key</span><span class="p">)</span>
         <span class="n">rec_norm</span> <span class="o">=</span> <span class="n">_normalize_recommendation</span><span class="p">(</span><span class="n">record</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">score</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="c1"># 0 means that the evaluation failed or returned no dimension scores</span>
+        <span class="k">if</span> <span class="n">score</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="nb">float</span><span class="p">(</span><span class="n">score</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
             <span class="k">return</span>
         <span class="k">if</span> <span class="nb">float</span><span class="p">(</span><span class="n">score</span><span class="p">)</span> <span class="o">&gt;</span> <span class="n">score_max</span><span class="p">:</span>
             <span class="k">return</span>
@@ -950,7 +951,8 @@
                 <span class="n">d</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
                 <span class="ow">and</span> <span class="n">qs</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
                 <span class="ow">and</span> <span class="nb">float</span><span class="p">(</span><span class="n">d</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">hard_query_difficulty_min</span>
-                <span class="ow">and</span> <span class="nb">float</span><span class="p">(</span><span class="n">qs</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">poor_reply_quality_max</span>
+                <span class="c1"># 0 means that the quality evaluation failed</span>
+                <span class="ow">and</span> <span class="mi">0</span> <span class="o">&lt;</span> <span class="nb">float</span><span class="p">(</span><span class="n">qs</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">poor_reply_quality_max</span>
             <span class="p">):</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_append</span><span class="p">(</span>
                     <span class="n">signals</span><span class="p">,</span>
@@ -1003,10 +1005,10 @@
         <span class="p">)</span>
 
         <span class="n">tier</span> <span class="o">=</span> <span class="s2">"none"</span>
-        <span class="k">if</span> <span class="n">tool_fail_high</span><span class="p">:</span>
-            <span class="n">tier</span> <span class="o">=</span> <span class="s2">"high_precision"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">high_precision_on_tool_fail_alone</span> <span class="k">else</span> <span class="s2">"watchlist"</span>
-        <span class="k">elif</span> <span class="n">llm_high</span><span class="p">:</span>
+        <span class="k">if</span> <span class="n">llm_high</span><span class="p">:</span>
             <span class="n">tier</span> <span class="o">=</span> <span class="s2">"high_precision"</span>
+        <span class="k">elif</span> <span class="n">tool_fail_high</span><span class="p">:</span>
+            <span class="n">tier</span> <span class="o">=</span> <span class="s2">"high_precision"</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">high_precision_on_tool_fail_alone</span> <span class="k">else</span> <span class="s2">"watchlist"</span>
         <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">mediums</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_medium_signals_for_watchlist</span><span class="p">:</span>
             <span class="n">tier</span> <span class="o">=</span> <span class="s2">"watchlist"</span>
         <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">signals</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span> <span class="ow">and</span> <span class="n">signals</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"medium"</span><span class="p">:</span>

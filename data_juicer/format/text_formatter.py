@@ -243,41 +243,26 @@ class TextFormatter(LocalFormatter):
                 logger.info("Extracting text from {} files...".format(file_type.strip(".")))
 
                 extract_func = extract_txt_from_docx if file_type == ".docx" else extract_txt_from_pdf
+                with Pool(num_proc) as pool:
+                    pending = []
+                    for idx, data_file in enumerate(self.data_files[file_type]):
+                        file_out_dir = os.path.join(extracted_filetype_path, str(idx))
+                        os.makedirs(file_out_dir)
+                        if decrypt and fernet is not None:
+                            result = pool.apply_async(
+                                _decrypt_and_extract,
+                                (data_file, fernet_key_bytes, file_out_dir, file_type),
+                            )
+                        else:
+                            result = pool.apply_async(extract_func, (data_file, file_out_dir))
+                        pending.append((data_file, result))
 
-                if decrypt and fernet is not None:
-                    # Decrypt each file in-memory and extract text in parallel.
-                    # BytesIO objects are not picklable, so we pass the raw
-                    # Fernet key bytes to each worker; the worker reconstructs
-                    # its own Fernet instance and decrypts independently.
-                    pool = Pool(num_proc)
-                    for idx, data_file in enumerate(self.data_files[file_type]):
-                        file_out_dir = os.path.join(extracted_filetype_path, str(idx))
-                        os.makedirs(file_out_dir)
-                        pool.apply_async(
-                            func=_decrypt_and_extract,
-                            args=(
-                                data_file,
-                                fernet_key_bytes,
-                                file_out_dir,
-                                file_type,
-                            ),
-                        )
-                    pool.close()
-                    pool.join()
-                else:
-                    pool = Pool(num_proc)
-                    for idx, data_file in enumerate(self.data_files[file_type]):
-                        file_out_dir = os.path.join(extracted_filetype_path, str(idx))
-                        os.makedirs(file_out_dir)
-                        pool.apply_async(
-                            func=extract_func,
-                            args=(
-                                data_file,
-                                file_out_dir,
-                            ),
-                        )
-                    pool.close()
-                    pool.join()
+                    # Waiting for workers alone silently drops documents whose extraction failed.
+                    for data_file, result in pending:
+                        try:
+                            result.get()
+                        except Exception as exc:
+                            raise RuntimeError(f"Failed to extract text from {data_file}") from exc
                 logger.info(f"Extracted text files are stored in directory " f"{extracted_filetype_path}")
 
                 # look for extracted txt files

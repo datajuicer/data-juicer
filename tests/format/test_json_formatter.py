@@ -1,3 +1,4 @@
+import gc
 import os
 import unittest
 import gzip
@@ -80,8 +81,10 @@ class JsonFormatterTest(DataJuicerTestCaseBase):
         self.assertEqual(list(ds.features.keys()), ["text", "meta"])
 
     def tearDown(self):
-        # cleanup temp dir and files
         if hasattr(self, "_temp_dir") and os.path.exists(self._temp_dir):
+            if os.name == "nt":
+                # Windows cannot unlink gzip inputs until cyclic file wrappers are released.
+                gc.collect()
             shutil.rmtree(self._temp_dir)
         super().tearDown()
 

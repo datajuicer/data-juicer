@@ -12,6 +12,7 @@ import gzip
 import io
 import json
 import os
+import traceback
 from itertools import islice
 from typing import Any, Dict, Iterator, List, Tuple
 
@@ -189,13 +190,26 @@ def dataset_from_lenient_jsonl_files(
     fingerprint = Hasher.hash(("data-juicer-lenient-jsonl-v1", kwargs, stats))
     try:
         return Dataset.from_generator(_gen, gen_kwargs=kwargs, fingerprint=fingerprint)
-    except DatasetGenerationError as exc:
-        cause = exc.__cause__
+    except (DatasetGenerationError, PermissionError) as exc:
+        # Windows can report a sharing violation while removing the unfinished Arrow file.
+        error = exc
+        if isinstance(exc, PermissionError):
+            error = exc.__context__
+            if (
+                getattr(exc, "winerror", None) != 32
+                or not isinstance(error, DatasetGenerationError)
+                or not isinstance(error.__cause__, pa.ArrowInvalid)
+            ):
+                raise
+        cause = error.__cause__
         # Finalizing the partial Arrow writer can mask the generator exception.
         if isinstance(cause, pa.ArrowInvalid):
             cause = cause.__context__
         if not isinstance(cause, _VaryingColumns):
             raise
+        if isinstance(exc, PermissionError):
+            # Release the writer retained by the traceback before reusing the cache path.
+            traceback.clear_frames(error.__cause__.__traceback__)
         kwargs["replay"] = cause.args[0]
 
     features = _infer_features(pairs, add_suffix_column)

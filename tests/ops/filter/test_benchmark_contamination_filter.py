@@ -203,6 +203,29 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             op = BenchmarkContaminationFilter(benchmark_path=path)
             self.assertEqual(self._run_filter([{"text": BENCH_EN}], op), [])
 
+    def test_json_wrapper_metadata_does_not_contaminate_samples(self):
+        path = os.path.join(self.tmp_dir, "wrapped.json")
+        with open(path, "w", encoding="utf-8") as fout:
+            json.dump({
+                "description": UNRELATED_EN,
+                "dev": [{"question": BENCH_EN}],
+                "test": [{"question": BENCH_ZH}],
+                "extra": {"question": LONG_TAIL},
+            }, fout)
+
+        op = BenchmarkContaminationFilter(benchmark_path=path, benchmark_text_key="question")
+        samples = [{"text": text} for text in [BENCH_EN, BENCH_ZH, LONG_TAIL, UNRELATED_EN]]
+        self.assertEqual(self._run_filter(samples, op), [{"text": UNRELATED_EN}])
+
+    def test_json_record_mappings_without_lists(self):
+        path = os.path.join(self.tmp_dir, "records.json.gz")
+        for payload in [{"text": BENCH_EN}, {"id": {"text": BENCH_EN}}, {"id": BENCH_EN}]:
+            with self.subTest(payload=payload):
+                with gzip.open(path, "wt", encoding="utf-8") as fout:
+                    json.dump(payload, fout)
+                op = BenchmarkContaminationFilter(benchmark_path=path)
+                self.assertEqual(list(op._iter_benchmark_texts(path)), [BENCH_EN])
+
     def test_missing_benchmark_keeps_every_sample(self):
         # an empty benchmark_path must not break config validation
         op = BenchmarkContaminationFilter(benchmark_path=None)

@@ -47,17 +47,20 @@ def _configure_openvino(options, precision, inference_threads):
 class Wholebody:
     def __init__(self, onnx_det, onnx_pose, device, backend="onnxruntime", precision=None, inference_threads=None):
         providers = ["CPUExecutionProvider"] if device == "cpu" else ["CUDAExecutionProvider"]
-        options = onnxruntime.SessionOptions()
-        if inference_threads is not None:
-            options.intra_op_num_threads = inference_threads
-        if backend == "openvino":
-            if device != "cpu":
-                raise ValueError("OpenVINO requires a CPU device.")
-            provider = _configure_openvino(options, precision, inference_threads)
-            providers = None
+        session_kwargs = {}
+        if backend == "openvino" or inference_threads is not None:
+            options = onnxruntime.SessionOptions()
+            if inference_threads is not None:
+                options.intra_op_num_threads = inference_threads
+            if backend == "openvino":
+                if device != "cpu":
+                    raise ValueError("OpenVINO requires a CPU device.")
+                provider = _configure_openvino(options, precision, inference_threads)
+                providers = None
+            session_kwargs["sess_options"] = options
 
         def create_session(path):
-            session = onnxruntime.InferenceSession(path_or_bytes=path, providers=providers, sess_options=options)
+            session = onnxruntime.InferenceSession(path_or_bytes=path, providers=providers, **session_kwargs)
             if backend == "openvino":
                 session.disable_fallback()
                 if provider not in session.get_providers():

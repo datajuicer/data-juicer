@@ -89,6 +89,34 @@ class JsonlLenientLoaderTest(DataJuicerTestCaseBase):
         for line, number in zip(logs.output, (1, 3, 5)):
             self.assertIn(f"{path}:{number}:", line)
 
+    def test_schema_retry_after_arrow_finalize_error(self):
+        # Closing an unfinished Arrow writer can mask the change of columns.
+        nested = 0
+        for _ in range(64):
+            nested = {"child": nested}
+        path = os.path.join(self.tmp_dir, "deep.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"a": nested}) + "\n")
+            f.write('{"a": 1, "extra": 2}\n')
+
+        ds = dataset_from_lenient_jsonl_files([(path, ".jsonl")], add_suffix_column=False)
+        self.assertEqual(ds[0]["a"], nested)
+        self.assertEqual(ds[1], {"a": 1, "extra": 2})
+
+    def test_cached_sparse_file_does_not_read_or_warn_about_a_prefix(self):
+        from unittest.mock import patch
+
+        path = os.path.join(self.tmp_dir, "cached.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('{"a": 1}\nbad\n{"a": 2, "b": 3}\nnull\n')
+        pairs = [(path, ".jsonl")]
+        first = dataset_from_lenient_jsonl_files(pairs, add_suffix_column=False)
+        with patch("data_juicer.utils.jsonl_lenient_loader._iter_text_lines") as read:
+            cached = dataset_from_lenient_jsonl_files(pairs, add_suffix_column=False)
+            read.assert_not_called()
+        self.assertEqual(cached.to_list(), first.to_list())
+        self.assertEqual(list(cached["b"]), [None, 3])
+
     def test_dataset_from_lenient_jsonl_files_reloads_edited_file(self):
         """An edited file should not be served from the stale HF cache."""
         jsonl_path = os.path.join(self.tmp_dir, "test.jsonl")

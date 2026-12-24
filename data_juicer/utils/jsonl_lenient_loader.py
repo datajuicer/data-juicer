@@ -12,7 +12,6 @@ import gzip
 import io
 import json
 import os
-from functools import lru_cache
 from itertools import islice
 from typing import Any, Dict, Iterator, List, Tuple
 
@@ -21,6 +20,7 @@ import zstandard as zstd
 from datasets import Dataset, Features
 from datasets.exceptions import DatasetGenerationError
 from datasets.features import Json
+from datasets.fingerprint import Hasher
 
 from data_juicer.utils.constant import Fields
 
@@ -145,7 +145,7 @@ def _infer_features(pairs, add_suffix) -> Features | None:
     return features or None
 
 
-def _gen(pairs, add_suffix, stats, replay=0):
+def _gen(pairs, add_suffix, replay=0):
     records = iter_lenient_jsonl_records(pairs, add_suffix_column=add_suffix, log_after=replay)
     if replay:
         yield from records
@@ -165,12 +165,6 @@ def _gen(pairs, add_suffix, stats, replay=0):
         yield row
 
 
-@lru_cache(maxsize=8)
-def _schema_hint(pairs, add_suffix, stats):
-    # Cache only schema metadata, keyed by the same file stats as the datasets cache.
-    return {}
-
-
 def dataset_from_lenient_jsonl_files(
     file_ext_pairs: List[Tuple[str, str]],
     *,
@@ -185,22 +179,24 @@ def dataset_from_lenient_jsonl_files(
             return None
         return (st.st_mtime_ns, st.st_size)
 
-    # ``stats`` is unused by the generator; it is part of ``gen_kwargs`` so the
-    # HF cache fingerprint changes when a file is modified. It must stay
-    # index-aligned with ``pairs``. Use tuples so datasets does not split list-valued
-    # kwargs into independent shards and reset the column check between files. The
-    # (mtime_ns, size) key is a heuristic: a same-size rewrite that preserves
-    # the mtime is not detected.
+    # Tuples keep datasets from splitting the inputs into independent shards.
+    # Share one cache key across both attempts so later processes can use the
+    # finished dataset without rescanning the input to discover its schema.
     pairs = tuple(file_ext_pairs)
-    stats = tuple(_file_stat(path) for path, _ in pairs)
-    kwargs = {"pairs": pairs, "add_suffix": add_suffix_column, "stats": stats}
-    hint = _schema_hint(pairs, add_suffix_column, stats)
-    if "features" not in hint:
-        try:
-            return Dataset.from_generator(_gen, gen_kwargs=kwargs)
-        except DatasetGenerationError as exc:
-            if not isinstance(exc.__cause__, _VaryingColumns):
-                raise
-            hint["replay"] = exc.__cause__.args[0]
-        hint["features"] = _infer_features(file_ext_pairs, add_suffix_column)
-    return Dataset.from_generator(_gen, features=hint["features"], gen_kwargs={**kwargs, "replay": hint["replay"]})
+    stats = tuple((os.path.abspath(path), _file_stat(path)) for path, _ in pairs)
+    kwargs = {"pairs": pairs, "add_suffix": add_suffix_column}
+    # As before, same-size rewrites preserving mtime are not detected.
+    fingerprint = Hasher.hash(("data-juicer-lenient-jsonl-v1", kwargs, stats))
+    try:
+        return Dataset.from_generator(_gen, gen_kwargs=kwargs, fingerprint=fingerprint)
+    except DatasetGenerationError as exc:
+        cause = exc.__cause__
+        # Finalizing the partial Arrow writer can mask the generator exception.
+        if isinstance(cause, pa.ArrowInvalid):
+            cause = cause.__context__
+        if not isinstance(cause, _VaryingColumns):
+            raise
+        kwargs["replay"] = cause.args[0]
+
+    features = _infer_features(pairs, add_suffix_column)
+    return Dataset.from_generator(_gen, features=features, gen_kwargs=kwargs, fingerprint=fingerprint)

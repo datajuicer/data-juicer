@@ -9,12 +9,39 @@ OP_NAME = "code_structure_filter"
 
 SUPPORTED_LANGUAGES = ("python",)
 
+_LINE_CHUNK_SIZE = 256 * 1024
+_LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+
 _STATS_KEYS = (
     StatsKeys.code_parse_ok,
     StatsKeys.code_comment_ratio,
     StatsKeys.code_avg_function_length,
     StatsKeys.code_docstring_ratio,
 )
+
+
+def _line_chunk_end(text: str, start: int) -> int:
+    # Extend to a complete line. Search disjoint windows for long lines.
+    for offset in range(start + _LINE_CHUNK_SIZE - 1, len(text), _LINE_CHUNK_SIZE):
+        for sep in _LINE_BREAKS:
+            pos = text.find(sep, offset, offset + _LINE_CHUNK_SIZE)
+            if pos >= 0:
+                if sep == "\r" and text.startswith("\n", pos + 1):
+                    return pos + 2
+                return pos + 1
+    return len(text)
+
+
+def _comment_ratio(text: str) -> float:
+    """Count complete lines in chunks and release them before parsing the AST."""
+    total_lines = comment_lines = start = 0
+    while start < len(text):
+        end = _line_chunk_end(text, start) if start + _LINE_CHUNK_SIZE < len(text) else len(text)
+        lines = text[start:end].splitlines()
+        total_lines += len(lines)
+        comment_lines += sum(1 for line in lines if line.lstrip().startswith("#"))
+        start = end
+    return comment_lines / total_lines if total_lines else 0.0
 
 
 def _compute_code_stats(text: str) -> Tuple[bool, float, float, float]:
@@ -24,10 +51,7 @@ def _compute_code_stats(text: str) -> Tuple[bool, float, float, float]:
     :return: a tuple of (parse_ok, comment_ratio, avg_function_length,
         docstring_ratio). When the sample does not parse, the ratios are 0.0.
     """
-    lines = text.splitlines()
-    total_lines = len(lines)
-    comment_lines = sum(1 for line in lines if line.strip().startswith("#"))
-    comment_ratio = comment_lines / total_lines if total_lines else 0.0
+    comment_ratio = _comment_ratio(text)
 
     try:
         tree = ast.parse(text)

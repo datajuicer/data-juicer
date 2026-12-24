@@ -1,10 +1,9 @@
-import numpy as np
-
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import load_data_with_context, load_image
+from data_juicer.utils.mm_utils import load_image
 
 from ..base_op import OPERATORS
 from ..op_fusion import LOADED_IMAGES
+from .image_deduplicator import _hash_images
 from .ray_basic_deduplicator import RayBasicDeduplicator
 
 imgdedup_methods = LazyLoader("imagededup.methods")
@@ -63,15 +62,4 @@ class RayImageDeduplicator(RayBasicDeduplicator):
         if self.image_key not in sample or not sample[self.image_key]:
             return None
 
-        # load images
-        loaded_image_keys = sample[self.image_key]
-        sample, images = load_data_with_context(
-            sample, context, loaded_image_keys, load_image, mm_bytes_key=self.image_bytes_key
-        )
-
-        # compute hash
-        hash_value = ""
-        for key in images:
-            hash_value += self.hasher.encode_image(image_array=np.array(images[key]))
-
-        return hash_value
+        return _hash_images(sample, context, self, load_image)

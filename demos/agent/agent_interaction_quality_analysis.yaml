@@ -81,8 +81,10 @@ process:
       sampling_params: { max_tokens: 512, temperature: 0.1 }
 
   # ----- 3. 通用清洗 -----
-  - clean_html_mapper: {}
-  - clean_copyright_mapper: {}
+  - clean_html_mapper:
+      text_key: "text"
+  - clean_copyright_mapper:
+      text_key: "text"
 
   # ----- 4. 对话属性打标（LLM；agent 场景下 response 常含整段 tool 链，极易撑爆 prompt）-----
   # 各算子用 build_dialog_turns_for_prompt：不原地修改 dialog_history，且末轮不与 query/response 重复拼接
@@ -161,14 +163,17 @@ process:
 
   # ----- 6. 文本质量与长度类 filter（保守：优先统计 text_len/num_words/lang/perplexity 等，几乎不删样本）-----
   - text_length_filter:
+      text_key: "text"
       min_len: 0
       max_len: 9999999
   - words_num_filter:
+      text_key: "text"
       lang: "zh"
       min_num: 0
       max_num: 9999999
   # 不设 lang：FastText 对 agent 中英混排/短文本标签常非字面 "zh"，lang: "zh" 会整批滤空
   - language_id_score_filter:
+      text_key: "text"
       lang: ""
       min_score: 0.0
   # perplexity_filter 依赖 KenLM（C++）；macOS ARM 上 pip 源码编译常失败（缺 libc++/Eigen 等）。
@@ -178,28 +183,35 @@ process:
   #     min_ppl: 0.0
   #     max_ppl: 999999.0
   - character_repetition_filter:
+      text_key: "text"
       rep_len: 10
       min_ratio: 0.0
       max_ratio: 1.0
   - word_repetition_filter:
+      text_key: "text"
       lang: "zh"
       rep_len: 10
       min_ratio: 0.0
       max_ratio: 1.0
   - special_characters_filter:
+      text_key: "text"
       min_ratio: 0.0
       max_ratio: 1.0
   - stopwords_filter:
+      text_key: "text"
       lang: "zh"
       min_ratio: 0.0
       max_ratio: 1.0
   - alphanumeric_filter:
+      text_key: "text"
       min_ratio: 0.0
       max_ratio: 1.0
   - text_action_filter:
+      text_key: "text"
       lang: "zh"
       min_action_num: 0
   - maximum_line_length_filter:
+      text_key: "text"
       min_len: 0
       max_len: 9999999
   # 按 token 数统计（详尽分析时启用；需 HF tokenizer）

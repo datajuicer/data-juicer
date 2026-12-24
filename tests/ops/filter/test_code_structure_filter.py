@@ -31,6 +31,17 @@ EMPTY_CODE = ""
 
 class CodeStructureFilterTest(DataJuicerTestCaseBase):
 
+    def test_long_comment_ratio_across_line_boundaries(self):
+        op = CodeStructureFilter()
+        # The first CR is the last character in a 256 Ki-character block.
+        first = "#" + "x" * (256 * 1024 - 2)
+        for ending in ("\r\n", "\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"):
+            with self.subTest(ending=ending):
+                text = first + ending + ending + "  # comment" + ending + "pass"
+                sample = {"text": text}
+                op.compute_stats_single(sample)
+                self.assertEqual(sample[Fields.stats][StatsKeys.code_comment_ratio], 0.5)
+
     def _run_code_structure_filter(self, ds_list, target_list, op):
         dataset = Dataset.from_list(ds_list)
         dataset = dataset.map(op.compute_stats)

@@ -155,6 +155,11 @@ debug: false                                               # enable debug loggin
 # process schedule: a list of several process operators with their arguments
 process:
   # Mapper ops. Most of these ops need no arguments.
+  - agent_tool_latency_mapper:
+      messages_field: "messages"
+      trajectory_field: "trajectory"
+      timestamp_key: "timestamp_ms"
+      output_field: "tool_latency"
   - agent_trace_to_trajectory_mapper:
       messages_field: messages
       trajectory_field: trajectory

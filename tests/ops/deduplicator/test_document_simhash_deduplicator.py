@@ -1,9 +1,12 @@
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
-
-from data_juicer.ops.deduplicator.document_simhash_deduplicator import \
-    DocumentSimhashDeduplicator
+from data_juicer.ops.common.helper_func import split_on_whitespace
+from data_juicer.ops.deduplicator.document_simhash_deduplicator import (
+    DocumentSimhashDeduplicator,
+    simhash,
+)
+from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -12,7 +15,7 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
     def _run_simhash_dedup(self, dataset: Dataset, target_list, op):
         dataset = dataset.map(op.compute_hash)
         dataset, _ = op.process(dataset)
-        dataset = dataset.select_columns(column_names=['text'])
+        dataset = dataset.select_columns(column_names=["text"])
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
@@ -22,8 +25,9 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = DocumentSimhashDeduplicator(ignore_pattern=r"\p{P}")
         self._run_simhash_dedup(dataset, tgt_list, op)
-    
+
     def test_english_deduplication(self):
+        # fmt: off
         ds_list = [
             {
                 'text': 'Today is Sunday and it\'s a happy day!'
@@ -825,11 +829,13 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
                 'is like a drug to keep workers from getting organized. '
             },
         ]
+        # fmt: on
         dataset = Dataset.from_list(ds_list)
-        op = DocumentSimhashDeduplicator(ignore_pattern=r'\p{P}')
+        op = DocumentSimhashDeduplicator(ignore_pattern=r"\p{P}")
         self._run_simhash_dedup(dataset, tgt_list, op)
 
     def test_chinese_deduplication(self):
+        # fmt: off
         ds_list = [
             {
                 'text': '你好，请问你是谁'
@@ -960,12 +966,13 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
                 '美元至215 000美元(四舍五入)。'
             },
         ]
+        # fmt: on
         dataset = Dataset.from_list(ds_list)
-        op = DocumentSimhashDeduplicator(tokenization='character',
-                                         ignore_pattern=r'\p{P}')
+        op = DocumentSimhashDeduplicator(tokenization="character", ignore_pattern=r"\p{P}")
         self._run_simhash_dedup(dataset, tgt_list, op)
 
     def test_punctuation_deduplication(self):
+        # fmt: off
         ds_list = [
             {
                 'text': 'Today is Sunday and it\'s a happy day!'
@@ -1497,59 +1504,105 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
                 '— this could change the meat industry and the world. '
             },
         ]
-
+        # fmt: on
         dataset = Dataset.from_list(ds_list)
         op = DocumentSimhashDeduplicator(tokenization="punctuation", ignore_pattern=r"\d")
         self._run_simhash_dedup(dataset, tgt_list, op)
-    
+
     def test_unimplemented_tokenization(self):
         ds_list = [
-            {
-                "text": "This is a test."
-            },
+            {"text": "This is a test."},
         ]
         tgt_list = [
-            {
-                "text": "This is a test."
-            },
+            {"text": "This is a test."},
         ]
         dataset = Dataset.from_list(ds_list)
         op = DocumentSimhashDeduplicator(tokenization="unimplemented")
         with self.assertRaises(NotImplementedError):
             self._run_simhash_dedup(dataset, tgt_list, op)
 
+    def test_shingles_and_hash_match_eager_reference(self):
+        cases = [
+            ("", True, None),
+            ("   ", False, None),
+            ("Ab", True, None),
+            ("A中🐍", False, None),
+            ("A 中 🐍", True, None),
+            ("A，中！🐍", True, None),
+            (" !!甲，，乙...丙。! ", False, None),
+            ("  A\tB  C\r\nD\u00a0E  F\u3000G   ", False, None),
+            ("İ9Á  中，3。A1B!🐍", True, r"\d"),
+            ("12345", True, r"\d"),
+            ("，A!  乙\tB\n  9，。🐍? " * 600, True, r"\d"),
+        ]
+        for mode in ("character", "punctuation", "space"):
+            for text, lowercase, ignore_pattern in cases:
+                with self.subTest(mode=mode, text=text[:40], length=len(text)):
+                    op = DocumentSimhashDeduplicator(
+                        tokenization=mode, window_size=3, lowercase=lowercase, ignore_pattern=ignore_pattern
+                    )
+                    normalized = text.lower() if lowercase else text
+                    if op.ignore_pattern:
+                        normalized = op.ignore_pattern.sub("", normalized)
+                    if mode == "character":
+                        units = normalized
+                    elif mode == "punctuation":
+                        units = op.punctuation_pattern.split(normalized)
+                    else:
+                        units = split_on_whitespace(normalized)
+
+                    expected = []
+                    for start in range(max(len(units) - op.window_size + 1, 1)):
+                        end = start + op.window_size
+                        window = units[start:end]
+                        expected.append((window if mode == "character" else " ".join(window)).encode())
+                    self.assertEqual(list(op._shingles(normalized)), expected)
+                    reference = simhash.compute(map(simhash.unsigned_hash, expected))
+                    self.assertEqual(op.compute_hash({"text": text})[HashKeys.simhash], str(reference))
+
+    def test_bit_majority_across_batches(self):
+        # The last two votes tie the first batch's majority. One more
+        # vote in either direction must break the tie, including bit 63.
+        for mode, separator in (("character", ""), ("punctuation", ","), ("space", " ")):
+            op = DocumentSimhashDeduplicator(tokenization=mode, window_size=1)
+            for extra in ("", "a", "b"):
+                with self.subTest(mode=mode, extra=extra):
+                    units = "a" * 4097 + "b" * 4097 + extra
+                    reference = simhash.compute(map(simhash.unsigned_hash, map(str.encode, units)))
+                    actual = op.compute_hash({"text": separator.join(units)})[HashKeys.simhash]
+                    self.assertEqual(actual, str(reference))
+
     def test_texts_shorter_than_window_are_not_all_duplicates(self):
         # Each text has fewer units than the default window_size of 6.
         cases = {
-            'space': ['Hello world!', 'Quantum mechanics explains spectra.',
-                      'Python list comprehension syntax'],
-            'character': ['abc', 'xyz', 'hello'],
-            'punctuation': ['Hello, world.', 'Quantum mechanics; spectra.',
-                            'Python lists, syntax.'],
+            "space": ["Hello world!", "Quantum mechanics explains spectra.", "Python list comprehension syntax"],
+            "character": ["abc", "xyz", "hello"],
+            "punctuation": ["Hello, world.", "Quantum mechanics; spectra.", "Python lists, syntax."],
         }
         for tokenization, texts in cases.items():
             with self.subTest(tokenization=tokenization):
-                ds_list = [{'text': text} for text in texts]
+                ds_list = [{"text": text} for text in texts]
                 dataset = Dataset.from_list(ds_list)
                 op = DocumentSimhashDeduplicator(tokenization=tokenization)
                 self._run_simhash_dedup(dataset, ds_list, op)
 
     def test_short_duplicates_are_still_removed(self):
         ds_list = [
-            {'text': 'Hello world!'},
-            {'text': 'hello world!'},
-            {'text': 'Quantum mechanics explains spectra.'},
-            {'text': ''},
-            {'text': ''},
+            {"text": "Hello world!"},
+            {"text": "hello world!"},
+            {"text": "Quantum mechanics explains spectra."},
+            {"text": ""},
+            {"text": ""},
         ]
         tgt_list = [
-            {'text': 'Hello world!'},
-            {'text': 'Quantum mechanics explains spectra.'},
-            {'text': ''},
+            {"text": "Hello world!"},
+            {"text": "Quantum mechanics explains spectra."},
+            {"text": ""},
         ]
         dataset = Dataset.from_list(ds_list)
         op = DocumentSimhashDeduplicator()
         self._run_simhash_dedup(dataset, tgt_list, op)
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     unittest.main()

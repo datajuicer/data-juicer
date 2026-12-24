@@ -1,6 +1,6 @@
 import json
-import unittest
 import os
+import unittest
 from unittest.mock import MagicMock, patch
 
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
@@ -46,12 +46,11 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         """Set up test data"""
         super().setUp()
 
-        import ray
         from data_juicer.core.data.ray_dataset import (
-            get_abs_path,
             convert_to_absolute_paths,
-            set_dataset_to_absolute_path,
+            get_abs_path,
             preprocess_dataset,
+            set_dataset_to_absolute_path,
         )
 
         self.get_abs_path = get_abs_path
@@ -131,7 +130,10 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
                 self.assertEqual(
                     actual,
                     [
-                        {"videos": [f"{base}/videos/clip.mp4", "s3://other/copy.mp4"], "audio": f"{base}/tracks/clip.wav"},
+                        {
+                            "videos": [f"{base}/videos/clip.mp4", "s3://other/copy.mp4"],
+                            "audio": f"{base}/tracks/clip.wav",
+                        },
                         samples[1],
                     ],
                 )
@@ -188,8 +190,9 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
     @TEST_TAG("ray")
     def test_read_json_stream(self):
         """Test reading JSON stream with RayDataset"""
-        from data_juicer.core.data.ray_dataset import read_json_stream
         import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         LONG_TEXT_MULTIPLIER = 100_000
         BLOCK_SIZE_MB = 3
@@ -212,8 +215,9 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
     @TEST_TAG("ray")
     def test_read_json_stream_schema_evolution(self):
         """Regression test for #936: null -> concrete type schema evolution."""
-        from data_juicer.core.data.ray_dataset import read_json_stream
         import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         jsonl_path = os.path.join(self.tmp_dir, "schema_evolution.jsonl")
         rows = [{"id": i, "meta": {"url": None}} for i in range(30)]
@@ -225,16 +229,108 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         read_options = js.ReadOptions(use_threads=False, block_size=256)
         dataset = read_json_stream(jsonl_path, override_num_blocks=1, read_options=read_options)
         result = dataset.take_all()
-        self.assertEqual(len(result), 31)
-        self.assertEqual(result[-1]["id"], 999)
-        self.assertEqual(result[-1]["meta"]["url"], "https://example.com")
+        self.assertEqual(result, rows)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_mid_file_promotion(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        # Force Ray to publish null-only blocks before the reader sees a concrete value.
+        context = ray.data.DataContext.get_current()
+        with patch.object(context, "target_min_block_size", 1), patch.object(context, "target_max_block_size", 128):
+            for suffix, value in (("", "value"), ("", [1, 2]), ("", {"k": 1}), (".gz", "gzip"), (".zst", [3])):
+                with self.subTest(suffix=suffix, value=value):
+                    rows = [{"id": i, "x": None if i < 40 else value} for i in range(50)]
+                    path = self._write_rows("promotion.jsonl" + suffix, rows)
+
+                    options = js.ReadOptions(use_threads=False, block_size=128)
+                    dataset = RayDataset.read_json(path, override_num_blocks=1, read_options=options)
+                    result = dataset.map_batches(
+                        lambda batch: batch, batch_format="pyarrow", batch_size=None
+                    ).materialize()
+                    self.assertGreater(result.num_blocks(), 1)
+                    self.assertEqual(result.take_all(), rows)
+                    self.assertEqual(pa.Table.from_pandas(result.to_pandas()).to_pylist(), rows)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_local_compressed_fallback(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import JSONStreamDatasource
+
+        rows = [{"id": i, "x": None if i < 40 else "value"} for i in range(50)]
+        for suffix in (".gz", ".zst"):
+            with self.subTest(suffix=suffix):
+                path = self._write_rows("local.jsonl" + suffix, rows)
+
+                options = js.ReadOptions(use_threads=False, block_size=128)
+                source = JSONStreamDatasource(path, arrow_json_args={"read_options": options})
+                with patch.object(source, "_filesystem", None), pa.input_stream(path) as stream:
+                    tables = source._read_stream(stream, path)
+                    self.assertEqual([row for table in tables for row in table.to_pylist()], rows)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_progressive_schema(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+        import ray
+
+        from data_juicer.core.data.ray_dataset import JSONStreamDatasource
+
+        path = self._write_rows("progressive.jsonl", [])
+        source = JSONStreamDatasource(path)
+        first = pa.record_batch({"id": pa.array([1], type=pa.int32()), "x": [None]})
+        second = pa.record_batch({"id": [2], "x": ["value"]})
+        third = pa.record_batch({"id": pa.array([3], type=pa.int32()), "x": [None]})
+        fourth = pa.record_batch({"id": [4]})
+        with patch.object(js, "open_json") as open_json, pa.input_stream(path) as stream:
+            read = open_json.return_value.read_next_batch
+            read.side_effect = [first, first.slice(0, 0), second, third, fourth, StopIteration]
+            tables = source._read_stream(stream, path)
+            prefix = next(tables)
+            self.assertEqual(read.call_count, 1)
+            self.assertEqual(prefix.schema, first.schema)
+            rest = list(tables)
+            self.assertEqual([table.schema for table in rest], [second.schema] * 3)
+
+        expected = [{"id": 1, "x": None}, {"id": 2, "x": "value"}, {"id": 3, "x": None}, {"id": 4, "x": None}]
+        dataset = ray.data.from_arrow([prefix, *rest])
+        self.assertEqual(dataset.take_all(), expected)
+        self.assertEqual(dataset.to_pandas().to_dict(orient="records"), expected)
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_fallback_after_last_row(self):
+        import pyarrow as pa
+        import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import JSONStreamDatasource
+
+        path = self._write_rows("complete.jsonl", [{"id": 1}])
+        source = JSONStreamDatasource(path)
+        with patch.object(js, "open_json") as open_json, pa.input_stream(path) as stream:
+            open_json.return_value.read_next_batch.side_effect = [pa.record_batch({"id": [1]}), pa.ArrowTypeError()]
+            tables = list(source._read_stream(stream, path))
+        self.assertEqual([table.to_pylist() for table in tables], [[{"id": 1}]])
+
+    @TEST_TAG("ray")
+    def test_read_json_stream_empty(self):
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        path = self._write_rows("empty.jsonl", [])
+        self.assertEqual(RayDataset.read_json(path, override_num_blocks=1).take_all(), [])
 
     @TEST_TAG("ray")
     def test_read_json_stream_schema_evolution_with_filesystem(self):
         """Regression test: schema evolution fallback works with filesystem abstraction."""
-        from data_juicer.core.data.ray_dataset import read_json_stream
-        import pyarrow.json as js
         import pyarrow.fs as pafs
+        import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         jsonl_path = os.path.join(self.tmp_dir, "schema_evolution_fs.jsonl")
         rows = [{"id": i, "meta": {"url": None}} for i in range(30)]
@@ -254,15 +350,14 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
             read_options=read_options,
         )
         result = dataset.take_all()
-        self.assertEqual(len(result), 31)
-        self.assertEqual(result[-1]["id"], 999)
-        self.assertEqual(result[-1]["meta"]["url"], "https://example.com")
+        self.assertEqual(result, rows)
 
     @TEST_TAG("ray")
     def test_read_json_stream_stable_schema_no_fallback(self):
         """Verify stable-schema files stream without buffering (no fallback)."""
-        from data_juicer.core.data.ray_dataset import read_json_stream
         import pyarrow.json as js
+
+        from data_juicer.core.data.ray_dataset import read_json_stream
 
         jsonl_path = os.path.join(self.tmp_dir, "stable_schema.jsonl")
         rows = [{"id": i, "meta": {"url": f"https://example.com/{i}"}} for i in range(100)]
@@ -278,10 +373,12 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         self.assertEqual(result[99]["meta"]["url"], "https://example.com/99")
 
     def _write_rows(self, filename, rows):
+        import pyarrow as pa
+
         path = os.path.join(self.tmp_dir, filename)
-        with open(path, "w") as f:
+        with pa.output_stream(path) as f:
             for row in rows:
-                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.write((json.dumps(row, ensure_ascii=False) + "\n").encode())
         return path
 
     @TEST_TAG("ray")
@@ -366,6 +463,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
         super().setUp()
 
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         self.data = [
@@ -423,6 +521,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
         # Ray's take() defaults to 20 rows, so explicitly requesting or
         # retrieving all rows must not truncate larger datasets.
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         large_data = [{"text": str(i)} for i in range(25)]
@@ -447,6 +546,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
     def test_get_column_empty_dataset(self):
         """Test with empty dataset"""
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         empty_dataset = RayDataset(ray.data.from_items([]))
@@ -491,6 +591,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
     def test_get(self):
         """Test get method for RayDataset"""
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
 
         # Test with simple data
@@ -555,6 +656,7 @@ class TestRayDataset(DataJuicerTestCaseBase):
         skipped instead of running operators on zero rows."""
         import pyarrow
         import ray
+
         from data_juicer.core.data.ray_dataset import RayDataset
         from data_juicer.ops.mapper.punctuation_normalization_mapper import (
             PunctuationNormalizationMapper,
@@ -568,6 +670,133 @@ class TestRayDataset(DataJuicerTestCaseBase):
         result = dataset.process([PunctuationNormalizationMapper()])
 
         self.assertIs(result, dataset)
+
+
+class RayFilterBatchTest(DataJuicerTestCaseBase):
+    def setUp(self):
+        super().setUp()
+        import pyarrow as pa
+
+        from data_juicer.utils.constant import Fields, HashKeys, StatsKeys
+
+        self.batch = pa.table(
+            {
+                "text": pa.array(["keep", "x"], type=pa.large_string()),
+                "images": [["a.jpg"], ["b.jpg"]],
+                "image_bytes": pa.array([[b"a"], [b"b"]], type=pa.list_(pa.large_binary())),
+                Fields.stats: [{StatsKeys.text_len: 4}, {StatsKeys.text_len: 1}],
+                Fields.suffix: [".txt", ".pdf"],
+                HashKeys.is_unique: [True, False],
+            },
+            metadata={b"source": b"test"},
+        )
+
+    def _decision_stage(self, op, tracer=None):
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        data = MagicMock()
+        data.map_batches.return_value = data
+        data.materialize.return_value = data
+        RayDataset(data)._run_single_op(op, set(self.batch.column_names), tracer=tracer)
+        data.filter.assert_not_called()
+        call = data.map_batches.call_args
+        self.assertEqual(call.kwargs["batch_format"], "pyarrow")
+        self.assertTrue(call.kwargs["zero_copy_batch"])
+        return call.args[0]
+
+    @TEST_TAG("ray")
+    def test_projects_decision_column_and_filters_original_table(self):
+        from data_juicer.ops.deduplicator.ray_basic_deduplicator import DedupSet
+        from data_juicer.ops.deduplicator.ray_document_deduplicator import (
+            RayDocumentDeduplicator,
+        )
+        from data_juicer.ops.filter.specified_numeric_field_filter import (
+            SpecifiedNumericFieldFilter,
+        )
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.utils.constant import Fields, HashKeys, StatsKeys
+
+        dedup = RayDocumentDeduplicator(num_proc=1)
+        dedup.backend = DedupSet()
+        for op, column in [
+            (TextLengthFilter(min_len=2, num_proc=1), Fields.stats),
+            (SpecifiedNumericFieldFilter(field_key=StatsKeys.text_len, min_value=2, num_proc=1), Fields.stats),
+            (dedup, HashKeys.is_unique),
+        ]:
+            with self.subTest(op=op._name):
+                decide = self._decision_stage(op)
+                batch = MagicMock(wraps=self.batch)
+                batch.__len__.return_value = len(self.batch)
+                result = decide(batch)
+                batch.select.assert_called_once_with([column])
+                batch.to_pydict.assert_not_called()
+                batch.to_pylist.assert_not_called()
+                self.assertTrue(result.equals(self.batch.slice(0, 1), check_metadata=True))
+                rejected = self.batch.slice(1)
+                self.assertTrue(decide(rejected).equals(rejected.slice(0, 0), check_metadata=True))
+
+    @TEST_TAG("ray")
+    def test_non_stats_and_custom_predicates(self):
+        from data_juicer.ops.base_op import Filter
+        from data_juicer.ops.filter.suffix_filter import SuffixFilter
+        from data_juicer.ops.op_fusion import FusedFilter
+
+        class TextFilter(Filter):
+            def process_single(self, sample, rank=None):
+                return sample["text"] == "keep" and rank is None
+
+            def process_batched(self, samples):
+                return [text == "keep" for text in samples["text"]]
+
+        for batched in (False, True):
+            for op in (SuffixFilter("txt", batch_mode=batched, num_proc=1), TextFilter(batch_mode=batched, num_proc=1)):
+                with self.subTest(op=type(op).__name__, batched=batched):
+                    decide = self._decision_stage(op)
+                    self.assertTrue(decide(self.batch).equals(self.batch.slice(0, 1), check_metadata=True))
+                    self.assertTrue(decide(self.batch.slice(1)).equals(self.batch.slice(0, 0), check_metadata=True))
+
+        fused = FusedFilter("fused", [TextFilter(batch_mode=True, num_proc=1)])
+        self.assertTrue(self._decision_stage(fused)(self.batch).equals(self.batch.slice(0, 1)))
+        empty = self.batch.slice(0, 0)
+        self.assertIs(self._decision_stage(SuffixFilter(batch_mode=True, num_proc=1))(empty), empty)
+
+    @TEST_TAG("ray")
+    def test_skip_op_error_and_single_row_predicate(self):
+        from data_juicer.ops.base_op import Filter
+
+        class FailingFilter(Filter):
+            def compute_stats_single(self, sample):
+                raise ValueError("failed stats")
+
+            def process_single(self, sample):
+                raise ValueError("failed predicate")
+
+        op = FailingFilter(skip_op_error=True, num_proc=1)
+        decide = self._decision_stage(op)
+        self.assertEqual(op.compute_stats(self.batch.slice(0, 1))["text"], [])
+        # The single-row wrapper only skips errors on batched input. Dataset.filter
+        # passed plain rows to the predicate, so predicate errors still propagate.
+        with self.assertRaisesRegex(ValueError, "failed predicate"):
+            decide(self.batch)
+
+    @TEST_TAG("ray")
+    def test_tracer_sees_full_rejected_sample(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import (
+            SpecifiedNumericFieldFilter,
+        )
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.utils.constant import StatsKeys
+
+        for op in (
+            TextLengthFilter(min_len=2, num_proc=1),
+            SpecifiedNumericFieldFilter(field_key=StatsKeys.text_len, min_value=2, num_proc=1),
+        ):
+            with self.subTest(op=op._name), patch("data_juicer.core.tracer.is_ray_mode", return_value=False):
+                tracer = MagicMock()
+                tracer.is_collection_complete.return_value = False
+                decide = self._decision_stage(op, tracer)
+                self.assertTrue(decide(self.batch).equals(self.batch.slice(0, 1)))
+                tracer.collect_filter_sample.assert_called_once_with(op._name, self.batch.to_pylist()[1], False)
 
 
 class RayComputeStrategyTest(DataJuicerTestCaseBase):

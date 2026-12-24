@@ -24,9 +24,17 @@ def _issue(code, path, message):
 
 
 def validate(
-    source: dict | str | Path, *, operation: Literal["processing", "analysis"] = "processing"
+    source: dict | str | Path,
+    *,
+    operation: Literal["processing", "analysis"] = "processing",
+    input_columns: list[list[str]] | None = None,
+    include_details: bool = False,
 ) -> dict[str, object]:
-    """Check a recipe mapping or YAML path without initializing a job. YAML locations are one-based."""
+    """Check a recipe mapping or YAML path without initializing a job. YAML locations are one-based.
+
+    input_columns contains sampled column names per input, in binding order. Empty lists
+    mean unknown. Missing columns are advisory. include_details reports export settings.
+    """
     if operation not in ("processing", "analysis"):
         raise ValueError("operation must be 'processing' or 'analysis'")
     data = source
@@ -65,7 +73,36 @@ def validate(
             if any(i["code"] not in {"unresolved_operator", "unresolved_class"} for i in blocking)
             else "incomplete"
         )
-    return {"status": status, "issues": issues}
+    keys = getattr(cfg, "text_keys", [])
+    if isinstance(keys, str):
+        keys = [keys]
+    for index, columns in enumerate(input_columns or []):
+        if not columns or not isinstance(keys, list):
+            continue
+        observed = set(columns)
+        missing = [k for k in keys if isinstance(k, str) and k not in observed and k.split(".")[0] not in observed]
+        if missing:
+            issues.append(
+                {
+                    "code": "text_keys_not_observed",
+                    "severity": "warning",
+                    "path": f"input_columns[{index}]",
+                    "message": f"Sample lacks {missing[:4]!r}. Check text_keys. For non-text data, text_keys: [] "
+                    "skips text-column validation.",
+                }
+            )
+    result = {"status": status, "issues": issues}
+    if include_details and operation == "processing" and status != "invalid":
+        result["export"] = {
+            "keep_stats_in_res_ds": cfg.keep_stats_in_res_ds,
+            "keep_hashes_in_res_ds": cfg.keep_hashes_in_res_ds,
+            "note": (
+                "Configured to retain computed statistics."
+                if cfg.keep_stats_in_res_ds
+                else "Set keep_stats_in_res_ds=true to retain computed statistics in exported rows."
+            ),
+        }
+    return result
 
 
 def _execution_config(source, *, allow_auto=False):

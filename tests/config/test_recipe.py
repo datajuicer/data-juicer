@@ -493,3 +493,25 @@ def test_analysis_skips_incompatible_non_stats_operator():
     result = recipe.validate(data, operation="analysis")
     assert result["status"] == "valid"
     assert [issue["code"] for issue in result["issues"]] == ["analysis_operator_skipped"]
+
+
+@pytest.mark.parametrize("name", ["image_size_filter", "audio_size_filter"])
+def test_size_bounds_checked_before_execution(name):
+    result = recipe.validate({"process": [{name: {"min_size": "1B"}}]})
+    assert result["status"] == "invalid"
+    assert any(i["path"].endswith(".min_size") for i in result["issues"])
+    assert recipe.validate({"process": [{name: {"min_size": "1"}}]})["status"] == "valid"
+
+
+def test_inspected_columns_and_export_defaults():
+    body = {"process": [{"image_size_filter": {}}]}
+    report = recipe.validate(body, input_columns=[[], ["image"]], include_details=True)
+    assert report["status"] == "valid"
+    assert report["issues"][0]["path"] == "input_columns[1]"
+    assert report["issues"][0]["severity"] == "warning"
+    assert report["export"]["keep_stats_in_res_ds"] is False
+    for keys in ([], "image", "image.caption"):
+        body.update(text_keys=keys, keep_stats_in_res_ds=True)
+        report = recipe.validate(body, input_columns=[["image"]], include_details=True)
+        assert not report["issues"]
+        assert report["export"]["keep_stats_in_res_ds"] is True

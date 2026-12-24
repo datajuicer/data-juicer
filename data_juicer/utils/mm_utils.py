@@ -998,7 +998,7 @@ def size_to_bytes(size):
             f"You specified unidentifiable unit: {suffix}, "
             f"expected in [KB, MB, GB, TB, PB, EB, ZB, YB, "
             f"KiB, MiB, GiB, TiB, PiB, EiB, ZiB, YiB], "
-            f"(case insensitive, counted by *Bytes*)."
+            f'(case insensitive). Use a bare number such as "1" for bytes.'
         )
 
 

@@ -4,7 +4,7 @@ import argparse
 import inspect
 import json
 from copy import deepcopy
-from typing import Any
+from typing import Any, get_args
 
 from docstring_parser import parse
 
@@ -44,7 +44,11 @@ def describe_parameters(func):
 
 def describe_action(action, *, fallback_type=None):
     hint = getattr(action, "_typehint", None) or action.type
-    if fallback_type is not None and (hint is None or hint is Any):
+    # jsonargparse may combine a typed inherited kwarg with its Untyped marker.
+    # Keep the scalar used by preflight without narrowing genuine unions.
+    args = get_args(hint)
+    inferred = fallback_type in args and len(args) == 2 and any(type(t).__name__ == "UntypedType" for t in args)
+    if fallback_type is not None and (hint is None or hint is Any or inferred):
         hint = fallback_type
     if hint is None:
         hint = bool if isinstance(action.default, bool) else str

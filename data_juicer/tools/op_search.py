@@ -472,7 +472,7 @@ class OPSearcher:
         :param op_type: Optional type filter applied before BM25 ranking
         :param match_all: Tag matching mode (all vs any)
         :return: List of matched operator record dicts, sorted by
-            BM25 score descending
+            full multi-token name match first, then descending BM25 score
         """
         if fields is None:
             fields = ["name", "desc", "param_desc"]
@@ -503,12 +503,20 @@ class OPSearcher:
 
         scores = self._bm25_index.get_scores(query_tokens)
 
-        ranked_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+        # Favor full name-token matches before truncation, preserving BM25 order within each group.
+        words = set(query_tokens)
+        prefer_names = "name" in fields and len(words) > 1
+
+        def rank(i):
+            matches = prefer_names and words.issubset(self._tokenize(self._bm25_records[i].name))
+            return matches, scores[i]
+
+        ranked_indices = sorted(
+            (i for i, score in enumerate(scores) if score > score_threshold), key=rank, reverse=True
+        )
 
         results = []
         for idx in ranked_indices[:top_k]:
-            if scores[idx] <= score_threshold:
-                break
             results.append(self._bm25_records[idx].to_dict())
 
         return results

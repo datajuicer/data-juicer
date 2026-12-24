@@ -33,7 +33,9 @@ jobs:
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
         docker compose exec ray-head bash -c 'uv pip install --system -e .\[all\]'
+        docker compose exec ray-head python scripts/ci/prepare_opencv.py
         docker compose exec ray-worker bash -c 'uv pip install --system -e .\[all\]'
+        docker compose exec ray-worker python scripts/ci/prepare_opencv.py
 
     - name: Print Pip Dependency Tree
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
@@ -88,7 +90,9 @@ jobs:
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
         docker compose exec ray-head bash -c 'uv pip install --system -e .\[all\]'
+        docker compose exec ray-head python scripts/ci/prepare_opencv.py
         docker compose exec ray-worker bash -c 'uv pip install --system -e .\[all\]'
+        docker compose exec ray-worker python scripts/ci/prepare_opencv.py
 
     - name: Clean dataset cache
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker

@@ -315,3 +315,7 @@ def test_legacy_http_job_routes_are_unchanged():
     prefix = "/data_juicer/utils/job/"
     paths = {route.path[len(prefix) :] for route in service.app.routes if route.path.startswith(prefix)}
     assert paths == {"list_running_jobs", "create_snapshot"}
+
+
+def test_multiword_name_match_before_search_limit():
+    assert dj.ops.search("image size filter", top_k=1) == ["image_size_filter"]

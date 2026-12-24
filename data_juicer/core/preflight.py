@@ -243,6 +243,10 @@ def process_issues(
             else:
                 try:
                     _validate_value(parser, actions[key], value, scalar)
+                    # Only pure, operator-declared checks. Never instantiate an operator for validation.
+                    validator = getattr(cls, "_parameter_validators", {}).get(key)
+                    if validator is not None:
+                        validator(value)
                 except (TypeError, ValueError, argparse.ArgumentError) as exc:
                     issues.append(PreflightError(name, str(exc), code="invalid_value", path=dest))
         for key, action in actions.items():

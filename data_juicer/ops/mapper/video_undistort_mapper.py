@@ -1,5 +1,4 @@
 import os
-import subprocess
 from itertools import chain, islice
 from tempfile import TemporaryDirectory
 from uuid import uuid4
@@ -65,11 +64,14 @@ class VideoUndistortMapper(Mapper):
         """
         super().__init__(*args, **kwargs)
 
-        import importlib.metadata
-
-        cv2_version = importlib.metadata.version("opencv-python")
-        subprocess.run(["pip", "install", f"opencv-contrib-python=={cv2_version}"], check=True)
         import cv2
+
+        if not callable(getattr(getattr(cv2, "omnidir", None), "initUndistortRectifyMap", None)):
+            raise ImportError(
+                "video_undistort_mapper requires an OpenCV contrib build with omnidir. "
+                "Install only opencv-contrib-python in this environment, remove competing "
+                "opencv-python/headless packages, and restart the Python process."
+            )
 
         self.VideoCapture = cv2.VideoCapture
         self.CAP_PROP_FRAME_HEIGHT = cv2.CAP_PROP_FRAME_HEIGHT

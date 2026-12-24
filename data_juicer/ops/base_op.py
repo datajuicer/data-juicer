@@ -5,6 +5,7 @@ from functools import cache, wraps
 
 import numpy as np
 import pyarrow as pa
+from datasets.formatting.formatting import LazyBatch, PythonFormatter
 
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.mm_utils import size_to_bytes
@@ -71,6 +72,48 @@ def convert_arrow_to_python(method):
     return wrapper
 
 
+def pass_through_untouched_columns(method):
+    """Give batched ops the LazyBatch that ``Dataset.map`` gives them locally.
+
+    Input Arrow columns the op neither reads nor writes are returned as they are.
+    """
+
+    @wraps(method)
+    def wrapper(samples, *args, **kwargs):
+        if not isinstance(samples, pa.Table):
+            return method(samples, *args, **kwargs)
+        result = method(LazyBatch(samples, PythonFormatter()), *args, **kwargs)
+        if not isinstance(result, LazyBatch):
+            return result
+        untouched = result.keys_to_format
+        touched = {key: value for key, value in result.data.items() if key not in untouched}
+        if not untouched or any(
+            not hasattr(value, "__len__") or isinstance(value, (str, bytes, Mapping)) or len(value) != samples.num_rows
+            for value in touched.values()
+        ):
+            return dict(result)
+        orig_fields = {field.name: field for field in samples.schema}
+        if samples.num_rows == 0:
+            fields = [orig_fields.get(key, pa.field(key, pa.null())) for key in result.data]
+            arrays = [samples[key] if key in orig_fields else pa.nulls(0) for key in result.data]
+            return pa.Table.from_arrays(arrays, schema=pa.schema(fields, metadata=samples.schema.metadata))
+        columns = {key: samples[key] for key in untouched}
+        fields = {key: orig_fields[key] for key in untouched}
+        if touched:
+            from ray.data.block import BlockAccessor
+
+            block = BlockAccessor.for_block(BlockAccessor.batch_to_block(touched)).to_arrow()
+            columns.update((key, block[key]) for key in touched)
+            fields.update((key, block.schema.field(key)) for key in touched)
+        names = list(result.data)
+        return pa.Table.from_arrays(
+            [columns[key] for key in names],
+            schema=pa.schema([fields[key] for key in names], metadata=samples.schema.metadata),
+        )
+
+    return wrapper
+
+
 def catch_map_batches_exception(method, skip_op_error=False, op_name=None):
     """
     For batched-map sample-level fault tolerance.
@@ -80,7 +123,7 @@ def catch_map_batches_exception(method, skip_op_error=False, op_name=None):
         op_name = method.__name__
 
     @wraps(method)
-    @convert_arrow_to_python
+    @pass_through_untouched_columns
     def wrapper(samples, *args, **kwargs):
         try:
             return method(samples, *args, **kwargs)
@@ -779,6 +822,8 @@ class Mapper(OP):
 
     @staticmethod
     def _arrow_result(result, schema):
+        if isinstance(result, pa.Table):
+            result = dict(zip(result.column_names, result.columns))
         num_rows = len(next(iter(result.values()), []))
         if num_rows == 0:
             return schema.empty_table()

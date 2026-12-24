@@ -1,4 +1,5 @@
 import ast
+from collections.abc import Mapping
 
 from ..base_op import OPERATORS, Mapper
 
@@ -71,7 +72,7 @@ class PythonLambdaMapper(Mapper):
         result = self.lambda_func(samples)
 
         # Check if the result is a valid
-        if not isinstance(result, dict):
+        if not isinstance(result, Mapping):
             raise ValueError(f"Lambda function must return a dictionary, " f"got {type(result).__name__} instead.")
 
         return result

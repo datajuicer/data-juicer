@@ -189,7 +189,7 @@ class CatchMapBatchesExceptionTest(DataJuicerTestCaseBase):
         table = pa.table({'text': ['hello'], Fields.stats: [None],
                           Fields.source_file: ['f']})
         result = wrapped(table)
-        self.assertIsInstance(result, dict)
+        self.assertEqual(result.to_pydict(), table.to_pydict())
 
 
 class CatchMapSingleExceptionTest(DataJuicerTestCaseBase):
@@ -965,6 +965,93 @@ class TestBaseParamsSync(unittest.TestCase):
         from data_juicer.ops.base_op import Deduplicator
 
         self.assertEqual(Deduplicator._supported_exec_modes, ("default",))
+
+
+class UntouchedArrowColumnsTest(DataJuicerTestCaseBase):
+
+    def setUp(self):
+        self.table = pa.table({
+            'text': ['a', 'b'],
+            'emb': pa.FixedSizeListArray.from_arrays(pa.array(np.arange(8, dtype=np.float32)), 4),
+            'image_bytes': pa.array([[b'x'], [b'y']], type=pa.list_(pa.binary())),
+        })
+
+    def _assert_untouched(self, result):
+        for name in ('emb', 'image_bytes'):
+            self.assertEqual(result.schema.field(name).type, self.table.schema.field(name).type)
+            self.assertEqual(
+                [b.address for b in result[name].chunk(0).buffers() if b],
+                [b.address for b in self.table[name].chunk(0).buffers() if b],
+            )
+
+    def test_batched_mapper_reuses_untouched_buffers(self):
+        result = BatchedUpperMapper().process(self.table)
+        self.assertEqual(result['text'].to_pylist(), ['A', 'B'])
+        self._assert_untouched(result)
+
+    def test_declared_output_features(self):
+        from datasets import Value
+
+        class ScoreMapper(Mapper):
+            _batched_op = True
+
+            def _get_output_features(self, input_features):
+                return {'score': Value('float32')}
+
+            def process_batched(self, samples):
+                samples['score'] = [0.5 for _ in samples['text']]
+                return samples
+
+        result = ScoreMapper().process(self.table)
+        self.assertEqual(result.schema.field('score').type, pa.float32())
+        self._assert_untouched(result)
+
+    def test_rewritten_column_keeps_new_precision(self):
+
+        class ScaleMapper(Mapper):
+            _batched_op = True
+
+            def process_batched(self, samples):
+                samples['emb'] = [[0.1] * 4 for _ in samples['emb']]
+                return samples
+
+        result = ScaleMapper().process(self.table)
+        self.assertEqual(result['emb'].to_pylist(), [[0.1] * 4] * 2)
+
+    def test_batched_python_function_gets_lazy_batch(self):
+        from data_juicer.core.data import NestedDataset
+        from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
+
+        op = PythonLambdaMapper('lambda samples: samples', batched=True)
+        self._assert_untouched(op.process(self.table))
+        dataset = NestedDataset.from_dict({'text': ['a', 'b']})
+        self.assertEqual(op.run(dataset)['text'], ['a', 'b'])
+
+    def test_empty_table_and_fused_stage_with_leading_wide_column(self):
+        from unittest.mock import patch
+
+        from datasets.formatting.formatting import PythonFormatter
+
+        from data_juicer.ops.fused_sequential_batch_op import FusedSequentialBatchOp
+
+        empty_out = BatchedUpperMapper().process(self.table.slice(0, 0))
+        self.assertEqual(empty_out.schema, self.table.schema)
+
+        leading_blob = self.table.select(['image_bytes', 'emb', 'text'])
+        orig_format = PythonFormatter.format_column
+        formatted = []
+        with patch.object(
+            PythonFormatter,
+            'format_column',
+            autospec=True,
+            side_effect=lambda fmt, pa_t: (formatted.extend(pa_t.column_names), orig_format(fmt, pa_t))[1],
+        ):
+            fused_out = FusedSequentialBatchOp(fused_ops=[BatchedUpperMapper()]).process(leading_blob)
+        self.assertEqual(formatted, ['text'])
+        self.assertEqual(
+            [b.address for b in fused_out['image_bytes'].chunk(0).buffers() if b],
+            [b.address for b in leading_blob['image_bytes'].chunk(0).buffers() if b],
+        )
 
 
 if __name__ == '__main__':

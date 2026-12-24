@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, Callable, Iterable, Optional
 
+from datasets.formatting.formatting import LazyBatch
+
 from data_juicer.ops.base_op import NON_STATS_FILTERS, TAGGING_OPS, Filter, Mapper
 from data_juicer.utils.common_utils import check_op_method_param
 from data_juicer.utils.constant import Fields
@@ -33,6 +35,11 @@ GENERAL_FUSED_EXECUTION_POLICY = SequentialBatchExecutionPolicy(
 def get_batch_size(samples: Any) -> int:
     if not samples:
         return 0
+    if isinstance(samples, LazyBatch):
+        for key, value in samples.data.items():
+            if key not in samples.keys_to_format and value is not None:
+                return len(value)
+        return samples.pa_table.num_rows
     return len(next(iter(samples.values())))
 
 
@@ -116,6 +123,8 @@ def _run_filter(op, batch, rank, policy, owner_name):
             f"Filter sub-op [{op._name}] returned keep mask length "
             f"[{len(keep_mask)}], expected [{num_samples}] inside [{owner_name}]."
         )
+    if isinstance(result, LazyBatch) and len(keep_mask) == num_samples and all(keep_mask):
+        return result
     if policy.validate:
         kept_indices = [idx for idx, keep in enumerate(keep_mask) if keep]
         return {key: [values[idx] for idx in kept_indices] for key, values in result.items()}
@@ -125,7 +134,7 @@ def _run_filter(op, batch, rank, policy, owner_name):
 def _validate_batch(result, op, owner_name, method_name, validate):
     if result is None:
         raise ValueError(f"Sub-op [{op._name}] returned None from {method_name} inside [{owner_name}].")
-    if validate and not isinstance(result, dict):
+    if validate and not isinstance(result, (dict, LazyBatch)):
         raise ValueError(
             f"Sub-op [{op._name}] returned unsupported batch type "
             f"[{type(result).__name__}] from {method_name} inside [{owner_name}]."

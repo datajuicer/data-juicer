@@ -57,8 +57,12 @@ class RemoveCommentsMapper(Mapper):
             if "%" not in text:
                 continue
             if self.inline:
-                # remove all in comments within a line
-                text = re.sub(pattern=r"(?<=[^\\\r\n])%.+$", repl=r"", string=text, flags=re.MULTILINE)
+                # remove all in comments within a line; a '%' after an even
+                # number of backslashes (e.g. the line break '\\') is a comment; the
+                # repeat is capped so long backslash runs stay linear
+                text = re.sub(
+                    pattern=r"(?<=(?:^|[^\\\r\n])(?:\\\\){0,32})(?<!^)%.+$", repl=r"", string=text, flags=re.MULTILINE
+                )
 
             if self.multiline:
                 text = re.sub(pattern=r"(?m)^%.*\n?", repl=r"", string=text, flags=re.MULTILINE)

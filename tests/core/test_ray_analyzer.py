@@ -62,6 +62,44 @@ class RayAnalyzerTest(DataJuicerTestCaseBase):
         self.assertEqual(all_null.to_pydict(), {"length": [None], tag: [None]})
 
     @TEST_TAG("ray")
+    def test_flatten_null_meta_preserves_stats(self):
+        from data_juicer.core.ray_analyzer import _flatten_stats_batch
+
+        tag = DEFAULT_PREFIX + "tag"
+        other = DEFAULT_PREFIX + "other"
+        stats = pa.array([{tag: 7}, {tag: 11}])
+        meta_type = pa.struct([(tag, pa.int64()), (other, pa.int64())])
+        for rows, expected in [
+            ([None, None], [7, 11]),
+            ([None, {tag: 13}], [None, 13]),
+            ([{tag: None}, {tag: None}], [None, None]),
+        ]:
+            with self.subTest(rows=rows):
+                meta = pa.array(rows, type=meta_type)
+                flat = _flatten_stats_batch(pa.table({Fields.stats: stats, Fields.meta: meta}))
+                self.assertEqual(flat.to_pydict(), {tag: expected, other: [None, None]})
+
+    @TEST_TAG("ray")
+    def test_overall_null_meta_preserves_stats(self):
+        import ray
+
+        from data_juicer.core import RayAnalyzer
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        analyzer = RayAnalyzer(self._get_cfg("null_meta"))
+        tag = DEFAULT_PREFIX + "tag"
+        table = pa.table({
+            Fields.stats: [{tag: 7}, {tag: 11}, {tag: 99}, {tag: 99}],
+            Fields.meta: [None, None, {tag: 13}, {tag: 17}],
+        })
+        dataset = RayDataset(ray.data.from_arrow([table.slice(0, 2), table.slice(2)]))
+        overall = analyzer._compute_overall(dataset)
+        self.assertEqual(overall.loc["count", tag], 4)
+        self.assertEqual(overall.loc["mean", tag], 12)
+        self.assertEqual(overall.loc["min", tag], 7)
+        self.assertEqual(overall.loc["max", tag], 17)
+
+    @TEST_TAG("ray")
     def test_flatten_mappings_with_leading_null(self):
         from ray.air.util.object_extensions.arrow import ArrowPythonObjectArray
 

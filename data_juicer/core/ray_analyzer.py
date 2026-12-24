@@ -44,7 +44,7 @@ def _flatten_mapping_column(col):
 
 
 def _flatten_stats_batch(table: pyarrow.Table):
-    """Project stats and prefixed metadata, with metadata taking precedence."""
+    """Project stats and prefixed metadata, giving populated metadata precedence."""
     result_columns = {}
     for col_name in (Fields.stats, Fields.meta):
         if col_name not in table.column_names:
@@ -58,6 +58,9 @@ def _flatten_stats_batch(table: pyarrow.Table):
         else:
             continue
         for key, values in columns:
+            # Keep metadata-only fields for a stable schema even in all-null batches.
+            if col_name == Fields.meta and col.null_count == len(col) and key in result_columns:
+                continue
             if col_name == Fields.stats or key.startswith(DEFAULT_PREFIX):
                 result_columns[key] = values
     return pyarrow.table(result_columns) if result_columns else table

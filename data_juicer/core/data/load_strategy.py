@@ -207,6 +207,24 @@ def _has_suffix_filter(cfg) -> bool:
     return False
 
 
+def _source_file_suffix(path: str) -> str:
+    """Suffix of the source file at ``path``.
+
+    ``path`` may be a directory (e.g. explicit ``source: jsonl`` with a
+    ``records/`` directory), in which case the suffix comes from an actual
+    file inside it rather than from the directory name.
+    """
+    if not os.path.isdir(path):
+        return os.path.splitext(path)[1].lower()
+    for root, dirs, files in os.walk(path):
+        dirs.sort()
+        for name in sorted(files):
+            suffix = os.path.splitext(name)[1].lower()
+            if suffix:
+                return suffix
+    return ""
+
+
 def _add_suffix_column(batch, suffix: str):
     import pyarrow
 
@@ -318,8 +336,7 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
             # source file suffix in Fields.suffix, so add it during loading
             # instead of requiring users to provide this internal field.
             if _has_suffix_filter(self.cfg) and Fields.suffix not in dataset.columns():
-                suffix_path = item_path if auto_detect else path
-                suffix = os.path.splitext(suffix_path)[1].lower()
+                suffix = _source_file_suffix(item_path if auto_detect else path)
                 dataset = dataset.map_batches(
                     partial(_add_suffix_column, suffix=suffix),
                     batch_format="pyarrow",

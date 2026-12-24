@@ -559,6 +559,24 @@ class TestRayLocalJsonDataLoadStrategy(DataJuicerTestCaseBase):
         self.assertEqual({row[Fields.suffix] for row in result}, {'.jsonl'})
 
     @TEST_TAG('ray')
+    def test_suffix_filter_explicit_source_directory_path(self):
+        """Explicit source with a directory path uses the file suffix inside it."""
+        data_dir = osp.join(self.tmp_dir, 'records')
+        os.makedirs(data_dir)
+        with open(osp.join(data_dir, 'a.jsonl'), 'w', encoding='utf-8', newline='\n') as f:
+            for item in self.test_data:
+                f.write(json.dumps(item, ensure_ascii=False) + '\n')
+
+        self.cfg.process = [{'suffix_filter': {'suffixes': ['jsonl']}}]
+        strategy = RayLocalJsonDataLoadStrategy(
+            {'path': data_dir, 'source': 'jsonl'}, self.cfg)
+
+        result = list(strategy.load_data().get(2))
+        self.assertEqual([row['text'] for row in result],
+                         ['hello world', 'hello world again'])
+        self.assertEqual({row[Fields.suffix] for row in result}, {'.jsonl'})
+
+    @TEST_TAG('ray')
     def test_read_parquet(self):
         """Test read parquet"""
         rel_path = './tests/core/data/test_data/parquet/sample.parquet'

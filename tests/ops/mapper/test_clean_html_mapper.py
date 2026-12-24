@@ -202,6 +202,33 @@ class CleanHtmlMapperTest(DataJuicerTestCaseBase):
         ]
         self._run_helper(samples)
 
+    def test_script_and_style_text(self):
+
+        samples = [
+            {
+                'text':
+                '<html><head>'
+                '<style>body { color: red; }</style>'
+                '<script>var a = "<p>1</p>";</script></head>'
+                '<body><p>This is a test</p>'
+                '<script type="text/javascript">track();</script></body></html>',
+                'target': 'This is a test'
+            },
+            {
+                'text': '<style>p { margin: 0; }</style>这是个测试',
+                'target': '这是个测试'
+            },
+            {
+                'text': '<script>track();</script>',
+                'target': ''
+            },
+            {
+                'text': '<p>Use &lt;script&gt; tags</p>',
+                'target': 'Use <script> tags'
+            },
+        ]
+        self._run_helper(samples)
+
     def test_only_list_text(self):
 
         samples = [

@@ -216,6 +216,8 @@ include = ["uv.lock", "pyproject.toml"]
 exclude = ["**/*.so", "**/*.pyd"]
 
 [tool.hatch.build.targets.wheel.force-include]
+"uv.lock" = "data_juicer/uv.lock"
+"pyproject.toml" = "data_juicer/pyproject.toml"
 ".agents/skills/data-juicer/SKILL.md" = "data_juicer/skills/data-juicer/SKILL.md"
 
 [tool.hatch.build.targets.wheel.hooks.custom]
@@ -246,10 +248,6 @@ environment-pass = ["RELEASE_TAG"]
 
 [tool.hatch.build]
 include = ["uv.lock", "pyproject.toml"]
-
-[tool.hatch.build.targets.wheel.shared-data]
-"uv.lock" = "uv.lock"
-"pyproject.toml" = "pyproject.toml"
 
 [tool.flake8]
 per-file-ignores = [

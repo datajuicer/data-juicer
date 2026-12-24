@@ -223,9 +223,9 @@ def process_issues(
                 issues.append(
                     PreflightError(
                         name,
-                        f"Preflight could not verify parameter {key!r}. The key and value will be passed to the "
-                        "operator unchanged. The operator decides whether it accepts or uses this key. "
-                        "Keep intentional extensions. Otherwise, check the spelling.",
+                        f"Unrecognized parameter {key!r}. It will be passed to the operator unchanged. "
+                        "If the operator ignores it, the job may succeed using a default or inherited value "
+                        "and produce unexpected results. Check the spelling unless this is an intentional extension.",
                         get_close_matches(key, actions, n=2),
                         code="unrecognized_parameter",
                         path=dest,

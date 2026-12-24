@@ -147,7 +147,7 @@ def test_scene_detector_owns_its_conditional_parameters():
     }
 
 
-def test_run_checks_process_once_and_keeps_repeated_steps_independent(tmp_path, monkeypatch):
+def test_run_checks_process_once_and_inherits_repeated_step_parameters(tmp_path, monkeypatch):
     from unittest.mock import Mock
 
     from data_juicer.core import preflight
@@ -160,15 +160,60 @@ def test_run_checks_process_once_and_keeps_repeated_steps_independent(tmp_path, 
         {
             "work_dir": str(tmp_path),
             "np": 1,
-            "process": [{"text_length_filter": {"max_len": 100}}, {"text_length_filter": {"min_len": 3}}],
+            "process": [{"text_length_filter": {"min_len": 3}}, {"text_length_filter": {"max_len": 8}}],
         },
         dataset=NestedDataset.from_dict({"text": ["short", "this is long enough"]}),
         skip_export=True,
     )
     check.assert_called_once()
     steps = check.call_args.args[0]
-    assert steps[1]["text_length_filter"]["max_len"] != 100
-    assert len(result) == 1
+    assert steps[1]["text_length_filter"]["min_len"] == 3
+    assert list(result["text"]) == ["short"]
+
+
+def test_repeated_steps_inherit_across_other_ops_and_respect_cli(tmp_path):
+    from data_juicer.config.config import init_configs
+
+    path = tmp_path / "recipe.yaml"
+    path.write_text(
+        "text_keys: body\n"
+        "text_length_filter: {min_len: 20}\n"
+        "process:\n"
+        "  - text_length_filter: {min_len: 3, text_key: title}\n"
+        "  - whitespace_normalization_mapper:\n"
+        "  - text_length_filter: {max_len: 8}\n"
+        "  - text_length_filter: {min_len: 5}\n"
+        "  - text_length_filter:\n"
+    )
+
+    def steps(*args):
+        cfg = init_configs(["--config", str(path), *args], load_configs_only=True)
+        return [s["text_length_filter"] for s in cfg.process if "text_length_filter" in s]
+
+    filters = steps()
+    assert [f["min_len"] for f in filters] == [3, 3, 5, 5]
+    assert [f["text_key"] for f in filters] == ["title", "body", "body", "body"]
+    assert filters[0]["max_len"] > 8
+    assert all(f["max_len"] == 8 for f in filters[1:])
+    assert [f["min_len"] for f in steps("--text_length_filter.min_len=6")] == [6] * 4
+
+
+def test_validation_and_runtime_inherit_required_and_nested_parameters():
+    from data_juicer.config.config import init_recipe_mapping
+
+    name = "llm_extract_mapper"
+    data = {
+        "process": [
+            {name: {"input_keys": ["text"], "output_schema": {"label": "topic"}}},
+            {name: {"output_schema": {"score": "confidence"}}},
+        ]
+    }
+    assert recipe.validate(data) == {"status": "valid", "issues": []}
+    first, second = init_recipe_mapping(data, load_configs_only=True).process
+    assert second[name]["output_schema"] == {"label": "topic", "score": "confidence"}
+    assert first[name]["output_schema"] == {"label": "topic"}
+    second[name]["input_keys"].append("other")
+    assert first[name]["input_keys"] == ["text"]
 
 
 @pytest.mark.parametrize("action", ["run", "analyze"])

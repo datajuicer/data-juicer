@@ -53,6 +53,8 @@ class TestPreflightPreInstantiation(unittest.TestCase):
         self.assertEqual(path, "process[0].remove_long_words_mapper.min_length")
         self.assertIn("min_len", message)
         self.assertIn("passed to the operator unchanged", message)
+        self.assertIn("default or inherited value", message)
+        self.assertIn("unexpected results", message)
 
     def test_wrong_param_type_detected(self):
         """Should catch type mismatches based on annotations."""

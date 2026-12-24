@@ -619,11 +619,8 @@ class LazyLoaderBehaviorTest(DataJuicerTestCaseBase):
         pyproject_path = get_toml_file_path()
         lock_path = get_uv_lock_path()
 
-        # These files are only discoverable in a source checkout. When running
-        # from an installed package (or outside the repo root) they are None;
-        # skip rather than fail, since there is nothing to assert about them.
-        if pyproject_path is None or lock_path is None:
-            self.skipTest("dependency files not discoverable in this environment")
+        self.assertTrue(pyproject_path.is_file())
+        self.assertTrue(lock_path.is_file())
 
         deps = LazyLoader.get_all_dependencies()
 

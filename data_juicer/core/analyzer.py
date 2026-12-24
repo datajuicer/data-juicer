@@ -39,6 +39,8 @@ class Analyzer(LocalObservationMixin):
     dataset better.
     """
 
+    executor_type = "default"
+
     def __init__(self, cfg: Optional[Namespace] = None):
         """
         Initialization method.
@@ -48,7 +50,6 @@ class Analyzer(LocalObservationMixin):
         self.cfg = init_configs(allow_auto=True) if cfg is None else cfg
 
         self.work_dir = self.cfg.work_dir
-        self.executor_type = "default"
         super().__init__()
 
         if self.cfg.use_cache:
@@ -57,7 +58,7 @@ class Analyzer(LocalObservationMixin):
 
         # setup dataset builder
         logger.info("Setting up dataset builder...")
-        self.dataset_builder = DatasetBuilder(self.cfg, executor_type="default")
+        self.dataset_builder = DatasetBuilder(self.cfg, executor_type=self.executor_type)
 
         # prepare exporter and check export path suffix
         # NOTICE: no need to export dataset texts for analyzer
@@ -107,7 +108,7 @@ class Analyzer(LocalObservationMixin):
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type, analysis=True)
+            pre_instantiation_check(self.cfg.process, executor_type=self.executor_type, analysis=True)
         if dataset is None:
             logger.info("Loading dataset from data formatter...")
             dataset = self.dataset_builder.load_dataset(

@@ -1031,12 +1031,20 @@ def resolve_recipe_config(parser, document, *, args=None, issues=None, env=False
     for key, _ in iter_config_fields(document, destinations):
         if key in destinations and key in cfg:
             overrides[key] = cfg[key]
-    inherited = overrides.as_dict()
-    for step in cfg.process or []:
-        if isinstance(step, dict) and len(step) == 1:
+    if issues is not None:
+        # Validate the same sequence without injecting constructor or job defaults.
+        update_op_process(cfg, parser, defaults=overrides)
+    else:
+        # Setup fills shared fields on every step. Other operator-wide options
+        # seed the first occurrence only, through the parsed defaults below.
+        shared = _global_op_attrs(cfg)
+        for step in cfg.process or []:
+            if not isinstance(step, dict) or len(step) != 1:
+                continue
             name, values = next(iter(step.items()))
-            if name in inherited and (values is None or isinstance(values, dict)):
-                step[name] = {**inherited[name], **(values or {})}
+            if name in overrides and (values is None or isinstance(values, dict)):
+                explicit = {k: v for k, v in overrides[name].items() if k in shared}
+                step[name] = {**explicit, **(values or {})}
     return _normalize_recipe_config(cfg, issues)
 
 
@@ -1359,18 +1367,20 @@ def _setup_resolved_config(cfg, load_configs_only):
     # users can freely specify text_key for different ops using `text_key`
     # otherwise, use the first global text key or the default for text operators.
     cfg.text_keys = cfg.get("text_keys", "text")
-    if isinstance(cfg.text_keys, list):
-        text_key = next(iter(cfg.text_keys), "text")
-    else:
-        text_key = cfg.text_keys
 
     SpecialTokens.image = cfg.get("image_special_token", SpecialTokens.image)
     SpecialTokens.audio = cfg.get("audio_special_token", SpecialTokens.audio)
     SpecialTokens.video = cfg.get("video_special_token", SpecialTokens.video)
     SpecialTokens.eoc = cfg.get("eoc_special_token", SpecialTokens.eoc)
 
+    cfg.process = update_op_attr(cfg.process, _global_op_attrs(cfg))
+    return cfg
+
+
+def _global_op_attrs(cfg):
+    text_keys = cfg.get("text_keys", "text")
     op_attrs = {
-        "text_key": text_key,
+        "text_key": next(iter(text_keys), "text") if isinstance(text_keys, list) else text_keys,
         "image_key": cfg.get("image_key", "images"),
         "audio_key": cfg.get("audio_key", "audios"),
         "video_key": cfg.get("video_key", "videos"),
@@ -1387,9 +1397,7 @@ def _setup_resolved_config(cfg, load_configs_only):
     # budget and disable that automatic planning.
     if cfg.get("executor_type", "default") != "ray_partitioned" and not is_ray_mode():
         op_attrs.update({"num_proc": cfg.get("np", None)})
-    cfg.process = update_op_attr(cfg.process, op_attrs)
-
-    return cfg
+    return op_attrs
 
 
 def load_ops_with_stats_meta():
@@ -1472,10 +1480,23 @@ def sort_op_by_types_and_names(op_name_classes):
         return ops_sorted_by_types
 
 
-def update_op_process(cfg, parser, used_ops=None):
-    """Apply operator defaults and CLI overrides independently to each recipe step."""
+def _merge_step_params(base, supplied):
+    """Keep nested options across steps without sharing mutable values."""
+    merged = deepcopy(base)
+    for key, value in supplied.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            merged[key] = _merge_step_params(base[key], value)
+        else:
+            merged[key] = value
+    return merged
+
+
+def update_op_process(cfg, parser, used_ops=None, *, defaults=None):
+    """Merge each step into the previous configuration of the same operator."""
+    defaults = cfg if defaults is None else defaults
+    previous = {}
     cli_fields = {}
-    for arg in getattr(parser, "args", ()):
+    for arg in getattr(parser, "args", ()) or ():
         option = arg.split("=", 1)[0]
         if option.startswith("--") and "." in option:
             name, key = option[2:].split(".", 1)
@@ -1485,15 +1506,16 @@ def update_op_process(cfg, parser, used_ops=None):
         if not isinstance(step, dict) or len(step) != 1:
             continue
         name, params = next(iter(step.items()))
-        if not isinstance(params, dict) or not isinstance(name, str):
+        if not isinstance(name, str) or (params is not None and not isinstance(params, dict)):
             continue
-        defaults = cfg.get(name)
-        if isinstance(defaults, Namespace):
-            defaults = defaults.as_dict()
-        if isinstance(defaults, dict):
-            # CLI values are already in defaults. Other explicit step values take precedence.
-            supplied = {key: value for key, value in params.items() if key not in cli_fields.get(name, ())}
-            step[name] = {**defaults, **supplied}
+        base = previous.get(name, defaults.get(name))
+        if isinstance(base, Namespace):
+            base = base.as_dict()
+        if not isinstance(base, dict):
+            base = {}
+        # CLI values already in the parsed defaults win at every occurrence.
+        supplied = {k: v for k, v in (params or {}).items() if k not in cli_fields.get(name, ())}
+        step[name] = previous[name] = _merge_step_params(base, supplied)
     return cfg
 
 

@@ -75,6 +75,32 @@ def test_dependency_update(monkeypatch):
     assert command[0] == command[command.index("--python") + 1] == sys.executable
 
 
+def test_install_uses_project_versions_only_for_unconstrained_missing_packages(monkeypatch):
+    register(monkeypatch, "a", ["explicit>=2", "present", "unknown"], ["my_pkg"])
+    register(monkeypatch, "b", ["explicit"])
+    source = {"process": [{"a": {}}, {"b": {}}]}
+    pins = {"my-pkg": "my-pkg==1.2", "explicit": "explicit==1", "present": "present==9"}
+    monkeypatch.setattr(deps.LazyLoader, "get_all_dependencies", lambda: pins)
+    run = Mock()
+    monkeypatch.setattr(deps.subprocess, "run", run)
+
+    def version(name):
+        if name == "present":
+            return "1"
+        if not run.called:
+            raise deps.metadata.PackageNotFoundError(name)
+        return {"explicit": "2", "my-pkg": "1.2", "unknown": "3"}[name]
+
+    monkeypatch.setattr(deps.metadata, "version", version)
+    report = dj.recipe.dependencies(source)
+    assert report["installed"] == {"present": "1"}
+    assert report["missing"] == ["explicit", "explicit>=2", "my-pkg==1.2", "unknown"]
+    assert not dj.recipe.install(source)["missing"]
+    run.assert_called_once()
+    command = run.call_args.args[0]
+    assert command[command.index("--") + 1 :] == report["missing"]
+
+
 def test_install_blocks_unresolved_and_mismatch(monkeypatch):
     register(monkeypatch, "a", ["loguru==9999", "fixture @ https://example.org/fixture.whl"])
     source = {"process": [{"a": {}}]}

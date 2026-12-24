@@ -13,6 +13,7 @@ from packaging.requirements import Requirement
 from packaging.utils import canonicalize_name
 
 from data_juicer.ops import OPERATORS
+from data_juicer.utils.lazy_loader import LazyLoader
 
 
 def _operator_names(source):
@@ -46,6 +47,7 @@ def dependencies(source: dict | str | Path | Namespace) -> dict[str, object]:
     """Inspect direct operator requirements in this interpreter without loading data or recipe plugins.
 
     Reports active distribution constraints, missing packages, version conflicts and unresolved operators.
+    Missing packages without operator version constraints use DJ's installation defaults.
     Does not verify transitive dependencies, imports, hardware, model files or workers.
     """
     operators, unresolved = {}, {}
@@ -67,6 +69,7 @@ def dependencies(source: dict | str | Path | Namespace) -> dict[str, object]:
 
     installed, conflicts = {}, {}
     missing = []
+    project_specs = None
     for package, specs in sorted(grouped.items()):
         constraints = sorted(map(str, specs))
         # Never silently treat a package with the same name as a verified source URL.
@@ -83,6 +86,13 @@ def dependencies(source: dict | str | Path | Namespace) -> dict[str, object]:
         try:
             version = metadata.version(package)
         except metadata.PackageNotFoundError:
+            # Match LazyLoader for missing, unconstrained packages only. Do not
+            # turn project pins into new requirements for existing environments.
+            if not versions:
+                if project_specs is None:
+                    project_specs = {canonicalize_name(k): v for k, v in LazyLoader.get_all_dependencies().items()}
+                if package in project_specs:
+                    constraints = [project_specs[package]]
             missing.extend(constraints)
             continue
         if any(not req.specifier.contains(version, prereleases=True) for req in specs):

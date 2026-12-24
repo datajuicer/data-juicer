@@ -1,5 +1,6 @@
 """Unit tests for llm_semantic_ops (RecordRow, RecordBatch, LLMCallUsage, prompts)."""
 
+import json
 import unittest
 
 from data_juicer.ops.filter.llm_condition_filter import LLMConditionFilter
@@ -8,6 +9,7 @@ from data_juicer.utils.llm_semantic_ops import (
     LLMCallUsage,
     RecordRow,
     condition_filter_one,
+    extract_one,
     get_condition_prompt,
     get_extract_prompt,
     record_batch_from_dicts,
@@ -189,6 +191,44 @@ class TestConditionAnswer(DataJuicerTestCaseBase):
                     result, messages = self._run(reply, strategy)
                     self.assertIs(result, expected)
                     self.assertIn("nothing else", messages[0]["content"])
+
+
+class TestExtractAnswer(DataJuicerTestCaseBase):
+    def _extract(self, reply, keys, strategy):
+        result, _ = extract_one("t", {k: "i" for k in keys}, lambda msgs, **kwargs: reply, strategy=strategy)
+        return result
+
+    def test_reasoning_before_result(self):
+        expected = {"name": "Tom", "langs": ["py", "go"]}
+        result = json.dumps(expected)
+        replies = [
+            result,
+            f"The name is Tom.\n```json\n{result}\n```",
+            f'The languages are ["py", "go"].\n{result}',
+            f"As stated in [1], {{name}} is Tom.\n{result}",
+            f'Draft: {{"name": "To", "langs": []}}\nFinal: {result}',
+            f"{result}\nThe braces {{}} are not part of it.",
+        ]
+        for strategy in ("cot", "cot_shot"):
+            for reply in replies:
+                with self.subTest(strategy=strategy, reply=reply):
+                    self.assertEqual(self._extract(reply, ["name", "langs"], strategy), expected)
+
+    def test_single_key(self):
+        cases = [
+            ('As stated in [1], the name is Tom.\n{"name": "Tom"}', "Tom"),
+            ('["Tom", "Ann"]', ["Tom", "Ann"]),
+            ('[{"name": "Tom"}, {"name": "Ann"}]', [{"name": "Tom"}, {"name": "Ann"}]),
+        ]
+        for reply, expected in cases:
+            with self.subTest(reply=reply):
+                self.assertEqual(self._extract(reply, ["name"], "cot"), {"name": expected})
+
+    def test_incomplete_results(self):
+        keys = ["name", "langs"]
+        for reply, name in [('The name is Tom.\n{"name": "Tom"}', "Tom"), ("I cannot tell.", None)]:
+            with self.subTest(reply=reply):
+                self.assertEqual(self._extract(reply, keys, "cot"), {"name": name, "langs": None})
 
 
 if __name__ == "__main__":

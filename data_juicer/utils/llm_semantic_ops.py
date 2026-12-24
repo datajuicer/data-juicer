@@ -103,6 +103,10 @@ class InferenceStrategy(Enum):
         return None
 
 
+# strategies whose replies contain reasoning before the result
+_COT_STRATEGIES = (InferenceStrategy.COT, InferenceStrategy.COT_SHOT)
+
+
 # ---- Default prompts for user-configurable schema/condition ----
 
 DEFAULT_EXTRACT_SYSTEM = (
@@ -320,6 +324,24 @@ def call_llm_sync(
         return "", usage
 
 
+def _find_last_complete_object(text: str, keys: List[str]) -> Optional[Dict[str, Any]]:
+    """Return the last JSON object in ``text`` that has all ``keys``, skipping other brackets and drafts."""
+    decoder = json.JSONDecoder()
+    opening = re.compile(r"[{\[]")
+    result = None
+    match = opening.search(text)
+    while match:
+        try:
+            data, end = decoder.raw_decode(text, match.start())
+        except json.JSONDecodeError:
+            end = match.start() + 1
+        else:
+            if isinstance(data, dict) and all(k in data for k in keys):
+                result = data
+        match = opening.search(text, end)
+    return result
+
+
 def extract_one(
     input_text: str,
     output_schema: Dict[str, str],
@@ -339,6 +361,7 @@ def extract_one(
     Returns (result, usage). result is dict by default, or RecordRow if return_record_row=True.
     Compatible with both structured (JSON) and unstructured (e.g. plain text) input.
     """
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
     user_content = get_extract_prompt(input_text, output_schema, knowledge_grounding, strategy, examples)
     messages = [
         {"role": "system", "content": system_prompt or DEFAULT_EXTRACT_SYSTEM},
@@ -356,6 +379,12 @@ def extract_one(
         out = {k: None for k in out_keys}
         return (RecordRow.from_schema_dict(out, out_keys), usage) if return_record_row else (out, usage)
     raw = raw.strip()
+    if strategy in _COT_STRATEGIES:
+        # the reasoning before the result may contain brackets, too
+        js = _find_last_complete_object(raw, out_keys)
+        if js is not None:
+            out = {k: js[k] for k in out_keys}
+            return (RecordRow.from_schema_dict(out, out_keys), usage) if return_record_row else (out, usage)
     start_obj = raw.find("{")
     end_obj = raw.rfind("}") + 1
     start_arr = raw.find("[")
@@ -399,7 +428,7 @@ def condition_filter_one(
 ) -> tuple[bool, LLMCallUsage]:
     """True iff the model says the text satisfies the condition (yes/no). Returns (result, usage)."""
     strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
-    use_cot = strategy in (InferenceStrategy.COT, InferenceStrategy.COT_SHOT)
+    use_cot = strategy in _COT_STRATEGIES
     user_content = get_condition_prompt(text, condition, knowledge_grounding, strategy, examples)
     messages = [
         {"role": "system", "content": DEFAULT_CONDITION_COT_SYSTEM if use_cot else DEFAULT_CONDITION_SYSTEM},

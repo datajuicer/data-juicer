@@ -78,6 +78,17 @@ class JsonlLenientLoaderTest(DataJuicerTestCaseBase):
         self.assertEqual(len(ds), 2)
         self.assertEqual(list(ds["a"]), [1, 2])
 
+    def test_schema_retry_does_not_repeat_warnings(self):
+        path = os.path.join(self.tmp_dir, "sparse.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('bad\n{"a": 1}\n[]\n{"a": 2, "b": 3}\nnull\n')
+        with self.assertLogs("data_juicer.utils.jsonl_lenient_loader", level="WARNING") as logs:
+            ds = dataset_from_lenient_jsonl_files([(path, ".jsonl")], add_suffix_column=False)
+        self.assertEqual(list(ds["b"]), [None, 3])
+        self.assertEqual(len(logs.output), 3)
+        for line, number in zip(logs.output, (1, 3, 5)):
+            self.assertIn(f"{path}:{number}:", line)
+
     def test_dataset_from_lenient_jsonl_files_reloads_edited_file(self):
         """An edited file should not be served from the stale HF cache."""
         jsonl_path = os.path.join(self.tmp_dir, "test.jsonl")

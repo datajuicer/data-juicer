@@ -736,6 +736,37 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 op = RangeSpecifiedFieldSelector(field_key='score', **kwargs)
                 self.assertEqual(sorted(op.process(dataset)['text']), expected)
 
+    def test_single_row_honors_the_requested_range(self):
+        single = Dataset.from_list([{'text': 'a', 'score': 1}])
+        excluding = [
+            dict(upper_percentile=0.0),
+            dict(upper_percentile=0.5),
+            dict(lower_percentile=1.0),
+            dict(lower_rank=1),
+        ]
+        for kwargs in excluding:
+            with self.subTest(**kwargs):
+                result = RangeSpecifiedFieldSelector(
+                    field_key='score', **kwargs).process(single)
+                self.assertEqual(len(result), 0)
+                self.assertEqual(result.features, single.features)
+
+        including = [dict(), dict(upper_rank=1), dict(upper_percentile=1.0)]
+        for kwargs in including:
+            with self.subTest(**kwargs):
+                result = RangeSpecifiedFieldSelector(
+                    field_key='score', **kwargs).process(single)
+                self.assertEqual(result.to_list(), single.to_list())
+
+    def test_empty_dataset_is_returned_unchanged(self):
+        empty = Dataset.from_dict({'text': [], 'score': []})
+        for kwargs in [dict(), dict(upper_percentile=0.5), dict(upper_rank=1)]:
+            with self.subTest(**kwargs):
+                result = RangeSpecifiedFieldSelector(
+                    field_key='score', **kwargs).process(empty)
+                self.assertEqual(result.to_list(), [])
+                self.assertEqual(result.features, empty.features)
+
     def test_complementary_ranges_split_equal_values(self):
         dataset = Dataset.from_list(
             [{'text': text, 'score': 1} for text in 'abcd'])

@@ -17,6 +17,13 @@ class RemoveRepeatSentencesMapperTest(DataJuicerTestCaseBase):
         for data in dataset:
             self.assertEqual(data['text'], data['target'])
 
+    def test_long_multiline_input_preserves_lines_and_deduplicates_across_chunks(self):
+        op = RemoveRepeatSentencesMapper(tokenizer=lambda line: [line])
+        long_line = '长' * (256 * 1024 + 1)
+        text = 'repeat\n\n' + long_line + '\nrepeat\nunique\r\n\n'
+        result = op.process_batched({'text': [text]})
+        self.assertEqual(result['text'], ['repeat\n\n' + long_line + '\n\nunique\r\n\n'])
+
     def test_text(self):
 
         samples = [{

@@ -195,6 +195,16 @@ def load_images_byte(paths):
     return [load_image_byte(path) for path in paths]
 
 
+def _convert_to_rgb(img):
+    # Pillow clips 16-bit gray samples at 255 instead of scaling them, so almost every
+    # pixel of a scan or a medical image turns white. Keep the high byte, as Pillow does
+    # for 16-bit color PNGs. PGM files and, in older Pillow releases, PNG files hold the
+    # same 16-bit samples in mode "I".
+    if img.mode.startswith("I;16") or (img.mode == "I" and img.format in ("PNG", "PPM")):
+        img = PIL.Image.fromarray((np.asarray(img) >> 8).astype(np.uint8))
+    return img.convert("RGB")
+
+
 def load_image(path_or_bytes):
     if isinstance(path_or_bytes, bytes):
         img = PIL.Image.open(io.BytesIO(path_or_bytes))
@@ -205,8 +215,7 @@ def load_image(path_or_bytes):
     else:
         img_feature = Image()
         img = img_feature.decode_example(img_feature.encode_example(path_or_bytes))
-    img = img.convert("RGB")
-    return img
+    return _convert_to_rgb(img)
 
 
 def load_file_byte(path):

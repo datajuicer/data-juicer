@@ -133,6 +133,36 @@ class MMTest(DataJuicerTestCaseBase):
         self.assertEqual(from_bytes.size, (300, 200))
         np.testing.assert_array_equal(np.array(from_bytes), np.array(from_path))
 
+    def test_load_16_bit_gray_image(self):
+        from PIL import Image as PILImage
+        gray = np.arange(256, dtype=np.uint8).reshape(16, 16)
+        expected = np.stack([gray] * 3, axis=-1)
+        # the low byte must not matter
+        gray16 = gray.astype(np.uint16) * 256 + 128
+        big_endian = PILImage.frombytes('I;16B', gray16.shape, gray16.astype('>u2').tobytes())
+        for name, img in (
+            ('gray8.png', PILImage.fromarray(gray)),
+            ('gray16.png', PILImage.fromarray(gray16)),
+            ('gray16.tiff', PILImage.fromarray(gray16)),
+            ('gray16_big_endian.tiff', big_endian),
+            ('gray16.pgm', PILImage.fromarray(gray16.astype(np.int32))),
+        ):
+            with self.subTest(name=name):
+                path = os.path.join(self.temp_output_path, name)
+                img.save(path)
+                for source in (path, load_image_byte(path)):
+                    loaded = load_image(source)
+                    self.assertEqual(loaded.mode, 'RGB')
+                    np.testing.assert_array_equal(np.array(loaded), expected)
+
+    def test_load_32_bit_gray_image_keeps_clipping(self):
+        # the value range of 32-bit samples is unknown, so they are not scaled
+        from PIL import Image as PILImage
+        path = os.path.join(self.temp_output_path, 'gray32.tiff')
+        PILImage.fromarray(np.array([[0, 100], [255, 70000]], dtype=np.int32)).save(path)
+        for source in (path, load_image_byte(path)):
+            np.testing.assert_array_equal(np.array(load_image(source))[..., 0], [[0, 100], [255, 255]])
+
     def test_pil_to_opencv(self):
         pil_img = load_image(self.img_path)
         opencv_img = pil_to_opencv(pil_img)

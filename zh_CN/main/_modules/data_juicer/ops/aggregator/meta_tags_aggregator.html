@@ -565,7 +565,9 @@
     <span class="n">DEFAULT_TARGET_TAG_TEMPLATE</span> <span class="o">=</span> <span class="s2">"合并后的标签应限定在[</span><span class="si">{target_tags}</span><span class="s2">]中。</span><span class="se">\n</span><span class="s2">"</span>
     <span class="n">DEFAULT_TAG_TEMPLATE</span> <span class="o">=</span> <span class="s2">"| </span><span class="si">{tag}</span><span class="s2"> | </span><span class="si">{cnt}</span><span class="s2"> |"</span>
 
-    <span class="n">DEFAULT_OUTPUT_PATTERN</span> <span class="o">=</span> <span class="sa">r</span><span class="s2">"\*\*\s*(\w+)归类为(\w+)\s*\*\*"</span>
+    <span class="c1"># Allow multi-word labels and joined sentiments such as "压力、疲惫".</span>
+    <span class="n">_LABEL</span> <span class="o">=</span> <span class="sa">r</span><span class="s2">"\w+(?:[ \t、-]+\w+)*"</span>
+    <span class="n">DEFAULT_OUTPUT_PATTERN</span> <span class="o">=</span> <span class="sa">rf</span><span class="s2">"\*\*\s*(</span><span class="si">{</span><span class="n">_LABEL</span><span class="si">}</span><span class="s2">)[ \t]*归类为[ \t]*(</span><span class="si">{</span><span class="n">_LABEL</span><span class="si">}</span><span class="s2">)\s*\*\*"</span>
 
 <div class="viewcode-block" id="MetaTagsAggregator.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.aggregator.meta_tags_aggregator.html#data_juicer.ops.aggregator.MetaTagsAggregator.__init__">[文档]</a>

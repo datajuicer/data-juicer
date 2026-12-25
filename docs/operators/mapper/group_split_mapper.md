@@ -12,7 +12,7 @@ Input JSONL with two chunks from one document:
 ```json
 {"document_id": 0, "text": "First paragraph"}
 {"document_id": 0, "text": "Second paragraph"}
-{"document_id": 5, "text": "Another document"}
+{"document_id": 3, "text": "Another document"}
 ```
 
 ```yaml
@@ -38,7 +38,7 @@ The output keeps all rows in order and adds a `split` column with values
 ## Choosing a key
 
 Use a stable, top-level, non-blank string or integer shared by all related rows.
-Integer `5` and string `"5"` have the same assignment. Whitespace in a valid ID
+Integer `3` and string `"3"` have the same assignment. Whitespace in a valid ID
 is significant. Missing IDs raise an error. Set `output_key` to another name
 if the dataset already contains a `split` column you need to preserve.
 

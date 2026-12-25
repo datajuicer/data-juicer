@@ -1,0 +1,7 @@
+data\_juicer.config.recipe\_snapshot module
+===========================================
+
+.. automodule:: data_juicer.config.recipe_snapshot
+   :members:
+   :show-inheritance:
+   :undoc-members:

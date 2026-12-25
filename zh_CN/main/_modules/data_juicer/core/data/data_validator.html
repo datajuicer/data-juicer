@@ -475,8 +475,13 @@
         <article class="article" role="main">
   <h1>data_juicer.core.data.data_validator 源代码</h1><div class="highlight"><pre>
 <span></span><span class="kn">from</span><span class="w"> </span><span class="nn">abc</span><span class="w"> </span><span class="kn">import</span> <span class="n">ABC</span><span class="p">,</span> <span class="n">abstractmethod</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Type</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.config_validator</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">ConfigValidationError</span><span class="p">,</span>
+    <span class="n">ConfigValidator</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.dj_dataset</span><span class="w"> </span><span class="kn">import</span> <span class="n">DJDataset</span>
 
 
@@ -485,10 +490,26 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">DataValidator</span><span class="p">(</span><span class="n">ABC</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Base class for data validation"""</span>
 
+    <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{}</span>
+
 <div class="viewcode-block" id="DataValidator.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.DataValidator.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Dict</span><span class="p">):</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="o">=</span> <span class="n">config</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">config</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">prepare_config</span><span class="p">(</span><span class="n">config</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DataValidator.prepare_config">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.DataValidator.prepare_config">[文档]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">prepare_config</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">config</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Resolve static validator settings without loading data."""</span>
+        <span class="n">rules</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">CONFIG_VALIDATION_RULES</span>
+        <span class="n">prepared</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">deepcopy</span><span class="p">(</span><span class="n">rules</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"defaults"</span><span class="p">,</span> <span class="p">{})),</span> <span class="o">**</span><span class="n">config</span><span class="p">}</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">ConfigValidator</span><span class="o">.</span><span class="n">validate_rules</span><span class="p">(</span><span class="n">prepared</span><span class="p">,</span> <span class="n">rules</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">ConfigValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="p">))</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+        <span class="k">return</span> <span class="n">prepared</span></div>
 
 
 <div class="viewcode-block" id="DataValidator.validate">
@@ -542,6 +563,19 @@
     <span class="nd">@classmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_validator</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">validator_type</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Type</span><span class="p">[</span><span class="n">DataValidator</span><span class="p">]]:</span>
         <span class="k">return</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_validators</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">validator_type</span><span class="p">)</span></div>
+
+
+<div class="viewcode-block" id="DataValidatorRegistry.resolve">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.DataValidatorRegistry.resolve">[文档]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">resolve</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">config</span><span class="p">):</span>
+        <span class="k">if</span> <span class="s2">"type"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">config</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Validator config must have a "type" key'</span><span class="p">)</span>
+        <span class="n">name</span> <span class="o">=</span> <span class="n">config</span><span class="p">[</span><span class="s2">"type"</span><span class="p">]</span>
+        <span class="n">validator</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">get_validator</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="n">validator</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No data validator found for </span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">validator</span></div>
 </div>
 
 
@@ -551,13 +585,18 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">BaseConversationValidator</span><span class="p">(</span><span class="n">DataValidator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Base class for conversation validators"""</span>
 
+    <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"defaults"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"min_turns"</span><span class="p">:</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"max_turns"</span><span class="p">:</span> <span class="mi">100</span><span class="p">,</span> <span class="s2">"sample_size"</span><span class="p">:</span> <span class="mi">100</span><span class="p">},</span>
+        <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"min_turns"</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="s2">"max_turns"</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="s2">"sample_size"</span><span class="p">:</span> <span class="nb">int</span><span class="p">},</span>
+    <span class="p">}</span>
+
 <div class="viewcode-block" id="BaseConversationValidator.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.BaseConversationValidator.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Dict</span><span class="p">):</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">min_turns</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"min_turns"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">max_turns</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"max_turns"</span><span class="p">,</span> <span class="mi">100</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">sample_size</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sample_size"</span><span class="p">,</span> <span class="mi">100</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">min_turns</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"min_turns"</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">max_turns</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"max_turns"</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">sample_size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"sample_size"</span><span class="p">]</span></div>
 
 
 <div class="viewcode-block" id="BaseConversationValidator.validate">
@@ -731,13 +770,15 @@
 <span class="k">class</span><span class="w"> </span><span class="nc">CodeDataValidator</span><span class="p">(</span><span class="n">DataValidator</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Validator for code data"""</span>
 
+    <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"defaults"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"supported_languages"</span><span class="p">:</span> <span class="p">[]}}</span>
+
 <div class="viewcode-block" id="CodeDataValidator.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.CodeDataValidator.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">config</span><span class="p">:</span> <span class="n">Dict</span><span class="p">):</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">required_columns</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"code"</span><span class="p">,</span> <span class="s2">"language"</span><span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">supported_languages</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"supported_languages"</span><span class="p">,</span> <span class="p">[])</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">supported_languages</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"supported_languages"</span><span class="p">]</span></div>
 
 
 <div class="viewcode-block" id="CodeDataValidator.validate">
@@ -785,6 +826,17 @@
 <span class="sd">        DataValidationError: If validation fails</span>
 <span class="sd">    """</span>
 
+    <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{</span>
+        <span class="s2">"required_fields"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"required_fields"</span><span class="p">],</span>
+        <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span>
+            <span class="s2">"required_fields"</span><span class="p">:</span> <span class="p">(</span><span class="nb">list</span><span class="p">,</span> <span class="nb">tuple</span><span class="p">),</span>
+            <span class="s2">"field_types"</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span>
+            <span class="s2">"allow_missing"</span><span class="p">:</span> <span class="p">(</span><span class="nb">float</span><span class="p">,</span> <span class="nb">int</span><span class="p">),</span>
+            <span class="s2">"sample_size"</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span>
+        <span class="p">},</span>
+        <span class="s2">"defaults"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{},</span> <span class="s2">"allow_missing"</span><span class="p">:</span> <span class="mf">0.0</span><span class="p">,</span> <span class="s2">"sample_size"</span><span class="p">:</span> <span class="mi">100</span><span class="p">},</span>
+    <span class="p">}</span>
+
     <span class="c1"># Mapping from type name strings to actual Python types</span>
     <span class="n">TYPE_NAME_MAPPING</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">type</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"str"</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span>
@@ -817,13 +869,23 @@
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">required_fields</span> <span class="o">=</span> <span class="n">config</span><span class="p">[</span><span class="s2">"required_fields"</span><span class="p">]</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">field_types</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_normalize_field_types</span><span class="p">(</span><span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"field_types"</span><span class="p">,</span> <span class="p">{}))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">field_types</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"field_types"</span><span class="p">]</span>
         <span class="c1"># Default no missing allowed</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">allow_missing</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"allow_missing"</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">sample_size</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sample_size"</span><span class="p">,</span> <span class="mi">100</span><span class="p">)</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">allow_missing</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"allow_missing"</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">sample_size</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">config</span><span class="p">[</span><span class="s2">"sample_size"</span><span class="p">]</span></div>
 
 
-    <span class="k">def</span><span class="w"> </span><span class="nf">_normalize_field_types</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">field_types</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">type</span><span class="p">]:</span>
+<div class="viewcode-block" id="RequiredFieldsValidator.prepare_config">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.data_validator.html#data_juicer.core.data.data_validator.RequiredFieldsValidator.prepare_config">[文档]</a>
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">prepare_config</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">config</span><span class="p">):</span>
+        <span class="n">prepared</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="n">prepare_config</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+        <span class="n">prepared</span><span class="p">[</span><span class="s2">"field_types"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_normalize_field_types</span><span class="p">(</span><span class="n">prepared</span><span class="p">[</span><span class="s2">"field_types"</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">prepared</span></div>
+
+
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_normalize_field_types</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">field_types</span><span class="p">:</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">type</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Convert field type specifications to actual Python type objects.</span>
 
@@ -843,12 +905,12 @@
                 <span class="n">normalized</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="o">=</span> <span class="n">type_spec</span>
             <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">type_spec</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
                 <span class="n">type_name</span> <span class="o">=</span> <span class="n">type_spec</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
-                <span class="k">if</span> <span class="n">type_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">TYPE_NAME_MAPPING</span><span class="p">:</span>
-                    <span class="n">supported_types</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">TYPE_NAME_MAPPING</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>
+                <span class="k">if</span> <span class="n">type_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="bp">cls</span><span class="o">.</span><span class="n">TYPE_NAME_MAPPING</span><span class="p">:</span>
+                    <span class="n">supported_types</span> <span class="o">=</span> <span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">TYPE_NAME_MAPPING</span><span class="o">.</span><span class="n">keys</span><span class="p">()))</span>
                     <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
                         <span class="sa">f</span><span class="s2">"Unknown type name '</span><span class="si">{</span><span class="n">type_spec</span><span class="si">}</span><span class="s2">' for field "</span> <span class="sa">f</span><span class="s2">"'</span><span class="si">{</span><span class="n">field</span><span class="si">}</span><span class="s2">'. Supported types: </span><span class="si">{</span><span class="n">supported_types</span><span class="si">}</span><span class="s2">"</span>
                     <span class="p">)</span>
-                <span class="n">normalized</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">TYPE_NAME_MAPPING</span><span class="p">[</span><span class="n">type_name</span><span class="p">]</span>
+                <span class="n">normalized</span><span class="p">[</span><span class="n">field</span><span class="p">]</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">TYPE_NAME_MAPPING</span><span class="p">[</span><span class="n">type_name</span><span class="p">]</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="k">raise</span> <span class="n">DataValidationError</span><span class="p">(</span>
                     <span class="sa">f</span><span class="s2">"Invalid type specification for field '</span><span class="si">{</span><span class="n">field</span><span class="si">}</span><span class="s2">': "</span>

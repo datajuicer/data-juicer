@@ -580,7 +580,7 @@ to be processed</p></li>
 <li><p><strong>response_key</strong> -- the key name of field that stores responses</p></li>
 <li><p><strong>history_key</strong> -- the key name of field that stores history of
 queries and responses</p></li>
-<li><p><strong>index_key</strong> -- index the samples before process if not None</p></li>
+<li><p><strong>prompt_key</strong> -- the key name of the field that stores prompts</p></li>
 <li><p><strong>system_key</strong> -- the key name of field that stores system prompts</p></li>
 <li><p><strong>instruction_key</strong> -- the key name of field that stores instruction</p></li>
 <li><p><strong>index_key</strong> -- the key name of field that stores index</p></li>
@@ -589,17 +589,17 @@ queries and responses</p></li>
 <li><p><strong>input_columns</strong> -- optional input-column contract for dependency-aware planning</p></li>
 <li><p><strong>output_columns</strong> -- optional output-column contract for dependency-aware planning</p></li>
 <li><p><strong>skip_op_error</strong> -- whether to skip the error when processing samples</p></li>
-</ul>
-</dd>
-</dl>
-<p># Ray related parameters
-:param num_cpus: number of CPUs required for this operator, only used when</p>
-<blockquote>
-<div><p>running in Ray mode</p>
-</div></blockquote>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
+<li><p><strong>adaptive_batching</strong> -- override adaptive batching for this operator</p></li>
+<li><p><strong>auto_op_parallelism</strong> -- enable automatic operator parallelism</p></li>
+<li><p><strong>batch_mode</strong> -- override whether the operator processes samples in batches</p></li>
+<li><p><strong>accelerator</strong> -- override the operator's preferred accelerator</p></li>
+<li><p><strong>num_proc</strong> -- number of worker processes for this operator</p></li>
+<li><p><strong>turbo</strong> -- enable the operator's turbo processing mode</p></li>
+<li><p><strong>cpu_required</strong> -- CPU resource requirement per worker</p></li>
+<li><p><strong>gpu_required</strong> -- GPU resource requirement per worker</p></li>
+<li><p><strong>mem_required</strong> -- memory requirement per worker</p></li>
+<li><p><strong>num_cpus</strong> -- number of CPUs required for this operator, only used when
+running in Ray mode</p></li>
 <li><p><strong>num_gpus</strong> -- number of GPUs required for this operator, only used when
 running in Ray mode</p></li>
 <li><p><strong>memory</strong> -- memory size required for this operator, only used when
@@ -821,6 +821,18 @@ vars in the sample temporarily.</p></li>
 <span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">exporter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tracer</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reduce</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/base_op.html#Filter.run"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.base_op.Filter.run" title="链接到此定义。">¶</a></dt>
 <dd></dd></dl>
 
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.ops.base_op.produces_stats">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.ops.base_op.</span></span><span class="sig-name descname"><span class="pre">produces_stats</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/base_op.html#produces_stats"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.base_op.produces_stats" title="链接到此定义。">¶</a></dt>
+<dd><p>Apply the same filter selection to registered classes and runtime instances.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.ops.base_op.produces_meta">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.ops.base_op.</span></span><span class="sig-name descname"><span class="pre">produces_meta</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/base_op.html#produces_meta"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.base_op.produces_meta" title="链接到此定义。">¶</a></dt>
+<dd><p>Fused instances can contain tagging operators even when the wrapper is unregistered.</p>
 </dd></dl>
 
 <dl class="py class">
@@ -1136,6 +1148,8 @@ queries and responses</p></li>
 <li><a class="reference internal" href="#data_juicer.ops.base_op.Filter.run"><code class="docutils literal notranslate"><span class="pre">Filter.run()</span></code></a></li>
 </ul>
 </li>
+<li><a class="reference internal" href="#data_juicer.ops.base_op.produces_stats"><code class="docutils literal notranslate"><span class="pre">produces_stats()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.base_op.produces_meta"><code class="docutils literal notranslate"><span class="pre">produces_meta()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.base_op.Deduplicator"><code class="docutils literal notranslate"><span class="pre">Deduplicator</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.base_op.Deduplicator.__init__"><code class="docutils literal notranslate"><span class="pre">Deduplicator.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.base_op.Deduplicator.compute_hash"><code class="docutils literal notranslate"><span class="pre">Deduplicator.compute_hash()</span></code></a></li>

@@ -533,13 +533,16 @@
 <span class="sd">    abstract class for data load strategy</span>
 <span class="sd">    """</span>
 
+    <span class="n">implemented</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="n">DEFAULT_WEIGHT</span> <span class="o">=</span> <span class="mf">1.0</span>
+
 <div class="viewcode-block" id="DataLoadStrategy.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.DataLoadStrategy.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ds_config</span><span class="p">:</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">validate_config</span><span class="p">(</span><span class="n">ds_config</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">ds_config</span> <span class="o">=</span> <span class="n">ds_config</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span> <span class="o">=</span> <span class="n">cfg</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">weight</span> <span class="o">=</span> <span class="n">ds_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight"</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>  <span class="c1"># default weight is 1.0</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">weight</span> <span class="o">=</span> <span class="n">ds_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"weight"</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">DEFAULT_WEIGHT</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="DataLoadStrategy.load_data">
@@ -827,6 +830,8 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.RayHuggingfaceDataLoadStrategy">[docs]</a>
 <span class="nd">@DataLoadStrategyRegistry</span><span class="o">.</span><span class="n">register</span><span class="p">(</span><span class="s2">"ray"</span><span class="p">,</span> <span class="s2">"remote"</span><span class="p">,</span> <span class="s2">"huggingface"</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">RayHuggingfaceDataLoadStrategy</span><span class="p">(</span><span class="n">RayDataLoadStrategy</span><span class="p">):</span>
+    <span class="n">implemented</span> <span class="o">=</span> <span class="kc">False</span>
+
     <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"required_fields"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"path"</span><span class="p">],</span> <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span> <span class="s2">"custom_validators"</span><span class="p">:</span> <span class="p">{}}</span>
 
 <div class="viewcode-block" id="RayHuggingfaceDataLoadStrategy.load_data">
@@ -950,6 +955,8 @@
 <span class="sd">    data load strategy for ModelScope dataset for LocalExecutor</span>
 <span class="sd">    """</span>
 
+    <span class="n">implemented</span> <span class="o">=</span> <span class="kc">False</span>
+
 <div class="viewcode-block" id="DefaultModelScopeDataLoadStrategy.load_data">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.DefaultModelScopeDataLoadStrategy.load_data">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">load_data</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
@@ -965,6 +972,8 @@
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    data load strategy for arxiv dataset for LocalExecutor</span>
 <span class="sd">    """</span>
+
+    <span class="n">implemented</span> <span class="o">=</span> <span class="kc">False</span>
 
     <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"required_fields"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"path"</span><span class="p">],</span>
@@ -988,6 +997,8 @@
 <span class="sd">    data load strategy for wiki dataset for LocalExecutor</span>
 <span class="sd">    """</span>
 
+    <span class="n">implemented</span> <span class="o">=</span> <span class="kc">False</span>
+
     <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"required_fields"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"path"</span><span class="p">],</span> <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span> <span class="s2">"custom_validators"</span><span class="p">:</span> <span class="p">{}}</span>
 
 <div class="viewcode-block" id="DefaultWikiDataLoadStrategy.load_data">
@@ -1006,12 +1017,14 @@
 <span class="sd">    data load strategy for commoncrawl dataset for LocalExecutor</span>
 <span class="sd">    """</span>
 
+    <span class="n">implemented</span> <span class="o">=</span> <span class="kc">False</span>
+
     <span class="n">CONFIG_VALIDATION_RULES</span> <span class="o">=</span> <span class="p">{</span>
         <span class="s2">"required_fields"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"start_snapshot"</span><span class="p">,</span> <span class="s2">"end_snapshot"</span><span class="p">],</span>
         <span class="s2">"optional_fields"</span><span class="p">:</span> <span class="p">[</span><span class="s2">"aws"</span><span class="p">,</span> <span class="s2">"url_limit"</span><span class="p">],</span>
         <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"start_snapshot"</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="s2">"end_snapshot"</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span>
         <span class="s2">"custom_validators"</span><span class="p">:</span> <span class="p">{</span>
-            <span class="s2">"start_snashot"</span><span class="p">:</span> <span class="n">validate_snapshot_format</span><span class="p">,</span>
+            <span class="s2">"start_snapshot"</span><span class="p">:</span> <span class="n">validate_snapshot_format</span><span class="p">,</span>
             <span class="s2">"end_snapshot"</span><span class="p">:</span> <span class="n">validate_snapshot_format</span><span class="p">,</span>
             <span class="s2">"url_limit"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">,</span>
         <span class="p">},</span>
@@ -1045,7 +1058,7 @@
         <span class="p">],</span>
         <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span>
         <span class="s2">"custom_validators"</span><span class="p">:</span> <span class="p">{</span>
-            <span class="s2">"path"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"s3://"</span><span class="p">),</span>
+            <span class="s2">"path"</span><span class="p">:</span> <span class="n">validate_s3_path</span><span class="p">,</span>
         <span class="p">},</span>
     <span class="p">}</span>
 
@@ -1174,7 +1187,7 @@
         <span class="p">],</span>
         <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span>
         <span class="s2">"custom_validators"</span><span class="p">:</span> <span class="p">{</span>
-            <span class="s2">"path"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"hdfs://"</span><span class="p">),</span>
+            <span class="s2">"path"</span><span class="p">:</span> <span class="n">validate_hdfs_path</span><span class="p">,</span>
         <span class="p">},</span>
     <span class="p">}</span>
 
@@ -1285,7 +1298,7 @@
         <span class="p">],</span>
         <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span>
         <span class="s2">"custom_validators"</span><span class="p">:</span> <span class="p">{</span>
-            <span class="s2">"path"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"s3://"</span><span class="p">),</span>
+            <span class="s2">"path"</span><span class="p">:</span> <span class="n">validate_s3_path</span><span class="p">,</span>
         <span class="p">},</span>
     <span class="p">}</span>
 
@@ -1420,7 +1433,7 @@
         <span class="p">],</span>
         <span class="s2">"field_types"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">},</span>
         <span class="s2">"custom_validators"</span><span class="p">:</span> <span class="p">{</span>
-            <span class="s2">"path"</span><span class="p">:</span> <span class="k">lambda</span> <span class="n">x</span><span class="p">:</span> <span class="n">x</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"hdfs://"</span><span class="p">),</span>
+            <span class="s2">"path"</span><span class="p">:</span> <span class="n">validate_hdfs_path</span><span class="p">,</span>
         <span class="p">},</span>
     <span class="p">}</span>
 

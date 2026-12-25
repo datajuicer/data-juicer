@@ -556,15 +556,7 @@
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_find_latest_events_file</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Path</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Find the latest events file in the work directory."""</span>
-        <span class="c1"># Look for events files with timestamp pattern (events_*.jsonl)</span>
-        <span class="n">events_files</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"events_*.jsonl"</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">events_files</span><span class="p">:</span>
-            <span class="c1"># Sort by modification time and return the latest</span>
-            <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">events_files</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">f</span><span class="p">:</span> <span class="n">f</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_mtime</span><span class="p">)</span>
-
-        <span class="c1"># Fallback to old naming convention for backward compatibility</span>
-        <span class="n">fallback_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">/</span> <span class="s2">"events.jsonl"</span>
-        <span class="k">return</span> <span class="n">fallback_file</span> <span class="k">if</span> <span class="n">fallback_file</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="k">else</span> <span class="kc">None</span>
+        <span class="k">return</span> <span class="n">_find_latest_events_file_in_dir</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="p">)</span>
 
 <div class="viewcode-block" id="JobUtils.load_event_logs">
 <a class="viewcode-back" href="../../../../api/data_juicer.utils.job.common.html#data_juicer.utils.job.JobUtils.load_event_logs">[文档]</a>
@@ -693,13 +685,16 @@
                     <span class="p">}</span>
 
                 <span class="c1"># Track partition start/complete</span>
-                <span class="k">if</span> <span class="n">event</span><span class="p">[</span><span class="s2">"event_type"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"partition_start"</span><span class="p">:</span>
-                    <span class="n">partition_status</span><span class="p">[</span><span class="n">partition_id</span><span class="p">][</span><span class="s2">"start_time"</span><span class="p">]</span> <span class="o">=</span> <span class="n">event</span><span class="p">[</span><span class="s2">"timestamp"</span><span class="p">]</span>
-                    <span class="n">partition_status</span><span class="p">[</span><span class="n">partition_id</span><span class="p">][</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"processing"</span>
-
-                <span class="k">elif</span> <span class="n">event</span><span class="p">[</span><span class="s2">"event_type"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"partition_complete"</span><span class="p">:</span>
-                    <span class="n">partition_status</span><span class="p">[</span><span class="n">partition_id</span><span class="p">][</span><span class="s2">"end_time"</span><span class="p">]</span> <span class="o">=</span> <span class="n">event</span><span class="p">[</span><span class="s2">"timestamp"</span><span class="p">]</span>
-                    <span class="n">partition_status</span><span class="p">[</span><span class="n">partition_id</span><span class="p">][</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"completed"</span>
+                <span class="n">state</span> <span class="o">=</span> <span class="n">_partition_state</span><span class="p">(</span><span class="n">event</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">state</span><span class="p">:</span>
+                    <span class="n">info</span> <span class="o">=</span> <span class="n">partition_status</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span>
+                    <span class="n">info</span><span class="p">[</span><span class="s2">"status"</span><span class="p">]</span> <span class="o">=</span> <span class="n">state</span>
+                    <span class="k">if</span> <span class="n">state</span> <span class="o">==</span> <span class="s2">"processing"</span><span class="p">:</span>
+                        <span class="n">info</span><span class="p">[</span><span class="s2">"start_time"</span><span class="p">]</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
+                        <span class="n">info</span><span class="p">[</span><span class="s2">"end_time"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+                    <span class="k">else</span><span class="p">:</span>
+                        <span class="n">info</span><span class="p">[</span><span class="s2">"end_time"</span><span class="p">]</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
+                    <span class="n">info</span><span class="p">[</span><span class="s2">"error_message"</span><span class="p">]</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error_message"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error"</span><span class="p">)</span>
 
                 <span class="c1"># Track operations</span>
                 <span class="k">elif</span> <span class="n">event</span><span class="p">[</span><span class="s2">"event_type"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"op_start"</span><span class="p">:</span>
@@ -816,17 +811,50 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_partition_state</span><span class="p">(</span><span class="n">event</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""A partition_complete event can also report a failed attempt."""</span>
+    <span class="n">kind</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"partition_start"</span><span class="p">,</span> <span class="s2">"partition_resume"</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s2">"processing"</span>
+    <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"partition_failed"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">"failed"</span>
+    <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"partition_complete"</span><span class="p">:</span>
+        <span class="k">return</span> <span class="s2">"completed"</span> <span class="k">if</span> <span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"success"</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span> <span class="k">else</span> <span class="s2">"failed"</span>
+    <span class="k">return</span> <span class="kc">None</span>
+
+
 <span class="k">def</span><span class="w"> </span><span class="nf">_find_latest_events_file_in_dir</span><span class="p">(</span><span class="n">job_dir</span><span class="p">:</span> <span class="n">Path</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Path</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""Helper function to find the latest events file in a directory."""</span>
-    <span class="c1"># Look for events files with timestamp pattern (events_*.jsonl)</span>
-    <span class="n">events_files</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">job_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"events_*.jsonl"</span><span class="p">))</span>
-    <span class="k">if</span> <span class="n">events_files</span><span class="p">:</span>
-        <span class="c1"># Sort by modification time and return the latest</span>
-        <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">events_files</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">f</span><span class="p">:</span> <span class="n">f</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_mtime</span><span class="p">)</span>
+    <span class="n">files</span> <span class="o">=</span> <span class="p">(</span><span class="n">p</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">job_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"events_*.jsonl"</span><span class="p">)</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">p</span><span class="o">.</span><span class="n">is_symlink</span><span class="p">()</span> <span class="ow">and</span> <span class="n">p</span><span class="o">.</span><span class="n">is_file</span><span class="p">())</span>
+    <span class="n">latest</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">files</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">p</span><span class="p">:</span> <span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_mtime_ns</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">name</span><span class="p">),</span> <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">latest</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">latest</span>
+    <span class="n">legacy</span> <span class="o">=</span> <span class="n">job_dir</span> <span class="o">/</span> <span class="s2">"events.jsonl"</span>
+    <span class="k">return</span> <span class="n">legacy</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">legacy</span><span class="o">.</span><span class="n">is_symlink</span><span class="p">()</span> <span class="ow">and</span> <span class="n">legacy</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="k">else</span> <span class="kc">None</span>
 
-    <span class="c1"># Fallback to old naming convention for backward compatibility</span>
-    <span class="n">fallback_file</span> <span class="o">=</span> <span class="n">job_dir</span> <span class="o">/</span> <span class="s2">"events.jsonl"</span>
-    <span class="k">return</span> <span class="n">fallback_file</span> <span class="k">if</span> <span class="n">fallback_file</span><span class="o">.</span><span class="n">exists</span><span class="p">()</span> <span class="k">else</span> <span class="kc">None</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_json_lines</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">offset</span><span class="o">=</span><span class="mi">0</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">allow_final_line</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Keep live cursors before partial writes. Archived events.jsonl may lack a final newline."""</span>
+    <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s2">"rb"</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+        <span class="n">stream</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="n">offset</span><span class="p">)</span>
+        <span class="k">while</span> <span class="n">line</span> <span class="o">:=</span> <span class="n">stream</span><span class="o">.</span><span class="n">readline</span><span class="p">():</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">line</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="sa">b</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">allow_final_line</span><span class="p">:</span>
+                <span class="k">break</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">event</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span>
+            <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid JSON in </span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> at byte </span><span class="si">{</span><span class="n">offset</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">exc</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">event</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected an object in </span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> at byte </span><span class="si">{</span><span class="n">offset</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="n">offset</span> <span class="o">=</span> <span class="n">stream</span><span class="o">.</span><span class="n">tell</span><span class="p">()</span>
+            <span class="k">yield</span> <span class="n">offset</span><span class="p">,</span> <span class="n">event</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_records</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">offset</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">pos</span><span class="p">,</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">_json_lines</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">offset</span><span class="p">,</span> <span class="n">allow_final_line</span><span class="o">=</span><span class="n">path</span><span class="o">.</span><span class="n">name</span> <span class="o">==</span> <span class="s2">"events.jsonl"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">),</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{},</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid event in </span><span class="si">{</span><span class="n">path</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2"> ending at byte </span><span class="si">{</span><span class="n">pos</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">yield</span> <span class="n">pos</span><span class="p">,</span> <span class="n">event</span>
 
 
 <div class="viewcode-block" id="list_running_jobs">

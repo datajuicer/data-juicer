@@ -484,7 +484,8 @@
 <span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor</span><span class="w"> </span><span class="kn">import</span> <span class="n">ExecutorBase</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.dag_execution_mixin</span><span class="w"> </span><span class="kn">import</span> <span class="n">DAGExecutionMixin</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.event_logging_mixin</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventLoggingMixin</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.event_logging_mixin</span><span class="w"> </span><span class="kn">import</span> <span class="n">EventType</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor.local_observation</span><span class="w"> </span><span class="kn">import</span> <span class="n">LocalObservationMixin</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.exporter</span><span class="w"> </span><span class="kn">import</span> <span class="n">Exporter</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.tracer</span><span class="w"> </span><span class="kn">import</span> <span class="n">Tracer</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops</span><span class="w"> </span><span class="kn">import</span> <span class="n">load_ops</span>
@@ -499,8 +500,8 @@
 
 
 <div class="viewcode-block" id="DefaultExecutor">
-<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.DefaultExecutor">[docs]</a>
-<span class="k">class</span><span class="w"> </span><span class="nc">DefaultExecutor</span><span class="p">(</span><span class="n">ExecutorBase</span><span class="p">,</span> <span class="n">DAGExecutionMixin</span><span class="p">,</span> <span class="n">EventLoggingMixin</span><span class="p">):</span>
+<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.executor.default_executor.DefaultExecutor">[docs]</a>
+<span class="k">class</span><span class="w"> </span><span class="nc">DefaultExecutor</span><span class="p">(</span><span class="n">ExecutorBase</span><span class="p">,</span> <span class="n">DAGExecutionMixin</span><span class="p">,</span> <span class="n">LocalObservationMixin</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    This Executor class is used to process a specific dataset.</span>
 
@@ -509,7 +510,7 @@
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="DefaultExecutor.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.DefaultExecutor.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.executor.default_executor.DefaultExecutor.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Namespace</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Initialization method.</span>
@@ -520,8 +521,8 @@
         <span class="c1"># If work_dir contains job_id, all outputs go under it</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">work_dir</span>
 
-        <span class="c1"># Initialize EventLoggingMixin for job management and event logging</span>
-        <span class="n">EventLoggingMixin</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">)</span>
+        <span class="c1"># Keep event logging and host sampling on the driver.</span>
+        <span class="n">LocalObservationMixin</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">)</span>
 
         <span class="c1"># Initialize DAGExecutionMixin for AST/DAG functionality</span>
         <span class="n">DAGExecutionMixin</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span>
@@ -610,7 +611,7 @@
 
 
 <div class="viewcode-block" id="DefaultExecutor.run">
-<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.DefaultExecutor.run">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.executor.default_executor.DefaultExecutor.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">dataset</span><span class="p">:</span> <span class="n">Union</span><span class="p">[</span><span class="n">Dataset</span><span class="p">,</span> <span class="n">NestedDataset</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -630,11 +631,16 @@
 <span class="sd">        :param skip_return: skip return for API called.</span>
 <span class="sd">        :return: processed dataset.</span>
 <span class="sd">        """</span>
+        <span class="k">with</span> <span class="bp">self</span><span class="o">.</span><span class="n">_observe_run</span><span class="p">(</span><span class="s2">"process"</span><span class="p">)</span> <span class="k">as</span> <span class="n">result</span><span class="p">:</span>
+            <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">_run</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">load_data_np</span><span class="p">,</span> <span class="n">skip_export</span><span class="p">,</span> <span class="n">skip_return</span><span class="p">,</span> <span class="n">result</span><span class="p">)</span></div>
+
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">load_data_np</span><span class="p">,</span> <span class="n">skip_export</span><span class="p">,</span> <span class="n">skip_return</span><span class="p">,</span> <span class="n">result</span><span class="p">):</span>
         <span class="c1"># Preflight stage 1: validate config before instantiation</span>
         <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"strict_preflight"</span><span class="p">,</span> <span class="kc">True</span><span class="p">):</span>
             <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.preflight</span><span class="w"> </span><span class="kn">import</span> <span class="n">pre_instantiation_check</span>
 
-            <span class="n">pre_instantiation_check</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">process</span><span class="p">)</span>
+            <span class="n">pre_instantiation_check</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">process</span><span class="p">,</span> <span class="n">executor_type</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">executor_type</span><span class="p">)</span>
 
         <span class="c1"># 1. format data</span>
         <span class="k">if</span> <span class="n">dataset</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -642,11 +648,18 @@
         <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">use_checkpoint</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">ckpt_available</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Loading dataset from checkpoint..."</span><span class="p">)</span>
             <span class="n">dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">load_ckpt</span><span class="p">()</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_log_event</span><span class="p">(</span>
+                <span class="n">EventType</span><span class="o">.</span><span class="n">CHECKPOINT_LOAD</span><span class="p">,</span>
+                <span class="s2">"Loaded local checkpoint"</span><span class="p">,</span>
+                <span class="n">checkpoint_path</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ckpt_manager</span><span class="o">.</span><span class="n">ckpt_ds_dir</span><span class="p">),</span>
+            <span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Loading dataset from dataset builder..."</span><span class="p">)</span>
             <span class="n">dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset_builder</span><span class="o">.</span><span class="n">load_dataset</span><span class="p">(</span>
                 <span class="o">**</span><span class="n">deprecated_load_data_np_kwargs</span><span class="p">(</span><span class="n">load_data_np</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">dataset_builder</span><span class="o">.</span><span class="n">executor_type</span><span class="p">)</span>
             <span class="p">)</span>
+
+        <span class="n">result</span><span class="p">[</span><span class="s2">"input_rows"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
 
         <span class="c1"># 2. extract processes and optimize their orders</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Preparing process operators..."</span><span class="p">)</span>
@@ -686,7 +699,7 @@
             <span class="s2">"dag_edge_count"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="o">.</span><span class="n">edges</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
             <span class="s2">"parallel_groups_count"</span><span class="p">:</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="o">.</span><span class="n">parallel_groups</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span> <span class="k">else</span> <span class="mi">0</span><span class="p">,</span>
         <span class="p">}</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">log_job_start</span><span class="p">(</span><span class="n">job_config</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">ops</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">log_job_start</span><span class="p">(</span><span class="n">job_config</span><span class="p">,</span> <span class="n">total_partitions</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
 
         <span class="c1"># OP fusion</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">op_fusion</span><span class="p">:</span>
@@ -720,10 +733,10 @@
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Processing data with DAG monitoring..."</span><span class="p">)</span>
         <span class="n">tstart</span> <span class="o">=</span> <span class="n">time</span><span class="p">()</span>
 
-        <span class="c1"># Pre-execute DAG monitoring (log operation start events)</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_pre_execute_operations_with_dag_monitoring</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+        <span class="k">def</span><span class="w"> </span><span class="nf">checkpoint_saved</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_log_event</span><span class="p">(</span><span class="n">EventType</span><span class="o">.</span><span class="n">CHECKPOINT_SAVE</span><span class="p">,</span> <span class="s2">"Saved local checkpoint"</span><span class="p">,</span> <span class="n">checkpoint_path</span><span class="o">=</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">abspath</span><span class="p">(</span><span class="n">path</span><span class="p">))</span>
 
+        <span class="n">result</span><span class="p">[</span><span class="s2">"total_operators"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
         <span class="c1"># Execute operations with executor-specific parameters</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">process</span><span class="p">(</span>
             <span class="n">ops</span><span class="p">,</span>
@@ -733,35 +746,33 @@
             <span class="n">tracer</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">tracer</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">open_tracer</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
             <span class="n">adapter</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">adapter</span><span class="p">,</span>
             <span class="n">open_monitor</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">open_monitor</span><span class="p">,</span>
+            <span class="n">observe_op</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">_observe_op</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">event_logger</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+            <span class="n">metrics_path</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">metrics_path</span><span class="p">,</span>
+            <span class="n">on_checkpoint</span><span class="o">=</span><span class="n">checkpoint_saved</span><span class="p">,</span>
         <span class="p">)</span>
-
-        <span class="c1"># Post-execute DAG monitoring (log operation completion events)</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">pipeline_dag</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">_post_execute_operations_with_dag_monitoring</span><span class="p">(</span><span class="n">ops</span><span class="p">)</span>
+        <span class="n">result</span><span class="p">[</span><span class="s2">"output_rows"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
 
         <span class="n">tend</span> <span class="o">=</span> <span class="n">time</span><span class="p">()</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"All OPs are done in </span><span class="si">{</span><span class="n">tend</span><span class="w"> </span><span class="o">-</span><span class="w"> </span><span class="n">tstart</span><span class="si">:</span><span class="s2">.3f</span><span class="si">}</span><span class="s2">s."</span><span class="p">)</span>
 
         <span class="c1"># 4. data export</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="n">skip_export</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Exporting dataset to disk..."</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_log_event</span><span class="p">(</span><span class="n">EventType</span><span class="o">.</span><span class="n">EXPORT_START</span><span class="p">,</span> <span class="s2">"Exporting dataset to disk..."</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">exporter</span><span class="o">.</span><span class="n">export</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+            <span class="n">result</span><span class="p">[</span><span class="s2">"artifacts"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">exporter</span><span class="o">.</span><span class="n">artifacts</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">export_shard_size</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+                <span class="n">result</span><span class="p">[</span><span class="s2">"output_path"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">export_path</span>
         <span class="c1"># compress the last dataset after exporting</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">use_cache</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">cache_compress</span><span class="p">:</span>
             <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.compress</span><span class="w"> </span><span class="kn">import</span> <span class="n">compress</span>
 
             <span class="n">compress</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
 
-        <span class="c1"># Log job completion with DAG context</span>
-        <span class="n">job_duration</span> <span class="o">=</span> <span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="n">tstart</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">log_job_complete</span><span class="p">(</span><span class="n">job_duration</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="o">.</span><span class="n">export_path</span><span class="p">)</span>
-
         <span class="k">if</span> <span class="ow">not</span> <span class="n">skip_return</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">dataset</span></div>
-
+            <span class="k">return</span> <span class="n">dataset</span>
 
 <div class="viewcode-block" id="DefaultExecutor.sample_data">
-<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.DefaultExecutor.sample_data">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.default_executor.html#data_juicer.core.executor.default_executor.DefaultExecutor.sample_data">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">sample_data</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">dataset_to_sample</span><span class="p">:</span> <span class="n">Dataset</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>

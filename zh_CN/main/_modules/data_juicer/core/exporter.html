@@ -537,13 +537,13 @@
 
 
 <div class="viewcode-block" id="Exporter">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter">[文档]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Exporter</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""The Exporter class is used to export a dataset to files of specific</span>
 <span class="sd">    format."""</span>
 
 <div class="viewcode-block" id="Exporter.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">export_path</span><span class="p">,</span>
@@ -771,6 +771,7 @@
 <span class="sd">        :param export_stats: whether to export stats of dataset.</span>
 <span class="sd">        :return:</span>
 <span class="sd">        """</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">artifacts</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">if</span> <span class="n">export_stats</span><span class="p">:</span>
             <span class="c1"># export stats of datasets into a single file.</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Exporting computed stats into a single file..."</span><span class="p">)</span>
@@ -795,6 +796,7 @@
                     <span class="n">export_kwargs</span><span class="p">[</span><span class="s2">"storage_options"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">storage_options</span>
                 <span class="n">Exporter</span><span class="o">.</span><span class="n">to_jsonl</span><span class="p">(</span><span class="n">ds_stats</span><span class="p">,</span> <span class="n">stats_file</span><span class="p">,</span> <span class="o">**</span><span class="n">export_kwargs</span><span class="p">)</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_encrypt_local_file</span><span class="p">(</span><span class="n">stats_file</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">artifacts</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"kind"</span><span class="p">:</span> <span class="s2">"statistics"</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="n">stats_file</span><span class="p">})</span>
 
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">export_ds</span><span class="p">:</span>
             <span class="c1"># fetch the corresponding export method according to the suffix</span>
@@ -824,6 +826,7 @@
                     <span class="n">export_kwargs</span><span class="p">[</span><span class="s2">"storage_options"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">storage_options</span>
                 <span class="n">export_method</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="o">**</span><span class="n">export_kwargs</span><span class="p">)</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_encrypt_local_file</span><span class="p">(</span><span class="n">export_path</span><span class="p">)</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">artifacts</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"kind"</span><span class="p">:</span> <span class="s2">"output"</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">export_path</span><span class="p">)})</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="c1"># compute the dataset size and number of shards to split</span>
                 <span class="k">if</span> <span class="n">dataset</span><span class="o">.</span><span class="n">_indices</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -916,9 +919,10 @@
                 <span class="c1"># Encrypt each local shard after all shards are written.</span>
                 <span class="k">for</span> <span class="n">fname</span> <span class="ow">in</span> <span class="n">filenames</span><span class="p">:</span>
                     <span class="bp">self</span><span class="o">.</span><span class="n">_encrypt_local_file</span><span class="p">(</span><span class="n">fname</span><span class="p">)</span>
+                    <span class="bp">self</span><span class="o">.</span><span class="n">artifacts</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"kind"</span><span class="p">:</span> <span class="s2">"output"</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="n">fname</span><span class="p">})</span>
 
 <div class="viewcode-block" id="Exporter.export">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.export">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.export">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">export</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Export method for a dataset.</span>
@@ -930,7 +934,7 @@
 
 
 <div class="viewcode-block" id="Exporter.export_compute_stats">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.export_compute_stats">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.export_compute_stats">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">export_compute_stats</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Export method for saving compute status in filters</span>
@@ -986,7 +990,7 @@
                         <span class="n">f</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">row</span><span class="p">,</span> <span class="n">ensure_ascii</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Exporter.to_jsonl">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.to_jsonl">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.to_jsonl">[文档]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_jsonl</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="n">num_proc</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -1010,7 +1014,7 @@
 
 
 <div class="viewcode-block" id="Exporter.to_json">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.to_json">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.to_json">[文档]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_json</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="n">num_proc</span><span class="o">=</span><span class="mi">1</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -1033,7 +1037,7 @@
 
 
 <div class="viewcode-block" id="Exporter.to_parquet">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Exporter.to_parquet">[文档]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.exporter.html#data_juicer.core.exporter.Exporter.to_parquet">[文档]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">to_parquet</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">export_path</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>

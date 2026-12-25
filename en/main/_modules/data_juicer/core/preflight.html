@@ -478,9 +478,13 @@
 <span class="sd">   readiness (runs after load_ops, before dataset.process)</span>
 <span class="sd">"""</span>
 
-<span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">difflib</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_close_matches</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Type</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">TYPE_CHECKING</span><span class="p">,</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">jsonargparse</span><span class="w"> </span><span class="kn">import</span> <span class="n">Namespace</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OP</span><span class="p">,</span> <span class="n">OPERATORS</span>
 
@@ -495,18 +499,35 @@
 <div class="viewcode-block" id="PreflightError">
 <a class="viewcode-back" href="../../../api/data_juicer.core.preflight.html#data_juicer.core.preflight.PreflightError">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">PreflightError</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Single preflight error entry."""</span>
+<span class="w">    </span><span class="sd">"""A preflight diagnostic with its location and severity."""</span>
 
 <div class="viewcode-block" id="PreflightError.__init__">
 <a class="viewcode-back" href="../../../api/data_juicer.core.preflight.html#data_juicer.core.preflight.PreflightError.__init__">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">op_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">suggestions</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">op_name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">message</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">suggestions</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">severity</span><span class="o">=</span><span class="s2">"error"</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">op_name</span> <span class="o">=</span> <span class="n">op_name</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">message</span> <span class="o">=</span> <span class="n">message</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span> <span class="o">=</span> <span class="n">suggestions</span> <span class="ow">or</span> <span class="p">[]</span></div>
+        <span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span> <span class="o">=</span> <span class="n">suggestions</span> <span class="ow">or</span> <span class="p">[]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">code</span> <span class="o">=</span> <span class="n">code</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">path</span> <span class="o">=</span> <span class="n">path</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">severity</span> <span class="o">=</span> <span class="n">severity</span></div>
+
+
+<div class="viewcode-block" id="PreflightError.as_issue">
+<a class="viewcode-back" href="../../../api/data_juicer.core.preflight.html#data_juicer.core.preflight.PreflightError.as_issue">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">as_issue</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="n">issue</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"code"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">code</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="s2">"message"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">message</span><span class="p">}</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">severity</span> <span class="o">==</span> <span class="s2">"warning"</span><span class="p">:</span>
+            <span class="n">issue</span><span class="p">[</span><span class="s2">"severity"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"warning"</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span><span class="p">:</span>
+                <span class="n">issue</span><span class="p">[</span><span class="s2">"suggestions"</span><span class="p">]</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span>
+                <span class="n">issue</span><span class="p">[</span><span class="s2">"message"</span><span class="p">]</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">" Similar declared names: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span><span class="p">)</span><span class="si">}</span><span class="s2">."</span>
+        <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span><span class="p">:</span>
+            <span class="n">issue</span><span class="p">[</span><span class="s2">"message"</span><span class="p">]</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">" Did you mean </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">!r}</span><span class="s2">?"</span>
+        <span class="k">return</span> <span class="n">issue</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="fm">__str__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
-        <span class="n">s</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"[</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">op_name</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span>
+        <span class="n">s</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"[</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">path</span><span class="w"> </span><span class="ow">or</span><span class="w"> </span><span class="bp">self</span><span class="o">.</span><span class="n">op_name</span><span class="si">}</span><span class="s2">] </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span><span class="p">:</span>
             <span class="n">s</span> <span class="o">+=</span> <span class="sa">f</span><span class="s2">" (did you mean: </span><span class="si">{</span><span class="s1">', '</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">suggestions</span><span class="p">)</span><span class="si">}</span><span class="s2">?)"</span>
         <span class="k">return</span> <span class="n">s</span></div>
@@ -556,159 +577,196 @@
 <span class="c1"># ---------------------------------------------------------------------------</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_get_valid_params</span><span class="p">(</span><span class="bp">cls</span><span class="p">:</span> <span class="n">Type</span><span class="p">[</span><span class="n">OP</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Get the set of valid parameter names and their type annotations</span>
-<span class="sd">    for an OP class. Merges:</span>
-<span class="sd">    1. _BASE_PARAMS from each class in the MRO (OP, Filter, etc.)</span>
-<span class="sd">    2. Explicit __init__ signature params from each class in the MRO</span>
-
-<span class="sd">    Returns: {param_name: expected_type_or_None}</span>
-<span class="sd">    """</span>
-    <span class="n">params</span> <span class="o">=</span> <span class="p">{}</span>
-
-    <span class="c1"># Walk the MRO to collect _BASE_PARAMS and __init__ signatures</span>
-    <span class="k">for</span> <span class="n">klass</span> <span class="ow">in</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getmro</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
-        <span class="k">if</span> <span class="n">klass</span> <span class="ow">is</span> <span class="nb">object</span><span class="p">:</span>
-            <span class="k">continue</span>
-
-        <span class="c1"># Collect _BASE_PARAMS declared on this class</span>
-        <span class="k">if</span> <span class="s2">"_BASE_PARAMS"</span> <span class="ow">in</span> <span class="n">klass</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">:</span>
-            <span class="k">for</span> <span class="n">param_name</span><span class="p">,</span> <span class="p">(</span><span class="n">param_type</span><span class="p">,</span> <span class="n">_default</span><span class="p">)</span> <span class="ow">in</span> <span class="n">klass</span><span class="o">.</span><span class="n">_BASE_PARAMS</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                <span class="k">if</span> <span class="n">param_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">params</span><span class="p">:</span>
-                    <span class="n">params</span><span class="p">[</span><span class="n">param_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">param_type</span>
-
-        <span class="c1"># Collect explicit __init__ signature params</span>
-        <span class="k">if</span> <span class="s2">"__init__"</span> <span class="ow">in</span> <span class="n">klass</span><span class="o">.</span><span class="vm">__dict__</span><span class="p">:</span>
-            <span class="k">try</span><span class="p">:</span>
-                <span class="n">sig</span> <span class="o">=</span> <span class="n">inspect</span><span class="o">.</span><span class="n">signature</span><span class="p">(</span><span class="n">klass</span><span class="o">.</span><span class="fm">__init__</span><span class="p">)</span>
-            <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">):</span>
-                <span class="k">continue</span>
-            <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">sig</span><span class="o">.</span><span class="n">parameters</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-                <span class="k">if</span> <span class="n">name</span> <span class="o">==</span> <span class="s2">"self"</span><span class="p">:</span>
-                    <span class="k">continue</span>
-                <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">VAR_POSITIONAL</span><span class="p">,</span> <span class="n">p</span><span class="o">.</span><span class="n">VAR_KEYWORD</span><span class="p">):</span>
-                    <span class="k">continue</span>
-                <span class="n">annotation</span> <span class="o">=</span> <span class="n">p</span><span class="o">.</span><span class="n">annotation</span> <span class="k">if</span> <span class="n">p</span><span class="o">.</span><span class="n">annotation</span> <span class="o">!=</span> <span class="n">inspect</span><span class="o">.</span><span class="n">Parameter</span><span class="o">.</span><span class="n">empty</span> <span class="k">else</span> <span class="kc">None</span>
-                <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">params</span><span class="p">:</span>
-                    <span class="n">params</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">annotation</span>
-
-    <span class="k">return</span> <span class="n">params</span>
+<div class="viewcode-block" id="iter_config_fields">
+<a class="viewcode-back" href="../../../api/data_juicer.core.preflight.html#data_juicer.core.preflight.iter_config_fields">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">iter_config_fields</span><span class="p">(</span><span class="n">mapping</span><span class="p">,</span> <span class="n">names</span><span class="p">,</span> <span class="n">prefix</span><span class="o">=</span><span class="s2">""</span><span class="p">):</span>
+    <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">mapping</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">prefix</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">prefix</span> <span class="k">else</span> <span class="nb">str</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">names</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span><span class="n">k</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="n">key</span> <span class="o">+</span> <span class="s2">"."</span><span class="p">)</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">names</span><span class="p">):</span>
+            <span class="k">yield from</span> <span class="n">iter_config_fields</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">names</span><span class="p">,</span> <span class="n">key</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">yield</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span></div>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_type_compatible</span><span class="p">(</span><span class="n">value</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="n">expected_type</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Check if value is compatible with expected_type.</span>
-<span class="sd">    Lenient for numerics: int annotation accepts int; float annotation accepts int or float.</span>
-<span class="sd">    None type means no check.</span>
-<span class="sd">    """</span>
-    <span class="k">if</span> <span class="n">expected_type</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="kc">True</span>
+
+<div class="viewcode-block" id="has_class_reference">
+<a class="viewcode-back" href="../../../api/data_juicer.core.preflight.html#data_juicer.core.preflight.has_class_reference">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">has_class_reference</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">return</span> <span class="s2">"class_path"</span> <span class="ow">in</span> <span class="n">value</span> <span class="ow">or</span> <span class="nb">any</span><span class="p">(</span><span class="n">has_class_reference</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">value</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+    <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
+        <span class="k">return</span> <span class="nb">any</span><span class="p">(</span><span class="n">has_class_reference</span><span class="p">(</span><span class="n">v</span><span class="p">)</span> <span class="k">for</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">value</span><span class="p">)</span>
+    <span class="k">return</span> <span class="kc">False</span></div>
+
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_validate_value</span><span class="p">(</span><span class="n">parser</span><span class="p">,</span> <span class="n">action</span><span class="p">,</span> <span class="n">value</span><span class="p">,</span> <span class="n">scalar</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Keep native scalar types and use the declared parser action for composite types and ranges."""</span>
+    <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">action</span><span class="p">,</span> <span class="s2">"extra_params_by_value"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">value</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">action</span><span class="o">.</span><span class="n">choices</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected one of </span><span class="si">{</span><span class="nb">list</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">choices</span><span class="p">)</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="n">value</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="kc">True</span>
+        <span class="k">return</span>
+    <span class="n">hint</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">action</span><span class="p">,</span> <span class="s2">"_typehint"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="n">action</span><span class="o">.</span><span class="n">type</span>
+    <span class="k">if</span> <span class="n">scalar</span> <span class="ow">is</span> <span class="nb">int</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span> <span class="ow">and</span> <span class="n">value</span><span class="o">.</span><span class="n">is_integer</span><span class="p">():</span>
+        <span class="n">value</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">scalar</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="n">types</span> <span class="o">=</span> <span class="p">(</span><span class="nb">float</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="k">if</span> <span class="n">scalar</span> <span class="ow">is</span> <span class="nb">float</span> <span class="k">else</span> <span class="n">scalar</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">types</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">scalar</span> <span class="ow">in</span> <span class="p">(</span><span class="nb">float</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected </span><span class="si">{</span><span class="n">scalar</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">, got </span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">hint</span> <span class="ow">is</span> <span class="n">scalar</span> <span class="ow">or</span> <span class="n">hint</span> <span class="ow">is</span> <span class="n">Any</span><span class="p">:</span>
+            <span class="k">return</span>
+    <span class="n">field</span> <span class="o">=</span> <span class="n">Namespace</span><span class="p">()</span>
+    <span class="n">field</span><span class="p">[</span><span class="n">action</span><span class="o">.</span><span class="n">dest</span><span class="p">]</span> <span class="o">=</span> <span class="n">deepcopy</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">field</span><span class="p">,</span> <span class="n">skip_required</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">skip_none</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
 
-    <span class="c1"># Handle typing module types (Optional, Union, etc.)</span>
-    <span class="n">origin</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">expected_type</span><span class="p">,</span> <span class="s2">"__origin__"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">origin</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="c1"># For complex types (Union, Optional, List, etc.), skip checking</span>
-        <span class="k">return</span> <span class="kc">True</span>
 
-    <span class="c1"># Numeric leniency: int annotation accepts int only;</span>
-    <span class="c1"># float annotation accepts int or float</span>
-    <span class="k">if</span> <span class="n">expected_type</span> <span class="ow">is</span> <span class="nb">int</span><span class="p">:</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">float</span><span class="p">)</span> <span class="ow">and</span> <span class="n">value</span> <span class="o">==</span> <span class="nb">int</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
-            <span class="k">return</span> <span class="kc">True</span>
-        <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">expected_type</span> <span class="ow">is</span> <span class="nb">float</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="p">(</span><span class="nb">int</span><span class="p">,</span> <span class="nb">float</span><span class="p">))</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">expected_type</span> <span class="ow">is</span> <span class="nb">bool</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">bool</span><span class="p">)</span>
-    <span class="k">if</span> <span class="n">expected_type</span> <span class="ow">is</span> <span class="nb">str</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_executor_issue</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="n">modes</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="s2">"_supported_exec_modes"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">executor_type</span> <span class="ow">or</span> <span class="n">modes</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">executor_type</span> <span class="ow">in</span> <span class="n">modes</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">PreflightError</span><span class="p">(</span>
+        <span class="n">name</span><span class="p">,</span>
+        <span class="sa">f</span><span class="s2">"Operator '</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">' does not support executor mode '</span><span class="si">{</span><span class="n">executor_type</span><span class="si">}</span><span class="s2">'. Supported modes: </span><span class="si">{</span><span class="n">modes</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
+        <span class="n">code</span><span class="o">=</span><span class="s2">"unsupported_executor"</span><span class="p">,</span>
+        <span class="n">path</span><span class="o">=</span><span class="n">path</span><span class="p">,</span>
+    <span class="p">)</span>
 
-    <span class="c1"># For other types, use isinstance</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="k">return</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">expected_type</span><span class="p">)</span>
-    <span class="k">except</span> <span class="ne">TypeError</span><span class="p">:</span>
-        <span class="c1"># If isinstance fails (e.g., with some typing constructs), skip</span>
-        <span class="k">return</span> <span class="kc">True</span>
+
+<div class="viewcode-block" id="process_issues">
+<a class="viewcode-back" href="../../../api/data_juicer.core.preflight.html#data_juicer.core.preflight.process_issues">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">process_issues</span><span class="p">(</span>
+    <span class="n">process</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">custom_paths</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">overrides</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">resolve_classes</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">analysis</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">executor_type</span><span class="o">=</span><span class="kc">None</span>
+<span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Check one effective process list. No operators or plugins are instantiated."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.config.operator_parameters</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+        <span class="n">operator_scalar_type</span><span class="p">,</span>
+        <span class="n">operator_schema</span><span class="p">,</span>
+    <span class="p">)</span>
+
+    <span class="k">if</span> <span class="n">process</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">[]</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">process</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
+        <span class="k">return</span> <span class="p">[</span>
+            <span class="n">PreflightError</span><span class="p">(</span><span class="s2">"__config__"</span><span class="p">,</span> <span class="s2">"Expected a list of operator mappings."</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_type"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="s2">"process"</span><span class="p">)</span>
+        <span class="p">]</span>
+    <span class="n">issues</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">schemas</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">index</span><span class="p">,</span> <span class="n">step</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">process</span><span class="p">):</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"process[</span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">]"</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">step</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">step</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span> <span class="ow">or</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">step</span><span class="p">)),</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">PreflightError</span><span class="p">(</span>
+                    <span class="s2">"__config__"</span><span class="p">,</span> <span class="s2">"Expected one operator name mapped to its parameters."</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_step"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">path</span>
+                <span class="p">)</span>
+            <span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="n">name</span><span class="p">,</span> <span class="n">params</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">step</span><span class="o">.</span><span class="n">items</span><span class="p">()))</span>
+        <span class="n">path</span> <span class="o">+=</span> <span class="s2">"."</span> <span class="o">+</span> <span class="n">name</span>
+        <span class="bp">cls</span> <span class="o">=</span> <span class="n">OPERATORS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">if</span> <span class="bp">cls</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">code</span> <span class="o">=</span> <span class="s2">"unresolved_operator"</span> <span class="k">if</span> <span class="n">custom_paths</span> <span class="k">else</span> <span class="s2">"unknown_operator"</span>
+            <span class="n">suggestions</span> <span class="o">=</span> <span class="p">[]</span> <span class="k">if</span> <span class="n">custom_paths</span> <span class="k">else</span> <span class="n">get_close_matches</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">OPERATORS</span><span class="o">.</span><span class="n">modules</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">3</span><span class="p">)</span>
+            <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">PreflightError</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"Unknown operator </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span><span class="p">,</span> <span class="n">suggestions</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="n">code</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">path</span><span class="p">))</span>
+            <span class="k">continue</span>
+        <span class="n">selected</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="n">analysis</span><span class="p">:</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">produces_meta</span><span class="p">,</span> <span class="n">produces_stats</span>
+
+            <span class="n">selected</span> <span class="o">=</span> <span class="n">produces_stats</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span> <span class="ow">or</span> <span class="n">produces_meta</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">selected</span><span class="p">:</span>
+                <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="n">PreflightError</span><span class="p">(</span>
+                        <span class="n">name</span><span class="p">,</span>
+                        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2"> does not declare statistics or tagging metadata for analysis."</span><span class="p">,</span>
+                        <span class="n">code</span><span class="o">=</span><span class="s2">"analysis_operator_skipped"</span><span class="p">,</span>
+                        <span class="n">path</span><span class="o">=</span><span class="n">path</span><span class="p">,</span>
+                        <span class="n">severity</span><span class="o">=</span><span class="s2">"warning"</span><span class="p">,</span>
+                    <span class="p">)</span>
+                <span class="p">)</span>
+        <span class="k">if</span> <span class="n">selected</span><span class="p">:</span>
+            <span class="n">issue</span> <span class="o">=</span> <span class="n">_executor_issue</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">path</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">issue</span><span class="p">:</span>
+                <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">issue</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">params</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">params</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                <span class="n">PreflightError</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="s2">"Expected an operator parameter mapping."</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_type"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">path</span><span class="p">)</span>
+            <span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="n">inherited</span> <span class="o">=</span> <span class="p">(</span><span class="n">overrides</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">inherited</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">inherited</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+                <span class="n">params</span> <span class="o">=</span> <span class="p">{</span><span class="o">**</span><span class="n">inherited</span><span class="p">,</span> <span class="o">**</span><span class="n">params</span><span class="p">}</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="n">PreflightError</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="s2">"Expected an operator parameter mapping."</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_type"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">name</span><span class="p">)</span>
+                <span class="p">)</span>
+        <span class="k">if</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">schemas</span><span class="p">:</span>
+            <span class="n">schemas</span><span class="p">[</span><span class="n">name</span><span class="p">]</span> <span class="o">=</span> <span class="n">operator_schema</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="bp">cls</span><span class="p">)</span>
+        <span class="n">parser</span><span class="p">,</span> <span class="n">actions</span> <span class="o">=</span> <span class="n">schemas</span><span class="p">[</span><span class="n">name</span><span class="p">]</span>
+        <span class="n">fields</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">iter_config_fields</span><span class="p">(</span><span class="n">params</span><span class="p">,</span> <span class="n">actions</span><span class="p">))</span>
+        <span class="n">extra_keys</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="k">for</span> <span class="n">selector</span><span class="p">,</span> <span class="n">action</span> <span class="ow">in</span> <span class="n">actions</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">action</span><span class="p">,</span> <span class="s2">"extra_params_by_value"</span><span class="p">):</span>
+                <span class="n">selected</span> <span class="o">=</span> <span class="n">fields</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">selector</span><span class="p">,</span> <span class="n">action</span><span class="o">.</span><span class="n">default</span><span class="p">)</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">selected</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+                    <span class="n">extra_keys</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">extra_params_by_value</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">selected</span><span class="p">,</span> <span class="p">()))</span>
+        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">fields</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="n">dest</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">"</span>
+            <span class="k">if</span> <span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">actions</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">extra_keys</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="n">PreflightError</span><span class="p">(</span>
+                        <span class="n">name</span><span class="p">,</span>
+                        <span class="sa">f</span><span class="s2">"Unrecognized parameter </span><span class="si">{</span><span class="n">key</span><span class="si">!r}</span><span class="s2">. It will be passed to the operator unchanged. "</span>
+                        <span class="s2">"If the operator ignores it, the job may succeed using a default or inherited value "</span>
+                        <span class="s2">"and produce unexpected results. Check the spelling unless this is an intentional extension."</span><span class="p">,</span>
+                        <span class="n">get_close_matches</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">actions</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">2</span><span class="p">),</span>
+                        <span class="n">code</span><span class="o">=</span><span class="s2">"unrecognized_parameter"</span><span class="p">,</span>
+                        <span class="n">path</span><span class="o">=</span><span class="n">dest</span><span class="p">,</span>
+                        <span class="n">severity</span><span class="o">=</span><span class="s2">"warning"</span><span class="p">,</span>
+                    <span class="p">)</span>
+                <span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">actions</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">required</span><span class="p">:</span>
+                <span class="k">continue</span>  <span class="c1"># Report nulls alongside missing parameters below.</span>
+            <span class="n">scalar</span> <span class="o">=</span> <span class="n">operator_scalar_type</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">actions</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">resolve_classes</span> <span class="ow">and</span> <span class="n">scalar</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">has_class_reference</span><span class="p">(</span><span class="n">value</span><span class="p">):</span>
+                <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="n">PreflightError</span><span class="p">(</span>
+                        <span class="n">name</span><span class="p">,</span> <span class="s2">"Class references require runtime resolution."</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"unresolved_class"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">dest</span>
+                    <span class="p">)</span>
+                <span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="n">_validate_value</span><span class="p">(</span><span class="n">parser</span><span class="p">,</span> <span class="n">actions</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="n">value</span><span class="p">,</span> <span class="n">scalar</span><span class="p">)</span>
+                    <span class="c1"># Only pure, operator-declared checks. Never instantiate an operator for validation.</span>
+                    <span class="n">validator</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="s2">"_parameter_validators"</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">validator</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                        <span class="n">validator</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
+                <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                    <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">PreflightError</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="p">),</span> <span class="n">code</span><span class="o">=</span><span class="s2">"invalid_value"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">dest</span><span class="p">))</span>
+        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">action</span> <span class="ow">in</span> <span class="n">actions</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="k">if</span> <span class="n">action</span><span class="o">.</span><span class="n">required</span> <span class="ow">and</span> <span class="p">(</span><span class="n">key</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">fields</span> <span class="ow">or</span> <span class="n">fields</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">):</span>
+                <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
+                    <span class="n">PreflightError</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="s2">"Required operator parameter."</span><span class="p">,</span> <span class="n">code</span><span class="o">=</span><span class="s2">"missing_parameter"</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                <span class="p">)</span>
+    <span class="k">return</span> <span class="n">issues</span></div>
+
 
 
 <div class="viewcode-block" id="pre_instantiation_check">
 <a class="viewcode-back" href="../../../api/data_juicer.core.preflight.html#data_juicer.core.preflight.pre_instantiation_check">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">pre_instantiation_check</span><span class="p">(</span><span class="n">process_list</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Validate pipeline config before operator instantiation.</span>
-
-<span class="sd">    Checks:</span>
-<span class="sd">    - Operator names exist in the registry (with fuzzy match suggestions)</span>
-<span class="sd">    - Parameter names are valid for the operator (with fuzzy match suggestions)</span>
-<span class="sd">    - Parameter types match annotations</span>
-
-<span class="sd">    Args:</span>
-<span class="sd">        process_list: cfg.process - list of {op_name: args_dict} dicts</span>
-
-<span class="sd">    Raises:</span>
-<span class="sd">        PipelineConfigError: if any errors are found, with all errors collected</span>
-<span class="sd">    """</span>
-    <span class="k">if</span> <span class="ow">not</span> <span class="n">process_list</span><span class="p">:</span>
-        <span class="k">return</span>
-
-    <span class="n">errors</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">PreflightError</span><span class="p">]</span> <span class="o">=</span> <span class="p">[]</span>
-    <span class="n">all_op_names</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">OPERATORS</span><span class="o">.</span><span class="n">modules</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span>
-
-    <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">process_list</span><span class="p">:</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">item</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="o">!=</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">PreflightError</span><span class="p">(</span><span class="s2">"__config__"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"Malformed process entry: </span><span class="si">{</span><span class="n">item</span><span class="si">!r}</span><span class="s2">"</span><span class="p">))</span>
-            <span class="k">continue</span>
-        <span class="n">op_name</span><span class="p">,</span> <span class="n">op_args</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">item</span><span class="o">.</span><span class="n">items</span><span class="p">())[</span><span class="mi">0</span><span class="p">]</span>
-
-        <span class="c1"># Check 1: operator name exists</span>
-        <span class="k">if</span> <span class="n">op_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">OPERATORS</span><span class="o">.</span><span class="n">modules</span><span class="p">:</span>
-            <span class="n">suggestions</span> <span class="o">=</span> <span class="n">get_close_matches</span><span class="p">(</span><span class="n">op_name</span><span class="p">,</span> <span class="n">all_op_names</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">cutoff</span><span class="o">=</span><span class="mf">0.6</span><span class="p">)</span>
-            <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="n">PreflightError</span><span class="p">(</span>
-                    <span class="n">op_name</span><span class="p">,</span>
-                    <span class="sa">f</span><span class="s2">"Unknown operator '</span><span class="si">{</span><span class="n">op_name</span><span class="si">}</span><span class="s2">' not found in registry"</span><span class="p">,</span>
-                    <span class="n">suggestions</span><span class="p">,</span>
-                <span class="p">)</span>
-            <span class="p">)</span>
-            <span class="k">continue</span>
-
-        <span class="c1"># No args to check</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">op_args</span><span class="p">:</span>
-            <span class="k">continue</span>
-
-        <span class="bp">cls</span> <span class="o">=</span> <span class="n">OPERATORS</span><span class="o">.</span><span class="n">modules</span><span class="p">[</span><span class="n">op_name</span><span class="p">]</span>
-        <span class="n">valid_params</span> <span class="o">=</span> <span class="n">_get_valid_params</span><span class="p">(</span><span class="bp">cls</span><span class="p">)</span>
-        <span class="n">valid_param_names</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">valid_params</span><span class="o">.</span><span class="n">keys</span><span class="p">())</span>
-
-        <span class="k">for</span> <span class="n">param_name</span><span class="p">,</span> <span class="n">param_value</span> <span class="ow">in</span> <span class="n">op_args</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="c1"># Check 2: parameter name is valid</span>
-            <span class="k">if</span> <span class="n">param_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">valid_params</span><span class="p">:</span>
-                <span class="n">suggestions</span> <span class="o">=</span> <span class="n">get_close_matches</span><span class="p">(</span><span class="n">param_name</span><span class="p">,</span> <span class="n">valid_param_names</span><span class="p">,</span> <span class="n">n</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">cutoff</span><span class="o">=</span><span class="mf">0.6</span><span class="p">)</span>
-                <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                    <span class="n">PreflightError</span><span class="p">(</span>
-                        <span class="n">op_name</span><span class="p">,</span>
-                        <span class="sa">f</span><span class="s2">"Unknown parameter '</span><span class="si">{</span><span class="n">param_name</span><span class="si">}</span><span class="s2">'"</span><span class="p">,</span>
-                        <span class="n">suggestions</span><span class="p">,</span>
-                    <span class="p">)</span>
-                <span class="p">)</span>
-                <span class="k">continue</span>
-
-            <span class="c1"># Check 3: parameter type matches</span>
-            <span class="n">expected_type</span> <span class="o">=</span> <span class="n">valid_params</span><span class="p">[</span><span class="n">param_name</span><span class="p">]</span>
-            <span class="k">if</span> <span class="n">expected_type</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">param_value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="n">_type_compatible</span><span class="p">(</span><span class="n">param_value</span><span class="p">,</span> <span class="n">expected_type</span><span class="p">):</span>
-                    <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                        <span class="n">PreflightError</span><span class="p">(</span>
-                            <span class="n">op_name</span><span class="p">,</span>
-                            <span class="sa">f</span><span class="s2">"Parameter '</span><span class="si">{</span><span class="n">param_name</span><span class="si">}</span><span class="s2">' expects type "</span>
-                            <span class="sa">f</span><span class="s2">"'</span><span class="si">{</span><span class="n">expected_type</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">', got "</span>
-                            <span class="sa">f</span><span class="s2">"'</span><span class="si">{</span><span class="nb">type</span><span class="p">(</span><span class="n">param_value</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="si">}</span><span class="s2">' (value: </span><span class="si">{</span><span class="n">param_value</span><span class="si">!r}</span><span class="s2">)"</span><span class="p">,</span>
-                        <span class="p">)</span>
-                    <span class="p">)</span>
-
+<span class="k">def</span><span class="w"> </span><span class="nf">pre_instantiation_check</span><span class="p">(</span><span class="n">process_list</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">],</span> <span class="o">*</span><span class="p">,</span> <span class="n">executor_type</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">analysis</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Log non-blocking diagnostics and raise collected errors before loading operators."""</span>
+    <span class="n">errors</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">issue</span> <span class="ow">in</span> <span class="n">process_issues</span><span class="p">(</span><span class="n">process_list</span><span class="p">,</span> <span class="n">resolve_classes</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">executor_type</span><span class="o">=</span><span class="n">executor_type</span><span class="p">,</span> <span class="n">analysis</span><span class="o">=</span><span class="n">analysis</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">issue</span><span class="o">.</span><span class="n">severity</span> <span class="o">==</span> <span class="s2">"warning"</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"[</span><span class="si">{}</span><span class="s2">] </span><span class="si">{}</span><span class="s2">"</span><span class="p">,</span> <span class="n">issue</span><span class="o">.</span><span class="n">path</span><span class="p">,</span> <span class="n">issue</span><span class="o">.</span><span class="n">as_issue</span><span class="p">()[</span><span class="s2">"message"</span><span class="p">])</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">issue</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">errors</span><span class="p">:</span>
         <span class="k">raise</span> <span class="n">PipelineConfigError</span><span class="p">(</span><span class="n">errors</span><span class="p">)</span></div>
 
@@ -765,19 +823,9 @@
             <span class="p">)</span>
 
         <span class="c1"># Check: op type is supported by the current executor mode</span>
-        <span class="k">if</span> <span class="n">executor_type</span> <span class="ow">and</span> <span class="n">executor_type</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">op</span><span class="o">.</span><span class="n">_supported_exec_modes</span><span class="p">:</span>
-            <span class="n">op_type_name</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span>
-                <span class="p">(</span><span class="n">b</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">for</span> <span class="n">b</span> <span class="ow">in</span> <span class="nb">type</span><span class="p">(</span><span class="n">op</span><span class="p">)</span><span class="o">.</span><span class="vm">__mro__</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span> <span class="k">if</span> <span class="nb">issubclass</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">OP</span><span class="p">)</span> <span class="ow">and</span> <span class="n">b</span> <span class="ow">is</span> <span class="ow">not</span> <span class="n">OP</span><span class="p">),</span>
-                <span class="nb">type</span><span class="p">(</span><span class="n">op</span><span class="p">)</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
-            <span class="p">)</span>
-            <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="n">PreflightError</span><span class="p">(</span>
-                    <span class="n">op_display_name</span><span class="p">,</span>
-                    <span class="sa">f</span><span class="s2">"Operator type '</span><span class="si">{</span><span class="n">op_type_name</span><span class="si">}</span><span class="s2">' does not support "</span>
-                    <span class="sa">f</span><span class="s2">"executor mode '</span><span class="si">{</span><span class="n">executor_type</span><span class="si">}</span><span class="s2">'. "</span>
-                    <span class="sa">f</span><span class="s2">"Supported modes: </span><span class="si">{</span><span class="n">op</span><span class="o">.</span><span class="n">_supported_exec_modes</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span>
-                <span class="p">)</span>
-            <span class="p">)</span>
+        <span class="n">issue</span> <span class="o">=</span> <span class="n">_executor_issue</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="n">op_display_name</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">issue</span><span class="p">:</span>
+            <span class="n">errors</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">issue</span><span class="p">)</span>
 
     <span class="c1"># Check config-level constraints</span>
     <span class="k">if</span> <span class="n">cfg</span><span class="p">:</span>

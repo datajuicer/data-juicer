@@ -526,6 +526,29 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
     <span class="nb">print</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
 </pre></div>
 </div>
+<p><strong>探索当前环境并检查配方</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">data_juicer</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
+
+<span class="n">dj</span><span class="o">.</span><span class="n">overview</span><span class="p">()</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="s2">"text length"</span><span class="p">)</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="s2">"text_length_filter"</span><span class="p">)</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="s2">"dataset"</span><span class="p">)</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="s2">"demos/process_simple/process.yaml"</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>用 <code class="docutils literal notranslate"><span class="pre">dj.recipe.run(source)</span></code> 执行处理，<code class="docutils literal notranslate"><span class="pre">dj.recipe.analyze(source)</span></code> 做分析，<code class="docutils literal notranslate"><span class="pre">dj.job.status(work_dir)</span></code> 查看作业状态。</p>
+<p><strong>让 Agent 使用本地安装的 DJ</strong></p>
+<p>在项目根目录运行 <code class="docutils literal notranslate"><span class="pre">dj-skill</span> <span class="pre">install</span></code>，将安装包内的 <a class="reference internal" href=".agents/skills/data-juicer/SKILL.html"><span class="std std-doc">Skill</span></a> 写入 <code class="docutils literal notranslate"><span class="pre">.agents/skills/data-juicer/</span></code>。新会话即可发现它。Skill 默认通过 Python API 处理配方，包括 YAML 文件。需要编写 Shell 脚本时，可参考其中的 CLI 对照表。远端服务可用 <a class="reference external" href="https://github.com/datajuicer/data-juicer/blob/main/docs/DJ_service_ZH.md#mcp%E6%9C%8D%E5%8A%A1%E5%99%A8"><code class="docutils literal notranslate"><span class="pre">dj-mcp</span></code></a>。</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dj-skill<span class="w"> </span>preview<span class="w">                    </span><span class="c1"># 查看随包发布的说明</span>
+dj-skill<span class="w"> </span>install<span class="w"> </span>--global<span class="w">           </span><span class="c1"># 安装到用户目录</span>
+dj-skill<span class="w"> </span>install<span class="w"> </span>--agent<span class="w"> </span>claude<span class="w">     </span><span class="c1"># 使用项目的 .claude/skills</span>
+dj-skill<span class="w"> </span>install<span class="w"> </span>--dest<span class="w"> </span>DIR<span class="w">         </span><span class="c1"># 写入 DIR/data-juicer/SKILL.md</span>
+dj-skill<span class="w"> </span>status<span class="w">                     </span><span class="c1"># 比较当前项目与安装包中的内容</span>
+</pre></div>
+</div>
+<p>升级后用相同的目标参数检查状态。若内容不同，先核对本地修改，再用 <code class="docutils literal notranslate"><span class="pre">install</span> <span class="pre">--force</span></code> 更新。安装 Skill 无需联网。</p>
+<p><strong>检查配方依赖</strong></p>
+<p><code class="docutils literal notranslate"><span class="pre">dj.recipe.dependencies(source)</span></code> 接收字典或 YAML 路径，报告当前解释器中可推断的直接算子依赖。检查 <code class="docutils literal notranslate"><span class="pre">missing</span></code>、<code class="docutils literal notranslate"><span class="pre">conflicts</span></code> 和 <code class="docutils literal notranslate"><span class="pre">unresolved</span></code>。对于可信配方，确认可以修改当前环境后，用 <code class="docutils literal notranslate"><span class="pre">dj.recipe.install(source)</span></code> 或 <code class="docutils literal notranslate"><span class="pre">dj-install</span> <span class="pre">--config</span> <span class="pre">recipe.yaml</span></code> 安装缺失的包。CLI 会加载配方指定的插件。版本冲突、额外依赖组和直接 URL 需人工处理。检查范围不含模型、硬件或远端 worker。</p>
 </section>
 <hr class="docutils" />
 <section id="id2">

@@ -470,6 +470,12 @@
 <span id="data-juicer-core-executor-ray-gpu-resources-module"></span><h1>data_juicer.core.executor.ray_gpu_resources module<a class="headerlink" href="#module-data_juicer.core.executor.ray_gpu_resources" title="Link to this heading">¶</a></h1>
 <p>Ray GPU probe settings and admission checks shared by both executors.</p>
 <dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.executor.ray_gpu_resources.validate_gpu_probe_oom_policy">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.executor.ray_gpu_resources.</span></span><span class="sig-name descname"><span class="pre">validate_gpu_probe_oom_policy</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cfg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">options</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/ray_gpu_resources.html#validate_gpu_probe_oom_policy"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.ray_gpu_resources.validate_gpu_probe_oom_policy" title="Link to this definition">¶</a></dt>
+<dd><p>Resolve the OOM policy for an active probe without initializing Ray or a probe.</p>
+</dd></dl>
+
+<dl class="py function">
 <dt class="sig sig-object py" id="data_juicer.core.executor.ray_gpu_resources.make_gpu_probe">
 <span class="sig-prename descclassname"><span class="pre">data_juicer.core.executor.ray_gpu_resources.</span></span><span class="sig-name descname"><span class="pre">make_gpu_probe</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cfg</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">work_dir</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">options</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">fresh_probe</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/ray_gpu_resources.html#make_gpu_probe"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.ray_gpu_resources.make_gpu_probe" title="Link to this definition">¶</a></dt>
 <dd><p>Use the same probe policy for a Ray job or one partitioned interval.</p>
@@ -498,6 +504,7 @@ preserving the largest remaining contiguous shares for later requests.</p>
             <p class="toc-title">On this page</p>
             <ul>
 <li><a class="reference internal" href="#">data_juicer.core.executor.ray_gpu_resources module</a><ul>
+<li><a class="reference internal" href="#data_juicer.core.executor.ray_gpu_resources.validate_gpu_probe_oom_policy"><code class="docutils literal notranslate"><span class="pre">validate_gpu_probe_oom_policy()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.ray_gpu_resources.make_gpu_probe"><code class="docutils literal notranslate"><span class="pre">make_gpu_probe()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.ray_gpu_resources.validate_ray_fallback"><code class="docutils literal notranslate"><span class="pre">validate_ray_fallback()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.ray_gpu_resources.gpu_actor_requests_fit"><code class="docutils literal notranslate"><span class="pre">gpu_actor_requests_fit()</span></code></a></li>

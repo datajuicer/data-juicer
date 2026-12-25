@@ -553,261 +553,29 @@
 </section>
 <section id="mcp-server">
 <h2>MCP Server<a class="headerlink" href="#mcp-server" title="Link to this heading">¶</a></h2>
-<section id="overview">
-<h3>Overview<a class="headerlink" href="#overview" title="Link to this heading">¶</a></h3>
-<p>The Data-Juicer MCP server provides data processing operators to assist in tasks such as data cleaning, filtering, deduplication, and more. To accommodate different use cases, we offer two server options:</p>
-<ul class="simple">
-<li><p>Recipe-Flow: Allows filtering operators by type and tags, and supports combining multiple operators into a data recipe for execution.</p></li>
-<li><p>Granular-Operators: Provides each operator as an independent tool, allowing you to flexibly specify a list of operators to use via environment variables, thus building a customized data processing pipeline.</p></li>
-</ul>
-<p>Please note that the Data-Juicer MCP server features and available tools may change and expand as we continue to develop and improve the server.</p>
-<p>The server supports two deployment methods: <strong>stdio</strong> and <strong>streamable-http</strong>. The <strong>stdio</strong> method does not support multiprocessing. If you require multiprocessing or multithreading capabilities, you must use the <strong>streamable-http</strong> deployment method. Configuration details for each method are provided below.</p>
-</section>
-<section id="recipe-flow">
-<h3>Recipe-Flow<a class="headerlink" href="#recipe-flow" title="Link to this heading">¶</a></h3>
-<p>The Recipe-Flow mode provides the following MCP tools:</p>
-<section id="search-ops">
-<h4>1. search_ops<a class="headerlink" href="#search-ops" title="Link to this heading">¶</a></h4>
-<ul class="simple">
-<li><p>Search for available data processing operators with multiple search modes</p></li>
-<li><p>Input:</p>
-<ul>
-<li><p><code class="docutils literal notranslate"><span class="pre">query</span></code> (str, optional): Search query string. Required for “keyword” and “bm25” modes</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">op_type</span></code> (str, optional): The type of data processing operator to filter by (aggregator / deduplicator / filter / grouper / mapper / selector / pipeline)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">tags</span></code> (List[str], optional): A list of tags to filter operators (Modality: text / image / audio / video / multimodal; Resource: cpu / gpu; Model: api / vllm / hf)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">match_all</span></code> (bool): Whether all specified tags must match. Default is True</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">search_mode</span></code> (str): Search strategy — “tags” (filter by type and tags, default), “regex” (regex pattern matching), or “bm25” (BM25 text relevance ranking)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">top_k</span></code> (int): Maximum number of results for “bm25” mode. Default is 10</p></li>
-</ul>
-</li>
-<li><p>Returns: A dictionary containing details about the matched operators</p></li>
-</ul>
-</section>
-<section id="get-global-config-schema">
-<h4>2. get_global_config_schema<a class="headerlink" href="#get-global-config-schema" title="Link to this heading">¶</a></h4>
-<ul class="simple">
-<li><p>Dynamically retrieves the full schema of all available global configuration options (parameter name, type, default value, description)</p></li>
-<li><p>No input parameters required</p></li>
-<li><p>Returns: A config schema dictionary, useful for discovering what options can be passed to <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code> and <code class="docutils literal notranslate"><span class="pre">analyze_dataset</span></code> via the <code class="docutils literal notranslate"><span class="pre">extra_config</span></code> parameter</p></li>
-</ul>
-</section>
-<section id="get-dataset-load-strategies">
-<h4>3. get_dataset_load_strategies<a class="headerlink" href="#get-dataset-load-strategies" title="Link to this heading">¶</a></h4>
-<ul class="simple">
-<li><p>Dynamically retrieves all available dataset loading strategies and their configuration rules</p></li>
-<li><p>No input parameters required</p></li>
-<li><p>Returns: Information about each strategy including executor_type, data_type, data_source, required/optional fields, etc. Useful for understanding how to configure the <code class="docutils literal notranslate"><span class="pre">dataset</span></code> parameter in <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code> and <code class="docutils literal notranslate"><span class="pre">analyze_dataset</span></code> for different data sources (local files, HuggingFace, S3, etc.)</p></li>
-</ul>
-</section>
-<section id="run-data-recipe">
-<h4>4. run_data_recipe<a class="headerlink" href="#run-data-recipe" title="Link to this heading">¶</a></h4>
-<ul class="simple">
-<li><p>Executes a data processing recipe (equivalent to <code class="docutils literal notranslate"><span class="pre">dj-process</span></code>)</p></li>
-<li><p>Input:</p>
-<ul>
-<li><p><code class="docutils literal notranslate"><span class="pre">process</span></code> (List[Dict]): A list of processing steps to execute, where each dictionary contains an operator name and its parameter dictionary</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset_path</span></code> (str, optional): The path to the dataset to be processed (simple mode for local files)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset</span></code> (Dict, optional): Advanced dataset configuration supporting multiple data sources. Format: <code class="docutils literal notranslate"><span class="pre">{&quot;configs&quot;:</span> <span class="pre">[{&quot;type&quot;:</span> <span class="pre">&quot;local&quot;,</span> <span class="pre">&quot;path&quot;:</span> <span class="pre">&quot;...&quot;}],</span> <span class="pre">&quot;max_sample_num&quot;:</span> <span class="pre">10000}</span></code>. Use <code class="docutils literal notranslate"><span class="pre">get_dataset_load_strategies</span></code> to discover available options</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">export_path</span></code> (str, optional): The path to export the processed dataset. Default is None, exporting to ‘./outputs’</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">np</span></code> (int): Number of processes to use. Default is 1</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">extra_config</span></code> (Dict, optional): Additional global configuration options. Use <code class="docutils literal notranslate"><span class="pre">get_global_config_schema</span></code> to discover all available options. Example: <code class="docutils literal notranslate"><span class="pre">{&quot;open_tracer&quot;:</span> <span class="pre">true,</span> <span class="pre">&quot;trace_num&quot;:</span> <span class="pre">20,</span> <span class="pre">&quot;op_fusion&quot;:</span> <span class="pre">true}</span></code></p></li>
-</ul>
-</li>
-<li><p>Returns: A string representing the execution result</p></li>
-</ul>
-</section>
-<section id="analyze-dataset">
-<h4>5. analyze_dataset<a class="headerlink" href="#analyze-dataset" title="Link to this heading">¶</a></h4>
-<ul class="simple">
-<li><p>Analyzes dataset quality distribution (equivalent to <code class="docutils literal notranslate"><span class="pre">dj-analyze</span></code>)</p></li>
-<li><p>Computes statistics for specified filter/tagging operators, performs overall analysis, column-wise analysis, and correlation analysis, generating stats tables and distribution figures</p></li>
-<li><p>Input:</p>
-<ul>
-<li><p><code class="docutils literal notranslate"><span class="pre">process</span></code> (List[Dict]): A list of filter/tagging operators to compute stats for</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset_path</span></code> (str, optional): The path to the dataset to be analyzed</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset</span></code> (Dict, optional): Advanced dataset configuration (same as <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code>)</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">export_path</span></code> (str, optional): The path to export the analysis results</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">np</span></code> (int): Number of processes to use. Default is 1</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">percentiles</span></code> (List[float], optional): Percentiles for distribution analysis. Default is [0.25, 0.5, 0.75]</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">extra_config</span></code> (Dict, optional): Additional global configuration options (same as <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code>)</p></li>
-</ul>
-</li>
-<li><p>Returns: A string indicating where the analysis results are saved</p></li>
-</ul>
-</section>
-<section id="typical-workflow">
-<h4>Typical Workflow<a class="headerlink" href="#typical-workflow" title="Link to this heading">¶</a></h4>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'py-data-juicer[tools]'</span>
+dj-mcp
+</pre></div>
+</div>
+<p>The default is Streamable HTTP at <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:8080/mcp</span></code>. Change the port with <code class="docutils literal notranslate"><span class="pre">--port</span></code>. For a client that launches a local server, configure stdio.</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"mcpServers"</span><span class="p">:{</span><span class="nt">"data-juicer"</span><span class="p">:{</span><span class="nt">"command"</span><span class="p">:</span><span class="s2">"dj-mcp"</span><span class="p">,</span><span class="nt">"args"</span><span class="p">:[</span><span class="s2">"--transport"</span><span class="p">,</span><span class="s2">"stdio"</span><span class="p">]}}}</span>
+</pre></div>
+</div>
+<p>Use a trusted environment. Recipes run with the server user’s file and network access. Job logs and sample traces can contain sensitive data.</p>
 <ol class="arabic simple">
-<li><p><strong>Search operators</strong>: Call <code class="docutils literal notranslate"><span class="pre">search_ops</span></code> to find suitable operators (supports tag filtering, keyword search, or BM25 natural language search)</p></li>
-<li><p><strong>Discover configuration</strong>: Optionally call <code class="docutils literal notranslate"><span class="pre">get_global_config_schema</span></code> and <code class="docutils literal notranslate"><span class="pre">get_dataset_load_strategies</span></code> to discover available configuration options and data sources</p></li>
-<li><p><strong>Analyze dataset</strong>: Call <code class="docutils literal notranslate"><span class="pre">analyze_dataset</span></code> to analyze dataset quality distribution and determine appropriate filter thresholds</p></li>
-<li><p><strong>Execute processing</strong>: Based on the analysis results, call <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code> to execute the actual data processing</p></li>
+<li><p>Call <code class="docutils literal notranslate"><span class="pre">overview</span></code> for Python capabilities. Use the MCP tool list for the operations exposed by this server.</p></li>
+<li><p>Pass the recipe’s <code class="docutils literal notranslate"><span class="pre">executor_type</span></code> to <code class="docutils literal notranslate"><span class="pre">ops_search</span></code> to filter compatible operators before ranking. Then use <code class="docutils literal notranslate"><span class="pre">ops_describe</span></code> with <code class="docutils literal notranslate"><span class="pre">include_common=true</span></code>. Follow <code class="docutils literal notranslate"><span class="pre">option_keys</span></code> from <code class="docutils literal notranslate"><span class="pre">config_describe</span></code> to inspect nested choices. Use <code class="docutils literal notranslate"><span class="pre">config_list</span></code> to enumerate fields.</p></li>
+<li><p>Send an inline object to <code class="docutils literal notranslate"><span class="pre">recipe_validate</span></code>. Set <code class="docutils literal notranslate"><span class="pre">operation</span></code> to <code class="docutils literal notranslate"><span class="pre">analysis</span></code> to identify steps that produce no statistics or tags. Check warnings even when the status is <code class="docutils literal notranslate"><span class="pre">valid</span></code>.</p></li>
+<li><p>Call <code class="docutils literal notranslate"><span class="pre">recipe_dependencies</span></code> with the same inline object to inspect direct dependencies in the server interpreter. This tool cannot install packages.</p></li>
+<li><p>Pass the same <code class="docutils literal notranslate"><span class="pre">source</span></code> to <code class="docutils literal notranslate"><span class="pre">recipe_run</span></code> or <code class="docutils literal notranslate"><span class="pre">recipe_analyze</span></code>. Each call runs in a separate interpreter and waits for completion.</p></li>
 </ol>
-</section>
-</section>
-<section id="granular-operators">
-<h3>Granular-Operators<a class="headerlink" href="#granular-operators" title="Link to this heading">¶</a></h3>
-<p>By default, this MCP server returns all Data-Juicer operator tools, each running independently.</p>
-<p>To control the operator tools returned by the MCP server, specify the environment variable <code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code>:</p>
-<ol class="arabic simple">
-<li><p>Create a <code class="docutils literal notranslate"><span class="pre">.txt</span></code> file.</p></li>
-<li><p>Add operator names to the file. For example:</p></li>
-</ol>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>text_length_filter
-flagged_words_filter
-image_nsfw_filter
-text_pair_similarity_filter
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"source"</span><span class="p">:{</span><span class="nt">"dataset_path"</span><span class="p">:</span><span class="s2">"input.jsonl"</span><span class="p">,</span><span class="nt">"process"</span><span class="p">:[{</span><span class="nt">"text_length_filter"</span><span class="p">:{</span><span class="nt">"min_len"</span><span class="p">:</span><span class="mi">10</span><span class="p">}}]}}</span>
 </pre></div>
 </div>
-<ol class="arabic simple" start="3">
-<li><p>Set the path to the operator list as the environment variable <code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code>.</p></li>
-</ol>
-</section>
-<section id="configuration">
-<h3>Configuration<a class="headerlink" href="#configuration" title="Link to this heading">¶</a></h3>
-<p>The following configuration examples demonstrate how to set up the two MCP server types using the stdio and SSE methods. These examples are for illustrative purposes only and should be adapted to the specific MCP client’s configuration format.</p>
-<section id="stdio">
-<h4>stdio<a class="headerlink" href="#stdio" title="Link to this heading">¶</a></h4>
-<p>Suitable for quick local testing and simple scenarios. Add the following to the MCP client’s configuration file (e.g., <code class="docutils literal notranslate"><span class="pre">claude_desktop_config.json</span></code> or similar):</p>
-<section id="using-uvx">
-<h5>Using uvx<a class="headerlink" href="#using-uvx" title="Link to this heading">¶</a></h5>
-<p>Run the latest version of Data-Juicer MCP directly from the repository without manual local installation.</p>
-<ul>
-<li><p>Recipe-Flow mode:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_recipe_flow"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uvx"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"--from"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"git+https://github.com/datajuicer/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"recipe-flow"</span>
-<span class="w">      </span><span class="p">]</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-<li><p>Granular-Operators mode:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_granular_ops"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uvx"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"--from"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"git+https://github.com/datajuicer/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"granular-ops"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"--transport"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"stdio"</span>
-<span class="w">      </span><span class="p">],</span>
-<span class="w">      </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="nt">"DJ_OPS_LIST_PATH"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/path/to/ops_list.txt"</span>
-<span class="w">      </span><span class="p">}</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-<p>Note: If <code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code> is not set, all operators are returned by default.</p>
-</li>
-</ul>
-</section>
-<section id="local-installation">
-<h5>Local Installation<a class="headerlink" href="#local-installation" title="Link to this heading">¶</a></h5>
-<ol class="arabic">
-<li><p>Clone the Data-Juicer repository locally:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/datajuicer/data-juicer.git
-</pre></div>
-</div>
-</li>
-<li><p>Run Data-Juicer MCP using uv:</p></li>
-</ol>
-<ul>
-<li><p>Recipe-Flow mode:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_recipe_flow"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="s2">"stdio"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uv"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"run"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"--directory"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"/abs/path/to/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"recipe-flow"</span>
-<span class="w">      </span><span class="p">]</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-<li><p>Granular-Operators mode:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_granular_ops"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="s2">"stdio"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uv"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"run"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"--directory"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"/abs/path/to/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"granular-ops"</span>
-<span class="w">      </span><span class="p">],</span>
-<span class="w">      </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="nt">"DJ_OPS_LIST_PATH"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/path/to/ops_list.txt"</span>
-<span class="w">      </span><span class="p">}</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-</ul>
-</section>
-</section>
-<section id="streamable-http">
-<h4>streamable-http<a class="headerlink" href="#streamable-http" title="Link to this heading">¶</a></h4>
-<p>To use streamable-http deployment, first start the MCP server separately.</p>
-<ol class="arabic">
-<li><p>Run the MCP server: Execute the MCP server script and specify the port number:</p>
-<ul>
-<li><p>Using uvx:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uvx<span class="w"> </span>--from<span class="w"> </span>git+https://github.com/datajuicer/data-juicer<span class="w"> </span>dj-mcp<span class="w"> </span>&lt;MODE:<span class="w"> </span>recipe-flow/granular-ops&gt;<span class="w"> </span>--transport<span class="w"> </span>streamable-http<span class="w"> </span>--port<span class="w"> </span><span class="m">8080</span>
-</pre></div>
-</div>
-</li>
-<li><p>Local execution:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>dj-mcp<span class="w"> </span>&lt;MODE:<span class="w"> </span>recipe-flow/granular-ops&gt;<span class="w"> </span>--transport<span class="w"> </span>streamable-http<span class="w"> </span>--port<span class="w"> </span><span class="m">8080</span>
-</pre></div>
-</div>
-</li>
-</ul>
-</li>
-<li><p>Configure your MCP client: Add the following to the MCP client’s configuration file:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_MCP"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://127.0.0.1:8080/mcp"</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-</ol>
-<p>Notes:</p>
-<ul class="simple">
-<li><p>URL: The <code class="docutils literal notranslate"><span class="pre">url</span></code> should point to the mcp endpoint of the running server (typically <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:&lt;port&gt;/mcp</span></code>). Adjust the port number if a different value was used when starting the server.</p></li>
-<li><p>Separate server process: The streamable-http server must be running before the MCP client attempts to connect.</p></li>
-<li><p>Firewall: Ensure the firewall allows connections to the specified port.</p></li>
-</ul>
-</section>
-</section>
+<p>The response includes <code class="docutils literal notranslate"><span class="pre">job_id</span></code> and <code class="docutils literal notranslate"><span class="pre">work_dir</span></code>. Use that directory with <code class="docutils literal notranslate"><span class="pre">job_status</span></code>, <code class="docutils literal notranslate"><span class="pre">job_events</span></code>, <code class="docutils literal notranslate"><span class="pre">job_logs</span></code>, <code class="docutils literal notranslate"><span class="pre">job_metrics</span></code> and <code class="docutils literal notranslate"><span class="pre">job_traces</span></code>. Use a known job ID to query while it runs. For analysis, check the status artifacts for reports. A recorded event alone cannot establish process liveness.</p>
+<p>Set <code class="docutils literal notranslate"><span class="pre">open_tracer:</span> <span class="pre">true</span></code> before processing to inspect rejected filter samples with <code class="docutils literal notranslate"><span class="pre">job_traces</span></code>. The default <code class="docutils literal notranslate"><span class="pre">trace_num</span></code> caps collection at 10 samples per operator. Sample counts do not measure total removals. Ray deduplication does not emit duplicate pairs.</p>
+<p>Job directories are relative to <code class="docutils literal notranslate"><span class="pre">--job-root</span></code> (default <code class="docutils literal notranslate"><span class="pre">outputs</span></code>). Absolute job directories must be inside it. The default export path is <code class="docutils literal notranslate"><span class="pre">&lt;root&gt;/{job_id}/processed_data.jsonl</span></code>, with one process by default. The root limits job queries. Explicit recipe inputs and exports can use other server paths.</p>
+<p>Install operator plugins in the server environment. An optional <code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code> file selects operators by name, one per line, before ranking. The server also checks submitted steps. The legacy <code class="docutils literal notranslate"><span class="pre">recipe-flow</span></code> and <code class="docutils literal notranslate"><span class="pre">granular-ops</span></code> modes keep their previous tool names for migration. New clients can omit the mode.</p>
 </section>
 </section>
 
@@ -834,29 +602,7 @@ text_pair_similarity_filter
 <li><a class="reference internal" href="#demonstration">Demonstration</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#mcp-server">MCP Server</a><ul>
-<li><a class="reference internal" href="#overview">Overview</a></li>
-<li><a class="reference internal" href="#recipe-flow">Recipe-Flow</a><ul>
-<li><a class="reference internal" href="#search-ops">1. search_ops</a></li>
-<li><a class="reference internal" href="#get-global-config-schema">2. get_global_config_schema</a></li>
-<li><a class="reference internal" href="#get-dataset-load-strategies">3. get_dataset_load_strategies</a></li>
-<li><a class="reference internal" href="#run-data-recipe">4. run_data_recipe</a></li>
-<li><a class="reference internal" href="#analyze-dataset">5. analyze_dataset</a></li>
-<li><a class="reference internal" href="#typical-workflow">Typical Workflow</a></li>
-</ul>
-</li>
-<li><a class="reference internal" href="#granular-operators">Granular-Operators</a></li>
-<li><a class="reference internal" href="#configuration">Configuration</a><ul>
-<li><a class="reference internal" href="#stdio">stdio</a><ul>
-<li><a class="reference internal" href="#using-uvx">Using uvx</a></li>
-<li><a class="reference internal" href="#local-installation">Local Installation</a></li>
-</ul>
-</li>
-<li><a class="reference internal" href="#streamable-http">streamable-http</a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#mcp-server">MCP Server</a></li>
 </ul>
 </li>
 </ul>

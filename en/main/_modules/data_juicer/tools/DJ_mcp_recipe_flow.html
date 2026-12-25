@@ -470,8 +470,9 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span>
 
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer</span><span class="w"> </span><span class="kn">import</span> <span class="n">config</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops._discovery</span><span class="w"> </span><span class="kn">import</span> <span class="n">_search_records</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.tools.mcp_tool</span><span class="w"> </span><span class="kn">import</span> <span class="n">execute_analyze</span><span class="p">,</span> <span class="n">execute_op</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.tools.op_search</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPSearcher</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.lazy_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyLoader</span>
 
 <span class="n">fastmcp</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"mcp.server.fastmcp"</span><span class="p">,</span> <span class="s2">"mcp[cli]"</span><span class="p">)</span>
@@ -483,7 +484,6 @@
         <span class="n">ops_list</span> <span class="o">=</span> <span class="p">[</span><span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">file</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()]</span>
 <span class="k">else</span><span class="p">:</span>
     <span class="n">ops_list</span> <span class="o">=</span> <span class="kc">None</span>
-<span class="n">searcher</span> <span class="o">=</span> <span class="n">OPSearcher</span><span class="p">(</span><span class="n">ops_list</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="get_global_config_schema">
@@ -506,61 +506,18 @@
 
 <span class="sd">    :returns: A dict mapping config parameter names to their schema info</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.config.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">build_base_parser</span>
-
-    <span class="n">parser</span> <span class="o">=</span> <span class="n">build_base_parser</span><span class="p">()</span>
-
-    <span class="k">if</span> <span class="n">parser</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">return</span> <span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="s2">"Failed to initialize config parser"</span><span class="p">}</span>
-
-    <span class="c1"># Internal parameters that should not be exposed to users</span>
-    <span class="n">excluded_params</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">"config"</span><span class="p">,</span>
-        <span class="s2">"auto"</span><span class="p">,</span>
-        <span class="s2">"help"</span><span class="p">,</span>
-        <span class="s2">"print_config"</span><span class="p">,</span>
-    <span class="p">}</span>
-
     <span class="n">schema</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">action</span> <span class="ow">in</span> <span class="n">parser</span><span class="o">.</span><span class="n">_actions</span><span class="p">:</span>
-        <span class="c1"># Skip suppressed or internal actions</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">action</span><span class="o">.</span><span class="n">option_strings</span><span class="p">:</span>
-            <span class="k">continue</span>
-
-        <span class="c1"># Use the longest option string as the parameter name</span>
-        <span class="n">param_name</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">option_strings</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="nb">len</span><span class="p">)</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">"-"</span><span class="p">)</span>
-        <span class="n">dest</span> <span class="o">=</span> <span class="n">action</span><span class="o">.</span><span class="n">dest</span>
-
-        <span class="k">if</span> <span class="n">dest</span> <span class="ow">in</span> <span class="n">excluded_params</span> <span class="ow">or</span> <span class="n">param_name</span> <span class="ow">in</span> <span class="n">excluded_params</span><span class="p">:</span>
-            <span class="k">continue</span>
-
-        <span class="c1"># Determine type name</span>
-        <span class="n">type_name</span> <span class="o">=</span> <span class="s2">"str"</span>
-        <span class="k">if</span> <span class="n">action</span><span class="o">.</span><span class="n">type</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-            <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">type</span><span class="p">,</span> <span class="s2">"__name__"</span><span class="p">):</span>
-                <span class="n">type_name</span> <span class="o">=</span> <span class="n">action</span><span class="o">.</span><span class="n">type</span><span class="o">.</span><span class="vm">__name__</span>
-            <span class="k">elif</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">type</span><span class="p">,</span> <span class="s2">"__class__"</span><span class="p">):</span>
-                <span class="n">type_name</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">type</span><span class="p">)</span>
-            <span class="k">else</span><span class="p">:</span>
-                <span class="n">type_name</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">type</span><span class="p">)</span>
-        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">const</span><span class="p">,</span> <span class="nb">bool</span><span class="p">):</span>
-            <span class="n">type_name</span> <span class="o">=</span> <span class="s2">"bool"</span>
-
-        <span class="c1"># Handle choices</span>
-        <span class="n">choices</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">if</span> <span class="n">action</span><span class="o">.</span><span class="n">choices</span><span class="p">:</span>
-            <span class="n">choices</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">action</span><span class="o">.</span><span class="n">choices</span><span class="p">)</span>
-
-        <span class="n">entry</span> <span class="o">=</span> <span class="p">{</span>
-            <span class="s2">"type"</span><span class="p">:</span> <span class="n">type_name</span><span class="p">,</span>
-            <span class="s2">"default"</span><span class="p">:</span> <span class="n">action</span><span class="o">.</span><span class="n">default</span><span class="p">,</span>
-            <span class="s2">"description"</span><span class="p">:</span> <span class="n">action</span><span class="o">.</span><span class="n">help</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
-        <span class="p">}</span>
-        <span class="k">if</span> <span class="n">choices</span><span class="p">:</span>
-            <span class="n">entry</span><span class="p">[</span><span class="s2">"choices"</span><span class="p">]</span> <span class="o">=</span> <span class="n">choices</span>
-
-        <span class="n">schema</span><span class="p">[</span><span class="n">param_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">entry</span>
-
+    <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">config</span><span class="o">.</span><span class="n">list</span><span class="p">():</span>
+        <span class="n">field</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"options"</span> <span class="ow">in</span> <span class="n">field</span><span class="p">:</span>
+            <span class="n">field</span><span class="p">[</span><span class="s2">"choices"</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span><span class="p">[</span><span class="s2">"options"</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">option_key</span> <span class="ow">in</span> <span class="n">field</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"option_keys"</span><span class="p">,</span> <span class="p">()):</span>
+            <span class="n">field</span><span class="p">[</span><span class="s2">"details"</span><span class="p">]</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="n">option_key</span><span class="p">)[</span><span class="s2">"options"</span><span class="p">]</span>
+        <span class="n">schema</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span>
+        <span class="c1"># Older MCP clients address the longest CLI flag, including list-append aliases.</span>
+        <span class="n">legacy</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">field</span><span class="p">[</span><span class="s2">"cli_flags"</span><span class="p">],</span> <span class="n">key</span><span class="o">=</span><span class="nb">len</span><span class="p">)</span><span class="o">.</span><span class="n">lstrip</span><span class="p">(</span><span class="s2">"-"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">legacy</span> <span class="o">!=</span> <span class="n">key</span><span class="p">:</span>
+            <span class="n">schema</span><span class="p">[</span><span class="n">legacy</span><span class="p">]</span> <span class="o">=</span> <span class="n">field</span>
     <span class="k">return</span> <span class="n">schema</span></div>
 
 
@@ -579,7 +536,7 @@
 
 <span class="sd">    The 'dataset' parameter in run_data_recipe accepts a dict with:</span>
 <span class="sd">    - configs: a list of dataset config dicts, each containing a 'type'</span>
-<span class="sd">      field that maps to a data source strategy (e.g., 'local', 'huggingface')</span>
+<span class="sd">      field (e.g., 'local' or 'remote') and an optional 'source' such as 'huggingface'</span>
 <span class="sd">    - max_sample_num: optional max number of samples to load</span>
 
 <span class="sd">    Each dataset config dict should follow the required/optional fields</span>
@@ -587,40 +544,15 @@
 
 <span class="sd">    :returns: A dict mapping strategy identifiers to their configuration info</span>
 <span class="sd">    """</span>
-    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.load_strategy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataLoadStrategyRegistry</span>
-
-    <span class="n">strategies_info</span> <span class="o">=</span> <span class="p">{}</span>
-
-    <span class="k">for</span> <span class="n">strategy_key</span><span class="p">,</span> <span class="n">strategy_class</span> <span class="ow">in</span> <span class="n">DataLoadStrategyRegistry</span><span class="o">.</span><span class="n">_strategies</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-        <span class="n">identifier</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">strategy_key</span><span class="o">.</span><span class="n">executor_type</span><span class="si">}</span><span class="s2">/"</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">strategy_key</span><span class="o">.</span><span class="n">data_type</span><span class="si">}</span><span class="s2">/"</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">strategy_key</span><span class="o">.</span><span class="n">data_source</span><span class="si">}</span><span class="s2">"</span>
-
-        <span class="c1"># Extract CONFIG_VALIDATION_RULES if available</span>
-        <span class="n">validation_rules</span> <span class="o">=</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">strategy_class</span><span class="p">,</span> <span class="s2">"CONFIG_VALIDATION_RULES"</span><span class="p">,</span> <span class="p">{})</span>
-
-        <span class="c1"># Extract class docstring</span>
-        <span class="n">description</span> <span class="o">=</span> <span class="n">strategy_class</span><span class="o">.</span><span class="vm">__doc__</span> <span class="ow">or</span> <span class="s2">""</span>
-        <span class="n">description</span> <span class="o">=</span> <span class="n">description</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
-
-        <span class="n">entry</span> <span class="o">=</span> <span class="p">{</span>
-            <span class="s2">"executor_type"</span><span class="p">:</span> <span class="n">strategy_key</span><span class="o">.</span><span class="n">executor_type</span><span class="p">,</span>
-            <span class="s2">"data_type"</span><span class="p">:</span> <span class="n">strategy_key</span><span class="o">.</span><span class="n">data_type</span><span class="p">,</span>
-            <span class="s2">"data_source"</span><span class="p">:</span> <span class="n">strategy_key</span><span class="o">.</span><span class="n">data_source</span><span class="p">,</span>
-            <span class="s2">"description"</span><span class="p">:</span> <span class="n">description</span><span class="p">,</span>
-            <span class="s2">"class_name"</span><span class="p">:</span> <span class="n">strategy_class</span><span class="o">.</span><span class="vm">__name__</span><span class="p">,</span>
-        <span class="p">}</span>
-
-        <span class="k">if</span> <span class="n">validation_rules</span><span class="p">:</span>
-            <span class="n">entry</span><span class="p">[</span><span class="s2">"required_fields"</span><span class="p">]</span> <span class="o">=</span> <span class="n">validation_rules</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"required_fields"</span><span class="p">,</span> <span class="p">[])</span>
-            <span class="n">entry</span><span class="p">[</span><span class="s2">"optional_fields"</span><span class="p">]</span> <span class="o">=</span> <span class="n">validation_rules</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"optional_fields"</span><span class="p">,</span> <span class="p">[])</span>
-            <span class="c1"># Convert field_types to string representation for serialization</span>
-            <span class="n">field_types</span> <span class="o">=</span> <span class="n">validation_rules</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"field_types"</span><span class="p">,</span> <span class="p">{})</span>
-            <span class="n">entry</span><span class="p">[</span><span class="s2">"field_types"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
-                <span class="n">key</span><span class="p">:</span> <span class="p">(</span><span class="n">val</span><span class="o">.</span><span class="vm">__name__</span> <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">val</span><span class="p">,</span> <span class="s2">"__name__"</span><span class="p">)</span> <span class="k">else</span> <span class="nb">str</span><span class="p">(</span><span class="n">val</span><span class="p">))</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">val</span> <span class="ow">in</span> <span class="n">field_types</span><span class="o">.</span><span class="n">items</span><span class="p">()</span>
-            <span class="p">}</span>
-
-        <span class="n">strategies_info</span><span class="p">[</span><span class="n">identifier</span><span class="p">]</span> <span class="o">=</span> <span class="n">entry</span>
-
-    <span class="k">return</span> <span class="n">strategies_info</span></div>
+    <span class="n">strategies</span> <span class="o">=</span> <span class="p">{}</span>
+    <span class="k">for</span> <span class="n">kind</span><span class="p">,</span> <span class="n">rows</span> <span class="ow">in</span> <span class="n">config</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="s2">"dataset.configs[].type"</span><span class="p">)[</span><span class="s2">"options"</span><span class="p">]</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+        <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="n">rows</span><span class="p">:</span>
+            <span class="n">entry</span> <span class="o">=</span> <span class="n">row</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
+            <span class="n">executor</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"executor"</span><span class="p">)</span>
+            <span class="n">source</span> <span class="o">=</span> <span class="n">entry</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"source"</span><span class="p">)</span>
+            <span class="n">entry</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">executor_type</span><span class="o">=</span><span class="n">executor</span><span class="p">,</span> <span class="n">data_type</span><span class="o">=</span><span class="n">kind</span><span class="p">,</span> <span class="n">data_source</span><span class="o">=</span><span class="n">source</span><span class="p">)</span>
+            <span class="n">strategies</span><span class="p">[</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">executor</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2">/</span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2">"</span><span class="p">]</span> <span class="o">=</span> <span class="n">entry</span>
+    <span class="k">return</span> <span class="n">strategies</span></div>
 
 
 
@@ -633,6 +565,7 @@
     <span class="n">match_all</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
     <span class="n">search_mode</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"tags"</span><span class="p">,</span>
     <span class="n">top_k</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">,</span>
+    <span class="n">include_details</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Search for available data processing operators.</span>
@@ -641,7 +574,7 @@
 <span class="sd">    modification, cleaning, filtering, deduplication, etc.</span>
 
 <span class="sd">    Supports multiple search modes:</span>
-<span class="sd">    - "basic": filter by op_type and/or tags (default, original behavior).</span>
+<span class="sd">    - "tags": filter by op_type and/or tags (default).</span>
 <span class="sd">      If both tags and op_type are None, returns all operators.</span>
 <span class="sd">    - "regex": Python regex pattern matching against OP names,</span>
 <span class="sd">      descriptions, and parameters. Requires the query parameter.</span>
@@ -694,37 +627,24 @@
 <span class="sd">        "regex", or "bm25". Defaults to "tags".</span>
 <span class="sd">    :param top_k: Maximum number of results to return for "bm25" mode.</span>
 <span class="sd">        Defaults to 10. Ignored for other modes.</span>
+<span class="sd">    :param include_details: Return structured parameters and capabilities instead of legacy help strings.</span>
 <span class="sd">    :returns: A dict containing detailed information about the matched</span>
 <span class="sd">        operators, keyed by operator name.</span>
 <span class="sd">    """</span>
-    <span class="k">if</span> <span class="n">search_mode</span> <span class="o">==</span> <span class="s2">"regex"</span><span class="p">:</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">query</span><span class="p">:</span>
-            <span class="k">return</span> <span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="s2">"query is required for regex search mode"</span><span class="p">}</span>
-        <span class="n">op_results</span> <span class="o">=</span> <span class="n">searcher</span><span class="o">.</span><span class="n">search_by_regex</span><span class="p">(</span>
-            <span class="n">query</span><span class="o">=</span><span class="n">query</span><span class="p">,</span>
-            <span class="n">tags</span><span class="o">=</span><span class="n">tags</span><span class="p">,</span>
-            <span class="n">op_type</span><span class="o">=</span><span class="n">op_type</span><span class="p">,</span>
-            <span class="n">match_all</span><span class="o">=</span><span class="n">match_all</span><span class="p">,</span>
-        <span class="p">)</span>
-    <span class="k">elif</span> <span class="n">search_mode</span> <span class="o">==</span> <span class="s2">"bm25"</span><span class="p">:</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">query</span><span class="p">:</span>
-            <span class="k">return</span> <span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="s2">"query is required for bm25 search mode"</span><span class="p">}</span>
-        <span class="n">op_results</span> <span class="o">=</span> <span class="n">searcher</span><span class="o">.</span><span class="n">search_by_bm25</span><span class="p">(</span>
-            <span class="n">query</span><span class="o">=</span><span class="n">query</span><span class="p">,</span>
-            <span class="n">top_k</span><span class="o">=</span><span class="n">top_k</span><span class="p">,</span>
-            <span class="n">tags</span><span class="o">=</span><span class="n">tags</span><span class="p">,</span>
-            <span class="n">op_type</span><span class="o">=</span><span class="n">op_type</span><span class="p">,</span>
-            <span class="n">match_all</span><span class="o">=</span><span class="n">match_all</span><span class="p">,</span>
-        <span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="c1"># Default "tags" mode: filter by op_type and tags</span>
-        <span class="n">op_results</span> <span class="o">=</span> <span class="n">searcher</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">tags</span><span class="o">=</span><span class="n">tags</span><span class="p">,</span> <span class="n">op_type</span><span class="o">=</span><span class="n">op_type</span><span class="p">,</span> <span class="n">match_all</span><span class="o">=</span><span class="n">match_all</span><span class="p">)</span>
-
-    <span class="n">ops_dict</span> <span class="o">=</span> <span class="p">{}</span>
-    <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">op_results</span><span class="p">:</span>
-        <span class="n">ops_dict</span><span class="p">[</span><span class="n">op</span><span class="p">[</span><span class="s2">"name"</span><span class="p">]]</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="n">op</span><span class="p">[</span><span class="s2">"desc"</span><span class="p">],</span> <span class="n">op</span><span class="p">[</span><span class="s2">"param_desc"</span><span class="p">],</span> <span class="s2">"Parameters: "</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">op</span><span class="p">[</span><span class="s2">"sig"</span><span class="p">])])</span>
-
-    <span class="k">return</span> <span class="n">ops_dict</span></div>
+    <span class="k">if</span> <span class="n">search_mode</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"regex"</span><span class="p">,</span> <span class="s2">"bm25"</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">query</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="s2">"error"</span><span class="p">:</span> <span class="sa">f</span><span class="s2">"query is required for </span><span class="si">{</span><span class="n">search_mode</span><span class="si">}</span><span class="s2"> search mode"</span><span class="p">}</span>
+    <span class="n">op_results</span> <span class="o">=</span> <span class="n">_search_records</span><span class="p">(</span>
+        <span class="n">query</span> <span class="k">if</span> <span class="n">search_mode</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"regex"</span><span class="p">,</span> <span class="s2">"bm25"</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">mode</span><span class="o">=</span><span class="s2">"regex"</span> <span class="k">if</span> <span class="n">search_mode</span> <span class="o">==</span> <span class="s2">"regex"</span> <span class="k">else</span> <span class="s2">"bm25"</span><span class="p">,</span>
+        <span class="n">tags</span><span class="o">=</span><span class="n">tags</span><span class="p">,</span>
+        <span class="n">op_type</span><span class="o">=</span><span class="n">op_type</span><span class="p">,</span>
+        <span class="n">match_all</span><span class="o">=</span><span class="n">match_all</span><span class="p">,</span>
+        <span class="n">top_k</span><span class="o">=</span><span class="n">top_k</span> <span class="k">if</span> <span class="n">search_mode</span> <span class="o">==</span> <span class="s2">"bm25"</span> <span class="k">else</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">names</span><span class="o">=</span><span class="n">ops_list</span><span class="p">,</span>
+    <span class="p">)</span>
+    <span class="k">if</span> <span class="n">include_details</span><span class="p">:</span>
+        <span class="k">return</span> <span class="p">{</span><span class="n">op</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="n">op</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="n">include_common</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">op_results</span><span class="p">}</span>
+    <span class="k">return</span> <span class="p">{</span><span class="n">op</span><span class="o">.</span><span class="n">name</span><span class="p">:</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">([</span><span class="n">op</span><span class="o">.</span><span class="n">desc</span><span class="p">,</span> <span class="n">op</span><span class="o">.</span><span class="n">param_desc</span><span class="p">,</span> <span class="s2">"Parameters: "</span><span class="p">,</span> <span class="nb">str</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">sig</span><span class="p">)])</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">op_results</span><span class="p">}</span></div>
 
 
 
@@ -766,7 +686,7 @@
 <span class="sd">         "max_sample_num": 10000}</span>
 <span class="sd">        Use `get_dataset_load_strategies` to discover available options.</span>
 <span class="sd">        When provided alongside dataset_path, both are passed to</span>
-<span class="sd">        Data-Juicer (dataset_path serves as a fallback).</span>
+<span class="sd">        Data-Juicer. A non-empty dataset_path takes precedence.</span>
 <span class="sd">    :param export_path: Path to export the processed dataset. Defaults to</span>
 <span class="sd">        None, which exports to './outputs' directory.</span>
 <span class="sd">    :param np: Number of processes to use. Defaults to 1.</span>
@@ -778,8 +698,8 @@
 <span class="sd">    Example:</span>
 <span class="sd">        # Basic usage: filter text samples</span>
 <span class="sd">        &gt;&gt;&gt; run_data_recipe(</span>
-<span class="sd">        ...     "/path/to/dataset.jsonl",</span>
-<span class="sd">        ...     [{"text_length_filter": {"min_len": 10, "max_len": 50}}]</span>
+<span class="sd">        ...     dataset_path="/path/to/dataset.jsonl",</span>
+<span class="sd">        ...     process=[{"text_length_filter": {"min_len": 10, "max_len": 50}}]</span>
 <span class="sd">        ... )</span>
 
 <span class="sd">        # Advanced usage with tracing and HuggingFace dataset</span>
@@ -788,7 +708,7 @@
 <span class="sd">        ...     process=[{"language_id_score_filter": {"lang": "en"}}],</span>
 <span class="sd">        ...     dataset={</span>
 <span class="sd">        ...         "configs": [{</span>
-<span class="sd">        ...             "type": "huggingface",</span>
+<span class="sd">        ...             "type": "remote", "source": "huggingface",</span>
 <span class="sd">        ...             "path": "tatsu-lab/alpaca",</span>
 <span class="sd">        ...             "split": "train"</span>
 <span class="sd">        ...         }]</span>
@@ -801,7 +721,7 @@
 <span class="sd">        ... )</span>
 <span class="sd">    """</span>
     <span class="n">dj_cfg</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">"dataset_path"</span><span class="p">:</span> <span class="n">dataset_path</span><span class="p">,</span>
+        <span class="s2">"dataset_path"</span><span class="p">:</span> <span class="n">dataset_path</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
         <span class="s2">"process"</span><span class="p">:</span> <span class="n">process</span><span class="p">,</span>
         <span class="s2">"export_path"</span><span class="p">:</span> <span class="n">export_path</span><span class="p">,</span>
         <span class="s2">"np"</span><span class="p">:</span> <span class="n">np</span><span class="p">,</span>
@@ -811,8 +731,7 @@
         <span class="n">dj_cfg</span><span class="p">[</span><span class="s2">"dataset"</span><span class="p">]</span> <span class="o">=</span> <span class="n">dataset</span>
 
     <span class="k">if</span> <span class="n">extra_config</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">extra_config</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">dj_cfg</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+        <span class="n">dj_cfg</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">extra_config</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">execute_op</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span></div>
 
@@ -884,7 +803,7 @@
 <span class="sd">        stats tables and distribution figures.</span>
 <span class="sd">    """</span>
     <span class="n">dj_cfg</span> <span class="o">=</span> <span class="p">{</span>
-        <span class="s2">"dataset_path"</span><span class="p">:</span> <span class="n">dataset_path</span><span class="p">,</span>
+        <span class="s2">"dataset_path"</span><span class="p">:</span> <span class="n">dataset_path</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
         <span class="s2">"process"</span><span class="p">:</span> <span class="n">process</span><span class="p">,</span>
         <span class="s2">"export_path"</span><span class="p">:</span> <span class="n">export_path</span><span class="p">,</span>
         <span class="s2">"np"</span><span class="p">:</span> <span class="n">np</span><span class="p">,</span>
@@ -897,8 +816,7 @@
         <span class="n">dj_cfg</span><span class="p">[</span><span class="s2">"dataset"</span><span class="p">]</span> <span class="o">=</span> <span class="n">dataset</span>
 
     <span class="k">if</span> <span class="n">extra_config</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
-        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">extra_config</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
-            <span class="n">dj_cfg</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">value</span>
+        <span class="n">dj_cfg</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">extra_config</span><span class="p">)</span>
 
     <span class="k">return</span> <span class="n">execute_analyze</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span></div>
 

@@ -466,8 +466,10 @@
       <div class="content-wrapper">
         <article class="article" role="main">
   <h1>Source code for data_juicer.core.data.dataset_builder</h1><div class="highlight"><pre>
-<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">shlex</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Tuple</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
@@ -477,7 +479,10 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">DJDataset</span><span class="p">,</span> <span class="n">NestedDataset</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.config_validator</span><span class="w"> </span><span class="kn">import</span> <span class="n">ConfigValidationError</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.data_validator</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataValidatorRegistry</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.data_validator</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">DataValidationError</span><span class="p">,</span>
+    <span class="n">DataValidatorRegistry</span><span class="p">,</span>
+<span class="p">)</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.load_strategy</span><span class="w"> </span><span class="kn">import</span> <span class="n">DataLoadStrategyRegistry</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.file_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_absolute_path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.sample</span><span class="w"> </span><span class="kn">import</span> <span class="n">random_sample</span>
@@ -518,100 +523,205 @@
 
 
 
+<div class="viewcode-block" id="validate_dataset_config">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.validate_dataset_config">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate_dataset_config</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Check the structure shared by dataset builders and recipe preflight."""</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Dataset config should be a dictionary"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="s2">"configs"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ds_configs</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s1">'Dataset config should have a "configs" key'</span><span class="p">,</span> <span class="s2">"configs"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">],</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">])</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s1">'Dataset config "configs" should be a non-empty list'</span><span class="p">,</span> <span class="s2">"configs"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="s2">"max_sample_num"</span> <span class="ow">in</span> <span class="n">ds_configs</span> <span class="ow">and</span> <span class="p">(</span>
+        <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"max_sample_num"</span><span class="p">],</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">or</span> <span class="n">ds_configs</span><span class="p">[</span><span class="s2">"max_sample_num"</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="mi">0</span>
+    <span class="p">):</span>
+        <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s1">'Dataset config "max_sample_num" should be a positive integer'</span><span class="p">,</span> <span class="s2">"max_sample_num"</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">ds_config</span> <span class="ow">in</span> <span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">]:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_config</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Dataset configs should be dictionaries"</span><span class="p">)</span>
+    <span class="n">types</span> <span class="o">=</span> <span class="p">[</span><span class="n">ds_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"type"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">for</span> <span class="n">ds_config</span> <span class="ow">in</span> <span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">]]</span>
+    <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">kind</span> <span class="o">!=</span> <span class="n">types</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">kind</span> <span class="ow">in</span> <span class="n">types</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Mixture of diff types (LOCAL/REMOTE/...) are not supported"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">types</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"remote"</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">])</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Multiple remote datasets are not supported"</span><span class="p">)</span></div>
+
+
+
+<div class="viewcode-block" id="dataset_source">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.dataset_source">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">dataset_source</span><span class="p">(</span><span class="n">cfg</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Select the input specification using the builder's precedence."""</span>
+    <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"generated_dataset_config"</span><span class="p">,</span> <span class="s2">"dataset_path"</span><span class="p">,</span> <span class="s2">"dataset"</span><span class="p">):</span>
+        <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="kc">None</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">key</span>
+    <span class="k">return</span> <span class="kc">None</span></div>
+
+
+
+<div class="viewcode-block" id="data_backend">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.data_backend">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">data_backend</span><span class="p">(</span><span class="n">executor_type</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Partitioned jobs use Ray's dataset readers and exporters."""</span>
+    <span class="k">return</span> <span class="s2">"ray"</span> <span class="k">if</span> <span class="n">executor_type</span> <span class="o">==</span> <span class="s2">"ray_partitioned"</span> <span class="k">else</span> <span class="n">executor_type</span></div>
+
+
+
+<div class="viewcode-block" id="resolve_loader">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.resolve_loader">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">resolve_loader</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">):</span>
+    <span class="n">kind</span><span class="p">,</span> <span class="n">source</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"type"</span><span class="p">),</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"source"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">kind</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span><span class="n">source</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="nb">str</span><span class="p">)):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Expected a dataset type and an optional source string."</span><span class="p">)</span>
+    <span class="n">backend</span> <span class="o">=</span> <span class="n">data_backend</span><span class="p">(</span><span class="n">executor_type</span><span class="p">)</span>
+    <span class="n">strategy</span> <span class="o">=</span> <span class="n">DataLoadStrategyRegistry</span><span class="o">.</span><span class="n">get_strategy_class</span><span class="p">(</span><span class="n">backend</span><span class="p">,</span> <span class="n">kind</span><span class="p">,</span> <span class="n">source</span><span class="p">)</span>
+    <span class="k">if</span> <span class="n">strategy</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">strategy</span><span class="o">.</span><span class="n">implemented</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No data load strategy found for </span><span class="si">{</span><span class="n">kind</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2"> on </span><span class="si">{</span><span class="n">backend</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">strategy</span></div>
+
+
+
+<div class="viewcode-block" id="resolve_formatter">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.resolve_formatter">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">resolve_formatter</span><span class="p">(</span><span class="n">config</span><span class="p">):</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.format.formatter</span><span class="w"> </span><span class="kn">import</span> <span class="n">FORMATTERS</span>
+
+    <span class="n">name</span> <span class="o">=</span> <span class="n">config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"type"</span><span class="p">)</span>
+    <span class="n">formatter</span> <span class="o">=</span> <span class="n">FORMATTERS</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">name</span><span class="p">)</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">formatter</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Unknown formatter </span><span class="si">{</span><span class="n">name</span><span class="si">!r}</span><span class="s2">."</span><span class="p">)</span>
+    <span class="n">kwargs</span> <span class="o">=</span> <span class="p">{</span><span class="n">key</span><span class="p">:</span> <span class="n">value</span> <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">config</span><span class="o">.</span><span class="n">items</span><span class="p">()</span> <span class="k">if</span> <span class="n">key</span> <span class="o">!=</span> <span class="s2">"type"</span><span class="p">}</span>
+    <span class="n">inspect</span><span class="o">.</span><span class="n">signature</span><span class="p">(</span><span class="n">formatter</span><span class="o">.</span><span class="fm">__init__</span><span class="p">)</span><span class="o">.</span><span class="n">bind</span><span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">formatter</span><span class="p">,</span> <span class="n">kwargs</span></div>
+
+
+
+<div class="viewcode-block" id="DatasetInput">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.DatasetInput">[docs]</a>
+<span class="nd">@dataclass</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">DatasetInput</span><span class="p">:</span>
+<span class="w">    </span><span class="sd">"""Resolved input components. Construction and I/O remain the builder's responsibility."""</span>
+
+    <span class="n">source</span><span class="p">:</span> <span class="nb">str</span> <span class="o">|</span> <span class="kc">None</span>
+    <span class="n">validators</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="n">loaders</span><span class="p">:</span> <span class="nb">list</span><span class="p">[</span><span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]]</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">list</span><span class="p">)</span>
+    <span class="n">formatter</span><span class="p">:</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">type</span><span class="p">,</span> <span class="nb">dict</span><span class="p">]</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">max_sample_num</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span></div>
+
+
+
+<div class="viewcode-block" id="resolve_dataset_input">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.resolve_dataset_input">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">resolve_dataset_input</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">issues</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Resolve the effective input without loading data. Collect diagnostics or raise the first error."""</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">report</span><span class="p">(</span><span class="n">code</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">error</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">issues</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="n">error</span>
+        <span class="n">issues</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">dict</span><span class="p">(</span><span class="n">code</span><span class="o">=</span><span class="n">code</span><span class="p">,</span> <span class="n">path</span><span class="o">=</span><span class="n">path</span><span class="p">,</span> <span class="n">message</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">error</span><span class="p">)))</span>
+
+    <span class="n">source</span> <span class="o">=</span> <span class="n">dataset_source</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="n">DatasetInput</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">config</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"validators"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]):</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"validators[</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">]"</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">validator</span> <span class="o">=</span> <span class="n">DataValidatorRegistry</span><span class="o">.</span><span class="n">resolve</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">(</span><span class="s2">"unknown_validator"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">.type"</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">validator</span><span class="o">.</span><span class="n">prepare_config</span><span class="p">(</span><span class="n">config</span><span class="p">)</span>
+        <span class="k">except</span> <span class="p">(</span><span class="ne">ValueError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">,</span> <span class="n">DataValidationError</span><span class="p">,</span> <span class="ne">AttributeError</span><span class="p">)</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">(</span><span class="s2">"invalid_parameters"</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="n">result</span><span class="o">.</span><span class="n">validators</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">validator</span><span class="p">,</span> <span class="n">config</span><span class="p">))</span>
+
+    <span class="k">if</span> <span class="n">source</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="n">result</span>
+    <span class="k">if</span> <span class="n">source</span> <span class="o">==</span> <span class="s2">"generated_dataset_config"</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">result</span><span class="o">.</span><span class="n">formatter</span> <span class="o">=</span> <span class="n">resolve_formatter</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">generated_dataset_config</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">(</span><span class="s2">"unknown_formatter"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">source</span><span class="si">}</span><span class="s2">.type"</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">TypeError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">(</span><span class="s2">"invalid_parameters"</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">result</span>
+
+    <span class="k">if</span> <span class="n">source</span> <span class="o">==</span> <span class="s2">"dataset_path"</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">issues</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="c1"># The execution filesystem determines whether a path denotes local data or a Hub dataset.</span>
+                <span class="n">paths</span><span class="p">,</span> <span class="n">_</span> <span class="o">=</span> <span class="n">parse_cli_datapath</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">dataset_path</span><span class="p">)</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">paths</span><span class="p">:</span>
+                    <span class="n">report</span><span class="p">(</span><span class="s2">"invalid_dataset"</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Expected a dataset path."</span><span class="p">))</span>
+                <span class="k">return</span> <span class="n">result</span>
+            <span class="n">dataset</span> <span class="o">=</span> <span class="n">rewrite_cli_datapath</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">dataset_path</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">(</span><span class="s2">"invalid_value"</span><span class="p">,</span> <span class="n">source</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+            <span class="k">return</span> <span class="n">result</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">dataset</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">dataset</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">validate_dataset_config</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">ConfigValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"dataset.</span><span class="si">{</span><span class="n">exc</span><span class="o">.</span><span class="n">field</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">source</span> <span class="o">==</span> <span class="s2">"dataset"</span> <span class="ow">and</span> <span class="n">exc</span><span class="o">.</span><span class="n">field</span> <span class="k">else</span> <span class="n">source</span>
+        <span class="n">report</span><span class="p">(</span><span class="s2">"invalid_dataset"</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">result</span>
+
+    <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">config</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">dataset</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">]):</span>
+        <span class="n">path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"dataset.configs[</span><span class="si">{</span><span class="n">i</span><span class="si">}</span><span class="s2">]"</span> <span class="k">if</span> <span class="n">source</span> <span class="o">==</span> <span class="s2">"dataset"</span> <span class="k">else</span> <span class="n">source</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">strategy</span> <span class="o">=</span> <span class="n">resolve_loader</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">)</span>
+        <span class="k">except</span> <span class="ne">ValueError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">(</span><span class="s2">"unsupported_dataset"</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">strategy</span><span class="o">.</span><span class="n">validate_rules</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">strategy</span><span class="o">.</span><span class="n">CONFIG_VALIDATION_RULES</span><span class="p">)</span>
+        <span class="k">except</span> <span class="n">ConfigValidationError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+            <span class="n">report</span><span class="p">(</span><span class="s2">"invalid_dataset"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">.</span><span class="si">{</span><span class="n">exc</span><span class="o">.</span><span class="n">field</span><span class="si">}</span><span class="s2">"</span> <span class="k">if</span> <span class="n">source</span> <span class="o">==</span> <span class="s2">"dataset"</span> <span class="ow">and</span> <span class="n">exc</span><span class="o">.</span><span class="n">field</span> <span class="k">else</span> <span class="n">path</span><span class="p">,</span> <span class="n">exc</span><span class="p">)</span>
+            <span class="k">continue</span>
+        <span class="n">result</span><span class="o">.</span><span class="n">loaders</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">strategy</span><span class="p">,</span> <span class="n">config</span><span class="p">))</span>
+
+    <span class="n">result</span><span class="o">.</span><span class="n">max_sample_num</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"max_sample_num"</span><span class="p">)</span>
+    <span class="c1"># Without sampling every configured source is loaded. With sampling only</span>
+    <span class="c1"># the instantiated strategies know the weights that determine the allocation.</span>
+    <span class="k">if</span> <span class="n">result</span><span class="o">.</span><span class="n">max_sample_num</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">data_backend</span><span class="p">(</span><span class="n">executor_type</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"ray"</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">])</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
+        <span class="n">config_path</span> <span class="o">=</span> <span class="s2">"dataset.configs"</span> <span class="k">if</span> <span class="n">source</span> <span class="o">==</span> <span class="s2">"dataset"</span> <span class="k">else</span> <span class="n">source</span>
+        <span class="n">report</span><span class="p">(</span><span class="s2">"unsupported_dataset"</span><span class="p">,</span> <span class="n">config_path</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Ray setup only supports one dataset now"</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">result</span></div>
+
+
+
 <div class="viewcode-block" id="DatasetBuilder">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.DatasetBuilder">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">DatasetBuilder</span><span class="p">(</span><span class="nb">object</span><span class="p">):</span>
-<span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    DatasetBuilder is a class that builds a dataset from a configuration.</span>
-<span class="sd">    """</span>
+<span class="w">    </span><span class="sd">"""Build and load the input selected by the recipe."""</span>
 
 <div class="viewcode-block" id="DatasetBuilder.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.dataset_builder.html#data_juicer.core.data.dataset_builder.DatasetBuilder.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">cfg</span><span class="p">:</span> <span class="n">Namespace</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"default"</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">sample_seed</span><span class="p">:</span> <span class="nb">int</span> <span class="o">|</span> <span class="kc">None</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">use_generated_dataset_config</span> <span class="o">=</span> <span class="kc">False</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">cfg</span> <span class="o">=</span> <span class="n">cfg</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">executor_type</span> <span class="o">=</span> <span class="n">executor_type</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">sample_seed</span> <span class="o">=</span> <span class="n">sample_seed</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">require_dataset_arg</span> <span class="o">=</span> <span class="kc">False</span>
-
-        <span class="c1"># initialize data validators</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">validators</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"validators"</span><span class="p">):</span>
-            <span class="k">for</span> <span class="n">validator_config</span> <span class="ow">in</span> <span class="n">cfg</span><span class="o">.</span><span class="n">validators</span><span class="p">:</span>
-                <span class="k">if</span> <span class="s2">"type"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">validator_config</span><span class="p">:</span>
-                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s1">'Validator config must have a "type" key'</span><span class="p">)</span>
-                <span class="n">validator_type</span> <span class="o">=</span> <span class="n">validator_config</span><span class="p">[</span><span class="s2">"type"</span><span class="p">]</span>
-                <span class="n">validator_cls</span> <span class="o">=</span> <span class="n">DataValidatorRegistry</span><span class="o">.</span><span class="n">get_validator</span><span class="p">(</span><span class="n">validator_type</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">validator_cls</span><span class="p">:</span>
-                    <span class="bp">self</span><span class="o">.</span><span class="n">validators</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">validator_cls</span><span class="p">(</span><span class="n">validator_config</span><span class="p">))</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No data validator found for </span><span class="si">{</span><span class="n">validator_type</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-        <span class="c1"># priority: generated_dataset_config &gt; dataset_path &gt; dataset</span>
-        <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"generated_dataset_config"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">cfg</span><span class="o">.</span><span class="n">generated_dataset_config</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">use_generated_dataset_config</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="n">resolved</span> <span class="o">=</span> <span class="n">resolve_dataset_input</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">executor_type</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">validators</span> <span class="o">=</span> <span class="p">[</span><span class="n">validator</span><span class="p">(</span><span class="n">config</span><span class="p">)</span> <span class="k">for</span> <span class="n">validator</span><span class="p">,</span> <span class="n">config</span> <span class="ow">in</span> <span class="n">resolved</span><span class="o">.</span><span class="n">validators</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">use_generated_dataset_config</span> <span class="o">=</span> <span class="n">resolved</span><span class="o">.</span><span class="n">source</span> <span class="o">==</span> <span class="s2">"generated_dataset_config"</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">require_dataset_arg</span> <span class="o">=</span> <span class="n">resolved</span><span class="o">.</span><span class="n">source</span> <span class="ow">is</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_generated_dataset_config</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">generated_dataset_config</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">generated_dataset_config</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_formatter</span> <span class="o">=</span> <span class="n">resolved</span><span class="o">.</span><span class="n">formatter</span>
             <span class="k">return</span>
-        <span class="k">elif</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"dataset_path"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">cfg</span><span class="o">.</span><span class="n">dataset_path</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"found dataset_path setting: </span><span class="si">{</span><span class="n">cfg</span><span class="o">.</span><span class="n">dataset_path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-            <span class="n">ds_configs</span> <span class="o">=</span> <span class="n">rewrite_cli_datapath</span><span class="p">(</span><span class="n">cfg</span><span class="o">.</span><span class="n">dataset_path</span><span class="p">)</span>
-        <span class="k">elif</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"dataset"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">cfg</span><span class="o">.</span><span class="n">dataset</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"found dataset setting: </span><span class="si">{</span><span class="n">cfg</span><span class="o">.</span><span class="n">dataset</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-            <span class="n">ds_configs</span> <span class="o">=</span> <span class="n">cfg</span><span class="o">.</span><span class="n">dataset</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
-                <span class="s2">"No dataset setting found in configurations. Will "</span> <span class="s2">"check the dataset argument before loading dataset."</span>
-            <span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">require_dataset_arg</span> <span class="o">=</span> <span class="kc">True</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">require_dataset_arg</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"No dataset configured. Expecting a dataset argument to run()."</span><span class="p">)</span>
             <span class="k">return</span>
-
-        <span class="c1"># validate dataset config for type constraints</span>
-        <span class="c1"># TODO other constraints; ray dataset only supports local, etc.</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
-            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Dataset config should be a dictionary"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="s2">"configs"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">ds_configs</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s1">'Dataset config should have a "configs" key'</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">],</span> <span class="nb">list</span><span class="p">)</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">])</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s1">'Dataset config "configs" should be a non-empty list'</span><span class="p">)</span>
-        <span class="k">if</span> <span class="s2">"max_sample_num"</span> <span class="ow">in</span> <span class="n">ds_configs</span> <span class="ow">and</span> <span class="p">(</span>
-            <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"max_sample_num"</span><span class="p">],</span> <span class="nb">int</span><span class="p">)</span> <span class="ow">or</span> <span class="n">ds_configs</span><span class="p">[</span><span class="s2">"max_sample_num"</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="mi">0</span>
-        <span class="p">):</span>
-            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s1">'Dataset config "max_sample_num" should be a positive integer'</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">ds_config</span> <span class="ow">in</span> <span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">]:</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ds_config</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
-                <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Dataset configs should be dictionaries"</span><span class="p">)</span>
-        <span class="n">types</span> <span class="o">=</span> <span class="p">[</span><span class="n">ds_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"type"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span> <span class="k">for</span> <span class="n">ds_config</span> <span class="ow">in</span> <span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">]]</span>
-        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="nb">set</span><span class="p">(</span><span class="n">types</span><span class="p">))</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Mixture of diff types (LOCAL/REMOTE/...) are not supported"</span><span class="p">)</span>
-        <span class="k">if</span> <span class="n">types</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"remote"</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">])</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"Multiple remote datasets are not supported"</span><span class="p">)</span>
-
-        <span class="c1"># initialize the data load strategies</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">ds_config</span> <span class="ow">in</span> <span class="n">ds_configs</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">]:</span>
-            <span class="c1"># initialize data loading strategy</span>
-            <span class="n">data_type</span> <span class="o">=</span> <span class="n">ds_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"type"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-            <span class="n">data_source</span> <span class="o">=</span> <span class="n">ds_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"source"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-            <span class="n">stra</span> <span class="o">=</span> <span class="n">DataLoadStrategyRegistry</span><span class="o">.</span><span class="n">get_strategy_class</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">executor_type</span><span class="p">,</span> <span class="n">data_type</span><span class="p">,</span> <span class="n">data_source</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">stra</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No data load strategy found for"</span> <span class="sa">f</span><span class="s2">" </span><span class="si">{</span><span class="n">data_type</span><span class="si">}</span><span class="s2"> </span><span class="si">{</span><span class="n">data_source</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-            <span class="n">stra</span> <span class="o">=</span> <span class="n">stra</span><span class="p">(</span><span class="n">ds_config</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">stra</span><span class="p">)</span>
-
-        <span class="c1"># failed to initialize any load strategy</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="p">:</span>
-            <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="sa">f</span><span class="s2">"No data load strategies found for </span><span class="si">{</span><span class="n">ds_configs</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-            <span class="k">raise</span> <span class="n">ConfigValidationError</span><span class="p">(</span><span class="s2">"No data load strategies found"</span><span class="p">)</span>
-
-        <span class="c1"># initialzie the sample numbers</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">max_sample_num</span> <span class="o">=</span> <span class="n">ds_configs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"max_sample_num"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
-        <span class="c1"># get weights and sample numbers</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span> <span class="o">=</span> <span class="p">[</span><span class="n">strategy</span><span class="p">(</span><span class="n">config</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="n">cfg</span><span class="p">)</span> <span class="k">for</span> <span class="n">strategy</span><span class="p">,</span> <span class="n">config</span> <span class="ow">in</span> <span class="n">resolved</span><span class="o">.</span><span class="n">loaders</span><span class="p">]</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">max_sample_num</span> <span class="o">=</span> <span class="n">resolved</span><span class="o">.</span><span class="n">max_sample_num</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_sample_num</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">weights</span> <span class="o">=</span> <span class="p">[</span><span class="n">stra</span><span class="o">.</span><span class="n">weight</span> <span class="k">for</span> <span class="n">stra</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="p">]</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">weights</span> <span class="o">=</span> <span class="p">[</span><span class="n">strategy</span><span class="o">.</span><span class="n">weight</span> <span class="k">for</span> <span class="n">strategy</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="p">]</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">sample_numbers</span> <span class="o">=</span> <span class="n">get_sample_numbers</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">weights</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_sample_num</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">weights</span> <span class="o">=</span> <span class="p">[</span><span class="mf">1.0</span> <span class="k">for</span> <span class="n">stra</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="p">]</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">sample_numbers</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span> <span class="k">for</span> <span class="n">stra</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="p">]</span></div>
+            <span class="bp">self</span><span class="o">.</span><span class="n">weights</span> <span class="o">=</span> <span class="p">[</span><span class="mf">1.0</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="p">)</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">sample_numbers</span> <span class="o">=</span> <span class="p">[</span><span class="kc">None</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">load_strategies</span><span class="p">)</span></div>
 
 
 <div class="viewcode-block" id="DatasetBuilder.load_dataset">
@@ -628,7 +738,8 @@
 
         <span class="c1"># if generated_dataset_config present, prioritize</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_generated_dataset_config</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">DatasetBuilder</span><span class="o">.</span><span class="n">load_dataset_by_generated_config</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">generated_dataset_config</span><span class="p">)</span>
+            <span class="n">formatter</span><span class="p">,</span> <span class="n">kwargs</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_formatter</span>
+            <span class="k">return</span> <span class="n">formatter</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span><span class="o">.</span><span class="n">load_dataset</span><span class="p">()</span>
 
         <span class="c1"># Apply global reader defaults here so execution and analysis share the</span>
         <span class="c1"># same loading behavior. Explicit call arguments take precedence.</span>
@@ -674,7 +785,6 @@
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">executor_type</span> <span class="o">==</span> <span class="s2">"default"</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">NestedDataset</span><span class="p">(</span><span class="n">concatenate_datasets</span><span class="p">(</span><span class="n">_datasets</span><span class="p">))</span>
         <span class="k">elif</span> <span class="bp">self</span><span class="o">.</span><span class="n">executor_type</span> <span class="o">==</span> <span class="s2">"ray"</span><span class="p">:</span>
-            <span class="c1"># TODO: support multiple datasets and mixing for ray</span>
             <span class="k">assert</span> <span class="nb">len</span><span class="p">(</span><span class="n">_datasets</span><span class="p">)</span> <span class="o">==</span> <span class="mi">1</span><span class="p">,</span> <span class="s2">"Ray setup only supports one dataset now"</span>
             <span class="k">return</span> <span class="n">_datasets</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span></div>
 
@@ -686,15 +796,8 @@
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        load dataset by generated config</span>
 <span class="sd">        """</span>
-        <span class="k">assert</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">generated_dataset_config</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="s2">"type"</span> <span class="ow">in</span> <span class="n">generated_dataset_config</span>
-        <span class="n">args</span> <span class="o">=</span> <span class="n">generated_dataset_config</span><span class="o">.</span><span class="n">copy</span><span class="p">()</span>
-
-        <span class="c1"># TODO finish the auto local dataset part</span>
-        <span class="n">obj_name</span> <span class="o">=</span> <span class="n">args</span><span class="o">.</span><span class="n">pop</span><span class="p">(</span><span class="s2">"type"</span><span class="p">)</span>
-        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.format.formatter</span><span class="w"> </span><span class="kn">import</span> <span class="n">FORMATTERS</span>
-
-        <span class="n">dataset</span> <span class="o">=</span> <span class="n">FORMATTERS</span><span class="o">.</span><span class="n">modules</span><span class="p">[</span><span class="n">obj_name</span><span class="p">](</span><span class="o">**</span><span class="n">args</span><span class="p">)</span><span class="o">.</span><span class="n">load_dataset</span><span class="p">()</span>
-        <span class="k">return</span> <span class="n">dataset</span></div>
+        <span class="n">formatter</span><span class="p">,</span> <span class="n">args</span> <span class="o">=</span> <span class="n">resolve_formatter</span><span class="p">(</span><span class="n">generated_dataset_config</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">formatter</span><span class="p">(</span><span class="o">**</span><span class="n">args</span><span class="p">)</span><span class="o">.</span><span class="n">load_dataset</span><span class="p">()</span></div>
 </div>
 
 
@@ -723,7 +826,6 @@
             <span class="c1"># are registered under</span>
             <span class="n">ret</span><span class="p">[</span><span class="s2">"configs"</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">({</span><span class="s2">"type"</span><span class="p">:</span> <span class="s2">"remote"</span><span class="p">,</span> <span class="s2">"source"</span><span class="p">:</span> <span class="s2">"huggingface"</span><span class="p">,</span> <span class="s2">"path"</span><span class="p">:</span> <span class="n">p</span><span class="p">,</span> <span class="s2">"split"</span><span class="p">:</span> <span class="s2">"train"</span><span class="p">})</span>
         <span class="k">else</span><span class="p">:</span>
-            <span class="c1">#</span>
             <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span>
                 <span class="sa">f</span><span class="s2">"Unable to load the dataset from [</span><span class="si">{</span><span class="n">dataset_path</span><span class="si">}</span><span class="s2">]. "</span>
                 <span class="sa">f</span><span class="s2">"Data-Juicer CLI mode only supports local files "</span>

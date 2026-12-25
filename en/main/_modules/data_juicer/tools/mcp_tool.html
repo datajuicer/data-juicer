@@ -473,9 +473,9 @@
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_init_configs</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.analyzer</span><span class="w"> </span><span class="kn">import</span> <span class="n">Analyzer</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.executor</span><span class="w"> </span><span class="kn">import</span> <span class="n">DefaultExecutor</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer</span><span class="w"> </span><span class="kn">import</span> <span class="n">recipe</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.config.config</span><span class="w"> </span><span class="kn">import</span> <span class="n">init_recipe_mapping</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data.dataset_builder</span><span class="w"> </span><span class="kn">import</span> <span class="n">data_backend</span>
 
 <span class="n">DEFAULT_OUTPUT_DIR</span> <span class="o">=</span> <span class="s2">"./outputs"</span>
 
@@ -509,9 +509,8 @@
     <span class="k">try</span><span class="p">:</span>
         <span class="n">dj_cfg</span> <span class="o">=</span> <span class="n">add_extra_cfg</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"DJ config in MCP server: </span><span class="si">{</span><span class="nb">str</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="n">dj_cfg</span> <span class="o">=</span> <span class="n">get_init_configs</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">,</span> <span class="n">load_configs_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-        <span class="n">executor</span> <span class="o">=</span> <span class="n">DefaultExecutor</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span>
-        <span class="n">executor</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+        <span class="n">dj_cfg</span> <span class="o">=</span> <span class="n">init_recipe_mapping</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span>
+        <span class="n">recipe</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span>
         <span class="k">return</span> <span class="sa">f</span><span class="s2">"Result dataset is saved in: </span><span class="si">{</span><span class="n">dj_cfg</span><span class="p">[</span><span class="s1">'export_path'</span><span class="p">]</span><span class="si">}</span><span class="s2">"</span>
     <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
         <span class="n">error_msg</span> <span class="o">=</span> <span class="n">traceback</span><span class="o">.</span><span class="n">format_exc</span><span class="p">()</span>
@@ -527,15 +526,35 @@
 
         <span class="n">dj_cfg</span> <span class="o">=</span> <span class="n">add_extra_cfg</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"DJ analyzer config in MCP server: </span><span class="si">{</span><span class="nb">str</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="n">dj_cfg</span> <span class="o">=</span> <span class="n">get_init_configs</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">,</span> <span class="n">load_configs_only</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
-        <span class="n">analyzer</span> <span class="o">=</span> <span class="n">Analyzer</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span>
-        <span class="n">analyzer</span><span class="o">.</span><span class="n">run</span><span class="p">()</span>
+        <span class="n">dj_cfg</span> <span class="o">=</span> <span class="n">init_recipe_mapping</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">,</span> <span class="n">allow_auto</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="n">recipe</span><span class="o">.</span><span class="n">analyze</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">data_backend</span><span class="p">(</span><span class="n">dj_cfg</span><span class="o">.</span><span class="n">executor_type</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"ray"</span><span class="p">:</span>
+            <span class="k">return</span> <span class="sa">f</span><span class="s2">"Analysis complete. Configured export path: </span><span class="si">{</span><span class="n">dj_cfg</span><span class="o">.</span><span class="n">export_path</span><span class="si">}</span><span class="s2">"</span>
         <span class="n">analysis_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">dj_cfg</span><span class="p">[</span><span class="s2">"work_dir"</span><span class="p">],</span> <span class="s2">"analysis"</span><span class="p">)</span>
         <span class="k">return</span> <span class="sa">f</span><span class="s2">"Analysis complete. "</span> <span class="sa">f</span><span class="s2">"Analysis results (stats, figures) are saved in: </span><span class="si">{</span><span class="n">analysis_path</span><span class="si">}</span><span class="s2">"</span>
     <span class="k">except</span> <span class="ne">Exception</span><span class="p">:</span>
         <span class="n">error_msg</span> <span class="o">=</span> <span class="n">traceback</span><span class="o">.</span><span class="n">format_exc</span><span class="p">()</span>
         <span class="k">return</span> <span class="sa">f</span><span class="s2">"Occur error when executing Data-Juicer Analyzer: </span><span class="si">{</span><span class="n">error_msg</span><span class="si">}</span><span class="s2">"</span></div>
 
+
+
+<span class="k">if</span> <span class="vm">__name__</span> <span class="o">==</span> <span class="s2">"__main__"</span><span class="p">:</span>
+    <span class="c1"># Run in the server's interpreter, with a private result channel so that</span>
+    <span class="c1"># prints from operators cannot become MCP protocol messages.</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+    <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+
+    <span class="n">operation</span><span class="p">,</span> <span class="n">reply</span> <span class="o">=</span> <span class="n">sys</span><span class="o">.</span><span class="n">argv</span><span class="p">[</span><span class="mi">1</span><span class="p">:]</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">cfg</span> <span class="o">=</span> <span class="n">init_recipe_mapping</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">sys</span><span class="o">.</span><span class="n">stdin</span><span class="p">),</span> <span class="n">allow_auto</span><span class="o">=</span><span class="n">operation</span> <span class="o">==</span> <span class="s2">"analyze"</span><span class="p">)</span>
+        <span class="n">entry</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"run"</span><span class="p">:</span> <span class="n">recipe</span><span class="o">.</span><span class="n">run</span><span class="p">,</span> <span class="s2">"analyze"</span><span class="p">:</span> <span class="n">recipe</span><span class="o">.</span><span class="n">analyze</span><span class="p">}[</span><span class="n">operation</span><span class="p">]</span>
+        <span class="n">entry</span><span class="p">(</span><span class="n">cfg</span><span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"job_id"</span><span class="p">:</span> <span class="n">cfg</span><span class="o">.</span><span class="n">job_id</span><span class="p">,</span> <span class="s2">"work_dir"</span><span class="p">:</span> <span class="n">cfg</span><span class="o">.</span><span class="n">work_dir</span><span class="p">,</span> <span class="s2">"export_path"</span><span class="p">:</span> <span class="n">cfg</span><span class="o">.</span><span class="n">export_path</span><span class="p">}</span>
+    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="n">Path</span><span class="p">(</span><span class="n">reply</span><span class="p">)</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">({</span><span class="s2">"error"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="n">exc</span><span class="p">)}),</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span>
+        <span class="k">raise</span>
+    <span class="n">Path</span><span class="p">(</span><span class="n">reply</span><span class="p">)</span><span class="o">.</span><span class="n">write_text</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">result</span><span class="p">),</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span>
 </pre></div>
 
         </article>

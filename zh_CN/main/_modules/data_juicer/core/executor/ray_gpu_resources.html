@@ -492,6 +492,21 @@
 <span class="w">    </span><span class="sd">"""Ordinary Ray actor minimums exceed the available resources."""</span>
 
 
+<div class="viewcode-block" id="validate_gpu_probe_oom_policy">
+<a class="viewcode-back" href="../../../../api/data_juicer.core.executor.ray_gpu_resources.html#data_juicer.core.executor.ray_gpu_resources.validate_gpu_probe_oom_policy">[文档]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">validate_gpu_probe_oom_policy</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">options</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Resolve the OOM policy for an active probe without initializing Ray or a probe."""</span>
+    <span class="n">oom_policy</span> <span class="o">=</span> <span class="n">ConfigAccessor</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">settings</span><span class="p">,</span> <span class="s2">"gpu_probe_oom_policy"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">)</span>
+    <span class="k">if</span> <span class="p">(</span>
+        <span class="n">oom_policy</span> <span class="o">==</span> <span class="s2">"adaptive"</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">options</span><span class="o">.</span><span class="n">auto_plan</span>
+        <span class="ow">and</span> <span class="ow">not</span> <span class="n">ConfigAccessor</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"elastic_juicer_adaptive_batching"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
+    <span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Adaptive preflight requires elastic_juicer_adaptive_batching=true"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">oom_policy</span></div>
+
+
+
 <div class="viewcode-block" id="make_gpu_probe">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.executor.ray_gpu_resources.html#data_juicer.core.executor.ray_gpu_resources.make_gpu_probe">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">make_gpu_probe</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">work_dir</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">options</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">fresh_probe</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
@@ -507,13 +522,7 @@
     <span class="n">timeout</span> <span class="o">=</span> <span class="n">get</span><span class="p">(</span><span class="s2">"gpu_probe_timeout_seconds"</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">timeout</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="n">fresh_probe</span> <span class="ow">or</span> <span class="n">options</span><span class="o">.</span><span class="n">auto_plan</span><span class="p">):</span>
         <span class="n">timeout</span> <span class="o">=</span> <span class="n">_COMPUTE_FLOW_PROBE_TIMEOUT_SECONDS</span>
-    <span class="n">oom_policy</span> <span class="o">=</span> <span class="n">get</span><span class="p">(</span><span class="s2">"gpu_probe_oom_policy"</span><span class="p">,</span> <span class="s2">"fail"</span><span class="p">)</span>
-    <span class="k">if</span> <span class="p">(</span>
-        <span class="n">oom_policy</span> <span class="o">==</span> <span class="s2">"adaptive"</span>
-        <span class="ow">and</span> <span class="ow">not</span> <span class="n">options</span><span class="o">.</span><span class="n">auto_plan</span>
-        <span class="ow">and</span> <span class="ow">not</span> <span class="n">ConfigAccessor</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="s2">"elastic_juicer_adaptive_batching"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span>
-    <span class="p">):</span>
-        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Adaptive preflight requires elastic_juicer_adaptive_batching=true"</span><span class="p">)</span>
+    <span class="n">oom_policy</span> <span class="o">=</span> <span class="n">validate_gpu_probe_oom_policy</span><span class="p">(</span><span class="n">cfg</span><span class="p">,</span> <span class="n">settings</span><span class="p">,</span> <span class="n">options</span><span class="p">)</span>
     <span class="n">tuning</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">options</span><span class="o">.</span><span class="n">auto_plan</span><span class="p">:</span>
         <span class="n">tuning</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span>

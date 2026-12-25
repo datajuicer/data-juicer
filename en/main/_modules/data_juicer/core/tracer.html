@@ -466,58 +466,43 @@
       <div class="content-wrapper">
         <article class="article" role="main">
   <h1>Source code for data_juicer.core.tracer</h1><div class="highlight"><pre>
-<span></span><span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.ray_utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">is_ray_mode</span>
+<span></span><span class="kn">from</span><span class="w"> </span><span class="nn">.tracer</span><span class="w"> </span><span class="kn">import</span> <span class="n">Tracer</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">.tracer</span><span class="w"> </span><span class="kn">import</span> <span class="n">Tracer</span>
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_call_tracer</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Ray workers may not share the driver's mode flag. Dispatch on the bound method."""</span>
+    <span class="k">if</span> <span class="nb">hasattr</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="s2">"remote"</span><span class="p">):</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">ray</span>
+
+        <span class="k">return</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">method</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">))</span>
+    <span class="k">return</span> <span class="n">method</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="check_tracer_collect_complete">
 <a class="viewcode-back" href="../../../api/data_juicer.core.tracer.html#data_juicer.core.tracer.check_tracer_collect_complete">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">check_tracer_collect_complete</span><span class="p">(</span><span class="n">tracer_instance</span><span class="p">,</span> <span class="n">op_name</span><span class="p">):</span>
-    <span class="k">if</span> <span class="n">is_ray_mode</span><span class="p">():</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">ray</span>
-
-        <span class="k">return</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">tracer_instance</span><span class="o">.</span><span class="n">is_collection_complete</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">op_name</span><span class="p">))</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">tracer_instance</span><span class="o">.</span><span class="n">is_collection_complete</span><span class="p">(</span><span class="n">op_name</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_call_tracer</span><span class="p">(</span><span class="n">tracer_instance</span><span class="o">.</span><span class="n">is_collection_complete</span><span class="p">,</span> <span class="n">op_name</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="should_trace_op">
 <a class="viewcode-back" href="../../../api/data_juicer.core.tracer.html#data_juicer.core.tracer.should_trace_op">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">should_trace_op</span><span class="p">(</span><span class="n">tracer_instance</span><span class="p">,</span> <span class="n">op_name</span><span class="p">):</span>
-    <span class="k">if</span> <span class="n">is_ray_mode</span><span class="p">():</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">ray</span>
-
-        <span class="k">return</span> <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">tracer_instance</span><span class="o">.</span><span class="n">should_trace_op</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">op_name</span><span class="p">))</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">tracer_instance</span><span class="o">.</span><span class="n">should_trace_op</span><span class="p">(</span><span class="n">op_name</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">_call_tracer</span><span class="p">(</span><span class="n">tracer_instance</span><span class="o">.</span><span class="n">should_trace_op</span><span class="p">,</span> <span class="n">op_name</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="collect_for_mapper">
 <a class="viewcode-back" href="../../../api/data_juicer.core.tracer.html#data_juicer.core.tracer.collect_for_mapper">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">collect_for_mapper</span><span class="p">(</span><span class="n">tracer_instance</span><span class="p">,</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">original_sample_dict</span><span class="p">,</span> <span class="n">processed_sample_dict</span><span class="p">,</span> <span class="n">text_key</span><span class="p">):</span>
-    <span class="k">if</span> <span class="n">is_ray_mode</span><span class="p">():</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">ray</span>
-
-        <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span>
-            <span class="n">tracer_instance</span><span class="o">.</span><span class="n">collect_mapper_sample</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">op_name</span><span class="p">,</span> <span class="n">original_sample_dict</span><span class="p">,</span> <span class="n">processed_sample_dict</span><span class="p">,</span> <span class="n">text_key</span><span class="p">)</span>
-        <span class="p">)</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">tracer_instance</span><span class="o">.</span><span class="n">collect_mapper_sample</span><span class="p">(</span><span class="n">op_name</span><span class="p">,</span> <span class="n">original_sample_dict</span><span class="p">,</span> <span class="n">processed_sample_dict</span><span class="p">,</span> <span class="n">text_key</span><span class="p">)</span></div>
+    <span class="n">_call_tracer</span><span class="p">(</span><span class="n">tracer_instance</span><span class="o">.</span><span class="n">collect_mapper_sample</span><span class="p">,</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">original_sample_dict</span><span class="p">,</span> <span class="n">processed_sample_dict</span><span class="p">,</span> <span class="n">text_key</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="collect_for_filter">
 <a class="viewcode-back" href="../../../api/data_juicer.core.tracer.html#data_juicer.core.tracer.collect_for_filter">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">collect_for_filter</span><span class="p">(</span><span class="n">tracer_instance</span><span class="p">,</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">should_keep</span><span class="p">):</span>
-    <span class="k">if</span> <span class="n">is_ray_mode</span><span class="p">():</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">ray</span>
-
-        <span class="n">ray</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">tracer_instance</span><span class="o">.</span><span class="n">collect_filter_sample</span><span class="o">.</span><span class="n">remote</span><span class="p">(</span><span class="n">op_name</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">should_keep</span><span class="p">))</span>
-    <span class="k">else</span><span class="p">:</span>
-        <span class="n">tracer_instance</span><span class="o">.</span><span class="n">collect_filter_sample</span><span class="p">(</span><span class="n">op_name</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">should_keep</span><span class="p">)</span></div>
+    <span class="n">_call_tracer</span><span class="p">(</span><span class="n">tracer_instance</span><span class="o">.</span><span class="n">collect_filter_sample</span><span class="p">,</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">should_keep</span><span class="p">)</span></div>
 
 </pre></div>
 

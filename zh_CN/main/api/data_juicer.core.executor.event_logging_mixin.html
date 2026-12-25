@@ -563,6 +563,16 @@ performance, and errors in real-time.</p>
 <dd></dd></dl>
 
 <dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.core.executor.event_logging_mixin.EventType.EXPORT_START">
+<span class="sig-name descname"><span class="pre">EXPORT_START</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'export_start'</span></span><a class="headerlink" href="#data_juicer.core.executor.event_logging_mixin.EventType.EXPORT_START" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.core.executor.event_logging_mixin.EventType.ANALYSIS_START">
+<span class="sig-name descname"><span class="pre">ANALYSIS_START</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'analysis_start'</span></span><a class="headerlink" href="#data_juicer.core.executor.event_logging_mixin.EventType.ANALYSIS_START" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="data_juicer.core.executor.event_logging_mixin.EventType.PROCESSING_COMPLETE">
 <span class="sig-name descname"><span class="pre">PROCESSING_COMPLETE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'processing_complete'</span></span><a class="headerlink" href="#data_juicer.core.executor.event_logging_mixin.EventType.PROCESSING_COMPLETE" title="链接到此定义。">¶</a></dt>
 <dd></dd></dl>
@@ -864,7 +874,7 @@ performance, and errors in real-time.</p>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.log_job_complete">
-<span class="sig-name descname"><span class="pre">log_job_complete</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">duration</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/event_logging_mixin.html#EventLoggingMixin.log_job_complete"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.log_job_complete" title="链接到此定义。">¶</a></dt>
+<span class="sig-name descname"><span class="pre">log_job_complete</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">duration</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">result</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/event_logging_mixin.html#EventLoggingMixin.log_job_complete"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.log_job_complete" title="链接到此定义。">¶</a></dt>
 <dd><p>Log job completion with performance metrics.</p>
 </dd></dl>
 
@@ -1052,6 +1062,8 @@ performance, and errors in real-time.</p>
 <li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.CHECKPOINT_SAVE"><code class="docutils literal notranslate"><span class="pre">EventType.CHECKPOINT_SAVE</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.CHECKPOINT_LOAD"><code class="docutils literal notranslate"><span class="pre">EventType.CHECKPOINT_LOAD</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.PROCESSING_START"><code class="docutils literal notranslate"><span class="pre">EventType.PROCESSING_START</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.EXPORT_START"><code class="docutils literal notranslate"><span class="pre">EventType.EXPORT_START</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.ANALYSIS_START"><code class="docutils literal notranslate"><span class="pre">EventType.ANALYSIS_START</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.PROCESSING_COMPLETE"><code class="docutils literal notranslate"><span class="pre">EventType.PROCESSING_COMPLETE</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.PROCESSING_ERROR"><code class="docutils literal notranslate"><span class="pre">EventType.PROCESSING_ERROR</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.executor.event_logging_mixin.EventType.DAG_BUILD_START"><code class="docutils literal notranslate"><span class="pre">EventType.DAG_BUILD_START</span></code></a></li>

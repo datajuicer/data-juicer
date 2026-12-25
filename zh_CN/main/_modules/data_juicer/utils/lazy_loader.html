@@ -477,46 +477,35 @@
 <span></span><span class="sd">"""A LazyLoader class for on-demand module loading with uv integration."""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">importlib</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">importlib.resources</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">traceback</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">types</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">tomli</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_dependency_file</span><span class="p">(</span><span class="n">name</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Wheels bundle dependency files inside data_juicer. Source trees keep them at the project root."""</span>
+    <span class="n">package</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span><span class="o">.</span><span class="n">parents</span><span class="p">[</span><span class="mi">1</span><span class="p">]</span>
+    <span class="n">bundled</span> <span class="o">=</span> <span class="n">package</span> <span class="o">/</span> <span class="n">name</span>
+    <span class="k">return</span> <span class="n">bundled</span> <span class="k">if</span> <span class="n">bundled</span><span class="o">.</span><span class="n">is_file</span><span class="p">()</span> <span class="k">else</span> <span class="n">package</span><span class="o">.</span><span class="n">parent</span> <span class="o">/</span> <span class="n">name</span>
+
+
 <div class="viewcode-block" id="get_toml_file_path">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.lazy_loader.html#data_juicer.utils.lazy_loader.get_toml_file_path">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_toml_file_path</span><span class="p">():</span>
-<span class="w">    </span><span class="sd">"""Get the path to pyproject.toml file."""</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="c1"># First try to find it in the installed package data</span>
-        <span class="k">with</span> <span class="n">importlib</span><span class="o">.</span><span class="n">resources</span><span class="o">.</span><span class="n">path</span><span class="p">(</span><span class="s2">"py_data_juicer"</span><span class="p">,</span> <span class="s2">"pyproject.toml"</span><span class="p">)</span> <span class="k">as</span> <span class="n">toml_path</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">toml_path</span>
-    <span class="k">except</span> <span class="p">(</span><span class="ne">ImportError</span><span class="p">,</span> <span class="ne">FileNotFoundError</span><span class="p">):</span>
-        <span class="c1"># If not found in package data, try project root</span>
-        <span class="k">with</span> <span class="n">importlib</span><span class="o">.</span><span class="n">resources</span><span class="o">.</span><span class="n">path</span><span class="p">(</span><span class="s2">"data_juicer"</span><span class="p">,</span> <span class="s2">"__init__.py"</span><span class="p">)</span> <span class="k">as</span> <span class="n">init_path</span><span class="p">:</span>
-            <span class="n">project_root</span> <span class="o">=</span> <span class="n">init_path</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">parent</span>
-            <span class="k">return</span> <span class="n">project_root</span> <span class="o">/</span> <span class="s2">"pyproject.toml"</span></div>
+    <span class="k">return</span> <span class="n">_dependency_file</span><span class="p">(</span><span class="s2">"pyproject.toml"</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="get_uv_lock_path">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.lazy_loader.html#data_juicer.utils.lazy_loader.get_uv_lock_path">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_uv_lock_path</span><span class="p">():</span>
-<span class="w">    </span><span class="sd">"""Get the path to uv.lock file."""</span>
-    <span class="k">try</span><span class="p">:</span>
-        <span class="c1"># First try to find it in the installed package data</span>
-        <span class="k">with</span> <span class="n">importlib</span><span class="o">.</span><span class="n">resources</span><span class="o">.</span><span class="n">path</span><span class="p">(</span><span class="s2">"py_data_juicer"</span><span class="p">,</span> <span class="s2">"uv.lock"</span><span class="p">)</span> <span class="k">as</span> <span class="n">lock_path</span><span class="p">:</span>
-            <span class="k">return</span> <span class="n">lock_path</span>
-    <span class="k">except</span> <span class="p">(</span><span class="ne">ImportError</span><span class="p">,</span> <span class="ne">FileNotFoundError</span><span class="p">):</span>
-        <span class="c1"># If not found in package data, try project root</span>
-        <span class="k">with</span> <span class="n">importlib</span><span class="o">.</span><span class="n">resources</span><span class="o">.</span><span class="n">path</span><span class="p">(</span><span class="s2">"data_juicer"</span><span class="p">,</span> <span class="s2">"__init__.py"</span><span class="p">)</span> <span class="k">as</span> <span class="n">init_path</span><span class="p">:</span>
-            <span class="n">project_root</span> <span class="o">=</span> <span class="n">init_path</span><span class="o">.</span><span class="n">parent</span><span class="o">.</span><span class="n">parent</span>
-            <span class="k">return</span> <span class="n">project_root</span> <span class="o">/</span> <span class="s2">"uv.lock"</span></div>
+    <span class="k">return</span> <span class="n">_dependency_file</span><span class="p">(</span><span class="s2">"uv.lock"</span><span class="p">)</span></div>
 
 
 

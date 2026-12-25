@@ -501,7 +501,7 @@ files, HuggingFace, S3, ModelScope, etc.).</p>
 <p>The ‘dataset’ parameter in run_data_recipe accepts a dict with:
 - configs: a list of dataset config dicts, each containing a ‘type’</p>
 <blockquote>
-<div><p>field that maps to a data source strategy (e.g., ‘local’, ‘huggingface’)</p>
+<div><p>field (e.g., ‘local’ or ‘remote’) and an optional ‘source’ such as ‘huggingface’</p>
 </div></blockquote>
 <ul class="simple">
 <li><p>max_sample_num: optional max number of samples to load</p></li>
@@ -517,12 +517,12 @@ described in the returned strategy information.</p>
 
 <dl class="py function">
 <dt class="sig sig-object py" id="data_juicer.tools.DJ_mcp_recipe_flow.search_ops">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.tools.DJ_mcp_recipe_flow.</span></span><span class="sig-name descname"><span class="pre">search_ops</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">query</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tags</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">match_all</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">search_mode</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">top_k</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="reference internal" href="../_modules/data_juicer/tools/DJ_mcp_recipe_flow.html#search_ops"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.tools.DJ_mcp_recipe_flow.search_ops" title="Link to this definition">¶</a></dt>
+<span class="sig-prename descclassname"><span class="pre">data_juicer.tools.DJ_mcp_recipe_flow.</span></span><span class="sig-name descname"><span class="pre">search_ops</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">query</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tags</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">match_all</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">search_mode</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">top_k</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">include_details</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="reference internal" href="../_modules/data_juicer/tools/DJ_mcp_recipe_flow.html#search_ops"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.tools.DJ_mcp_recipe_flow.search_ops" title="Link to this definition">¶</a></dt>
 <dd><p>Search for available data processing operators.</p>
 <p>Operators are a collection of basic processes that assist in data
 modification, cleaning, filtering, deduplication, etc.</p>
 <p>Supports multiple search modes:
-- “basic”: filter by op_type and/or tags (default, original behavior).</p>
+- “tags”: filter by op_type and/or tags (default).</p>
 <blockquote>
 <div><p>If both tags and op_type are None, returns all operators.</p>
 </div></blockquote>
@@ -583,6 +583,7 @@ Defaults to True.</p></li>
 “regex”, or “bm25”. Defaults to “tags”.</p></li>
 <li><p><strong>top_k</strong> – Maximum number of results to return for “bm25” mode.
 Defaults to 10. Ignored for other modes.</p></li>
+<li><p><strong>include_details</strong> – Return structured parameters and capabilities instead of legacy help strings.</p></li>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
@@ -623,7 +624,7 @@ etc.). Format follows Data-Juicer’s dataset config schema:
 </div></blockquote>
 <p>Use <cite>get_dataset_load_strategies</cite> to discover available options.
 When provided alongside dataset_path, both are passed to
-Data-Juicer (dataset_path serves as a fallback).</p>
+Data-Juicer. A non-empty dataset_path takes precedence.</p>
 </p></li>
 <li><p><strong>export_path</strong> – Path to export the processed dataset. Defaults to
 None, which exports to ‘./outputs’ directory.</p></li>
@@ -638,8 +639,8 @@ options. Example: {“open_tracer”: true, “trace_num”: 20,
 <p class="rubric">Example</p>
 <p># Basic usage: filter text samples
 &gt;&gt;&gt; run_data_recipe(
-…     “/path/to/dataset.jsonl”,
-…     [{“text_length_filter”: {“min_len”: 10, “max_len”: 50}}]
+…     dataset_path=”/path/to/dataset.jsonl”,
+…     process=[{“text_length_filter”: {“min_len”: 10, “max_len”: 50}}]
 … )</p>
 <p># Advanced usage with tracing and HuggingFace dataset
 &gt;&gt;&gt; run_data_recipe(
@@ -647,7 +648,7 @@ options. Example: {“open_tracer”: true, “trace_num”: 20,
 …     process=[{“language_id_score_filter”: {“lang”: “en”}}],
 …     dataset={
 …         “configs”: [{
-…             “type”: “huggingface”,
+…             “type”: “remote”, “source”: “huggingface”,
 …             “path”: “tatsu-lab/alpaca”,
 …             “split”: “train”
 …         }]

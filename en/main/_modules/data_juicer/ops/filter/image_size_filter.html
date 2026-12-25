@@ -492,6 +492,8 @@
 
     <span class="n">_batched_op</span> <span class="o">=</span> <span class="kc">True</span>
 
+    <span class="n">_parameter_validators</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"min_size"</span><span class="p">:</span> <span class="n">size_to_bytes</span><span class="p">,</span> <span class="s2">"max_size"</span><span class="p">:</span> <span class="n">size_to_bytes</span><span class="p">}</span>
+
 <div class="viewcode-block" id="ImageSizeFilter.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.image_size_filter.html#data_juicer.ops.filter.ImageSizeFilter.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">min_size</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"0"</span><span class="p">,</span> <span class="n">max_size</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"1TB"</span><span class="p">,</span> <span class="n">any_or_all</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"any"</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>

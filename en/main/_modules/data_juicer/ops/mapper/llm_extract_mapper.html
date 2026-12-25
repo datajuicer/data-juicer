@@ -492,6 +492,11 @@
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"llm_extract_mapper"</span>
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_validate_output_schema</span><span class="p">(</span><span class="n">output_schema</span><span class="p">):</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">output_schema</span><span class="p">:</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"`output_schema` of llm_extract_mapper must not be empty."</span><span class="p">)</span>
+
+
 <div class="viewcode-block" id="LLMExtractMapper">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.LLMExtractMapper">[docs]</a>
 <span class="nd">@TAGGING_OPS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
@@ -506,6 +511,8 @@
 <span class="sd">    """</span>
 
     <span class="n">_accelerator</span> <span class="o">=</span> <span class="s2">"cuda"</span>
+    <span class="n">_required_params</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"output_schema"</span><span class="p">}</span>
+    <span class="n">_parameter_validators</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"output_schema"</span><span class="p">:</span> <span class="n">_validate_output_schema</span><span class="p">}</span>
 
 <div class="viewcode-block" id="LLMExtractMapper.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.LLMExtractMapper.__init__">[docs]</a>
@@ -542,8 +549,7 @@
 <span class="sd">        try_num: Retries on parse/API failure.</span>
 <span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">output_schema</span><span class="p">:</span>
-            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"`output_schema` of llm_extract_mapper must not be empty."</span><span class="p">)</span>
+        <span class="n">_validate_output_schema</span><span class="p">(</span><span class="n">output_schema</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">input_keys</span> <span class="o">=</span> <span class="n">input_keys</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">output_schema</span> <span class="o">=</span> <span class="n">output_schema</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">meta_output_key</span> <span class="o">=</span> <span class="n">meta_output_key</span>

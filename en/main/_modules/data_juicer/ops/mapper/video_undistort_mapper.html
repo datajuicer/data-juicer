@@ -467,7 +467,6 @@
         <article class="article" role="main">
   <h1>Source code for data_juicer.ops.mapper.video_undistort_mapper</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">itertools</span><span class="w"> </span><span class="kn">import</span> <span class="n">chain</span><span class="p">,</span> <span class="n">islice</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">uuid</span><span class="w"> </span><span class="kn">import</span> <span class="n">uuid4</span>
@@ -488,7 +487,7 @@
 
 
 <div class="viewcode-block" id="get_global_intrinsics">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_undistort_mapper.html#data_juicer.ops.mapper.video_undistort_mapper.get_global_intrinsics">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_undistort_mapper.html#data_juicer.ops.mapper.get_global_intrinsics">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">get_global_intrinsics</span><span class="p">(</span><span class="n">ks</span><span class="p">):</span>
     <span class="n">fx</span> <span class="o">=</span> <span class="n">ks</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">,</span> <span class="mi">0</span><span class="p">]</span>
     <span class="n">fy</span> <span class="o">=</span> <span class="n">ks</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">1</span><span class="p">]</span>
@@ -506,7 +505,7 @@
 
 
 <div class="viewcode-block" id="VideoUndistortMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_undistort_mapper.html#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUndistortMapper">[docs]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="nd">@LOADED_VIDEOS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">VideoUndistortMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
@@ -514,7 +513,7 @@
 <span class="sd">    and distortion coefficients."""</span>
 
 <div class="viewcode-block" id="VideoUndistortMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_undistort_mapper.html#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUndistortMapper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">output_video_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -540,11 +539,14 @@
 <span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
-        <span class="kn">import</span><span class="w"> </span><span class="nn">importlib.metadata</span>
-
-        <span class="n">cv2_version</span> <span class="o">=</span> <span class="n">importlib</span><span class="o">.</span><span class="n">metadata</span><span class="o">.</span><span class="n">version</span><span class="p">(</span><span class="s2">"opencv-python"</span><span class="p">)</span>
-        <span class="n">subprocess</span><span class="o">.</span><span class="n">run</span><span class="p">([</span><span class="s2">"pip"</span><span class="p">,</span> <span class="s2">"install"</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"opencv-contrib-python==</span><span class="si">{</span><span class="n">cv2_version</span><span class="si">}</span><span class="s2">"</span><span class="p">],</span> <span class="n">check</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
         <span class="kn">import</span><span class="w"> </span><span class="nn">cv2</span>
+
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">callable</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">cv2</span><span class="p">,</span> <span class="s2">"omnidir"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span> <span class="s2">"initUndistortRectifyMap"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)):</span>
+            <span class="k">raise</span> <span class="ne">ImportError</span><span class="p">(</span>
+                <span class="s2">"video_undistort_mapper requires an OpenCV contrib build with omnidir. "</span>
+                <span class="s2">"Install only opencv-contrib-python in this environment, remove competing "</span>
+                <span class="s2">"opencv-python/headless packages, and restart the Python process."</span>
+            <span class="p">)</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">VideoCapture</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">VideoCapture</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_HEIGHT</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_HEIGHT</span>
@@ -569,7 +571,7 @@
 
 
 <div class="viewcode-block" id="VideoUndistortMapper.concatenate_ts_files">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_undistort_mapper.html#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.concatenate_ts_files">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUndistortMapper.concatenate_ts_files">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">concatenate_ts_files</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">folder</span><span class="p">,</span> <span class="n">batch_counts</span><span class="p">,</span> <span class="n">output_path</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Concatenate batch TS files into final mp4."""</span>
         <span class="n">inputs_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">folder</span><span class="p">,</span> <span class="s2">"inputs.txt"</span><span class="p">)</span>
@@ -589,7 +591,7 @@
 
 
 <div class="viewcode-block" id="VideoUndistortMapper.create_ffmpeg_writer">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_undistort_mapper.html#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.create_ffmpeg_writer">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUndistortMapper.create_ffmpeg_writer">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">create_ffmpeg_writer</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">output_path</span><span class="p">,</span> <span class="n">width</span><span class="p">,</span> <span class="n">height</span><span class="p">,</span> <span class="n">fps</span><span class="p">,</span> <span class="n">crf</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Spawn an ffmpeg async encoding process for writing raw frames."""</span>
         <span class="k">return</span> <span class="p">(</span>
@@ -674,7 +676,7 @@
         <span class="k">return</span> <span class="n">output_path</span>
 
 <div class="viewcode-block" id="VideoUndistortMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.video_undistort_mapper.html#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.VideoUndistortMapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
         <span class="c1"># check if it's generated already</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">undistorted_video_field</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">:</span>

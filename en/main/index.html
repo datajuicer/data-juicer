@@ -518,6 +518,29 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>demos/process_
     <span class="nb">print</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
 </pre></div>
 </div>
+<p><strong>Explore the installed version and check a recipe</strong></p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">import</span><span class="w"> </span><span class="nn">data_juicer</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
+
+<span class="n">dj</span><span class="o">.</span><span class="n">overview</span><span class="p">()</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="s2">"text length"</span><span class="p">)</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="s2">"text_length_filter"</span><span class="p">)</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="s2">"dataset"</span><span class="p">)</span>
+<span class="n">dj</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="s2">"demos/process_simple/process.yaml"</span><span class="p">)</span>
+</pre></div>
+</div>
+<p>Run with <code class="docutils literal notranslate"><span class="pre">dj.recipe.run(source)</span></code> or <code class="docutils literal notranslate"><span class="pre">dj.recipe.analyze(source)</span></code>. Inspect a job with <code class="docutils literal notranslate"><span class="pre">dj.job.status(work_dir)</span></code>.</p>
+<p><strong>Use DJ with a local agent</strong></p>
+<p>Run <code class="docutils literal notranslate"><span class="pre">dj-skill</span> <span class="pre">install</span></code> from your project root. It copies the bundled <a class="reference internal" href=".agents/skills/data-juicer/SKILL.html"><span class="std std-doc">Skill</span></a> into <code class="docutils literal notranslate"><span class="pre">.agents/skills/data-juicer/</span></code> for the next session. The Skill uses the Python API by default, including for YAML recipes. It also documents CLI commands for shell scripts. For remote access see <a class="reference internal" href="docs/DJ_service.html#mcp-server"><span class="std std-ref"><code class="docutils literal notranslate"><span class="pre">dj-mcp</span></code></span></a>.</p>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>dj-skill<span class="w"> </span>preview<span class="w">                    </span><span class="c1"># Print the bundled instructions</span>
+dj-skill<span class="w"> </span>install<span class="w"> </span>--global<span class="w">           </span><span class="c1"># Install under the home directory</span>
+dj-skill<span class="w"> </span>install<span class="w"> </span>--agent<span class="w"> </span>claude<span class="w">     </span><span class="c1"># Use the project's .claude/skills</span>
+dj-skill<span class="w"> </span>install<span class="w"> </span>--dest<span class="w"> </span>DIR<span class="w">         </span><span class="c1"># Write DIR/data-juicer/SKILL.md</span>
+dj-skill<span class="w"> </span>status<span class="w">                     </span><span class="c1"># Compare project and bundled contents</span>
+</pre></div>
+</div>
+<p>After upgrading, check status with the same target flags. Review any local changes before using <code class="docutils literal notranslate"><span class="pre">install</span> <span class="pre">--force</span></code> to replace the file. Skill installation works offline.</p>
+<p><strong>Check recipe dependencies</strong></p>
+<p>Pass a mapping or YAML path to <code class="docutils literal notranslate"><span class="pre">dj.recipe.dependencies(source)</span></code> for inferred direct operator requirements in this interpreter. Check <code class="docutils literal notranslate"><span class="pre">missing</span></code>, <code class="docutils literal notranslate"><span class="pre">conflicts</span></code> and <code class="docutils literal notranslate"><span class="pre">unresolved</span></code>. For a trusted recipe and permission to change the environment, use <code class="docutils literal notranslate"><span class="pre">dj.recipe.install(source)</span></code> or <code class="docutils literal notranslate"><span class="pre">dj-install</span> <span class="pre">--config</span> <span class="pre">recipe.yaml</span></code> to install missing packages. The CLI loads recipe plugins. Review version conflicts, extras and direct URLs manually. Check models, hardware and remote workers separately.</p>
 </section>
 <hr class="docutils" />
 <section id="why-data-juicer">

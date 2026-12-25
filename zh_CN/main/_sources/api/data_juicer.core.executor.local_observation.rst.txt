@@ -1,0 +1,7 @@
+data\_juicer.core.executor.local\_observation module
+====================================================
+
+.. automodule:: data_juicer.core.executor.local_observation
+   :members:
+   :show-inheritance:
+   :undoc-members:

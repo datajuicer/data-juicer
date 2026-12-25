@@ -475,7 +475,7 @@
         <article class="article" role="main">
   <h1>data_juicer.ops.op_fusion 源代码</h1><div class="highlight"><pre>
 <span></span><span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
@@ -561,6 +561,14 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_filter_fusion_group</span><span class="p">(</span><span class="n">op</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""The first matching registry selects a filter's shared intermediate data."""</span>
+    <span class="bp">cls</span> <span class="o">=</span> <span class="n">op</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="nb">type</span><span class="p">)</span> <span class="k">else</span> <span class="nb">type</span><span class="p">(</span><span class="n">op</span><span class="p">)</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="nb">issubclass</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">Filter</span><span class="p">):</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="nb">next</span><span class="p">((</span><span class="n">group</span> <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="n">ALL_INTER_VARS</span> <span class="k">if</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span> <span class="ow">in</span> <span class="n">group</span><span class="o">.</span><span class="n">modules</span><span class="p">),</span> <span class="kc">None</span><span class="p">)</span>
+
+
 <div class="viewcode-block" id="fuse_filter_group">
 <a class="viewcode-back" href="../../../api/data_juicer.ops.op_fusion.html#data_juicer.ops.op_fusion.fuse_filter_group">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">fuse_filter_group</span><span class="p">(</span><span class="n">original_filter_group</span><span class="p">):</span>
@@ -577,11 +585,9 @@
     <span class="n">all_fused_filters</span> <span class="o">=</span> <span class="p">{</span><span class="n">inter_vars</span><span class="p">:</span> <span class="p">[]</span> <span class="k">for</span> <span class="n">inter_vars</span> <span class="ow">in</span> <span class="n">all_intermediate_vars</span><span class="p">}</span>
     <span class="c1"># group these filters by their intermediate vars</span>
     <span class="k">for</span> <span class="n">op</span><span class="p">,</span> <span class="n">probe_res</span> <span class="ow">in</span> <span class="n">original_filter_group</span><span class="p">:</span>
-        <span class="n">op_name</span> <span class="o">=</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span>
-        <span class="k">for</span> <span class="n">inter_vars</span> <span class="ow">in</span> <span class="n">all_intermediate_vars</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">op_name</span> <span class="ow">in</span> <span class="n">inter_vars</span><span class="o">.</span><span class="n">modules</span><span class="p">:</span>
-                <span class="n">all_fused_filters</span><span class="p">[</span><span class="n">inter_vars</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">op</span><span class="p">,</span> <span class="n">probe_res</span><span class="p">))</span>
-                <span class="k">break</span>
+        <span class="n">group</span> <span class="o">=</span> <span class="n">_filter_fusion_group</span><span class="p">(</span><span class="n">op</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">group</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">all_fused_filters</span><span class="p">[</span><span class="n">group</span><span class="p">]</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">op</span><span class="p">,</span> <span class="n">probe_res</span><span class="p">))</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="c1"># first apply other filters to decrease the number of samples, so</span>
             <span class="c1"># we add them into the fused_group list directly</span>
@@ -719,7 +725,7 @@
 
 <div class="viewcode-block" id="GeneralFusedOP.__init__">
 <a class="viewcode-back" href="../../../api/data_juicer.ops.op_fusion.html#data_juicer.ops.op_fusion.GeneralFusedOP.__init__">[文档]</a>
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">fused_op_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">batch_size</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">1</span><span class="p">,</span> <span class="n">fused_op_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="n">Any</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Initialization.</span>
 

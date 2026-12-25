@@ -483,13 +483,19 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span><span class="p">,</span> <span class="n">field</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">datetime</span><span class="w"> </span><span class="kn">import</span> <span class="n">datetime</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">Enum</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">Iterable</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Tuple</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.job.common</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+    <span class="n">_find_latest_events_file_in_dir</span><span class="p">,</span>
+    <span class="n">_partition_state</span><span class="p">,</span>
+    <span class="n">_records</span><span class="p">,</span>
+<span class="p">)</span>
 
 
 <div class="viewcode-block" id="ProcessingStatus">
@@ -579,7 +585,17 @@
     <span class="n">checkpoint_frequency</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">last_checkpoint_time</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="n">resumable</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span>
-    <span class="n">overall_status</span><span class="p">:</span> <span class="n">ProcessingStatus</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">NOT_STARTED</span></div>
+    <span class="n">overall_status</span><span class="p">:</span> <span class="n">ProcessingStatus</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">NOT_STARTED</span>
+    <span class="n">phase</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">updated_at</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">float</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">task</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">error_message</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">output_path</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">result</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">latest_checkpoint</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">planned_partitions</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="c1"># A local step index is global to this run. Ray indices are per partition.</span>
+    <span class="n">local_progress</span><span class="p">:</span> <span class="n">Dict</span> <span class="o">=</span> <span class="n">field</span><span class="p">(</span><span class="n">default_factory</span><span class="o">=</span><span class="nb">dict</span><span class="p">)</span></div>
 
 
 
@@ -593,32 +609,19 @@
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">work_dir</span><span class="p">:</span> <span class="nb">str</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Initialize the analyzer with work directory."""</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">events_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_find_latest_events_file</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">events_file</span> <span class="o">=</span> <span class="n">_find_latest_events_file_in_dir</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">dag_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">/</span> <span class="s2">"dag_execution_plan.json"</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">job_summary_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">/</span> <span class="s2">"job_summary.json"</span></div>
 
-
-    <span class="k">def</span><span class="w"> </span><span class="nf">_find_latest_events_file</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Path</span><span class="p">:</span>
-<span class="w">        </span><span class="sd">"""Find the latest events file in the work directory."""</span>
-        <span class="c1"># Look for events files with timestamp pattern (events_*.jsonl)</span>
-        <span class="n">events_files</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"events_*.jsonl"</span><span class="p">))</span>
-        <span class="k">if</span> <span class="n">events_files</span><span class="p">:</span>
-            <span class="c1"># Sort by modification time and return the latest</span>
-            <span class="k">return</span> <span class="nb">max</span><span class="p">(</span><span class="n">events_files</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">f</span><span class="p">:</span> <span class="n">f</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_mtime</span><span class="p">)</span>
-
-        <span class="c1"># Fallback to old naming convention for backward compatibility</span>
-        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span> <span class="o">/</span> <span class="s2">"events.jsonl"</span>
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.load_events">
 <a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.load_events">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">load_events</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Load events from events.jsonl file."""</span>
         <span class="n">events</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">events_file</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">events_file</span><span class="p">:</span>
             <span class="k">try</span><span class="p">:</span>
-                <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">events_file</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
-                    <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f</span><span class="p">:</span>
-                        <span class="n">events</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">line</span><span class="o">.</span><span class="n">strip</span><span class="p">()))</span>
+                <span class="n">events</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">event</span> <span class="k">for</span> <span class="n">_</span><span class="p">,</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">_records</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">events_file</span><span class="p">))</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Loaded </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">events</span><span class="p">)</span><span class="si">}</span><span class="s2"> events from </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">events_file</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">error</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to load events: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -663,127 +666,161 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.analyze_events">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">analyze_events</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">events</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="n">Dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="n">PartitionStatus</span><span class="p">],</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">OperationStatus</span><span class="p">]]:</span>
 <span class="w">        </span><span class="sd">"""Analyze events to determine processing status."""</span>
-        <span class="n">partition_statuses</span> <span class="o">=</span> <span class="p">{}</span>
-        <span class="n">operation_statuses</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="n">snapshot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_snapshot_from_events</span><span class="p">(</span><span class="n">events</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">partition_statuses</span><span class="p">,</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">operation_statuses</span></div>
 
-        <span class="c1"># Track job-level events</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_snapshot_from_events</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">events</span><span class="p">:</span> <span class="n">Iterable</span><span class="p">[</span><span class="n">Dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">JobSnapshot</span><span class="p">:</span>
+<span class="w">        </span><span class="sd">"""Reduce one stream for both live observation and historical snapshots."""</span>
+        <span class="n">snapshot</span> <span class="o">=</span> <span class="n">JobSnapshot</span><span class="p">(</span><span class="n">job_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">partition_statuses</span><span class="o">=</span><span class="p">{},</span> <span class="n">operation_statuses</span><span class="o">=</span><span class="p">{})</span>
         <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">events</span><span class="p">:</span>
-            <span class="n">event_type</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">)</span>
+            <span class="n">kind</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">,</span> <span class="s2">""</span><span class="p">)</span>
+            <span class="n">meta</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
             <span class="n">timestamp</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
+            <span class="c1"># Local executors emit processing_start before job_start. The latter adds configuration.</span>
+            <span class="k">if</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"processing_start"</span><span class="p">,</span> <span class="s2">"job_restart"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">(</span>
+                <span class="n">kind</span> <span class="o">==</span> <span class="s2">"job_start"</span> <span class="ow">and</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">overall_status</span> <span class="ow">in</span> <span class="p">(</span><span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">COMPLETED</span><span class="p">,</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">FAILED</span><span class="p">)</span>
+            <span class="p">):</span>
+                <span class="n">snapshot</span> <span class="o">=</span> <span class="n">JobSnapshot</span><span class="p">(</span><span class="n">job_id</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="n">partition_statuses</span><span class="o">=</span><span class="p">{},</span> <span class="n">operation_statuses</span><span class="o">=</span><span class="p">{})</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">updated_at</span> <span class="o">=</span> <span class="n">timestamp</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">job_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"job_id"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">job_id</span>
+            <span class="k">if</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"processing_start"</span><span class="p">,</span> <span class="s2">"job_start"</span><span class="p">,</span> <span class="s2">"job_restart"</span><span class="p">):</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">overall_status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">IN_PROGRESS</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="s2">"preparing"</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">task</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"task"</span><span class="p">,</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">task</span><span class="p">)</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">job_start_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+                <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"job_start"</span><span class="p">:</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">checkpoint_strategy</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"checkpoint_strategy"</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="p">(</span><span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"config"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"executor_type"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"ray_partitioned"</span><span class="p">:</span>
+                        <span class="n">snapshot</span><span class="o">.</span><span class="n">planned_partitions</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"total_partitions"</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"job_complete"</span><span class="p">,</span> <span class="s2">"job_failed"</span><span class="p">):</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">job_end_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">local_progress</span><span class="p">[</span><span class="s2">"current_operator"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+                <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"job_failed"</span><span class="p">:</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">overall_status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">FAILED</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">error_message</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error_message"</span><span class="p">)</span>
+                <span class="k">else</span><span class="p">:</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">overall_status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">COMPLETED</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">output_path</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"output_path"</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"output_path"</span><span class="p">))</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">result</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"result"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">total_duration</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"duration_seconds"</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"duration"</span><span class="p">))</span>
+                    <span class="k">if</span> <span class="s2">"total_operators"</span> <span class="ow">in</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">result</span><span class="p">:</span>
+                        <span class="n">total</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">result</span><span class="p">[</span><span class="s2">"total_operators"</span><span class="p">]</span>
+                        <span class="n">snapshot</span><span class="o">.</span><span class="n">local_progress</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">completed_operators</span><span class="o">=</span><span class="n">total</span><span class="p">,</span> <span class="n">total_operators</span><span class="o">=</span><span class="n">total</span><span class="p">)</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">overall_status</span><span class="o">.</span><span class="n">value</span>
+            <span class="k">elif</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"export_start"</span><span class="p">,</span> <span class="s2">"analysis_start"</span><span class="p">):</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="s2">"exporting"</span> <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"export_start"</span> <span class="k">else</span> <span class="s2">"analyzing"</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">local_progress</span><span class="p">[</span><span class="s2">"current_operator"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">elif</span> <span class="n">kind</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"partition_"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">snapshot</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="s2">"processing"</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_update_partition</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="n">event</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">kind</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"op_start"</span><span class="p">,</span> <span class="s2">"op_complete"</span><span class="p">,</span> <span class="s2">"op_failed"</span><span class="p">,</span> <span class="s2">"checkpoint_save"</span><span class="p">,</span> <span class="s2">"checkpoint_load"</span><span class="p">):</span>
+                <span class="k">if</span> <span class="n">kind</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"op_"</span><span class="p">):</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">phase</span> <span class="o">=</span> <span class="s2">"processing"</span>
+                <span class="k">elif</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"checkpoint_path"</span><span class="p">):</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">latest_checkpoint</span> <span class="o">=</span> <span class="p">{</span>
+                        <span class="s2">"path"</span><span class="p">:</span> <span class="n">event</span><span class="p">[</span><span class="s2">"checkpoint_path"</span><span class="p">],</span>
+                        <span class="s2">"event_type"</span><span class="p">:</span> <span class="n">kind</span><span class="p">,</span>
+                        <span class="s2">"timestamp"</span><span class="p">:</span> <span class="n">timestamp</span><span class="p">,</span>
+                        <span class="s2">"partition_id"</span><span class="p">:</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">),</span>
+                    <span class="p">}</span>
+                <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"checkpoint_save"</span><span class="p">:</span>
+                    <span class="n">snapshot</span><span class="o">.</span><span class="n">last_checkpoint_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_update_operation</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="n">event</span><span class="p">)</span>
 
-            <span class="k">if</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"job_start"</span><span class="p">:</span>
-                <span class="c1"># Extract checkpoint strategy from metadata</span>
-                <span class="n">metadata</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">,</span> <span class="p">{})</span>
-                <span class="c1"># Note: checkpoint_strategy is extracted but not used in this method</span>
-                <span class="c1"># It's used in generate_snapshot method</span>
-                <span class="k">pass</span>
+        <span class="n">partitions</span><span class="p">,</span> <span class="n">operations</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">partition_statuses</span><span class="p">,</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">operation_statuses</span>
+        <span class="k">if</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">overall_status</span> <span class="o">==</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">NOT_STARTED</span><span class="p">:</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">overall_status</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">determine_overall_status</span><span class="p">(</span><span class="n">partitions</span><span class="p">,</span> <span class="n">operations</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">count</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">calculate_statistics</span><span class="p">(</span><span class="n">partitions</span><span class="p">,</span> <span class="n">operations</span><span class="p">)</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+            <span class="nb">setattr</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="n">key</span><span class="p">,</span> <span class="n">count</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">planned_partitions</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">total_partitions</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">planned_partitions</span>
+        <span class="n">snapshot</span><span class="o">.</span><span class="n">resumable</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">checkpointed_operations</span> <span class="o">&gt;</span> <span class="mi">0</span>
+        <span class="k">if</span> <span class="p">(</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">total_duration</span> <span class="ow">is</span> <span class="kc">None</span>
+            <span class="ow">and</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">job_start_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+            <span class="ow">and</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">job_end_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span>
+        <span class="p">):</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">total_duration</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">job_end_time</span> <span class="o">-</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">job_start_time</span>
+        <span class="k">return</span> <span class="n">snapshot</span>
 
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"job_complete"</span><span class="p">:</span>
-                <span class="c1"># Note: job_end_time is extracted but not used in this method</span>
-                <span class="c1"># It's used in generate_snapshot method</span>
-                <span class="k">pass</span>
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_update_partition</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="n">event</span><span class="p">):</span>
+        <span class="n">kind</span> <span class="o">=</span> <span class="n">event</span><span class="p">[</span><span class="s2">"event_type"</span><span class="p">]</span>
+        <span class="n">pid</span> <span class="o">=</span> <span class="n">event</span><span class="p">[</span><span class="s2">"partition_id"</span><span class="p">]</span>
+        <span class="n">timestamp</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
+        <span class="n">meta</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+        <span class="n">partitions</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">partition_statuses</span>
+        <span class="k">if</span> <span class="n">pid</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">partitions</span><span class="p">:</span>
+            <span class="n">partitions</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span> <span class="o">=</span> <span class="n">PartitionStatus</span><span class="p">(</span><span class="n">pid</span><span class="p">,</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">NOT_STARTED</span><span class="p">)</span>
+        <span class="n">partition</span> <span class="o">=</span> <span class="n">partitions</span><span class="p">[</span><span class="n">pid</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"partition_creation_start"</span><span class="p">:</span>
+            <span class="n">partition</span><span class="o">.</span><span class="n">creation_start_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+        <span class="k">elif</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"partition_creation_complete"</span><span class="p">:</span>
+            <span class="n">partition</span><span class="o">.</span><span class="n">creation_end_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+            <span class="n">partition</span><span class="o">.</span><span class="n">sample_count</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sample_count"</span><span class="p">)</span>
+        <span class="k">elif</span> <span class="n">state</span> <span class="o">:=</span> <span class="n">_partition_state</span><span class="p">(</span><span class="n">event</span><span class="p">):</span>
+            <span class="n">partition</span><span class="o">.</span><span class="n">error_message</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error_message"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">state</span> <span class="o">==</span> <span class="s2">"processing"</span><span class="p">:</span>
+                <span class="n">partition</span><span class="o">.</span><span class="n">processing_start_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+                <span class="n">partition</span><span class="o">.</span><span class="n">processing_end_time</span> <span class="o">=</span> <span class="kc">None</span>
+                <span class="n">partition</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">IN_PROGRESS</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">partition</span><span class="o">.</span><span class="n">processing_end_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+                <span class="n">partition</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
 
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"partition_creation_start"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span> <span class="o">=</span> <span class="n">PartitionStatus</span><span class="p">(</span>
-                        <span class="n">partition_id</span><span class="o">=</span><span class="n">partition_id</span><span class="p">,</span> <span class="n">status</span><span class="o">=</span><span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">NOT_STARTED</span>
-                    <span class="p">)</span>
-                <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">creation_start_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_update_operation</span><span class="p">(</span><span class="n">snapshot</span><span class="p">,</span> <span class="n">event</span><span class="p">):</span>
+        <span class="n">kind</span> <span class="o">=</span> <span class="n">event</span><span class="p">[</span><span class="s2">"event_type"</span><span class="p">]</span>
+        <span class="n">pid</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
+        <span class="n">index</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_idx"</span><span class="p">)</span>
+        <span class="n">name</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_name"</span><span class="p">)</span>
+        <span class="n">timestamp</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
+        <span class="n">meta</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+        <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"p</span><span class="si">{</span><span class="n">pid</span><span class="si">}</span><span class="s2">_op</span><span class="si">{</span><span class="n">index</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span>
+        <span class="n">partition</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">partition_statuses</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">pid</span><span class="p">)</span>
+        <span class="n">operations</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">operation_statuses</span>
+        <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"op_start"</span><span class="p">:</span>
+            <span class="n">operations</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">OperationStatus</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="n">index</span><span class="p">,</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">IN_PROGRESS</span><span class="p">,</span> <span class="n">start_time</span><span class="o">=</span><span class="n">timestamp</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">partition</span><span class="p">:</span>
+                <span class="n">partition</span><span class="o">.</span><span class="n">current_operation</span> <span class="o">=</span> <span class="n">name</span>
+        <span class="k">elif</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">operations</span><span class="p">:</span>
+            <span class="n">op</span> <span class="o">=</span> <span class="n">operations</span><span class="p">[</span><span class="n">key</span><span class="p">]</span>
+            <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"op_complete"</span><span class="p">:</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">COMPLETED</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">end_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+                <span class="k">if</span> <span class="n">timestamp</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">op</span><span class="o">.</span><span class="n">start_time</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">op</span><span class="o">.</span><span class="n">duration</span> <span class="o">=</span> <span class="n">timestamp</span> <span class="o">-</span> <span class="n">op</span><span class="o">.</span><span class="n">start_time</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">input_rows</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_rows"</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_rows"</span><span class="p">))</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">output_rows</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"output_rows"</span><span class="p">,</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"output_rows"</span><span class="p">))</span>
+                <span class="k">if</span> <span class="n">partition</span><span class="p">:</span>
+                    <span class="n">partition</span><span class="o">.</span><span class="n">completed_operations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"op_failed"</span><span class="p">:</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">FAILED</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">error_message</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error_message"</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">partition</span><span class="p">:</span>
+                    <span class="n">partition</span><span class="o">.</span><span class="n">failed_operations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
+                    <span class="n">partition</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">FAILED</span>
+            <span class="k">elif</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"checkpoint_save"</span><span class="p">:</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">checkpoint_time</span> <span class="o">=</span> <span class="n">timestamp</span>
+                <span class="n">op</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">CHECKPOINTED</span>
+                <span class="k">if</span> <span class="n">partition</span><span class="p">:</span>
+                    <span class="n">partition</span><span class="o">.</span><span class="n">checkpointed_operations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">name</span><span class="p">)</span>
 
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"partition_creation_complete"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">creation_end_time</span> <span class="o">=</span> <span class="n">timestamp</span>
-                    <span class="n">metadata</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">,</span> <span class="p">{})</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">sample_count</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"sample_count"</span><span class="p">)</span>
-
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"partition_start"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">processing_start_time</span> <span class="o">=</span> <span class="n">timestamp</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">IN_PROGRESS</span>
-
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"partition_complete"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">processing_end_time</span> <span class="o">=</span> <span class="n">timestamp</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">COMPLETED</span>
-
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"partition_failed"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">FAILED</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">error_message</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error_message"</span><span class="p">)</span>
-
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"op_start"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="n">op_idx</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_idx"</span><span class="p">)</span>
-                <span class="n">op_name</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_name"</span><span class="p">)</span>
-                <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"p</span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">_op</span><span class="si">{</span><span class="n">op_idx</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">op_name</span><span class="si">}</span><span class="s2">"</span>
-
-                <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="n">OperationStatus</span><span class="p">(</span>
-                    <span class="n">operation_name</span><span class="o">=</span><span class="n">op_name</span><span class="p">,</span>
-                    <span class="n">operation_idx</span><span class="o">=</span><span class="n">op_idx</span><span class="p">,</span>
-                    <span class="n">status</span><span class="o">=</span><span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">IN_PROGRESS</span><span class="p">,</span>
-                    <span class="n">start_time</span><span class="o">=</span><span class="n">timestamp</span><span class="p">,</span>
+        <span class="k">if</span> <span class="s2">"total_operators"</span> <span class="ow">in</span> <span class="n">meta</span> <span class="ow">and</span> <span class="n">index</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">kind</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"op_"</span><span class="p">):</span>
+            <span class="n">progress</span> <span class="o">=</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">local_progress</span>
+            <span class="n">progress</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">total_operators</span><span class="o">=</span><span class="n">meta</span><span class="p">[</span><span class="s2">"total_operators"</span><span class="p">],</span> <span class="n">completed_operators</span><span class="o">=</span><span class="n">index</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"op_start"</span><span class="p">:</span>
+                <span class="n">progress</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">current_operator</span><span class="o">=</span><span class="n">name</span><span class="p">,</span> <span class="n">remaining_samples</span><span class="o">=</span><span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_rows"</span><span class="p">))</span>
+            <span class="k">elif</span> <span class="n">kind</span> <span class="o">==</span> <span class="s2">"op_complete"</span><span class="p">:</span>
+                <span class="n">progress</span><span class="o">.</span><span class="n">update</span><span class="p">(</span>
+                    <span class="n">current_operator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
+                    <span class="n">last_completed_operator</span><span class="o">=</span><span class="n">name</span><span class="p">,</span>
+                    <span class="n">completed_operators</span><span class="o">=</span><span class="n">index</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span>
+                    <span class="n">remaining_samples</span><span class="o">=</span><span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"output_rows"</span><span class="p">),</span>
                 <span class="p">)</span>
-
-                <span class="c1"># Update partition status</span>
-                <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                    <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">current_operation</span> <span class="o">=</span> <span class="n">op_name</span>
-
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"op_complete"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="n">op_idx</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_idx"</span><span class="p">)</span>
-                <span class="n">op_name</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_name"</span><span class="p">)</span>
-                <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"p</span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">_op</span><span class="si">{</span><span class="n">op_idx</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">op_name</span><span class="si">}</span><span class="s2">"</span>
-
-                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">operation_statuses</span><span class="p">:</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">end_time</span> <span class="o">=</span> <span class="n">timestamp</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">COMPLETED</span>
-                    <span class="k">if</span> <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">start_time</span><span class="p">:</span>
-                        <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">duration</span> <span class="o">=</span> <span class="n">timestamp</span> <span class="o">-</span> <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">start_time</span>
-
-                    <span class="n">metadata</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">,</span> <span class="p">{})</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">input_rows</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"input_rows"</span><span class="p">)</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">output_rows</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"output_rows"</span><span class="p">)</span>
-
-                    <span class="c1"># Update partition status</span>
-                    <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                        <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">completed_operations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">op_name</span><span class="p">)</span>
-
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"op_failed"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="n">op_idx</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_idx"</span><span class="p">)</span>
-                <span class="n">op_name</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_name"</span><span class="p">)</span>
-                <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"p</span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">_op</span><span class="si">{</span><span class="n">op_idx</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">op_name</span><span class="si">}</span><span class="s2">"</span>
-
-                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">operation_statuses</span><span class="p">:</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">FAILED</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">error_message</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"error_message"</span><span class="p">)</span>
-
-                    <span class="c1"># Update partition status</span>
-                    <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                        <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">failed_operations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">op_name</span><span class="p">)</span>
-                        <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">FAILED</span>
-
-            <span class="k">elif</span> <span class="n">event_type</span> <span class="o">==</span> <span class="s2">"checkpoint_save"</span><span class="p">:</span>
-                <span class="n">partition_id</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"partition_id"</span><span class="p">)</span>
-                <span class="n">op_idx</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_idx"</span><span class="p">)</span>
-                <span class="n">op_name</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"operation_name"</span><span class="p">)</span>
-                <span class="n">key</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"p</span><span class="si">{</span><span class="n">partition_id</span><span class="si">}</span><span class="s2">_op</span><span class="si">{</span><span class="n">op_idx</span><span class="si">}</span><span class="s2">_</span><span class="si">{</span><span class="n">op_name</span><span class="si">}</span><span class="s2">"</span>
-
-                <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">operation_statuses</span><span class="p">:</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">checkpoint_time</span> <span class="o">=</span> <span class="n">timestamp</span>
-                    <span class="n">operation_statuses</span><span class="p">[</span><span class="n">key</span><span class="p">]</span><span class="o">.</span><span class="n">status</span> <span class="o">=</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">CHECKPOINTED</span>
-
-                    <span class="c1"># Update partition status</span>
-                    <span class="k">if</span> <span class="n">partition_id</span> <span class="ow">in</span> <span class="n">partition_statuses</span><span class="p">:</span>
-                        <span class="n">partition_statuses</span><span class="p">[</span><span class="n">partition_id</span><span class="p">]</span><span class="o">.</span><span class="n">checkpointed_operations</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">op_name</span><span class="p">)</span>
-
-        <span class="k">return</span> <span class="n">partition_statuses</span><span class="p">,</span> <span class="n">operation_statuses</span></div>
-
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">progress</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">current_operator</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">failed_operator</span><span class="o">=</span><span class="n">name</span><span class="p">)</span>
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.determine_overall_status">
 <a class="viewcode-back" href="../../../../api/data_juicer.utils.job.snapshot.html#data_juicer.utils.job.ProcessingSnapshotAnalyzer.determine_overall_status">[文档]</a>
@@ -844,71 +881,14 @@
 <span class="w">        </span><span class="sd">"""Generate a complete processing snapshot."""</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Generating processing snapshot for work directory: </span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
-        <span class="c1"># Load data</span>
-        <span class="n">events</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_events</span><span class="p">()</span>
-        <span class="n">dag_plan</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_dag_plan</span><span class="p">()</span>
-        <span class="n">job_summary</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_job_summary</span><span class="p">()</span>
-
-        <span class="c1"># Extract job ID from directory name</span>
-        <span class="n">job_id</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">work_dir</span><span class="o">.</span><span class="n">name</span>
-
-        <span class="c1"># Analyze events</span>
-        <span class="n">partition_statuses</span><span class="p">,</span> <span class="n">operation_statuses</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">analyze_events</span><span class="p">(</span><span class="n">events</span><span class="p">)</span>
-
-        <span class="c1"># Calculate statistics</span>
-        <span class="n">stats</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">calculate_statistics</span><span class="p">(</span><span class="n">partition_statuses</span><span class="p">,</span> <span class="n">operation_statuses</span><span class="p">)</span>
-
-        <span class="c1"># Determine overall status</span>
-        <span class="n">overall_status</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">determine_overall_status</span><span class="p">(</span><span class="n">partition_statuses</span><span class="p">,</span> <span class="n">operation_statuses</span><span class="p">)</span>
-
-        <span class="c1"># Extract timing information from job summary first, then fall back to events</span>
-        <span class="n">job_start_time</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="n">job_end_time</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="n">total_duration</span> <span class="o">=</span> <span class="kc">None</span>
-
-        <span class="k">if</span> <span class="n">job_summary</span><span class="p">:</span>
-            <span class="c1"># Use job summary timing if available (more accurate)</span>
-            <span class="n">job_start_time</span> <span class="o">=</span> <span class="n">job_summary</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"start_time"</span><span class="p">)</span>
-            <span class="n">job_end_time</span> <span class="o">=</span> <span class="n">job_summary</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"end_time"</span><span class="p">)</span>
-            <span class="n">total_duration</span> <span class="o">=</span> <span class="n">job_summary</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"duration"</span><span class="p">)</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="c1"># Fall back to event-based timing</span>
-            <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">events</span><span class="p">:</span>
-                <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"job_start"</span><span class="p">:</span>
-                    <span class="n">job_start_time</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
-                <span class="k">elif</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"job_complete"</span><span class="p">:</span>
-                    <span class="n">job_end_time</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
-
-            <span class="k">if</span> <span class="n">job_start_time</span> <span class="ow">and</span> <span class="n">job_end_time</span><span class="p">:</span>
-                <span class="n">total_duration</span> <span class="o">=</span> <span class="n">job_end_time</span> <span class="o">-</span> <span class="n">job_start_time</span>
-
-        <span class="c1"># Determine resumability</span>
-        <span class="n">resumable</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="n">op</span><span class="o">.</span><span class="n">status</span> <span class="o">==</span> <span class="n">ProcessingStatus</span><span class="o">.</span><span class="n">CHECKPOINTED</span> <span class="k">for</span> <span class="n">op</span> <span class="ow">in</span> <span class="n">operation_statuses</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
-
-        <span class="c1"># Extract checkpoint information</span>
-        <span class="n">checkpoint_strategy</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="n">last_checkpoint_time</span> <span class="o">=</span> <span class="kc">None</span>
-        <span class="k">for</span> <span class="n">event</span> <span class="ow">in</span> <span class="n">events</span><span class="p">:</span>
-            <span class="k">if</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"job_start"</span><span class="p">:</span>
-                <span class="n">metadata</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"metadata"</span><span class="p">,</span> <span class="p">{})</span>
-                <span class="n">checkpoint_strategy</span> <span class="o">=</span> <span class="n">metadata</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"checkpoint_strategy"</span><span class="p">)</span>
-            <span class="k">elif</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"event_type"</span><span class="p">)</span> <span class="o">==</span> <span class="s2">"checkpoint_save"</span><span class="p">:</span>
-                <span class="n">last_checkpoint_time</span> <span class="o">=</span> <span class="n">event</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"timestamp"</span><span class="p">)</span>
-
-        <span class="k">return</span> <span class="n">JobSnapshot</span><span class="p">(</span>
-            <span class="n">job_id</span><span class="o">=</span><span class="n">job_id</span><span class="p">,</span>
-            <span class="n">job_start_time</span><span class="o">=</span><span class="n">job_start_time</span><span class="p">,</span>
-            <span class="n">job_end_time</span><span class="o">=</span><span class="n">job_end_time</span><span class="p">,</span>
-            <span class="n">total_duration</span><span class="o">=</span><span class="n">total_duration</span><span class="p">,</span>
-            <span class="n">partition_statuses</span><span class="o">=</span><span class="n">partition_statuses</span><span class="p">,</span>
-            <span class="n">operation_statuses</span><span class="o">=</span><span class="n">operation_statuses</span><span class="p">,</span>
-            <span class="n">dag_structure</span><span class="o">=</span><span class="n">dag_plan</span><span class="p">,</span>
-            <span class="n">checkpoint_strategy</span><span class="o">=</span><span class="n">checkpoint_strategy</span><span class="p">,</span>
-            <span class="n">last_checkpoint_time</span><span class="o">=</span><span class="n">last_checkpoint_time</span><span class="p">,</span>
-            <span class="n">resumable</span><span class="o">=</span><span class="n">resumable</span><span class="p">,</span>
-            <span class="n">overall_status</span><span class="o">=</span><span class="n">overall_status</span><span class="p">,</span>
-            <span class="o">**</span><span class="n">stats</span><span class="p">,</span>
-        <span class="p">)</span></div>
+        <span class="n">snapshot</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_snapshot_from_events</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">load_events</span><span class="p">())</span>
+        <span class="n">snapshot</span><span class="o">.</span><span class="n">dag_structure</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_dag_plan</span><span class="p">()</span>
+        <span class="n">summary</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">load_job_summary</span><span class="p">()</span>
+        <span class="k">if</span> <span class="n">summary</span><span class="p">:</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">job_start_time</span> <span class="o">=</span> <span class="n">summary</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"start_time"</span><span class="p">,</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">job_start_time</span><span class="p">)</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">job_end_time</span> <span class="o">=</span> <span class="n">summary</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"end_time"</span><span class="p">,</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">job_end_time</span><span class="p">)</span>
+            <span class="n">snapshot</span><span class="o">.</span><span class="n">total_duration</span> <span class="o">=</span> <span class="n">summary</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"duration"</span><span class="p">,</span> <span class="n">snapshot</span><span class="o">.</span><span class="n">total_duration</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">snapshot</span></div>
 
 
 <div class="viewcode-block" id="ProcessingSnapshotAnalyzer.to_json_dict">

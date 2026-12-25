@@ -720,6 +720,11 @@ dj-process<span class="w"> </span>--config<span class="w"> </span>config.yaml<sp
 dj-process<span class="w"> </span>--config<span class="w"> </span>config.yaml<span class="w"> </span>--resume<span class="w"> </span>my_experiment_001
 </pre></div>
 </div>
+<p>For a Python job started with <code class="docutils literal notranslate"><span class="pre">recipe.run(mapping)</span></code>, reuse the mapping and pass the printed job ID:</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="n">recipe</span><span class="o">.</span><span class="n">run</span><span class="p">({</span><span class="o">**</span><span class="n">mapping</span><span class="p">,</span> <span class="s2">"resume"</span><span class="p">:</span> <span class="n">job_id</span><span class="p">})</span>
+</pre></div>
+</div>
+<p>The job stores the original mapping in <code class="docutils literal notranslate"><span class="pre">metadata/recipe.json</span></code>. Resume compares recipe fields and step order, ignoring the top-level job selectors <code class="docutils literal notranslate"><span class="pre">job_id</span></code> and <code class="docutils literal notranslate"><span class="pre">resume</span></code>.</p>
 <p><code class="docutils literal notranslate"><span class="pre">--resume</span></code> is supported only by the <code class="docutils literal notranslate"><span class="pre">ray_partitioned</span></code> executor. It performs a
 strict resume in the following order:</p>
 <ol class="arabic simple">

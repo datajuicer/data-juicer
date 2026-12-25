@@ -480,11 +480,15 @@
 <span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">defaultdict</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">Enum</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">lru_cache</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">importlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">metadata</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Union</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">packaging.requirements</span><span class="w"> </span><span class="kn">import</span> <span class="n">Requirement</span> <span class="k">as</span> <span class="n">PackageRequirement</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">packaging.specifiers</span><span class="w"> </span><span class="kn">import</span> <span class="n">SpecifierSet</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">packaging.utils</span><span class="w"> </span><span class="kn">import</span> <span class="n">canonicalize_name</span>
 
 
 <div class="viewcode-block" id="parse_single_requirement">
@@ -1110,23 +1114,47 @@
 
 
 
+<span class="nd">@lru_cache</span><span class="p">(</span><span class="n">maxsize</span><span class="o">=</span><span class="mi">1</span><span class="p">)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_optional_packages</span><span class="p">():</span>
+    <span class="c1"># Restrict ordinary import inference to DJ extras. Import names alone are</span>
+    <span class="c1"># not safe distribution names (e.g. a project's own "utils" module).</span>
+    <span class="n">project</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="vm">__file__</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span><span class="o">.</span><span class="n">parents</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span> <span class="o">/</span> <span class="s2">"pyproject.toml"</span>
+    <span class="k">if</span> <span class="n">project</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">tomli</span>
+
+        <span class="n">extras</span> <span class="o">=</span> <span class="n">tomli</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">project</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">))[</span><span class="s2">"project"</span><span class="p">][</span><span class="s2">"optional-dependencies"</span><span class="p">]</span>
+        <span class="n">requirements</span> <span class="o">=</span> <span class="p">[</span><span class="n">PackageRequirement</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="k">for</span> <span class="n">group</span> <span class="ow">in</span> <span class="n">extras</span><span class="o">.</span><span class="n">values</span><span class="p">()</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">group</span><span class="p">]</span>
+    <span class="k">else</span><span class="p">:</span>
+        <span class="n">requirements</span> <span class="o">=</span> <span class="p">[</span><span class="n">PackageRequirement</span><span class="p">(</span><span class="n">item</span><span class="p">)</span> <span class="k">for</span> <span class="n">item</span> <span class="ow">in</span> <span class="n">metadata</span><span class="o">.</span><span class="n">requires</span><span class="p">(</span><span class="s2">"py-data-juicer"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]]</span>
+        <span class="n">requirements</span> <span class="o">=</span> <span class="p">[</span><span class="n">req</span> <span class="k">for</span> <span class="n">req</span> <span class="ow">in</span> <span class="n">requirements</span> <span class="k">if</span> <span class="n">req</span><span class="o">.</span><span class="n">marker</span> <span class="ow">and</span> <span class="s2">"extra =="</span> <span class="ow">in</span> <span class="nb">str</span><span class="p">(</span><span class="n">req</span><span class="o">.</span><span class="n">marker</span><span class="p">)]</span>
+    <span class="k">return</span> <span class="p">{</span><span class="n">canonicalize_name</span><span class="p">(</span><span class="n">req</span><span class="o">.</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">req</span> <span class="ow">in</span> <span class="n">requirements</span><span class="p">}</span>
+
+
 <div class="viewcode-block" id="analyze_lazy_loaded_requirements_for_code_file">
 <a class="viewcode-back" href="../../../api/data_juicer.ops.html#data_juicer.ops.analyze_lazy_loaded_requirements_for_code_file">[文档]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">analyze_lazy_loaded_requirements_for_code_file</span><span class="p">(</span><span class="n">code_file</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">analyze_lazy_loaded_requirements_for_code_file</span><span class="p">(</span><span class="n">code_file</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">include_optional_imports</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
     <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">code_file</span><span class="p">,</span> <span class="s2">"r"</span><span class="p">)</span> <span class="k">as</span> <span class="n">fin</span><span class="p">:</span>
         <span class="n">code_content</span> <span class="o">=</span> <span class="n">fin</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
-    <span class="k">return</span> <span class="n">analyze_lazy_loaded_requirements</span><span class="p">(</span><span class="n">code_content</span><span class="p">)</span></div>
+    <span class="k">return</span> <span class="n">analyze_lazy_loaded_requirements</span><span class="p">(</span><span class="n">code_content</span><span class="p">,</span> <span class="n">include_optional_imports</span><span class="o">=</span><span class="n">include_optional_imports</span><span class="p">)</span></div>
 
 
 
 <div class="viewcode-block" id="analyze_lazy_loaded_requirements">
 <a class="viewcode-back" href="../../../api/data_juicer.ops.html#data_juicer.ops.analyze_lazy_loaded_requirements">[文档]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">analyze_lazy_loaded_requirements</span><span class="p">(</span><span class="n">code_content</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">analyze_lazy_loaded_requirements</span><span class="p">(</span><span class="n">code_content</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">include_optional_imports</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
     <span class="kn">import</span><span class="w"> </span><span class="nn">ast</span>
 
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.lazy_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyLoader</span>
+
     <span class="n">reqs</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="n">imports</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
     <span class="n">tree</span> <span class="o">=</span> <span class="n">ast</span><span class="o">.</span><span class="n">parse</span><span class="p">(</span><span class="n">code_content</span><span class="p">)</span>
     <span class="k">for</span> <span class="n">node</span> <span class="ow">in</span> <span class="n">ast</span><span class="o">.</span><span class="n">walk</span><span class="p">(</span><span class="n">tree</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">include_optional_imports</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">ast</span><span class="o">.</span><span class="n">Import</span><span class="p">):</span>
+                <span class="n">imports</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">alias</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span> <span class="k">for</span> <span class="n">alias</span> <span class="ow">in</span> <span class="n">node</span><span class="o">.</span><span class="n">names</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">ast</span><span class="o">.</span><span class="n">ImportFrom</span><span class="p">)</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">node</span><span class="o">.</span><span class="n">level</span><span class="p">:</span>
+                <span class="n">imports</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">node</span><span class="o">.</span><span class="n">module</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="mi">0</span><span class="p">])</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">node</span><span class="p">,</span> <span class="n">ast</span><span class="o">.</span><span class="n">Call</span><span class="p">):</span>
             <span class="n">callee</span> <span class="o">=</span> <span class="n">ast</span><span class="o">.</span><span class="n">unparse</span><span class="p">(</span><span class="n">node</span><span class="o">.</span><span class="n">func</span><span class="p">)</span>
             <span class="k">if</span> <span class="n">callee</span> <span class="o">==</span> <span class="s2">"LazyLoader"</span><span class="p">:</span>
@@ -1141,10 +1169,13 @@
                     <span class="k">if</span> <span class="n">target_args</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="ow">in</span> <span class="n">kwargs</span><span class="p">:</span>
                         <span class="n">parsed_args</span><span class="p">[</span><span class="n">target_args</span><span class="p">[</span><span class="n">i</span><span class="p">]]</span> <span class="o">=</span> <span class="n">ast</span><span class="o">.</span><span class="n">literal_eval</span><span class="p">(</span><span class="n">kwargs</span><span class="p">[</span><span class="n">target_args</span><span class="p">[</span><span class="n">i</span><span class="p">]])</span>
                 <span class="n">req</span> <span class="o">=</span> <span class="n">Requirement</span><span class="p">()</span>
-                <span class="k">if</span> <span class="s2">"package_name"</span> <span class="ow">in</span> <span class="n">parsed_args</span><span class="p">:</span>
+                <span class="k">if</span> <span class="n">parsed_args</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"package_name"</span><span class="p">):</span>
                     <span class="n">req</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">parsed_args</span><span class="p">[</span><span class="s2">"package_name"</span><span class="p">]</span>
                 <span class="k">else</span><span class="p">:</span>
-                    <span class="n">req</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">parsed_args</span><span class="p">[</span><span class="s2">"module_name"</span><span class="p">]</span>
+                    <span class="n">module</span> <span class="o">=</span> <span class="n">parsed_args</span><span class="p">[</span><span class="s2">"module_name"</span><span class="p">]</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
+                    <span class="k">if</span> <span class="n">module</span> <span class="o">==</span> <span class="s2">"data_juicer"</span><span class="p">:</span>
+                        <span class="k">continue</span>
+                    <span class="n">req</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="o">.</span><span class="n">get_package_name</span><span class="p">(</span><span class="n">module</span><span class="p">)</span>
                 <span class="k">if</span> <span class="s2">"package_url"</span> <span class="ow">in</span> <span class="n">parsed_args</span><span class="p">:</span>
                     <span class="n">req</span><span class="o">.</span><span class="n">url</span> <span class="o">=</span> <span class="n">parsed_args</span><span class="p">[</span><span class="s2">"package_url"</span><span class="p">]</span>
                 <span class="n">reqs</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">str</span><span class="p">(</span><span class="n">req</span><span class="p">))</span>
@@ -1158,7 +1189,10 @@
                 <span class="k">if</span> <span class="n">parsed_args</span><span class="p">:</span>
                     <span class="n">req_list</span> <span class="o">=</span> <span class="n">ast</span><span class="o">.</span><span class="n">literal_eval</span><span class="p">(</span><span class="n">parsed_args</span><span class="p">)</span>
                     <span class="n">reqs</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">req_list</span><span class="p">)</span>
-            <span class="c1"># ignore other situations</span>
+    <span class="k">if</span> <span class="n">imports</span><span class="p">:</span>
+        <span class="n">packages</span> <span class="o">=</span> <span class="p">{</span><span class="n">canonicalize_name</span><span class="p">(</span><span class="n">LazyLoader</span><span class="o">.</span><span class="n">get_package_name</span><span class="p">(</span><span class="n">module</span><span class="p">))</span> <span class="k">for</span> <span class="n">module</span> <span class="ow">in</span> <span class="n">imports</span><span class="p">}</span>
+        <span class="n">known</span> <span class="o">=</span> <span class="p">{</span><span class="n">canonicalize_name</span><span class="p">(</span><span class="n">PackageRequirement</span><span class="p">(</span><span class="n">req</span><span class="p">)</span><span class="o">.</span><span class="n">name</span><span class="p">)</span> <span class="k">for</span> <span class="n">req</span> <span class="ow">in</span> <span class="n">reqs</span><span class="p">}</span>
+        <span class="n">reqs</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="nb">sorted</span><span class="p">((</span><span class="n">packages</span> <span class="o">&amp;</span> <span class="n">_optional_packages</span><span class="p">())</span> <span class="o">-</span> <span class="n">known</span><span class="p">))</span>
     <span class="k">return</span> <span class="n">reqs</span></div>
 
 </pre></div>

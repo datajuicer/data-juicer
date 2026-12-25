@@ -470,8 +470,12 @@
 <span class="sd">"""</span>
 <span class="sd">Operator Searcher - A tool for filtering and searching Data-Juicer operators</span>
 <span class="sd">"""</span>
+
 <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">Counter</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">copy</span><span class="w"> </span><span class="kn">import</span> <span class="n">deepcopy</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">math</span><span class="w"> </span><span class="kn">import</span> <span class="n">log1p</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span>
 
@@ -617,7 +621,10 @@
     <span class="n">tags</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="n">op_prefix</span> <span class="o">=</span> <span class="n">op_name</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"_"</span><span class="p">)[</span><span class="mi">0</span><span class="p">]</span>
 
-    <span class="n">content</span> <span class="o">=</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getsource</span><span class="p">(</span><span class="n">op_cls</span><span class="p">)</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">content</span> <span class="o">=</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getsource</span><span class="p">(</span><span class="n">op_cls</span><span class="p">)</span>
+    <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">):</span>
+        <span class="n">content</span> <span class="o">=</span> <span class="s2">""</span>
 
     <span class="c1"># Try to find from the inheritance chain</span>
     <span class="n">resource_tags</span> <span class="o">=</span> <span class="n">analyze_tag_with_inheritance</span><span class="p">(</span><span class="n">op_cls</span><span class="p">,</span> <span class="n">analyze_resource_tag</span><span class="p">,</span> <span class="n">default_tags</span><span class="o">=</span><span class="p">[</span><span class="s2">"cpu"</span><span class="p">])</span>
@@ -653,9 +660,11 @@
 
 <div class="viewcode-block" id="OPRecord.__init__">
 <a class="viewcode-back" href="../../../api/data_juicer.tools.op_search.html#data_juicer.tools.op_search.OPRecord.__init__">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">op_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">,</span> <span class="n">op_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">op_cls</span><span class="p">:</span> <span class="nb">type</span><span class="p">,</span> <span class="n">op_type</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">include_paths</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">name</span> <span class="o">=</span> <span class="n">name</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">type</span> <span class="o">=</span> <span class="n">op_type</span> <span class="ow">or</span> <span class="n">op_cls</span><span class="o">.</span><span class="vm">__module__</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)[</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">_op_cls</span> <span class="o">=</span> <span class="n">op_cls</span>
+        <span class="n">module_parts</span> <span class="o">=</span> <span class="n">op_cls</span><span class="o">.</span><span class="vm">__module__</span><span class="o">.</span><span class="n">split</span><span class="p">(</span><span class="s2">"."</span><span class="p">)</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">type</span> <span class="o">=</span> <span class="n">op_type</span> <span class="ow">or</span> <span class="p">(</span><span class="n">module_parts</span><span class="p">[</span><span class="mi">2</span><span class="p">]</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">module_parts</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">2</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">type</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">op_type_list</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">type</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_search_mro_for_type</span><span class="p">(</span><span class="n">op_cls</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">desc</span> <span class="o">=</span> <span class="n">op_cls</span><span class="o">.</span><span class="vm">__doc__</span> <span class="ow">or</span> <span class="s2">""</span>
@@ -664,8 +673,11 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">init_func</span> <span class="o">=</span> <span class="n">op_cls</span><span class="o">.</span><span class="fm">__init__</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">param_desc</span> <span class="o">=</span> <span class="n">extract_param_docstring</span><span class="p">(</span><span class="n">op_cls</span><span class="o">.</span><span class="fm">__init__</span><span class="o">.</span><span class="vm">__doc__</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">param_desc_map</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_parse_param_desc</span><span class="p">()</span>
-        <span class="bp">self</span><span class="o">.</span><span class="n">source_path</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">get_source_path</span><span class="p">(</span><span class="n">op_cls</span><span class="p">))</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">source_path</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">test_path</span> <span class="o">=</span> <span class="kc">None</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">include_paths</span><span class="p">:</span>
+            <span class="k">return</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">source_path</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">get_source_path</span><span class="p">(</span><span class="n">op_cls</span><span class="p">))</span>
 
         <span class="n">test_path</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"tests/ops/</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">type</span><span class="si">}</span><span class="s2">/test_</span><span class="si">{</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="si">}</span><span class="s2">.py"</span>
         <span class="k">if</span> <span class="ow">not</span> <span class="p">(</span><span class="n">PROJECT_ROOT</span> <span class="o">/</span> <span class="n">test_path</span><span class="p">)</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
@@ -698,7 +710,56 @@
 <span class="sd">        Return a dict {param_name: description}.</span>
 <span class="sd">        """</span>
         <span class="n">docstring</span> <span class="o">=</span> <span class="n">parse</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">param_desc</span><span class="p">)</span>
-        <span class="k">return</span> <span class="p">{</span><span class="n">p</span><span class="o">.</span><span class="n">arg_name</span><span class="p">:</span> <span class="n">p</span><span class="o">.</span><span class="n">description</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">docstring</span><span class="o">.</span><span class="n">params</span><span class="p">}</span>
+        <span class="k">return</span> <span class="p">{</span><span class="n">p</span><span class="o">.</span><span class="n">arg_name</span><span class="p">:</span> <span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">description</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">)</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">docstring</span><span class="o">.</span><span class="n">params</span><span class="p">}</span>
+
+<div class="viewcode-block" id="OPRecord.describe">
+<a class="viewcode-back" href="../../../api/data_juicer.tools.op_search.html#data_juicer.tools.op_search.OPRecord.describe">[docs]</a>
+    <span class="k">def</span><span class="w"> </span><span class="nf">describe</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">include_common</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Return JSON-ready metadata and recipe parameters for this record on demand."""</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.config.operator_parameters</span><span class="w"> </span><span class="kn">import</span> <span class="n">describe_operator_parameters</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+            <span class="n">ATTRIBUTION_FILTERS</span><span class="p">,</span>
+            <span class="n">OP</span><span class="p">,</span>
+            <span class="n">UNFORKABLE</span><span class="p">,</span>
+            <span class="n">produces_meta</span><span class="p">,</span>
+            <span class="n">produces_stats</span><span class="p">,</span>
+        <span class="p">)</span>
+
+        <span class="n">detail</span> <span class="o">=</span> <span class="p">{</span>
+            <span class="s2">"name"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="p">,</span>
+            <span class="s2">"type"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">type</span><span class="p">,</span>
+            <span class="s2">"tags"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">tags</span><span class="o">.</span><span class="n">copy</span><span class="p">(),</span>
+            <span class="s2">"description"</span><span class="p">:</span> <span class="n">inspect</span><span class="o">.</span><span class="n">cleandoc</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">desc</span><span class="p">)</span> <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">desc</span> <span class="k">else</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getdoc</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_op_cls</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"signature"</span><span class="p">:</span> <span class="nb">str</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">sig</span><span class="p">),</span>
+            <span class="s2">"parameter_help"</span><span class="p">:</span> <span class="n">inspect</span><span class="o">.</span><span class="n">getdoc</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">init_func</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">""</span><span class="p">,</span>
+            <span class="s2">"parameters"</span><span class="p">:</span> <span class="n">describe_operator_parameters</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_op_cls</span><span class="p">,</span> <span class="n">include_common</span><span class="o">=</span><span class="n">include_common</span><span class="p">),</span>
+        <span class="p">}</span>
+        <span class="bp">cls</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_op_cls</span>
+        <span class="n">detail</span><span class="p">[</span><span class="s2">"accepts_kwargs"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="n">p</span><span class="o">.</span><span class="n">kind</span> <span class="o">==</span> <span class="n">p</span><span class="o">.</span><span class="n">VAR_KEYWORD</span> <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">sig</span><span class="o">.</span><span class="n">parameters</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
+        <span class="k">if</span> <span class="nb">issubclass</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">OP</span><span class="p">):</span>
+            <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.op_fusion</span><span class="w"> </span><span class="kn">import</span> <span class="n">_filter_fusion_group</span>
+
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">inferred</span> <span class="o">=</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_infer_requirements</span><span class="p">()</span>
+            <span class="k">except</span> <span class="p">(</span><span class="ne">OSError</span><span class="p">,</span> <span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">,</span> <span class="ne">SyntaxError</span><span class="p">,</span> <span class="ne">KeyError</span><span class="p">):</span>
+                <span class="c1"># Dynamically registered classes need not have a readable Python source file.</span>
+                <span class="n">inferred</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="n">detail</span><span class="p">[</span><span class="s2">"capabilities"</span><span class="p">]</span> <span class="o">=</span> <span class="p">{</span>
+                <span class="s2">"produces_stats"</span><span class="p">:</span> <span class="n">produces_stats</span><span class="p">(</span><span class="bp">cls</span><span class="p">),</span>
+                <span class="s2">"produces_meta"</span><span class="p">:</span> <span class="n">produces_meta</span><span class="p">(</span><span class="bp">cls</span><span class="p">),</span>
+                <span class="s2">"executors"</span><span class="p">:</span> <span class="nb">list</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">_supported_exec_modes</span><span class="p">),</span>
+                <span class="s2">"filter_fusion_key"</span><span class="p">:</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">_filter_fusion_group</span><span class="p">(</span><span class="bp">cls</span><span class="p">),</span> <span class="s2">"name"</span><span class="p">,</span> <span class="kc">None</span><span class="p">),</span>
+                <span class="s2">"attribution_filter"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="n">ATTRIBUTION_FILTERS</span><span class="o">.</span><span class="n">modules</span><span class="p">,</span>
+                <span class="s2">"unforkable"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">name</span> <span class="ow">in</span> <span class="n">UNFORKABLE</span><span class="o">.</span><span class="n">modules</span><span class="p">,</span>
+                <span class="s2">"accelerator"</span><span class="p">:</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_accelerator</span><span class="p">,</span>
+                <span class="s2">"batched"</span><span class="p">:</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_batched_op</span><span class="p">,</span>
+                <span class="s2">"requirements"</span><span class="p">:</span> <span class="n">deepcopy</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">_requirements</span><span class="p">),</span>
+                <span class="s2">"inferred_requirements"</span><span class="p">:</span> <span class="n">inferred</span><span class="p">,</span>
+                <span class="s2">"input_columns"</span><span class="p">:</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_input_columns</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">sorted</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">_input_columns</span><span class="p">),</span>
+                <span class="s2">"output_columns"</span><span class="p">:</span> <span class="kc">None</span> <span class="k">if</span> <span class="bp">cls</span><span class="o">.</span><span class="n">_output_columns</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="nb">sorted</span><span class="p">(</span><span class="bp">cls</span><span class="o">.</span><span class="n">_output_columns</span><span class="p">),</span>
+            <span class="p">}</span>
+        <span class="k">return</span> <span class="n">detail</span></div>
+
 
 <div class="viewcode-block" id="OPRecord.to_dict">
 <a class="viewcode-back" href="../../../api/data_juicer.tools.op_search.html#data_juicer.tools.op_search.OPRecord.to_dict">[docs]</a>
@@ -726,7 +787,14 @@
 
 <div class="viewcode-block" id="OPSearcher.__init__">
 <a class="viewcode-back" href="../../../api/data_juicer.tools.op_search.html#data_juicer.tools.op_search.OPSearcher.__init__">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">specified_op_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span> <span class="n">include_formatter</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
+        <span class="bp">self</span><span class="p">,</span>
+        <span class="n">specified_op_list</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">]]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">include_formatter</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
+        <span class="o">*</span><span class="p">,</span>
+        <span class="n">include_paths</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">True</span><span class="p">,</span>
+    <span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">include_paths</span> <span class="o">=</span> <span class="n">include_paths</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">all_ops</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">if</span> <span class="n">specified_op_list</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">op_records</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_scan_specified_ops</span><span class="p">(</span><span class="n">specified_op_list</span><span class="p">)</span>
@@ -737,14 +805,14 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">_scan_specified_ops</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">specified_op_list</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="n">OPRecord</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Scan specified operators"""</span>
         <span class="n">records</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="n">op_type</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">for</span> <span class="n">op_name</span> <span class="ow">in</span> <span class="n">specified_op_list</span><span class="p">:</span>
+            <span class="n">op_type</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="k">if</span> <span class="n">op_name</span> <span class="ow">in</span> <span class="n">FORMATTERS</span><span class="o">.</span><span class="n">modules</span><span class="p">:</span>
                 <span class="n">op_type</span> <span class="o">=</span> <span class="s2">"formatter"</span>
                 <span class="n">op_cls</span> <span class="o">=</span> <span class="n">FORMATTERS</span><span class="o">.</span><span class="n">modules</span><span class="p">[</span><span class="n">op_name</span><span class="p">]</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">op_cls</span> <span class="o">=</span> <span class="n">OPERATORS</span><span class="o">.</span><span class="n">modules</span><span class="p">[</span><span class="n">op_name</span><span class="p">]</span>
-            <span class="n">record</span> <span class="o">=</span> <span class="n">OPRecord</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">op_name</span><span class="p">,</span> <span class="n">op_cls</span><span class="o">=</span><span class="n">op_cls</span><span class="p">,</span> <span class="n">op_type</span><span class="o">=</span><span class="n">op_type</span><span class="p">)</span>
+            <span class="n">record</span> <span class="o">=</span> <span class="n">OPRecord</span><span class="p">(</span><span class="n">name</span><span class="o">=</span><span class="n">op_name</span><span class="p">,</span> <span class="n">op_cls</span><span class="o">=</span><span class="n">op_cls</span><span class="p">,</span> <span class="n">op_type</span><span class="o">=</span><span class="n">op_type</span><span class="p">,</span> <span class="n">include_paths</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">include_paths</span><span class="p">)</span>
             <span class="n">records</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">record</span><span class="p">)</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">all_ops</span><span class="p">[</span><span class="n">op_name</span><span class="p">]</span> <span class="o">=</span> <span class="n">record</span>
         <span class="k">return</span> <span class="n">records</span>
@@ -877,7 +945,16 @@
             <span class="n">corpus_tokens</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_tokenize</span><span class="p">(</span><span class="n">text</span><span class="p">))</span>
 
         <span class="n">rank_bm25</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"rank_bm25"</span><span class="p">,</span> <span class="s2">"rank-bm25"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">corpus_tokens</span><span class="p">):</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_index</span> <span class="o">=</span> <span class="kc">None</span>
+            <span class="k">return</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_index</span> <span class="o">=</span> <span class="n">rank_bm25</span><span class="o">.</span><span class="n">BM25Okapi</span><span class="p">(</span><span class="n">corpus_tokens</span><span class="p">)</span>
+        <span class="c1"># On tiny filtered sets (e.g. an MCP list of one operator), Okapi's</span>
+        <span class="c1"># average IDF can be nonpositive, dropping even exact matches at zero.</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_index</span><span class="o">.</span><span class="n">average_idf</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="n">frequencies</span> <span class="o">=</span> <span class="n">Counter</span><span class="p">(</span><span class="n">word</span> <span class="k">for</span> <span class="n">doc</span> <span class="ow">in</span> <span class="n">corpus_tokens</span> <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="nb">set</span><span class="p">(</span><span class="n">doc</span><span class="p">))</span>
+            <span class="k">for</span> <span class="n">word</span><span class="p">,</span> <span class="n">count</span> <span class="ow">in</span> <span class="n">frequencies</span><span class="o">.</span><span class="n">items</span><span class="p">():</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_index</span><span class="o">.</span><span class="n">idf</span><span class="p">[</span><span class="n">word</span><span class="p">]</span> <span class="o">=</span> <span class="n">log1p</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">records</span><span class="p">)</span> <span class="o">-</span> <span class="n">count</span> <span class="o">+</span> <span class="mf">0.5</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="n">count</span> <span class="o">+</span> <span class="mf">0.5</span><span class="p">))</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_records</span> <span class="o">=</span> <span class="n">records</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_fields_key</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">fields</span><span class="p">)</span>
 
@@ -912,7 +989,7 @@
 <span class="sd">        :param op_type: Optional type filter applied before BM25 ranking</span>
 <span class="sd">        :param match_all: Tag matching mode (all vs any)</span>
 <span class="sd">        :return: List of matched operator record dicts, sorted by</span>
-<span class="sd">            BM25 score descending</span>
+<span class="sd">            full multi-token name match first, then descending BM25 score</span>
 <span class="sd">        """</span>
         <span class="k">if</span> <span class="n">fields</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
             <span class="n">fields</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"name"</span><span class="p">,</span> <span class="s2">"desc"</span><span class="p">,</span> <span class="s2">"param_desc"</span><span class="p">]</span>
@@ -933,6 +1010,8 @@
         <span class="p">)</span>
         <span class="k">if</span> <span class="n">need_rebuild</span><span class="p">:</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_build_bm25_index</span><span class="p">(</span><span class="n">candidates</span><span class="p">,</span> <span class="n">fields</span><span class="p">)</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_index</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">return</span> <span class="p">[]</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_candidate_ids</span> <span class="o">=</span> <span class="n">candidate_ids</span>
 
         <span class="n">query_tokens</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_tokenize</span><span class="p">(</span><span class="n">query</span><span class="p">)</span>
@@ -941,12 +1020,20 @@
 
         <span class="n">scores</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_bm25_index</span><span class="o">.</span><span class="n">get_scores</span><span class="p">(</span><span class="n">query_tokens</span><span class="p">)</span>
 
-        <span class="n">ranked_indices</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span><span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">scores</span><span class="p">)),</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">i</span><span class="p">:</span> <span class="n">scores</span><span class="p">[</span><span class="n">i</span><span class="p">],</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+        <span class="c1"># Favor full name-token matches before truncation, preserving BM25 order within each group.</span>
+        <span class="n">words</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">query_tokens</span><span class="p">)</span>
+        <span class="n">prefer_names</span> <span class="o">=</span> <span class="s2">"name"</span> <span class="ow">in</span> <span class="n">fields</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">words</span><span class="p">)</span> <span class="o">&gt;</span> <span class="mi">1</span>
+
+        <span class="k">def</span><span class="w"> </span><span class="nf">rank</span><span class="p">(</span><span class="n">i</span><span class="p">):</span>
+            <span class="n">matches</span> <span class="o">=</span> <span class="n">prefer_names</span> <span class="ow">and</span> <span class="n">words</span><span class="o">.</span><span class="n">issubset</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_tokenize</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_bm25_records</span><span class="p">[</span><span class="n">i</span><span class="p">]</span><span class="o">.</span><span class="n">name</span><span class="p">))</span>
+            <span class="k">return</span> <span class="n">matches</span><span class="p">,</span> <span class="n">scores</span><span class="p">[</span><span class="n">i</span><span class="p">]</span>
+
+        <span class="n">ranked_indices</span> <span class="o">=</span> <span class="nb">sorted</span><span class="p">(</span>
+            <span class="p">(</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">score</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">scores</span><span class="p">)</span> <span class="k">if</span> <span class="n">score</span> <span class="o">&gt;</span> <span class="n">score_threshold</span><span class="p">),</span> <span class="n">key</span><span class="o">=</span><span class="n">rank</span><span class="p">,</span> <span class="n">reverse</span><span class="o">=</span><span class="kc">True</span>
+        <span class="p">)</span>
 
         <span class="n">results</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">idx</span> <span class="ow">in</span> <span class="n">ranked_indices</span><span class="p">[:</span><span class="n">top_k</span><span class="p">]:</span>
-            <span class="k">if</span> <span class="n">scores</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">score_threshold</span><span class="p">:</span>
-                <span class="k">break</span>
             <span class="n">results</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_bm25_records</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span><span class="o">.</span><span class="n">to_dict</span><span class="p">())</span>
 
         <span class="k">return</span> <span class="n">results</span></div>

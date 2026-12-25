@@ -478,9 +478,14 @@
 <span id="data-juicer-core-data-config-validator-module"></span><h1>data_juicer.core.data.config_validator module<a class="headerlink" href="#module-data_juicer.core.data.config_validator" title="链接到此标题。">¶</a></h1>
 <dl class="py exception">
 <dt class="sig sig-object py" id="data_juicer.core.data.config_validator.ConfigValidationError">
-<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.data.config_validator.</span></span><span class="sig-name descname"><span class="pre">ConfigValidationError</span></span><a class="reference internal" href="../_modules/data_juicer/core/data/config_validator.html#ConfigValidationError"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.config_validator.ConfigValidationError" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.data.config_validator.</span></span><span class="sig-name descname"><span class="pre">ConfigValidationError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">message</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">field</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/config_validator.html#ConfigValidationError"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.config_validator.ConfigValidationError" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">ValueError</span></code></p>
 <p>Custom exception for validation errors</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.data.config_validator.ConfigValidationError.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">message</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">field</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/config_validator.html#ConfigValidationError.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.config_validator.ConfigValidationError.__init__" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
 </dd></dl>
 
 <dl class="py class">
@@ -496,6 +501,11 @@
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.core.data.config_validator.ConfigValidator.validate_config">
 <span class="sig-name descname"><span class="pre">validate_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ds_config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/data/config_validator.html#ConfigValidator.validate_config"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.config_validator.ConfigValidator.validate_config" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.data.config_validator.ConfigValidator.validate_rules">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">validate_rules</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ds_config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rules</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/data/config_validator.html#ConfigValidator.validate_rules"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.config_validator.ConfigValidator.validate_rules" title="链接到此定义。">¶</a></dt>
 <dd><p>Validate the configuration dictionary.</p>
 <dl class="field-list simple">
 <dt class="field-odd">参数<span class="colon">:</span></dt>
@@ -518,10 +528,14 @@
             <p class="toc-title">On this page</p>
             <ul>
 <li><a class="reference internal" href="#">data_juicer.core.data.config_validator module</a><ul>
-<li><a class="reference internal" href="#data_juicer.core.data.config_validator.ConfigValidationError"><code class="docutils literal notranslate"><span class="pre">ConfigValidationError</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.data.config_validator.ConfigValidationError"><code class="docutils literal notranslate"><span class="pre">ConfigValidationError</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.data.config_validator.ConfigValidationError.__init__"><code class="docutils literal notranslate"><span class="pre">ConfigValidationError.__init__()</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#data_juicer.core.data.config_validator.ConfigValidator"><code class="docutils literal notranslate"><span class="pre">ConfigValidator</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.core.data.config_validator.ConfigValidator.CONFIG_VALIDATION_RULES"><code class="docutils literal notranslate"><span class="pre">ConfigValidator.CONFIG_VALIDATION_RULES</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.config_validator.ConfigValidator.validate_config"><code class="docutils literal notranslate"><span class="pre">ConfigValidator.validate_config()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.data.config_validator.ConfigValidator.validate_rules"><code class="docutils literal notranslate"><span class="pre">ConfigValidator.validate_rules()</span></code></a></li>
 </ul>
 </li>
 </ul>

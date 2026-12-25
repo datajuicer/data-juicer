@@ -484,6 +484,7 @@
 <span class="c1"># yapf: disable</span>
 <span class="k">with</span> <span class="n">timing_context</span><span class="p">(</span><span class="s1">'Importing operator modules'</span><span class="p">):</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">.</span><span class="w"> </span><span class="kn">import</span> <span class="n">aggregator</span><span class="p">,</span> <span class="n">deduplicator</span><span class="p">,</span> <span class="nb">filter</span><span class="p">,</span> <span class="n">grouper</span><span class="p">,</span> <span class="n">mapper</span><span class="p">,</span> <span class="n">pipeline</span><span class="p">,</span> <span class="n">selector</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">._discovery</span><span class="w"> </span><span class="kn">import</span> <span class="n">describe</span><span class="p">,</span> <span class="n">search</span>
     <span class="kn">from</span><span class="w"> </span><span class="nn">.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
         <span class="n">ATTRIBUTION_FILTERS</span><span class="p">,</span>
         <span class="n">NON_STATS_FILTERS</span><span class="p">,</span>
@@ -565,6 +566,8 @@
     <span class="n">load_op_plugins</span><span class="p">()</span>
 
 <span class="n">__all__</span> <span class="o">=</span> <span class="p">[</span>
+    <span class="s1">'search'</span><span class="p">,</span>
+    <span class="s1">'describe'</span><span class="p">,</span>
     <span class="s1">'load_ops'</span><span class="p">,</span>
     <span class="s1">'load_op_plugins'</span><span class="p">,</span>
     <span class="s1">'OP_PLUGIN_ENTRY_POINT_GROUP'</span><span class="p">,</span>

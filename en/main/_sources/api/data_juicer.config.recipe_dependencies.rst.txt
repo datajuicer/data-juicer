@@ -1,0 +1,7 @@
+data\_juicer.config.recipe\_dependencies module
+===============================================
+
+.. automodule:: data_juicer.config.recipe_dependencies
+   :members:
+   :show-inheritance:
+   :undoc-members:

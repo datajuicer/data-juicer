@@ -481,10 +481,21 @@
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.data.data_validator.</span></span><span class="sig-name descname"><span class="pre">DataValidator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#DataValidator"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.DataValidator" title="链接到此定义。">¶</a></dt>
 <dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">ABC</span></code></p>
 <p>Base class for data validation</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.core.data.data_validator.DataValidator.CONFIG_VALIDATION_RULES">
+<span class="sig-name descname"><span class="pre">CONFIG_VALIDATION_RULES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{}</span></span><a class="headerlink" href="#data_juicer.core.data.data_validator.DataValidator.CONFIG_VALIDATION_RULES" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.core.data.data_validator.DataValidator.__init__">
 <span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#DataValidator.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.DataValidator.__init__" title="链接到此定义。">¶</a></dt>
 <dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.data.data_validator.DataValidator.prepare_config">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">prepare_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#DataValidator.prepare_config"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.DataValidator.prepare_config" title="链接到此定义。">¶</a></dt>
+<dd><p>Resolve static validator settings without loading data.</p>
+</dd></dl>
 
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.core.data.data_validator.DataValidator.validate">
@@ -524,6 +535,11 @@
 <span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">get_validator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">validator_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Type</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator" title="data_juicer.core.data.data_validator.DataValidator"><span class="pre">DataValidator</span></a><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#DataValidatorRegistry.get_validator"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.DataValidatorRegistry.get_validator" title="链接到此定义。">¶</a></dt>
 <dd></dd></dl>
 
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.data.data_validator.DataValidatorRegistry.resolve">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">resolve</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#DataValidatorRegistry.resolve"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.DataValidatorRegistry.resolve" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
 </dd></dl>
 
 <dl class="py class">
@@ -531,6 +547,11 @@
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.data.data_validator.</span></span><span class="sig-name descname"><span class="pre">BaseConversationValidator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#BaseConversationValidator"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.BaseConversationValidator" title="链接到此定义。">¶</a></dt>
 <dd><p>基类：<a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator" title="data_juicer.core.data.data_validator.DataValidator"><code class="xref py py-class docutils literal notranslate"><span class="pre">DataValidator</span></code></a></p>
 <p>Base class for conversation validators</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.core.data.data_validator.BaseConversationValidator.CONFIG_VALIDATION_RULES">
+<span class="sig-name descname"><span class="pre">CONFIG_VALIDATION_RULES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'defaults':</span> <span class="pre">{'max_turns':</span> <span class="pre">100,</span> <span class="pre">'min_turns':</span> <span class="pre">1,</span> <span class="pre">'sample_size':</span> <span class="pre">100},</span> <span class="pre">'field_types':</span> <span class="pre">{'max_turns':</span> <span class="pre">&lt;class</span> <span class="pre">'int'&gt;,</span> <span class="pre">'min_turns':</span> <span class="pre">&lt;class</span> <span class="pre">'int'&gt;,</span> <span class="pre">'sample_size':</span> <span class="pre">&lt;class</span> <span class="pre">'int'&gt;}}</span></span><a class="headerlink" href="#data_juicer.core.data.data_validator.BaseConversationValidator.CONFIG_VALIDATION_RULES" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.core.data.data_validator.BaseConversationValidator.__init__">
 <span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#BaseConversationValidator.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.BaseConversationValidator.__init__" title="链接到此定义。">¶</a></dt>
@@ -664,6 +685,11 @@ min_turns (int, optional): Minimum number of conversation turns.</p>
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.data.data_validator.</span></span><span class="sig-name descname"><span class="pre">CodeDataValidator</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#CodeDataValidator"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.CodeDataValidator" title="链接到此定义。">¶</a></dt>
 <dd><p>基类：<a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator" title="data_juicer.core.data.data_validator.DataValidator"><code class="xref py py-class docutils literal notranslate"><span class="pre">DataValidator</span></code></a></p>
 <p>Validator for code data</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.core.data.data_validator.CodeDataValidator.CONFIG_VALIDATION_RULES">
+<span class="sig-name descname"><span class="pre">CONFIG_VALIDATION_RULES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'defaults':</span> <span class="pre">{'supported_languages':</span> <span class="pre">[]}}</span></span><a class="headerlink" href="#data_juicer.core.data.data_validator.CodeDataValidator.CONFIG_VALIDATION_RULES" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.core.data.data_validator.CodeDataValidator.__init__">
 <span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#CodeDataValidator.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.CodeDataValidator.__init__" title="链接到此定义。">¶</a></dt>
@@ -726,6 +752,11 @@ field2: 'int'</p>
 </dd>
 </dl>
 <dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.core.data.data_validator.RequiredFieldsValidator.CONFIG_VALIDATION_RULES">
+<span class="sig-name descname"><span class="pre">CONFIG_VALIDATION_RULES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'defaults':</span> <span class="pre">{'allow_missing':</span> <span class="pre">0.0,</span> <span class="pre">'field_types':</span> <span class="pre">{},</span> <span class="pre">'sample_size':</span> <span class="pre">100},</span> <span class="pre">'field_types':</span> <span class="pre">{'allow_missing':</span> <span class="pre">(&lt;class</span> <span class="pre">'float'&gt;,</span> <span class="pre">&lt;class</span> <span class="pre">'int'&gt;),</span> <span class="pre">'field_types':</span> <span class="pre">&lt;class</span> <span class="pre">'dict'&gt;,</span> <span class="pre">'required_fields':</span> <span class="pre">(&lt;class</span> <span class="pre">'list'&gt;,</span> <span class="pre">&lt;class</span> <span class="pre">'tuple'&gt;),</span> <span class="pre">'sample_size':</span> <span class="pre">&lt;class</span> <span class="pre">'int'&gt;},</span> <span class="pre">'required_fields':</span> <span class="pre">['required_fields']}</span></span><a class="headerlink" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.CONFIG_VALIDATION_RULES" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
 <dt class="sig sig-object py" id="data_juicer.core.data.data_validator.RequiredFieldsValidator.TYPE_NAME_MAPPING">
 <span class="sig-name descname"><span class="pre">TYPE_NAME_MAPPING</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">type</span><span class="p"><span class="pre">]</span></span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">{'bool':</span> <span class="pre">&lt;class</span> <span class="pre">'bool'&gt;,</span> <span class="pre">'boolean':</span> <span class="pre">&lt;class</span> <span class="pre">'bool'&gt;,</span> <span class="pre">'bytes':</span> <span class="pre">&lt;class</span> <span class="pre">'bytes'&gt;,</span> <span class="pre">'dict':</span> <span class="pre">&lt;class</span> <span class="pre">'dict'&gt;,</span> <span class="pre">'float':</span> <span class="pre">&lt;class</span> <span class="pre">'float'&gt;,</span> <span class="pre">'int':</span> <span class="pre">&lt;class</span> <span class="pre">'int'&gt;,</span> <span class="pre">'integer':</span> <span class="pre">&lt;class</span> <span class="pre">'int'&gt;,</span> <span class="pre">'list':</span> <span class="pre">&lt;class</span> <span class="pre">'list'&gt;,</span> <span class="pre">'set':</span> <span class="pre">&lt;class</span> <span class="pre">'set'&gt;,</span> <span class="pre">'str':</span> <span class="pre">&lt;class</span> <span class="pre">'str'&gt;,</span> <span class="pre">'string':</span> <span class="pre">&lt;class</span> <span class="pre">'str'&gt;,</span> <span class="pre">'tuple':</span> <span class="pre">&lt;class</span> <span class="pre">'tuple'&gt;}</span></span><a class="headerlink" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.TYPE_NAME_MAPPING" title="链接到此定义。">¶</a></dt>
 <dd></dd></dl>
@@ -748,6 +779,12 @@ field2: 'int'</p>
 </p>
 </dd>
 </dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.data.data_validator.RequiredFieldsValidator.prepare_config">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">prepare_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/data_validator.html#RequiredFieldsValidator.prepare_config"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.prepare_config" title="链接到此定义。">¶</a></dt>
+<dd><p>Resolve static validator settings without loading data.</p>
 </dd></dl>
 
 <dl class="py method">
@@ -776,7 +813,9 @@ field2: 'int'</p>
             <ul>
 <li><a class="reference internal" href="#">data_juicer.core.data.data_validator module</a><ul>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator"><code class="docutils literal notranslate"><span class="pre">DataValidator</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator.CONFIG_VALIDATION_RULES"><code class="docutils literal notranslate"><span class="pre">DataValidator.CONFIG_VALIDATION_RULES</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator.__init__"><code class="docutils literal notranslate"><span class="pre">DataValidator.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator.prepare_config"><code class="docutils literal notranslate"><span class="pre">DataValidator.prepare_config()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidator.validate"><code class="docutils literal notranslate"><span class="pre">DataValidator.validate()</span></code></a></li>
 </ul>
 </li>
@@ -784,9 +823,11 @@ field2: 'int'</p>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidatorRegistry"><code class="docutils literal notranslate"><span class="pre">DataValidatorRegistry</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidatorRegistry.register"><code class="docutils literal notranslate"><span class="pre">DataValidatorRegistry.register()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidatorRegistry.get_validator"><code class="docutils literal notranslate"><span class="pre">DataValidatorRegistry.get_validator()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.data.data_validator.DataValidatorRegistry.resolve"><code class="docutils literal notranslate"><span class="pre">DataValidatorRegistry.resolve()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.BaseConversationValidator"><code class="docutils literal notranslate"><span class="pre">BaseConversationValidator</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.data.data_validator.BaseConversationValidator.CONFIG_VALIDATION_RULES"><code class="docutils literal notranslate"><span class="pre">BaseConversationValidator.CONFIG_VALIDATION_RULES</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.BaseConversationValidator.__init__"><code class="docutils literal notranslate"><span class="pre">BaseConversationValidator.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.BaseConversationValidator.validate"><code class="docutils literal notranslate"><span class="pre">BaseConversationValidator.validate()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.BaseConversationValidator.validate_conversation"><code class="docutils literal notranslate"><span class="pre">BaseConversationValidator.validate_conversation()</span></code></a></li>
@@ -801,13 +842,16 @@ field2: 'int'</p>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.CodeDataValidator"><code class="docutils literal notranslate"><span class="pre">CodeDataValidator</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.data.data_validator.CodeDataValidator.CONFIG_VALIDATION_RULES"><code class="docutils literal notranslate"><span class="pre">CodeDataValidator.CONFIG_VALIDATION_RULES</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.CodeDataValidator.__init__"><code class="docutils literal notranslate"><span class="pre">CodeDataValidator.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.CodeDataValidator.validate"><code class="docutils literal notranslate"><span class="pre">CodeDataValidator.validate()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator"><code class="docutils literal notranslate"><span class="pre">RequiredFieldsValidator</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.CONFIG_VALIDATION_RULES"><code class="docutils literal notranslate"><span class="pre">RequiredFieldsValidator.CONFIG_VALIDATION_RULES</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.TYPE_NAME_MAPPING"><code class="docutils literal notranslate"><span class="pre">RequiredFieldsValidator.TYPE_NAME_MAPPING</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.__init__"><code class="docutils literal notranslate"><span class="pre">RequiredFieldsValidator.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.prepare_config"><code class="docutils literal notranslate"><span class="pre">RequiredFieldsValidator.prepare_config()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.core.data.data_validator.RequiredFieldsValidator.validate"><code class="docutils literal notranslate"><span class="pre">RequiredFieldsValidator.validate()</span></code></a></li>
 </ul>
 </li>

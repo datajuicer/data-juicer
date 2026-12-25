@@ -494,12 +494,12 @@
 
 
 <div class="viewcode-block" id="JobStopper">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stopper.JobStopper">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.JobStopper">[文档]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">JobStopper</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Stop DataJuicer jobs using event log-based process discovery."""</span>
 
 <div class="viewcode-block" id="JobStopper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stopper.JobStopper.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.JobStopper.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">base_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"outputs/partition-checkpoint-eventlog"</span><span class="p">):</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">job_utils</span> <span class="o">=</span> <span class="n">JobUtils</span><span class="p">(</span><span class="n">job_id</span><span class="p">,</span> <span class="n">base_dir</span><span class="o">=</span><span class="n">base_dir</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">job_id</span> <span class="o">=</span> <span class="n">job_id</span>
@@ -507,7 +507,7 @@
 
 
 <div class="viewcode-block" id="JobStopper.terminate_process_gracefully">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stopper.JobStopper.terminate_process_gracefully">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.JobStopper.terminate_process_gracefully">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">terminate_process_gracefully</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">proc</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">10</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Terminate a process gracefully with timeout."""</span>
         <span class="k">try</span><span class="p">:</span>
@@ -538,7 +538,7 @@
 
 
 <div class="viewcode-block" id="JobStopper.cleanup_job_resources">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stopper.JobStopper.cleanup_job_resources">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.JobStopper.cleanup_job_resources">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">cleanup_job_resources</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="kc">None</span><span class="p">:</span>
 <span class="w">        </span><span class="sd">"""Clean up job resources and update job summary."""</span>
         <span class="n">job_summary</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">job_utils</span><span class="o">.</span><span class="n">load_job_summary</span><span class="p">()</span>
@@ -556,7 +556,7 @@
 
 
 <div class="viewcode-block" id="JobStopper.stop_job">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stopper.JobStopper.stop_job">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.JobStopper.stop_job">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">stop_job</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">force</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Stop the DataJuicer job using event log-based process discovery."""</span>
         <span class="n">results</span> <span class="o">=</span> <span class="p">{</span>
@@ -632,7 +632,7 @@
 
 
 <div class="viewcode-block" id="stop_job">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stopper.stop_job">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stop_job">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">stop_job</span><span class="p">(</span>
     <span class="n">job_id</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">base_dir</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"outputs/partition-checkpoint-eventlog"</span><span class="p">,</span> <span class="n">force</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span> <span class="n">timeout</span><span class="p">:</span> <span class="nb">int</span> <span class="o">=</span> <span class="mi">30</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]:</span>
@@ -643,7 +643,7 @@
 
 
 <div class="viewcode-block" id="main">
-<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.stopper.main">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.utils.job.stopper.html#data_juicer.utils.job.main">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
 <span class="w">    </span><span class="sd">"""Main function for command-line usage."""</span>
     <span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>

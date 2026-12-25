@@ -561,261 +561,29 @@
 </section>
 <section id="mcp">
 <h2>MCP服务器<a class="headerlink" href="#mcp" title="链接到此标题。">¶</a></h2>
-<section id="id9">
-<h3>概览<a class="headerlink" href="#id9" title="链接到此标题。">¶</a></h3>
-<p>Data-Juicer MCP 服务器提供数据处理算子，以协助完成数据清洗、过滤、去重等任务。为了适应不同的使用场景，我们提供两种服务器供选用：</p>
-<ul class="simple">
-<li><p><strong>Recipe-Flow（数据菜谱）</strong>：允许根据算子的类型和标签进行筛选，并支持将多个算子组合成一个数据菜谱来运行。</p></li>
-<li><p><strong>Granular-Operators（细粒度算子）</strong>：将每个算子作为一个独立的工具提供，可以灵活地通过环境变量指定需要使用的算子列表，从而构建定制化的数据处理管道。</p></li>
-</ul>
-<p>请注意，Data-Juicer MCP 服务器的功能和可用工具可能会随着我们继续开发和改进服务器而发生变化和扩展。</p>
-<p>支持两种部署方式：stdio 和 streamable-http。stdio 方法不支持多进程。如果需要多进程或多线程功能，则必须使用 streamable-http 部署方法。以下提供了每种方法的配置详细信息。</p>
-</section>
-<section id="recipe-flow">
-<h3>Recipe-Flow<a class="headerlink" href="#recipe-flow" title="链接到此标题。">¶</a></h3>
-<p>Recipe-Flow 模式提供以下 MCP 工具：</p>
-<section id="search-ops">
-<h4>1. search_ops<a class="headerlink" href="#search-ops" title="链接到此标题。">¶</a></h4>
-<ul class="simple">
-<li><p>搜索可用的数据处理算子，支持多种搜索模式</p></li>
-<li><p>输入：</p>
-<ul>
-<li><p><code class="docutils literal notranslate"><span class="pre">query</span></code> (str, optional): 搜索查询字符串。&quot;keyword&quot; 和 &quot;bm25&quot; 模式下必填</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">op_type</span></code> (str, optional): 要检索的数据处理算子类型（aggregator / deduplicator / filter / grouper / mapper / selector / pipeline）</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">tags</span></code> (List[str], optional): 用于过滤算子的标签列表（模态标签：text / image / audio / video / multimodal；资源标签：cpu / gpu；模型标签：api / vllm / hf）</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">match_all</span></code> (bool): 是否所有指定的标签都必须匹配。默认为 True</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">search_mode</span></code> (str): 搜索策略，可选 &quot;tags&quot;（按类型和标签过滤，默认）、&quot;regex&quot;（正则表达式匹配）、&quot;bm25&quot;（BM25 文本相关性排序）</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">top_k</span></code> (int): &quot;bm25&quot; 模式下返回的最大结果数。默认为 10</p></li>
-</ul>
-</li>
-<li><p>返回：包含匹配算子详细信息的字典</p></li>
-</ul>
-</section>
-<section id="get-global-config-schema">
-<h4>2. get_global_config_schema<a class="headerlink" href="#get-global-config-schema" title="链接到此标题。">¶</a></h4>
-<ul class="simple">
-<li><p>动态获取 Data-Juicer 所有可用的全局配置项的元信息（参数名、类型、默认值、描述）</p></li>
-<li><p>无需输入参数</p></li>
-<li><p>返回：配置项 schema 字典，可用于了解 <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code> 和 <code class="docutils literal notranslate"><span class="pre">analyze_dataset</span></code> 的 <code class="docutils literal notranslate"><span class="pre">extra_config</span></code> 参数支持哪些配置选项</p></li>
-</ul>
-</section>
-<section id="get-dataset-load-strategies">
-<h4>3. get_dataset_load_strategies<a class="headerlink" href="#get-dataset-load-strategies" title="链接到此标题。">¶</a></h4>
-<ul class="simple">
-<li><p>动态获取 Data-Juicer 支持的所有数据集加载策略及其配置规则</p></li>
-<li><p>无需输入参数</p></li>
-<li><p>返回：各策略的 executor_type、data_type、data_source、必填/可选字段等信息，可用于了解 <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code> 和 <code class="docutils literal notranslate"><span class="pre">analyze_dataset</span></code> 的 <code class="docutils literal notranslate"><span class="pre">dataset</span></code> 参数如何配置不同数据源（本地文件、HuggingFace、S3 等）</p></li>
-</ul>
-</section>
-<section id="run-data-recipe">
-<h4>4. run_data_recipe<a class="headerlink" href="#run-data-recipe" title="链接到此标题。">¶</a></h4>
-<ul class="simple">
-<li><p>执行数据处理菜谱（等价于 <code class="docutils literal notranslate"><span class="pre">dj-process</span></code>）</p></li>
-<li><p>输入：</p>
-<ul>
-<li><p><code class="docutils literal notranslate"><span class="pre">process</span></code> (List[Dict]): 要执行的处理步骤列表，字典包含算子名称和参数字典</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset_path</span></code> (str, optional): 要处理的数据集路径（本地文件的简单模式）</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset</span></code> (Dict, optional): 高级数据集配置，支持多种数据源。格式：<code class="docutils literal notranslate"><span class="pre">{&quot;configs&quot;:</span> <span class="pre">[{&quot;type&quot;:</span> <span class="pre">&quot;local&quot;,</span> <span class="pre">&quot;path&quot;:</span> <span class="pre">&quot;...&quot;}],</span> <span class="pre">&quot;max_sample_num&quot;:</span> <span class="pre">10000}</span></code>。可通过 <code class="docutils literal notranslate"><span class="pre">get_dataset_load_strategies</span></code> 了解可用选项</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">export_path</span></code> (str, optional): 导出数据集的路径，默认为 None，导出到 './outputs'</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">np</span></code> (int): 使用的进程数。默认为 1</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">extra_config</span></code> (Dict, optional): 额外的全局配置选项。可通过 <code class="docutils literal notranslate"><span class="pre">get_global_config_schema</span></code> 了解所有可用选项。例如：<code class="docutils literal notranslate"><span class="pre">{&quot;open_tracer&quot;:</span> <span class="pre">true,</span> <span class="pre">&quot;trace_num&quot;:</span> <span class="pre">20,</span> <span class="pre">&quot;op_fusion&quot;:</span> <span class="pre">true}</span></code></p></li>
-</ul>
-</li>
-<li><p>返回：执行结果的字符串</p></li>
-</ul>
-</section>
-<section id="analyze-dataset">
-<h4>5. analyze_dataset<a class="headerlink" href="#analyze-dataset" title="链接到此标题。">¶</a></h4>
-<ul class="simple">
-<li><p>分析数据集的质量分布（等价于 <code class="docutils literal notranslate"><span class="pre">dj-analyze</span></code>）</p></li>
-<li><p>对指定的 filter/tagging 算子计算统计信息，执行整体分析、列分析和相关性分析，生成统计表和分布图</p></li>
-<li><p>输入：</p>
-<ul>
-<li><p><code class="docutils literal notranslate"><span class="pre">process</span></code> (List[Dict]): 要计算统计信息的 filter/tagging 算子列表</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset_path</span></code> (str, optional): 要分析的数据集路径</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">dataset</span></code> (Dict, optional): 高级数据集配置（同 <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code>）</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">export_path</span></code> (str, optional): 导出分析结果的路径</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">np</span></code> (int): 使用的进程数。默认为 1</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">percentiles</span></code> (List[float], optional): 分布分析的百分位数列表。默认为 [0.25, 0.5, 0.75]</p></li>
-<li><p><code class="docutils literal notranslate"><span class="pre">extra_config</span></code> (Dict, optional): 额外的全局配置选项（同 <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code>）</p></li>
-</ul>
-</li>
-<li><p>返回：分析结果保存路径的字符串</p></li>
-</ul>
-</section>
-<section id="id10">
-<h4>典型工作流<a class="headerlink" href="#id10" title="链接到此标题。">¶</a></h4>
+<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>pip<span class="w"> </span>install<span class="w"> </span><span class="s1">'py-data-juicer[tools]'</span>
+dj-mcp
+</pre></div>
+</div>
+<p>默认使用 Streamable HTTP，地址为 <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:8080/mcp</span></code>，可用 <code class="docutils literal notranslate"><span class="pre">--port</span></code> 修改端口。由客户端启动本地进程时，使用 stdio 配置。</p>
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"mcpServers"</span><span class="p">:{</span><span class="nt">"data-juicer"</span><span class="p">:{</span><span class="nt">"command"</span><span class="p">:</span><span class="s2">"dj-mcp"</span><span class="p">,</span><span class="nt">"args"</span><span class="p">:[</span><span class="s2">"--transport"</span><span class="p">,</span><span class="s2">"stdio"</span><span class="p">]}}}</span>
+</pre></div>
+</div>
+<p>仅将服务提供给受信任的客户端。配方拥有服务进程的文件和网络访问能力，日志和样本追踪可能包含敏感信息。</p>
 <ol class="arabic simple">
-<li><p><strong>搜索算子</strong>：调用 <code class="docutils literal notranslate"><span class="pre">search_ops</span></code> 查找合适的算子（支持按标签过滤、关键词搜索或 BM25 自然语言搜索）</p></li>
-<li><p><strong>了解配置</strong>：按需调用 <code class="docutils literal notranslate"><span class="pre">get_global_config_schema</span></code> 和 <code class="docutils literal notranslate"><span class="pre">get_dataset_load_strategies</span></code> 了解可用的配置选项和数据源</p></li>
-<li><p><strong>分析数据集</strong>：调用 <code class="docutils literal notranslate"><span class="pre">analyze_dataset</span></code> 分析数据集质量分布，确定合适的过滤阈值</p></li>
-<li><p><strong>执行处理</strong>：根据分析结果，调用 <code class="docutils literal notranslate"><span class="pre">run_data_recipe</span></code> 执行实际的数据处理</p></li>
+<li><p>调用 <code class="docutils literal notranslate"><span class="pre">overview</span></code> 了解 Python 能力。当前服务实际开放的操作以 MCP 工具列表为准。</p></li>
+<li><p>用 <code class="docutils literal notranslate"><span class="pre">ops_search</span></code> 搜索算子，传入配方的 <code class="docutils literal notranslate"><span class="pre">executor_type</span></code> 可在排序前筛选兼容算子，调用 <code class="docutils literal notranslate"><span class="pre">ops_describe</span></code> 并传入 <code class="docutils literal notranslate"><span class="pre">include_common=true</span></code> 查看完整参数。用 <code class="docutils literal notranslate"><span class="pre">config_list</span></code> 枚举字段，沿 <code class="docutils literal notranslate"><span class="pre">config_describe</span></code> 返回的 <code class="docutils literal notranslate"><span class="pre">option_keys</span></code> 查询嵌套选项。</p></li>
+<li><p>向 <code class="docutils literal notranslate"><span class="pre">recipe_validate</span></code> 传入配方对象。设置 <code class="docutils literal notranslate"><span class="pre">operation</span></code> 为 <code class="docutils literal notranslate"><span class="pre">analysis</span></code> 可提前识别不产生统计或标签的步骤。即使状态是 <code class="docutils literal notranslate"><span class="pre">valid</span></code>，也要检查告警。</p></li>
+<li><p>调用 <code class="docutils literal notranslate"><span class="pre">recipe_dependencies</span></code> 查看服务端解释器中的直接依赖。此工具只读，无法远程安装依赖。</p></li>
+<li><p>将同一份 <code class="docutils literal notranslate"><span class="pre">source</span></code> 传给 <code class="docutils literal notranslate"><span class="pre">recipe_run</span></code> 或 <code class="docutils literal notranslate"><span class="pre">recipe_analyze</span></code>。每次调用在独立解释器中运行，完成后返回结果。</p></li>
 </ol>
-</section>
-</section>
-<section id="granular-operators">
-<h3>Granular-Operators<a class="headerlink" href="#granular-operators" title="链接到此标题。">¶</a></h3>
-<p>默认情况下，该 MCP 服务器将返回所有Data-Juicer算子工具，每个工具都独立运行。</p>
-<p>可通过指定环境变量 <code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code> 控制 MCP 服务器返回的算子工具：</p>
-<ol class="arabic simple">
-<li><p>创建一个 <code class="docutils literal notranslate"><span class="pre">.txt</span></code> 文件</p></li>
-<li><p>将算子名称添加到文件中，例如：</p></li>
-</ol>
-<div class="highlight-text notranslate"><div class="highlight"><pre><span></span>text_length_filter
-flagged_words_filter
-image_nsfw_filter
-text_pair_similarity_filter
+<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span><span class="nt">"source"</span><span class="p">:{</span><span class="nt">"dataset_path"</span><span class="p">:</span><span class="s2">"input.jsonl"</span><span class="p">,</span><span class="nt">"process"</span><span class="p">:[{</span><span class="nt">"text_length_filter"</span><span class="p">:{</span><span class="nt">"min_len"</span><span class="p">:</span><span class="mi">10</span><span class="p">}}]}}</span>
 </pre></div>
 </div>
-<ol class="arabic simple" start="3">
-<li><p>将算子列表的路径设置为环境变量 <code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code></p></li>
-</ol>
-</section>
-<section id="id11">
-<h3>配置<a class="headerlink" href="#id11" title="链接到此标题。">¶</a></h3>
-<p>以下配置示例演示了如何使用 stdio 和 SSE 方法设置两种不同的 MCP 服务器。这些示例仅用于说明目的，应根据特定 MCP 客户端的配置格式进行调整。</p>
-<section id="stdio">
-<h4>stdio<a class="headerlink" href="#stdio" title="链接到此标题。">¶</a></h4>
-<p>适用于快速本地测试和简单场景。将以下内容添加到 MCP 客户端的配置文件中（例如，claude_desktop_config.json 或类似的配置文件）：</p>
-<section id="uvx">
-<h5>使用 uvx<a class="headerlink" href="#uvx" title="链接到此标题。">¶</a></h5>
-<p>直接从存储库运行最新版本的 Data-Juicer MCP，无需手动进行本地安装。</p>
-<ul>
-<li><p><strong>Recipe-Flow模式</strong>：</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_recipe_flow"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uvx"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"--from"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"git+https://github.com/datajuicer/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"recipe-flow"</span>
-<span class="w">      </span><span class="p">]</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-<li><p><strong>Granular-Operators模式</strong>：</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_granular_ops"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uvx"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"--from"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"git+https://github.com/datajuicer/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"granular-ops"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"--transport"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"stdio"</span>
-<span class="w">      </span><span class="p">],</span>
-<span class="w">      </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="nt">"DJ_OPS_LIST_PATH"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/path/to/ops_list.txt"</span>
-<span class="w">      </span><span class="p">}</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-<p>注意：若不设置<code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code>，则默认返回所有算子。</p>
-</li>
-</ul>
-</section>
-<section id="id12">
-<h5>本地安装<a class="headerlink" href="#id12" title="链接到此标题。">¶</a></h5>
-<ol class="arabic">
-<li><p>将 Data-Juicer 仓库克隆到本地：</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>git<span class="w"> </span>clone<span class="w"> </span>https://github.com/datajuicer/data-juicer.git
-</pre></div>
-</div>
-</li>
-<li><p>使用 uv 运行 Data-Juicer MCP：</p></li>
-</ol>
-<ul>
-<li><p>Recipe-Flow 模式:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_recipe_flow"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="s2">"stdio"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uv"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"run"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"--directory"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"/abs/path/to/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"recipe-flow"</span>
-<span class="w">      </span><span class="p">]</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-<li><p>Granular-Operators 模式:</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_granular_ops"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"transport"</span><span class="p">:</span><span class="w"> </span><span class="s2">"stdio"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"command"</span><span class="p">:</span><span class="w"> </span><span class="s2">"uv"</span><span class="p">,</span>
-<span class="w">      </span><span class="nt">"args"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span>
-<span class="w">        </span><span class="s2">"run"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"--directory"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"/abs/path/to/data-juicer"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"dj-mcp"</span><span class="p">,</span>
-<span class="w">        </span><span class="s2">"granular-ops"</span>
-<span class="w">      </span><span class="p">],</span>
-<span class="w">      </span><span class="nt">"env"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">        </span><span class="nt">"DJ_OPS_LIST_PATH"</span><span class="p">:</span><span class="w"> </span><span class="s2">"/path/to/ops_list.txt"</span>
-<span class="w">      </span><span class="p">}</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-</ul>
-</section>
-</section>
-<section id="streamable-http">
-<h4>streamable-http<a class="headerlink" href="#streamable-http" title="链接到此标题。">¶</a></h4>
-<p>要使用 streamable-http 部署，首先需要单独启动 MCP 服务器。</p>
-<ol class="arabic">
-<li><p>运行 MCP 服务器：执行 MCP 服务器脚本，指定端口号：</p>
-<ul>
-<li><p>uvx 启动:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uvx<span class="w"> </span>--from<span class="w"> </span>git+https://github.com/datajuicer/data-juicer<span class="w"> </span>dj-mcp<span class="w"> </span>&lt;MODE:<span class="w"> </span>recipe-flow/granular-ops&gt;<span class="w"> </span>--transport<span class="w"> </span>streamable-http<span class="w"> </span>--port<span class="w"> </span><span class="m">8080</span>
-</pre></div>
-</div>
-</li>
-<li><p>本地启动:</p>
-<div class="highlight-bash notranslate"><div class="highlight"><pre><span></span>uv<span class="w"> </span>run<span class="w"> </span>dj-mcp<span class="w"> </span>&lt;MODE:<span class="w"> </span>recipe-flow/granular-ops&gt;<span class="w"> </span>--transport<span class="w"> </span>streamable-http<span class="w"> </span>--port<span class="w"> </span><span class="m">8080</span>
-</pre></div>
-</div>
-</li>
-</ul>
-</li>
-<li><p>配置您的 MCP 客户端：将以下内容添加到 MCP 客户端的配置文件中：</p>
-<div class="highlight-json notranslate"><div class="highlight"><pre><span></span><span class="p">{</span>
-<span class="w">  </span><span class="nt">"mcpServers"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">    </span><span class="nt">"DJ_MCP"</span><span class="p">:</span><span class="w"> </span><span class="p">{</span>
-<span class="w">      </span><span class="nt">"url"</span><span class="p">:</span><span class="w"> </span><span class="s2">"http://127.0.0.1:8080/mcp"</span>
-<span class="w">    </span><span class="p">}</span>
-<span class="w">  </span><span class="p">}</span>
-<span class="p">}</span>
-</pre></div>
-</div>
-</li>
-</ol>
-<p><strong>注意事项</strong>：</p>
-<ul class="simple">
-<li><p>URL：<code class="docutils literal notranslate"><span class="pre">url</span></code> 应指向正在运行的服务器的 mcp 端点（通常为 <code class="docutils literal notranslate"><span class="pre">http://127.0.0.1:&lt;port&gt;/mcp</span></code>）。如果在启动服务器时使用了不同的值，请调整端口号。</p></li>
-<li><p>单独的服务器进程：streamable-http 服务器必须在 MCP 客户端尝试连接之前运行。</p></li>
-<li><p>防火墙：确保防火墙允许连接到指定的端口。</p></li>
-</ul>
-</section>
-</section>
+<p>返回值含 <code class="docutils literal notranslate"><span class="pre">job_id</span></code> 和 <code class="docutils literal notranslate"><span class="pre">work_dir</span></code>。用该目录调用 <code class="docutils literal notranslate"><span class="pre">job_status</span></code>、<code class="docutils literal notranslate"><span class="pre">job_events</span></code>、<code class="docutils literal notranslate"><span class="pre">job_logs</span></code>、<code class="docutils literal notranslate"><span class="pre">job_metrics</span></code> 和 <code class="docutils literal notranslate"><span class="pre">job_traces</span></code>。事先指定作业 ID 后也可以在运行中查询。分析报告见状态结果的 <code class="docutils literal notranslate"><span class="pre">artifacts</span></code>。进程是否存活需在执行环境确认。</p>
+<p>处理前在配方中设置 <code class="docutils literal notranslate"><span class="pre">open_tracer:</span> <span class="pre">true</span></code>，可用 <code class="docutils literal notranslate"><span class="pre">job_traces</span></code> 查看过滤器丢弃的样本。<code class="docutils literal notranslate"><span class="pre">trace_num</span></code> 默认每个算子最多记录 10 条。样本数不能用作过滤总数。Ray 去重步骤不会生成重复样本对。</p>
+<p>作业目录相对于 <code class="docutils literal notranslate"><span class="pre">--job-root</span></code> 解析，默认根目录为 <code class="docutils literal notranslate"><span class="pre">outputs</span></code>。绝对作业目录必须位于根目录内。默认使用单进程，导出到 <code class="docutils literal notranslate"><span class="pre">&lt;root&gt;/{job_id}/processed_data.jsonl</span></code>。根目录限制作业查询范围，配方显式指定的输入和导出路径仍可访问其他位置。</p>
+<p>算子插件需预先安装到服务环境。可通过 <code class="docutils literal notranslate"><span class="pre">DJ_OPS_LIST_PATH</span></code> 指定算子名单文件，每行一个名称。服务在搜索排名前筛选候选项，也会核对配方步骤。旧版 <code class="docutils literal notranslate"><span class="pre">recipe-flow</span></code> 和 <code class="docutils literal notranslate"><span class="pre">granular-ops</span></code> 模式保留原工具名供迁移，新客户端可省略模式名。</p>
 </section>
 </section>
 
@@ -842,29 +610,7 @@ text_pair_similarity_filter
 <li><a class="reference internal" href="#id8">演示</a></li>
 </ul>
 </li>
-<li><a class="reference internal" href="#mcp">MCP服务器</a><ul>
-<li><a class="reference internal" href="#id9">概览</a></li>
-<li><a class="reference internal" href="#recipe-flow">Recipe-Flow</a><ul>
-<li><a class="reference internal" href="#search-ops">1. search_ops</a></li>
-<li><a class="reference internal" href="#get-global-config-schema">2. get_global_config_schema</a></li>
-<li><a class="reference internal" href="#get-dataset-load-strategies">3. get_dataset_load_strategies</a></li>
-<li><a class="reference internal" href="#run-data-recipe">4. run_data_recipe</a></li>
-<li><a class="reference internal" href="#analyze-dataset">5. analyze_dataset</a></li>
-<li><a class="reference internal" href="#id10">典型工作流</a></li>
-</ul>
-</li>
-<li><a class="reference internal" href="#granular-operators">Granular-Operators</a></li>
-<li><a class="reference internal" href="#id11">配置</a><ul>
-<li><a class="reference internal" href="#stdio">stdio</a><ul>
-<li><a class="reference internal" href="#uvx">使用 uvx</a></li>
-<li><a class="reference internal" href="#id12">本地安装</a></li>
-</ul>
-</li>
-<li><a class="reference internal" href="#streamable-http">streamable-http</a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#mcp">MCP服务器</a></li>
 </ul>
 </li>
 </ul>

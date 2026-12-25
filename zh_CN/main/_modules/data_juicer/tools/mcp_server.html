@@ -474,65 +474,180 @@
       <div class="content-wrapper">
         <article class="article" role="main">
   <h1>data_juicer.tools.mcp_server 源代码</h1><div class="highlight"><pre>
-<span></span><span class="ch">#!/usr/bin/env python3</span>
+<span></span><span class="sd">"""Serve the public DJ operations in one trusted environment."""</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">asyncio</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">wraps</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">tempfile</span><span class="w"> </span><span class="kn">import</span> <span class="n">TemporaryDirectory</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Literal</span>
+
+
+<span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">_execute</span><span class="p">(</span><span class="n">operation</span><span class="p">,</span> <span class="n">source</span><span class="p">):</span>
+    <span class="c1"># DJ configures global logging, stdout and the operator registry. Keep those</span>
+    <span class="c1"># changes out of the protocol process and allow job queries during a run.</span>
+    <span class="k">with</span> <span class="n">TemporaryDirectory</span><span class="p">()</span> <span class="k">as</span> <span class="n">directory</span><span class="p">:</span>
+        <span class="n">reply</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">directory</span><span class="p">)</span> <span class="o">/</span> <span class="s2">"result.json"</span>
+        <span class="n">process</span> <span class="o">=</span> <span class="k">await</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">create_subprocess_exec</span><span class="p">(</span>
+            <span class="n">sys</span><span class="o">.</span><span class="n">executable</span><span class="p">,</span>
+            <span class="s2">"-m"</span><span class="p">,</span>
+            <span class="s2">"data_juicer.tools.mcp_tool"</span><span class="p">,</span>
+            <span class="n">operation</span><span class="p">,</span>
+            <span class="nb">str</span><span class="p">(</span><span class="n">reply</span><span class="p">),</span>
+            <span class="n">stdin</span><span class="o">=</span><span class="n">asyncio</span><span class="o">.</span><span class="n">subprocess</span><span class="o">.</span><span class="n">PIPE</span><span class="p">,</span>
+            <span class="n">stdout</span><span class="o">=</span><span class="n">sys</span><span class="o">.</span><span class="n">stderr</span><span class="p">,</span>
+        <span class="p">)</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="k">await</span> <span class="n">process</span><span class="o">.</span><span class="n">communicate</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">allow_nan</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span><span class="o">.</span><span class="n">encode</span><span class="p">())</span>
+        <span class="k">except</span> <span class="n">asyncio</span><span class="o">.</span><span class="n">CancelledError</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">process</span><span class="o">.</span><span class="n">returncode</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">process</span><span class="o">.</span><span class="n">terminate</span><span class="p">()</span>
+                <span class="k">await</span> <span class="n">process</span><span class="o">.</span><span class="n">wait</span><span class="p">()</span>
+            <span class="k">raise</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">reply</span><span class="o">.</span><span class="n">is_file</span><span class="p">():</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Recipe worker exited with code </span><span class="si">{</span><span class="n">process</span><span class="o">.</span><span class="n">returncode</span><span class="si">}</span><span class="s2">. Check the server log."</span><span class="p">)</span>
+        <span class="n">result</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">loads</span><span class="p">(</span><span class="n">reply</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">))</span>
+        <span class="k">if</span> <span class="n">process</span><span class="o">.</span><span class="n">returncode</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">RuntimeError</span><span class="p">(</span><span class="n">result</span><span class="p">[</span><span class="s2">"error"</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">result</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_job_path</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+    <span class="n">path</span> <span class="o">=</span> <span class="p">(</span><span class="n">root</span> <span class="o">/</span> <span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+    <span class="k">if</span> <span class="ow">not</span> <span class="n">path</span><span class="o">.</span><span class="n">is_relative_to</span><span class="p">(</span><span class="n">root</span><span class="p">):</span>
+        <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Expected a directory under the configured job root."</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">str</span><span class="p">(</span><span class="n">path</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_job_reader</span><span class="p">(</span><span class="n">reader</span><span class="p">,</span> <span class="n">root</span><span class="p">):</span>
+    <span class="nd">@wraps</span><span class="p">(</span><span class="n">reader</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">read</span><span class="p">(</span><span class="n">work_dir</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"log_dir"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">kwargs</span><span class="p">[</span><span class="s2">"log_dir"</span><span class="p">]</span> <span class="o">=</span> <span class="n">_job_path</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">kwargs</span><span class="p">[</span><span class="s2">"log_dir"</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">reader</span><span class="p">(</span><span class="n">_job_path</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">work_dir</span><span class="p">),</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+    <span class="k">return</span> <span class="n">read</span>
+
+
+<div class="viewcode-block" id="create_mcp_server">
+<a class="viewcode-back" href="../../../api/data_juicer.tools.mcp_server.html#data_juicer.tools.mcp_server.create_mcp_server">[文档]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">create_mcp_server</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="mi">8080</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">job_root</span><span class="o">=</span><span class="s2">"outputs"</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Register the public operations exposed to trusted clients."""</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">mcp.server.fastmcp</span><span class="w"> </span><span class="kn">import</span> <span class="n">FastMCP</span>
+
+    <span class="kn">import</span><span class="w"> </span><span class="nn">data_juicer</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">dj</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops._discovery</span><span class="w"> </span><span class="kn">import</span> <span class="n">_make_search</span>
+    <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.job</span><span class="w"> </span><span class="kn">import</span> <span class="n">readers</span>
+
+    <span class="n">root</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">job_root</span><span class="p">)</span><span class="o">.</span><span class="n">resolve</span><span class="p">()</span>
+    <span class="n">server</span> <span class="o">=</span> <span class="n">FastMCP</span><span class="p">(</span><span class="s2">"Data-Juicer"</span><span class="p">,</span> <span class="n">port</span><span class="o">=</span><span class="nb">int</span><span class="p">(</span><span class="n">port</span><span class="p">))</span>
+    <span class="n">path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">getenv</span><span class="p">(</span><span class="s2">"DJ_OPS_LIST_PATH"</span><span class="p">)</span>
+    <span class="n">allowed</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="k">if</span> <span class="n">path</span><span class="p">:</span>
+        <span class="n">names</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">path</span><span class="p">)</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span><span class="o">.</span><span class="n">splitlines</span><span class="p">()</span>
+        <span class="n">allowed</span> <span class="o">=</span> <span class="p">{</span><span class="n">name</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span> <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">names</span> <span class="k">if</span> <span class="n">name</span><span class="o">.</span><span class="n">strip</span><span class="p">()}</span> <span class="o">&amp;</span> <span class="nb">set</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">search</span><span class="p">())</span>
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">check_source</span><span class="p">(</span><span class="n">source</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">source</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"custom_operator_paths"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">source</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"custom-operator-paths"</span><span class="p">):</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Install operator plugins in the server environment."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">allowed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="k">for</span> <span class="n">step</span> <span class="ow">in</span> <span class="n">source</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"process"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]:</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">step</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">step</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span> <span class="o">&lt;=</span> <span class="n">allowed</span><span class="p">:</span>
+                    <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Recipe includes an operator outside the server's operator list."</span><span class="p">)</span>
+
+    <span class="nd">@wraps</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">describe</span><span class="p">)</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">describe</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">allowed</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">allowed</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="s2">"Operator unavailable on this server."</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">describe</span><span class="p">(</span><span class="n">name</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
+
+    <span class="n">server</span><span class="o">.</span><span class="n">add_tool</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">overview</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"overview"</span><span class="p">)</span>
+    <span class="n">server</span><span class="o">.</span><span class="n">add_tool</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">ops</span><span class="o">.</span><span class="n">search</span> <span class="k">if</span> <span class="n">allowed</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">_make_search</span><span class="p">(</span><span class="nb">sorted</span><span class="p">(</span><span class="n">allowed</span><span class="p">)),</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ops_search"</span><span class="p">)</span>
+    <span class="n">server</span><span class="o">.</span><span class="n">add_tool</span><span class="p">(</span><span class="n">describe</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"ops_describe"</span><span class="p">)</span>
+    <span class="n">server</span><span class="o">.</span><span class="n">add_tool</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">list</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"config_list"</span><span class="p">)</span>
+    <span class="n">server</span><span class="o">.</span><span class="n">add_tool</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">config</span><span class="o">.</span><span class="n">describe</span><span class="p">,</span> <span class="n">name</span><span class="o">=</span><span class="s2">"config_describe"</span><span class="p">)</span>
+
+    <span class="nd">@server</span><span class="o">.</span><span class="n">tool</span><span class="p">()</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">recipe_validate</span><span class="p">(</span><span class="n">source</span><span class="p">:</span> <span class="nb">dict</span><span class="p">,</span> <span class="n">operation</span><span class="p">:</span> <span class="n">Literal</span><span class="p">[</span><span class="s2">"processing"</span><span class="p">,</span> <span class="s2">"analysis"</span><span class="p">]</span> <span class="o">=</span> <span class="s2">"processing"</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Check an inline recipe without reading a recipe file or starting a job."""</span>
+        <span class="n">check_source</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">dj</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">validate</span><span class="p">(</span><span class="n">source</span><span class="p">,</span> <span class="n">operation</span><span class="o">=</span><span class="n">operation</span><span class="p">)</span>
+
+    <span class="nd">@server</span><span class="o">.</span><span class="n">tool</span><span class="p">()</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">recipe_dependencies</span><span class="p">(</span><span class="n">source</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Inspect direct Python dependencies on this server without installing packages or running a job."""</span>
+        <span class="n">check_source</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">dj</span><span class="o">.</span><span class="n">recipe</span><span class="o">.</span><span class="n">dependencies</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">execute</span><span class="p">(</span><span class="n">operation</span><span class="p">,</span> <span class="n">source</span><span class="p">):</span>
+        <span class="n">check_source</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+        <span class="n">source</span> <span class="o">=</span> <span class="nb">dict</span><span class="p">(</span><span class="n">source</span><span class="p">)</span>
+        <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"job_id"</span><span class="p">,</span> <span class="s2">"resume"</span><span class="p">):</span>
+            <span class="n">value</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">value</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span>
+                <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">or</span> <span class="n">value</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">""</span><span class="p">,</span> <span class="s2">"."</span><span class="p">,</span> <span class="s2">".."</span><span class="p">)</span> <span class="ow">or</span> <span class="n">Path</span><span class="p">(</span><span class="n">value</span><span class="p">)</span><span class="o">.</span><span class="n">name</span> <span class="o">!=</span> <span class="n">value</span>
+            <span class="p">):</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Expected a single job name for </span><span class="si">{</span><span class="n">key</span><span class="si">}</span><span class="s2">."</span><span class="p">)</span>
+        <span class="n">source</span><span class="p">[</span><span class="s2">"work_dir"</span><span class="p">]</span> <span class="o">=</span> <span class="n">_job_path</span><span class="p">(</span><span class="n">root</span><span class="p">,</span> <span class="n">source</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"work_dir"</span><span class="p">)</span> <span class="ow">or</span> <span class="s2">"."</span><span class="p">)</span>
+        <span class="k">if</span> <span class="s2">"export_path"</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">source</span><span class="p">:</span>
+            <span class="n">job_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">source</span><span class="p">[</span><span class="s2">"work_dir"</span><span class="p">])</span>
+            <span class="n">job_id</span> <span class="o">=</span> <span class="n">source</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"job_id"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">source</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"resume"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">job_dir</span><span class="o">.</span><span class="n">name</span><span class="o">.</span><span class="n">endswith</span><span class="p">(</span><span class="s2">"</span><span class="si">{job_id}</span><span class="s2">"</span><span class="p">)</span> <span class="ow">and</span> <span class="n">job_dir</span><span class="o">.</span><span class="n">name</span> <span class="o">!=</span> <span class="n">job_id</span><span class="p">:</span>
+                <span class="n">job_dir</span> <span class="o">/=</span> <span class="s2">"</span><span class="si">{job_id}</span><span class="s2">"</span>
+            <span class="n">source</span><span class="p">[</span><span class="s2">"export_path"</span><span class="p">]</span> <span class="o">=</span> <span class="nb">str</span><span class="p">(</span><span class="n">job_dir</span> <span class="o">/</span> <span class="s2">"processed_data.jsonl"</span><span class="p">)</span>
+        <span class="n">source</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"np"</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">_execute</span><span class="p">(</span><span class="n">operation</span><span class="p">,</span> <span class="n">source</span><span class="p">)</span>
+
+    <span class="nd">@server</span><span class="o">.</span><span class="n">tool</span><span class="p">()</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">recipe_run</span><span class="p">(</span><span class="n">source</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Run an inline processing recipe. Use the returned work_dir with the job tools."""</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">execute</span><span class="p">(</span><span class="s2">"run"</span><span class="p">,</span> <span class="n">source</span><span class="p">)</span>
+
+    <span class="nd">@server</span><span class="o">.</span><span class="n">tool</span><span class="p">()</span>
+    <span class="k">async</span> <span class="k">def</span><span class="w"> </span><span class="nf">recipe_analyze</span><span class="p">(</span><span class="n">source</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="nb">object</span><span class="p">]:</span>
+<span class="w">        </span><span class="sd">"""Analyze statistics and tags for an inline recipe. Return the resolved job directory."""</span>
+        <span class="k">return</span> <span class="k">await</span> <span class="n">execute</span><span class="p">(</span><span class="s2">"analyze"</span><span class="p">,</span> <span class="n">source</span><span class="p">)</span>
+
+    <span class="k">for</span> <span class="n">name</span> <span class="ow">in</span> <span class="n">readers</span><span class="o">.</span><span class="n">__all__</span><span class="p">:</span>
+        <span class="n">server</span><span class="o">.</span><span class="n">add_tool</span><span class="p">(</span><span class="n">_job_reader</span><span class="p">(</span><span class="nb">getattr</span><span class="p">(</span><span class="n">dj</span><span class="o">.</span><span class="n">job</span><span class="p">,</span> <span class="n">name</span><span class="p">),</span> <span class="n">root</span><span class="p">),</span> <span class="n">name</span><span class="o">=</span><span class="sa">f</span><span class="s2">"job_</span><span class="si">{</span><span class="n">name</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">server</span></div>
+
 
 
 <div class="viewcode-block" id="main">
 <a class="viewcode-back" href="../../../api/data_juicer.tools.mcp_server.html#data_juicer.tools.mcp_server.main">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">main</span><span class="p">():</span>
-<span class="w">    </span><span class="sd">"""Data-Juicer MCP Server CLI entry point."""</span>
     <span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="n">ArgumentParser</span><span class="p">(</span>
-        <span class="n">description</span><span class="o">=</span><span class="s2">"Data-Juicer MCP Server"</span><span class="p">,</span>
-        <span class="n">formatter_class</span><span class="o">=</span><span class="n">argparse</span><span class="o">.</span><span class="n">RawDescriptionHelpFormatter</span><span class="p">,</span>
-        <span class="n">epilog</span><span class="o">=</span><span class="s2">"""</span>
-<span class="s2">Available modes:</span>
-<span class="s2">  granular-ops    Launch MCP server with individual operator tools</span>
-<span class="s2">  recipe-flow     Launch MCP server with recipe-based workflow tools</span>
-
-<span class="s2">Examples:</span>
-<span class="s2">  dj-mcp granular-ops --transport stdio</span>
-<span class="s2">  dj-mcp recipe-flow --transport streamable-http --port 8000</span>
-<span class="s2">        """</span><span class="p">,</span>
+        <span class="n">prog</span><span class="o">=</span><span class="s2">"dj-mcp"</span><span class="p">,</span> <span class="n">description</span><span class="o">=</span><span class="s2">"Serve DJ discovery, recipe execution and job inspection to trusted clients."</span>
     <span class="p">)</span>
-
-    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"mode"</span><span class="p">,</span> <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"granular-ops"</span><span class="p">,</span> <span class="s2">"recipe-flow"</span><span class="p">],</span> <span class="n">help</span><span class="o">=</span><span class="s2">"MCP server mode to launch"</span><span class="p">)</span>
-
-    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
-        <span class="s2">"--transport"</span><span class="p">,</span>
-        <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"stdio"</span><span class="p">,</span> <span class="s2">"sse"</span><span class="p">,</span> <span class="s2">"streamable-http"</span><span class="p">],</span>
-        <span class="n">default</span><span class="o">=</span><span class="s2">"streamable-http"</span><span class="p">,</span>
-        <span class="n">help</span><span class="o">=</span><span class="s2">"Transport protocol for MCP server (default: streamable-http)"</span><span class="p">,</span>
-    <span class="p">)</span>
-
-    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--port"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">8080</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"Port number for HTTP-based transports (default: 8080)"</span><span class="p">)</span>
-
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"mode"</span><span class="p">,</span> <span class="n">nargs</span><span class="o">=</span><span class="s2">"?"</span><span class="p">,</span> <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"granular-ops"</span><span class="p">,</span> <span class="s2">"recipe-flow"</span><span class="p">],</span> <span class="n">help</span><span class="o">=</span><span class="n">argparse</span><span class="o">.</span><span class="n">SUPPRESS</span><span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--transport"</span><span class="p">,</span> <span class="n">choices</span><span class="o">=</span><span class="p">[</span><span class="s2">"stdio"</span><span class="p">,</span> <span class="s2">"sse"</span><span class="p">,</span> <span class="s2">"streamable-http"</span><span class="p">],</span> <span class="n">default</span><span class="o">=</span><span class="s2">"streamable-http"</span><span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--port"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">int</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mi">8080</span><span class="p">)</span>
+    <span class="n">parser</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span><span class="s2">"--job-root"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"outputs"</span><span class="p">,</span> <span class="n">help</span><span class="o">=</span><span class="s2">"Base directory for job queries and work_dir."</span><span class="p">)</span>
     <span class="n">args</span> <span class="o">=</span> <span class="n">parser</span><span class="o">.</span><span class="n">parse_args</span><span class="p">()</span>
-
-    <span class="c1"># Set environment variable for transport</span>
     <span class="n">os</span><span class="o">.</span><span class="n">environ</span><span class="p">[</span><span class="s2">"SERVER_TRANSPORT"</span><span class="p">]</span> <span class="o">=</span> <span class="n">args</span><span class="o">.</span><span class="n">transport</span>
 
     <span class="k">try</span><span class="p">:</span>
-        <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">mode</span> <span class="o">==</span> <span class="s2">"granular-ops"</span><span class="p">:</span>
-            <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.tools.DJ_mcp_granular_ops</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_mcp_server</span>
-
-        <span class="k">elif</span> <span class="n">args</span><span class="o">.</span><span class="n">mode</span> <span class="o">==</span> <span class="s2">"recipe-flow"</span><span class="p">:</span>
-            <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.tools.DJ_mcp_recipe_flow</span><span class="w"> </span><span class="kn">import</span> <span class="n">create_mcp_server</span>
-
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Starting Data-Juicer MCP Server (</span><span class="si">{</span><span class="n">args</span><span class="o">.</span><span class="n">mode</span><span class="si">}</span><span class="s2"> mode)"</span><span class="p">)</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Transport: </span><span class="si">{</span><span class="n">args</span><span class="o">.</span><span class="n">transport</span><span class="si">}</span><span class="s2">, Port: </span><span class="si">{</span><span class="n">args</span><span class="o">.</span><span class="n">port</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-
-        <span class="n">mcp</span> <span class="o">=</span> <span class="n">create_mcp_server</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">port</span><span class="p">))</span>
-        <span class="n">mcp</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">transport</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">transport</span><span class="p">)</span>
-
-    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Error: Missing dependencies for MCP server. </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-        <span class="n">sys</span><span class="o">.</span><span class="n">exit</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span>
-    <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
-        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Error starting MCP server: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">mode</span><span class="p">:</span>
+            <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"The </span><span class="si">{</span><span class="n">args</span><span class="o">.</span><span class="n">mode</span><span class="si">}</span><span class="s2"> mode is deprecated. Use dj-mcp without a mode."</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">sys</span><span class="o">.</span><span class="n">stderr</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">args</span><span class="o">.</span><span class="n">mode</span> <span class="o">==</span> <span class="s2">"granular-ops"</span><span class="p">:</span>
+                <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.tools.DJ_mcp_granular_ops</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+                    <span class="n">create_mcp_server</span> <span class="k">as</span> <span class="n">legacy_server</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.tools.DJ_mcp_recipe_flow</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
+                    <span class="n">create_mcp_server</span> <span class="k">as</span> <span class="n">legacy_server</span><span class="p">,</span>
+                <span class="p">)</span>
+            <span class="n">server</span> <span class="o">=</span> <span class="n">legacy_server</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="nb">str</span><span class="p">(</span><span class="n">args</span><span class="o">.</span><span class="n">port</span><span class="p">))</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">server</span> <span class="o">=</span> <span class="n">create_mcp_server</span><span class="p">(</span><span class="n">port</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">port</span><span class="p">,</span> <span class="n">job_root</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">job_root</span><span class="p">)</span>
+        <span class="n">server</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">transport</span><span class="o">=</span><span class="n">args</span><span class="o">.</span><span class="n">transport</span><span class="p">)</span>
+    <span class="k">except</span> <span class="ne">ImportError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+        <span class="nb">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Install py-data-juicer[tools] to run dj-mcp. </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">file</span><span class="o">=</span><span class="n">sys</span><span class="o">.</span><span class="n">stderr</span><span class="p">)</span>
         <span class="n">sys</span><span class="o">.</span><span class="n">exit</span><span class="p">(</span><span class="mi">1</span><span class="p">)</span></div>
 
 

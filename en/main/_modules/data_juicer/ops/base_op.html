@@ -961,7 +961,7 @@
 <span class="sd">        :param response_key: the key name of field that stores responses</span>
 <span class="sd">        :param history_key: the key name of field that stores history of</span>
 <span class="sd">            queries and responses</span>
-<span class="sd">        :param index_key: index the samples before process if not None</span>
+<span class="sd">        :param prompt_key: the key name of the field that stores prompts</span>
 <span class="sd">        :param system_key: the key name of field that stores system prompts</span>
 <span class="sd">        :param instruction_key: the key name of field that stores instruction</span>
 <span class="sd">        :param index_key: the key name of field that stores index</span>
@@ -971,7 +971,15 @@
 <span class="sd">        :param output_columns: optional output-column contract for dependency-aware planning</span>
 <span class="sd">        :param skip_op_error: whether to skip the error when processing samples</span>
 
-<span class="sd">        # Ray related parameters</span>
+<span class="sd">        :param adaptive_batching: override adaptive batching for this operator</span>
+<span class="sd">        :param auto_op_parallelism: enable automatic operator parallelism</span>
+<span class="sd">        :param batch_mode: override whether the operator processes samples in batches</span>
+<span class="sd">        :param accelerator: override the operator's preferred accelerator</span>
+<span class="sd">        :param num_proc: number of worker processes for this operator</span>
+<span class="sd">        :param turbo: enable the operator's turbo processing mode</span>
+<span class="sd">        :param cpu_required: CPU resource requirement per worker</span>
+<span class="sd">        :param gpu_required: GPU resource requirement per worker</span>
+<span class="sd">        :param mem_required: memory requirement per worker</span>
 <span class="sd">        :param num_cpus: number of CPUs required for this operator, only used when</span>
 <span class="sd">            running in Ray mode</span>
 <span class="sd">        :param num_gpus: number of GPUs required for this operator, only used when</span>
@@ -1096,13 +1104,16 @@
                 <span class="nb">setattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">name</span><span class="p">,</span> <span class="n">method</span><span class="p">)</span></div>
 
 
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_infer_requirements</span><span class="p">(</span><span class="bp">cls</span><span class="p">):</span>
+        <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
+
+        <span class="k">return</span> <span class="n">analyze_lazy_loaded_requirements_for_code_file</span><span class="p">(</span><span class="n">inspect</span><span class="o">.</span><span class="n">getfile</span><span class="p">(</span><span class="bp">cls</span><span class="p">),</span> <span class="n">include_optional_imports</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+
 <div class="viewcode-block" id="OP.get_env_spec">
 <a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.get_env_spec">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_env_spec</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OPEnvSpec</span><span class="p">:</span>
-        <span class="kn">import</span><span class="w"> </span><span class="nn">inspect</span>
-
-        <span class="n">auto_analyzed_requirements</span> <span class="o">=</span> <span class="n">analyze_lazy_loaded_requirements_for_code_file</span><span class="p">(</span><span class="n">inspect</span><span class="o">.</span><span class="n">getfile</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="vm">__class__</span><span class="p">))</span>
-        <span class="k">return</span> <span class="n">op_requirements_to_op_env_spec</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_requirements</span><span class="p">,</span> <span class="n">auto_analyzed_requirements</span><span class="p">)</span></div>
+        <span class="k">return</span> <span class="n">op_requirements_to_op_env_spec</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_requirements</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_infer_requirements</span><span class="p">())</span></div>
 
 
 <div class="viewcode-block" id="OP.use_auto_proc">
@@ -1636,6 +1647,23 @@
         <span class="n">free_models</span><span class="p">()</span>
         <span class="k">return</span> <span class="n">new_dataset</span></div>
 </div>
+
+
+
+<div class="viewcode-block" id="produces_stats">
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.produces_stats">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">produces_stats</span><span class="p">(</span><span class="n">op</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Apply the same filter selection to registered classes and runtime instances."""</span>
+    <span class="bp">cls</span> <span class="o">=</span> <span class="n">op</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="nb">type</span><span class="p">)</span> <span class="k">else</span> <span class="nb">type</span><span class="p">(</span><span class="n">op</span><span class="p">)</span>
+    <span class="k">return</span> <span class="nb">issubclass</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">Filter</span><span class="p">)</span> <span class="ow">and</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">NON_STATS_FILTERS</span><span class="o">.</span><span class="n">modules</span></div>
+
+
+
+<div class="viewcode-block" id="produces_meta">
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.produces_meta">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">produces_meta</span><span class="p">(</span><span class="n">op</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""Fused instances can contain tagging operators even when the wrapper is unregistered."""</span>
+    <span class="k">return</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span> <span class="ow">in</span> <span class="n">TAGGING_OPS</span><span class="o">.</span><span class="n">modules</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="s2">"_contains_tagging_ops"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span></div>
 
 
 

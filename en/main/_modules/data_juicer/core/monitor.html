@@ -466,10 +466,14 @@
       <div class="content-wrapper">
         <article class="article" role="main">
   <h1>Source code for data_juicer.core.monitor</h1><div class="highlight"><pre>
-<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
+<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">functools</span><span class="w"> </span><span class="kn">import</span> <span class="n">partial</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">importlib.util</span><span class="w"> </span><span class="kn">import</span> <span class="n">find_spec</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">multiprocessing</span><span class="w"> </span><span class="kn">import</span> <span class="n">get_context</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.lazy_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyLoader</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.resource_utils</span><span class="w"> </span><span class="kn">import</span> <span class="p">(</span>
@@ -481,13 +485,23 @@
 
 
 <div class="viewcode-block" id="resource_monitor">
-<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.resource_monitor">[docs]</a>
-<span class="k">def</span><span class="w"> </span><span class="nf">resource_monitor</span><span class="p">(</span><span class="n">mdict</span><span class="p">,</span> <span class="n">interval</span><span class="p">):</span>
+<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.monitor.resource_monitor">[docs]</a>
+<span class="k">def</span><span class="w"> </span><span class="nf">resource_monitor</span><span class="p">(</span><span class="n">mdict</span><span class="p">,</span> <span class="n">interval</span><span class="p">,</span> <span class="n">stream_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">operation_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">operation_idx</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
     <span class="c1"># function to monitor the resource</span>
     <span class="c1"># interval is the sampling interval</span>
     <span class="n">this_states</span> <span class="o">=</span> <span class="p">[]</span>
     <span class="k">while</span> <span class="kc">True</span><span class="p">:</span>
-        <span class="n">this_states</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">Monitor</span><span class="o">.</span><span class="n">monitor_current_resources</span><span class="p">())</span>
+        <span class="n">sample</span> <span class="o">=</span> <span class="n">Monitor</span><span class="o">.</span><span class="n">monitor_current_resources</span><span class="p">()</span>
+        <span class="n">this_states</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">sample</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">stream_path</span><span class="p">:</span>
+            <span class="n">record</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"operation_name"</span><span class="p">:</span> <span class="n">operation_name</span><span class="p">,</span> <span class="s2">"operation_idx"</span><span class="p">:</span> <span class="n">operation_idx</span><span class="p">,</span> <span class="s2">"resource"</span><span class="p">:</span> <span class="n">sample</span><span class="p">}</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="c1"># Close each line promptly so independent readers can observe long-running steps.</span>
+                <span class="k">with</span> <span class="nb">open</span><span class="p">(</span><span class="n">stream_path</span><span class="p">,</span> <span class="s2">"a"</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">stream</span><span class="p">:</span>
+                    <span class="n">stream</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="n">json</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">record</span><span class="p">)</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">except</span> <span class="ne">OSError</span> <span class="k">as</span> <span class="n">exc</span><span class="p">:</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Cannot stream resource samples: </span><span class="si">{</span><span class="n">exc</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                <span class="n">stream_path</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="n">time</span><span class="o">.</span><span class="n">sleep</span><span class="p">(</span><span class="n">interval</span><span class="p">)</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">stop_sign</span> <span class="o">=</span> <span class="n">mdict</span><span class="p">[</span><span class="s2">"stop"</span><span class="p">]</span>
@@ -502,7 +516,7 @@
 
 
 <div class="viewcode-block" id="Monitor">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Monitor">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.monitor.Monitor">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Monitor</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Monitor resource utilization and other information during the data</span>
@@ -562,7 +576,7 @@
     <span class="p">}</span>
 
 <div class="viewcode-block" id="Monitor.monitor_current_resources">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Monitor.monitor_current_resources">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.monitor.Monitor.monitor_current_resources">[docs]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">monitor_current_resources</span><span class="p">():</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -595,9 +609,12 @@
 
 
 <div class="viewcode-block" id="Monitor.draw_resource_util_graph">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Monitor.draw_resource_util_graph">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.monitor.Monitor.draw_resource_util_graph">[docs]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">draw_resource_util_graph</span><span class="p">(</span><span class="n">resource_util_list</span><span class="p">,</span> <span class="n">store_dir</span><span class="p">):</span>
+        <span class="k">if</span> <span class="n">find_spec</span><span class="p">(</span><span class="s2">"matplotlib"</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Skipping resource graphs. Install matplotlib to generate them."</span><span class="p">)</span>
+            <span class="k">return</span>
         <span class="n">plt</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"matplotlib.pyplot"</span><span class="p">)</span>
 
         <span class="c1"># avoid error when running on not-main process/thread</span>
@@ -618,7 +635,7 @@
 
 
 <div class="viewcode-block" id="Monitor.analyze_resource_util_list">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Monitor.analyze_resource_util_list">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.monitor.Monitor.analyze_resource_util_list">[docs]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">analyze_resource_util_list</span><span class="p">(</span><span class="n">resource_util_list</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -632,7 +649,7 @@
 
 
 <div class="viewcode-block" id="Monitor.analyze_single_resource_util">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Monitor.analyze_single_resource_util">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.monitor.Monitor.analyze_single_resource_util">[docs]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">analyze_single_resource_util</span><span class="p">(</span><span class="n">resource_util_dict</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
@@ -644,7 +661,7 @@
         <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">resource_util_dict</span><span class="p">[</span><span class="s2">"resource"</span><span class="p">]:</span>
             <span class="k">for</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">Monitor</span><span class="o">.</span><span class="n">DYNAMIC_FIELDS</span><span class="p">:</span>
                 <span class="k">if</span> <span class="n">key</span> <span class="ow">in</span> <span class="n">record</span><span class="p">:</span>
-                    <span class="k">if</span> <span class="n">record</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">record</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="n">record</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">==</span> <span class="p">[]:</span>
                         <span class="k">continue</span>
                     <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">record</span><span class="p">[</span><span class="n">key</span><span class="p">],</span> <span class="nb">list</span><span class="p">):</span>
                         <span class="n">record_list</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="p">[])</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">record</span><span class="p">[</span><span class="n">key</span><span class="p">])</span>
@@ -664,9 +681,11 @@
 
 
 <div class="viewcode-block" id="Monitor.monitor_func">
-<a class="viewcode-back" href="../../../api/data_juicer.core.html#data_juicer.core.Monitor.monitor_func">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.core.monitor.html#data_juicer.core.monitor.Monitor.monitor_func">[docs]</a>
     <span class="nd">@staticmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">monitor_func</span><span class="p">(</span><span class="n">func</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">sample_interval</span><span class="o">=</span><span class="mf">0.5</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">monitor_func</span><span class="p">(</span>
+        <span class="n">func</span><span class="p">,</span> <span class="n">args</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">sample_interval</span><span class="o">=</span><span class="mf">0.5</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">stream_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">operation_name</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">operation_idx</span><span class="o">=</span><span class="kc">None</span>
+    <span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Process the input dataset and probe related information for each OP in</span>
 <span class="sd">        the specified operator list.</span>
@@ -700,26 +719,22 @@
             <span class="n">mdict</span><span class="p">[</span><span class="s2">"stop"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>
             <span class="n">monitor_proc</span> <span class="o">=</span> <span class="n">ctx</span><span class="o">.</span><span class="n">Process</span><span class="p">(</span>
                 <span class="n">target</span><span class="o">=</span><span class="n">resource_monitor</span><span class="p">,</span>
-                <span class="n">args</span><span class="o">=</span><span class="p">(</span>
-                    <span class="n">mdict</span><span class="p">,</span>
-                    <span class="n">sample_interval</span><span class="p">,</span>
-                <span class="p">),</span>
+                <span class="n">args</span><span class="o">=</span><span class="p">(</span><span class="n">mdict</span><span class="p">,</span> <span class="n">sample_interval</span><span class="p">,</span> <span class="n">stream_path</span><span class="p">,</span> <span class="n">operation_name</span><span class="p">,</span> <span class="n">operation_idx</span><span class="p">),</span>
             <span class="p">)</span>
             <span class="n">monitor_proc</span><span class="o">.</span><span class="n">start</span><span class="p">()</span>
             <span class="c1"># start timer</span>
             <span class="n">start</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
 
-            <span class="c1"># run single op</span>
-            <span class="n">ret</span> <span class="o">=</span> <span class="n">func</span><span class="p">()</span>
+            <span class="k">try</span><span class="p">:</span>
+                <span class="n">ret</span> <span class="o">=</span> <span class="n">func</span><span class="p">()</span>
+            <span class="k">finally</span><span class="p">:</span>
+                <span class="n">end</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
+                <span class="n">mdict</span><span class="p">[</span><span class="s2">"stop"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
+                <span class="n">monitor_proc</span><span class="o">.</span><span class="n">join</span><span class="p">()</span>
 
-            <span class="c1"># end timer</span>
-            <span class="n">end</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span>
-
-            <span class="c1"># stop monitor</span>
-            <span class="n">mdict</span><span class="p">[</span><span class="s2">"stop"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">True</span>
-            <span class="n">monitor_proc</span><span class="o">.</span><span class="n">join</span><span class="p">()</span>
-
-            <span class="n">resource_util_dict</span><span class="p">[</span><span class="s2">"resource"</span><span class="p">]</span> <span class="o">=</span> <span class="n">mdict</span><span class="p">[</span><span class="s2">"resource"</span><span class="p">]</span>
+            <span class="n">resource_util_dict</span><span class="p">[</span><span class="s2">"resource"</span><span class="p">]</span> <span class="o">=</span> <span class="n">mdict</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"resource"</span><span class="p">,</span> <span class="p">[])</span>
+            <span class="k">if</span> <span class="n">operation_name</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="n">resource_util_dict</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">operation_name</span><span class="o">=</span><span class="n">operation_name</span><span class="p">,</span> <span class="n">operation_idx</span><span class="o">=</span><span class="n">operation_idx</span><span class="p">)</span>
 
             <span class="c1"># record interval</span>
             <span class="n">resource_util_dict</span><span class="p">[</span><span class="s2">"sampling interval"</span><span class="p">]</span> <span class="o">=</span> <span class="n">sample_interval</span>

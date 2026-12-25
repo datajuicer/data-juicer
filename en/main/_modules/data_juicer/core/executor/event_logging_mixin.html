@@ -519,6 +519,8 @@
     <span class="n">CHECKPOINT_SAVE</span> <span class="o">=</span> <span class="s2">"checkpoint_save"</span>
     <span class="n">CHECKPOINT_LOAD</span> <span class="o">=</span> <span class="s2">"checkpoint_load"</span>
     <span class="n">PROCESSING_START</span> <span class="o">=</span> <span class="s2">"processing_start"</span>
+    <span class="n">EXPORT_START</span> <span class="o">=</span> <span class="s2">"export_start"</span>
+    <span class="n">ANALYSIS_START</span> <span class="o">=</span> <span class="s2">"analysis_start"</span>
     <span class="n">PROCESSING_COMPLETE</span> <span class="o">=</span> <span class="s2">"processing_complete"</span>
     <span class="n">PROCESSING_ERROR</span> <span class="o">=</span> <span class="s2">"processing_error"</span>
     <span class="c1"># DAG-specific events</span>
@@ -595,7 +597,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">jsonl_dir</span><span class="o">.</span><span class="n">mkdir</span><span class="p">(</span><span class="n">parents</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
         <span class="c1"># Create timestamped events file</span>
-        <span class="n">timestamp</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">utcnow</span><span class="p">()</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%Y%m</span><span class="si">%d</span><span class="s2">_%H%M%S"</span><span class="p">)</span>
+        <span class="n">timestamp</span> <span class="o">=</span> <span class="n">datetime</span><span class="o">.</span><span class="n">utcnow</span><span class="p">()</span><span class="o">.</span><span class="n">strftime</span><span class="p">(</span><span class="s2">"%Y%m</span><span class="si">%d</span><span class="s2">_%H%M%S_</span><span class="si">%f</span><span class="s2">"</span><span class="p">)</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">jsonl_file</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">jsonl_dir</span> <span class="o">/</span> <span class="sa">f</span><span class="s2">"events_</span><span class="si">{</span><span class="n">timestamp</span><span class="si">}</span><span class="s2">.jsonl"</span></div>
 
 
@@ -623,18 +625,9 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventLogger.find_latest_events_file">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">find_latest_events_file</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">work_dir</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Path</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""Find the latest events file in the work directory."""</span>
-        <span class="n">events_dir</span> <span class="o">=</span> <span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">)</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">events_dir</span><span class="o">.</span><span class="n">exists</span><span class="p">():</span>
-            <span class="k">return</span> <span class="kc">None</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.job.common</span><span class="w"> </span><span class="kn">import</span> <span class="n">_find_latest_events_file_in_dir</span>
 
-        <span class="c1"># Find all events files with timestamp pattern</span>
-        <span class="n">events_files</span> <span class="o">=</span> <span class="nb">list</span><span class="p">(</span><span class="n">events_dir</span><span class="o">.</span><span class="n">glob</span><span class="p">(</span><span class="s2">"events_*.jsonl"</span><span class="p">))</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">events_files</span><span class="p">:</span>
-            <span class="k">return</span> <span class="kc">None</span>
-
-        <span class="c1"># Sort by modification time and return the latest</span>
-        <span class="n">latest_file</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">events_files</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">f</span><span class="p">:</span> <span class="n">f</span><span class="o">.</span><span class="n">stat</span><span class="p">()</span><span class="o">.</span><span class="n">st_mtime</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">latest_file</span></div>
+        <span class="k">return</span> <span class="n">_find_latest_events_file_in_dir</span><span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">work_dir</span><span class="p">))</span></div>
 
 
 <div class="viewcode-block" id="EventLogger.check_job_completion">
@@ -1017,11 +1010,13 @@
 
 <div class="viewcode-block" id="EventLoggingMixin.log_job_complete">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.executor.event_logging_mixin.html#data_juicer.core.executor.event_logging_mixin.EventLoggingMixin.log_job_complete">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">log_job_complete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">duration</span><span class="p">,</span> <span class="n">output_path</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">log_job_complete</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">duration</span><span class="p">,</span> <span class="n">output_path</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">result</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""Log job completion with performance metrics."""</span>
         <span class="n">metadata</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"status"</span><span class="p">:</span> <span class="s2">"completed"</span><span class="p">,</span> <span class="s2">"duration_seconds"</span><span class="p">:</span> <span class="n">duration</span><span class="p">,</span> <span class="s2">"completion_time"</span><span class="p">:</span> <span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()}</span>
         <span class="k">if</span> <span class="n">output_path</span><span class="p">:</span>
             <span class="n">metadata</span><span class="p">[</span><span class="s2">"output_path"</span><span class="p">]</span> <span class="o">=</span> <span class="n">output_path</span>
+        <span class="k">if</span> <span class="n">result</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">metadata</span><span class="p">[</span><span class="s2">"result"</span><span class="p">]</span> <span class="o">=</span> <span class="n">result</span>
 
         <span class="n">event_id</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"job_complete_</span><span class="si">{</span><span class="nb">int</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">())</span><span class="si">}</span><span class="s2">"</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">_log_event</span><span class="p">(</span>

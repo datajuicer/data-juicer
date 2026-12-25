@@ -13,6 +13,7 @@ from data_juicer.utils.model_utils import get_model, prepare_model
 from ..base_op import OPERATORS, Filter
 from ..common import SPECIAL_CHARACTERS, get_words_from_document, words_refinement
 from ..common.helper_func import word_list_ratio
+from ..common.special_characters import SENTENCEPIECE_STRIP_CHARS
 from ..op_fusion import INTER_WORDS
 
 OP_NAME = "stopwords_filter"
@@ -118,13 +119,15 @@ class StopWordsFilter(Filter):
             f"{self.words_aug_group_sizes}-"
             f"{self.words_aug_join_char}"
         )
+        if self.model_key is not None:
+            refined_words_key += "-sentencepiece"
         if context and refined_words_key in sample[Fields.context]:
             words = sample[Fields.context][refined_words_key]
         else:
             words = words_refinement(
                 words,
                 lower_case=True,
-                strip_chars=SPECIAL_CHARACTERS,
+                strip_chars=SENTENCEPIECE_STRIP_CHARS if self.model_key is not None else SPECIAL_CHARACTERS,
                 use_words_aug=self.use_words_aug,
                 words_aug_group_sizes=self.words_aug_group_sizes,
                 words_aug_join_char=self.words_aug_join_char,

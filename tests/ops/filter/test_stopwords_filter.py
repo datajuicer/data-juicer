@@ -3,7 +3,7 @@ import unittest
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.filter.stopwords_filter import StopWordsFilter
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -62,6 +62,8 @@ class StopWordsFilterTest(DataJuicerTestCaseBase):
         tgt_list = [{
             'text': '你好，请问你是谁'
         }, {
+            'text': '字母、数字、下划线、占比、代码'
+        }, {
             'text': '基于前一步结果，在同一个聚类中找出那些过长文档为假正例，暂不进行滤除'
         }, {
             'text': '使用片段分词器对每个页面进行分词，使用语言模型计算每个段落的困惑度得分，由此过滤低质量文本'
@@ -71,7 +73,12 @@ class StopWordsFilterTest(DataJuicerTestCaseBase):
                              tokenization=True,
                              min_ratio=0.2,
                              use_words_aug=True)
+        # The standalone SentencePiece boundary and its bigram are not words.
+        sample = op.compute_stats_single({**ds_list[1], Fields.stats: {}})
+        self.assertEqual(sample[Fields.stats][StatsKeys.stopwords_ratio], 3 / 15)
         self._run_stopwords_filter(dataset, tgt_list, op)
+        op.min_ratio = 0.21
+        self.assertFalse(op.process_single(sample))
 
     def test_sentence_punctuation_of_other_scripts(self):
         # most of these sentences end with a stop word (है / ہے)

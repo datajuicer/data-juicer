@@ -24,6 +24,7 @@ OTHER_SPECIAL_CHARACTERS = (
 EMOJI = list(emoji.EMOJI_DATA.keys())
 SPECIAL_CHARACTERS = set(MAIN_SPECIAL_CHARACTERS + OTHER_SPECIAL_CHARACTERS)
 SPECIAL_CHARACTERS.update(EMOJI)
+SENTENCEPIECE_STRIP_CHARS = SPECIAL_CHARACTERS | {"\u2581"}
 
 # various whitespaces for whitespace normalization
 # whitespaces in unicode can be found here:

@@ -527,6 +527,14 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_ray_csv_options</span><span class="p">(</span><span class="n">data_format</span><span class="p">):</span>
+    <span class="k">if</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"tsv"</span><span class="p">:</span>
+        <span class="kn">from</span><span class="w"> </span><span class="nn">pyarrow.csv</span><span class="w"> </span><span class="kn">import</span> <span class="n">ParseOptions</span>
+
+        <span class="k">return</span> <span class="p">{</span><span class="s2">"parse_options"</span><span class="p">:</span> <span class="n">ParseOptions</span><span class="p">(</span><span class="n">delimiter</span><span class="o">=</span><span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">)}</span>
+    <span class="k">return</span> <span class="p">{}</span>
+
+
 <div class="viewcode-block" id="DataLoadStrategy">
 <a class="viewcode-back" href="../../../../api/data_juicer.core.data.load_strategy.html#data_juicer.core.data.load_strategy.DataLoadStrategy">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">DataLoadStrategy</span><span class="p">(</span><span class="n">ABC</span><span class="p">,</span> <span class="n">ConfigValidator</span><span class="p">):</span>
@@ -759,7 +767,7 @@
             <span class="s2">".jsonl"</span><span class="p">:</span> <span class="s2">"json"</span><span class="p">,</span>
             <span class="s2">".txt"</span><span class="p">:</span> <span class="s2">"text"</span><span class="p">,</span>
             <span class="s2">".csv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
-            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
+            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"tsv"</span><span class="p">,</span>
             <span class="s2">".parquet"</span><span class="p">:</span> <span class="s2">"parquet"</span><span class="p">,</span>
             <span class="s2">".npy"</span><span class="p">:</span> <span class="s2">"numpy"</span><span class="p">,</span>
             <span class="s2">".tfrecords"</span><span class="p">:</span> <span class="s2">"tfrecords"</span><span class="p">,</span>
@@ -807,6 +815,9 @@
                 <span class="n">read_options</span> <span class="o">=</span> <span class="n">kwargs</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"read_options"</span><span class="p">)</span>
                 <span class="k">if</span> <span class="n">read_options</span><span class="p">:</span>
                     <span class="n">read_kwargs</span><span class="p">[</span><span class="s2">"read_options"</span><span class="p">]</span> <span class="o">=</span> <span class="n">read_options</span>
+            <span class="k">if</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"tsv"</span><span class="p">:</span>
+                <span class="n">read_kwargs</span><span class="o">.</span><span class="n">update</span><span class="p">(</span><span class="n">_ray_csv_options</span><span class="p">(</span><span class="n">data_format</span><span class="p">))</span>
+                <span class="n">data_format</span> <span class="o">=</span> <span class="s2">"csv"</span>
             <span class="n">dataset</span> <span class="o">=</span> <span class="n">RayDataset</span><span class="o">.</span><span class="n">read</span><span class="p">(</span><span class="n">data_format</span><span class="p">,</span> <span class="n">path</span><span class="p">,</span> <span class="o">**</span><span class="n">read_kwargs</span><span class="p">)</span>
             <span class="k">return</span> <span class="n">RayDataset</span><span class="p">(</span><span class="n">dataset</span><span class="p">,</span> <span class="n">dataset_path</span><span class="o">=</span><span class="n">path</span><span class="p">,</span> <span class="n">cfg</span><span class="o">=</span><span class="bp">self</span><span class="o">.</span><span class="n">cfg</span><span class="p">)</span>
         <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
@@ -1090,7 +1101,7 @@
             <span class="s2">".jsonl"</span><span class="p">:</span> <span class="s2">"json"</span><span class="p">,</span>
             <span class="s2">".txt"</span><span class="p">:</span> <span class="s2">"text"</span><span class="p">,</span>
             <span class="s2">".csv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
-            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
+            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"tsv"</span><span class="p">,</span>
             <span class="s2">".parquet"</span><span class="p">:</span> <span class="s2">"parquet"</span><span class="p">,</span>
         <span class="p">}</span>
         <span class="n">data_format</span> <span class="o">=</span> <span class="n">file_extension_map</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">file_extension</span><span class="p">,</span> <span class="s2">"json"</span><span class="p">)</span>  <span class="c1"># Default to json</span>
@@ -1132,6 +1143,9 @@
             <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="s2">"Anonymous access for public S3 bucket enabled via config."</span><span class="p">)</span>
 
         <span class="k">try</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"tsv"</span><span class="p">:</span>
+                <span class="n">data_format</span> <span class="o">=</span> <span class="s2">"csv"</span>
+                <span class="n">kwargs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"sep"</span><span class="p">,</span> <span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">)</span>
             <span class="c1"># Pass storage_options to load_dataset (not fs parameter)</span>
             <span class="c1"># storage_options are used by fsspec/s3fs internally</span>
             <span class="n">ds</span> <span class="o">=</span> <span class="n">datasets</span><span class="o">.</span><span class="n">load_dataset</span><span class="p">(</span>
@@ -1220,7 +1234,7 @@
             <span class="s2">".jsonl"</span><span class="p">:</span> <span class="s2">"json"</span><span class="p">,</span>
             <span class="s2">".txt"</span><span class="p">:</span> <span class="s2">"text"</span><span class="p">,</span>
             <span class="s2">".csv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
-            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
+            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"tsv"</span><span class="p">,</span>
             <span class="s2">".parquet"</span><span class="p">:</span> <span class="s2">"parquet"</span><span class="p">,</span>
         <span class="p">}</span>
         <span class="n">data_format</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">ds_config</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"format"</span><span class="p">,</span> <span class="kc">None</span><span class="p">)</span>
@@ -1248,6 +1262,9 @@
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Using HDFS ArrowFSWrapper for path: </span><span class="si">{</span><span class="n">path</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
 
         <span class="k">try</span><span class="p">:</span>
+            <span class="k">if</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"tsv"</span><span class="p">:</span>
+                <span class="n">data_format</span> <span class="o">=</span> <span class="s2">"csv"</span>
+                <span class="n">kwargs</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="s2">"sep"</span><span class="p">,</span> <span class="s2">"</span><span class="se">\t</span><span class="s2">"</span><span class="p">)</span>
             <span class="n">ds</span> <span class="o">=</span> <span class="n">datasets</span><span class="o">.</span><span class="n">load_dataset</span><span class="p">(</span>
                 <span class="n">data_format</span><span class="p">,</span>
                 <span class="n">data_files</span><span class="o">=</span><span class="n">path</span><span class="p">,</span>
@@ -1324,7 +1341,7 @@
             <span class="s2">".jsonl"</span><span class="p">:</span> <span class="s2">"json"</span><span class="p">,</span>
             <span class="s2">".txt"</span><span class="p">:</span> <span class="s2">"text"</span><span class="p">,</span>
             <span class="s2">".csv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
-            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
+            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"tsv"</span><span class="p">,</span>
             <span class="s2">".parquet"</span><span class="p">:</span> <span class="s2">"parquet"</span><span class="p">,</span>
             <span class="s2">".npy"</span><span class="p">:</span> <span class="s2">"numpy"</span><span class="p">,</span>
             <span class="s2">".tfrecords"</span><span class="p">:</span> <span class="s2">"tfrecords"</span><span class="p">,</span>
@@ -1382,8 +1399,10 @@
                 <span class="p">)</span>
             <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"parquet"</span><span class="p">:</span>
                 <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">filesystem</span><span class="o">=</span><span class="n">s3_fs</span><span class="p">,</span> <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">)</span>
-            <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"csv"</span><span class="p">:</span>
-                <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">filesystem</span><span class="o">=</span><span class="n">s3_fs</span><span class="p">,</span> <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">data_format</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"csv"</span><span class="p">,</span> <span class="s2">"tsv"</span><span class="p">}:</span>
+                <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
+                    <span class="n">path</span><span class="p">,</span> <span class="n">filesystem</span><span class="o">=</span><span class="n">s3_fs</span><span class="p">,</span> <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">,</span> <span class="o">**</span><span class="n">_ray_csv_options</span><span class="p">(</span><span class="n">data_format</span><span class="p">)</span>
+                <span class="p">)</span>
             <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"text"</span><span class="p">:</span>
                 <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">filesystem</span><span class="o">=</span><span class="n">s3_fs</span><span class="p">,</span> <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">)</span>
             <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"numpy"</span><span class="p">:</span>
@@ -1459,7 +1478,7 @@
             <span class="s2">".jsonl"</span><span class="p">:</span> <span class="s2">"json"</span><span class="p">,</span>
             <span class="s2">".txt"</span><span class="p">:</span> <span class="s2">"text"</span><span class="p">,</span>
             <span class="s2">".csv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
-            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"csv"</span><span class="p">,</span>
+            <span class="s2">".tsv"</span><span class="p">:</span> <span class="s2">"tsv"</span><span class="p">,</span>
             <span class="s2">".parquet"</span><span class="p">:</span> <span class="s2">"parquet"</span><span class="p">,</span>
             <span class="s2">".npy"</span><span class="p">:</span> <span class="s2">"numpy"</span><span class="p">,</span>
             <span class="s2">".tfrecords"</span><span class="p">:</span> <span class="s2">"tfrecords"</span><span class="p">,</span>
@@ -1520,8 +1539,13 @@
                 <span class="p">)</span>
             <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"parquet"</span><span class="p">:</span>
                 <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_parquet</span><span class="p">(</span><span class="n">fs_path</span><span class="p">,</span> <span class="n">filesystem</span><span class="o">=</span><span class="n">hdfs_fs</span><span class="p">,</span> <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">)</span>
-            <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"csv"</span><span class="p">:</span>
-                <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span><span class="n">fs_path</span><span class="p">,</span> <span class="n">filesystem</span><span class="o">=</span><span class="n">hdfs_fs</span><span class="p">,</span> <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">)</span>
+            <span class="k">elif</span> <span class="n">data_format</span> <span class="ow">in</span> <span class="p">{</span><span class="s2">"csv"</span><span class="p">,</span> <span class="s2">"tsv"</span><span class="p">}:</span>
+                <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_csv</span><span class="p">(</span>
+                    <span class="n">fs_path</span><span class="p">,</span>
+                    <span class="n">filesystem</span><span class="o">=</span><span class="n">hdfs_fs</span><span class="p">,</span>
+                    <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">,</span>
+                    <span class="o">**</span><span class="n">_ray_csv_options</span><span class="p">(</span><span class="n">data_format</span><span class="p">),</span>
+                <span class="p">)</span>
             <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"text"</span><span class="p">:</span>
                 <span class="n">dataset</span> <span class="o">=</span> <span class="n">ray</span><span class="o">.</span><span class="n">data</span><span class="o">.</span><span class="n">read_text</span><span class="p">(</span><span class="n">fs_path</span><span class="p">,</span> <span class="n">filesystem</span><span class="o">=</span><span class="n">hdfs_fs</span><span class="p">,</span> <span class="n">override_num_blocks</span><span class="o">=</span><span class="n">override_num_blocks</span><span class="p">)</span>
             <span class="k">elif</span> <span class="n">data_format</span> <span class="o">==</span> <span class="s2">"numpy"</span><span class="p">:</span>

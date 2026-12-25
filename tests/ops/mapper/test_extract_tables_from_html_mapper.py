@@ -129,9 +129,87 @@ class ExtractTablesFromHtmlMapperTest(DataJuicerTestCaseBase):
         op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=True)
         sample = op.process_single({'text': html, Fields.meta: {}})
         self.assertEqual(sample[Fields.meta][MetaKeys.html_tables], [
-            [['Region', 'Detail'], ['North', 'Q15Q27']],
+            [['Region', 'Detail'], ['North', 'Q1 5\nQ2 7']],
             [['Q1', '5'], ['Q2', '7']],
         ])
+
+    def _tables(self, html, include_header=True):
+        op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=include_header)
+        return op.process_single({'text': html, Fields.meta: {}})[Fields.meta][MetaKeys.html_tables]
+
+    def test_spanned_cells_keep_values_under_their_headers(self):
+        html = ("<table>"
+                "<tr><th>Region</th><th>Q1</th><th>Q2</th></tr>"
+                "<tr><td rowspan='2'>North</td><td>1</td><td>2</td></tr>"
+                "<tr><td>3</td><td>4</td></tr>"
+                "<tr><td colspan='2'>Total</td><td>10</td></tr>"
+                "</table>")
+        self.assertEqual(self._tables(html), [[
+            ['Region', 'Q1', 'Q2'],
+            ['North', '1', '2'],
+            ['North', '3', '4'],
+            ['Total', 'Total', '10'],
+        ]])
+
+    def test_two_level_header_with_spans(self):
+        html = ("<table>"
+                "<tr><th rowspan='2'>Name</th><th colspan='2'>Score</th></tr>"
+                "<tr><th>Math</th><th>Art</th></tr>"
+                "<tr><td>Ann</td><td>90</td><td>80</td></tr>"
+                "</table>")
+        self.assertEqual(self._tables(html), [[
+            ['Name', 'Score', 'Score'],
+            ['Name', 'Math', 'Art'],
+            ['Ann', '90', '80'],
+        ]])
+        self.assertEqual(self._tables(html, include_header=False), [[['Ann', '90', '80']]])
+
+    def test_rowspan_keeps_its_column_and_row_group(self):
+        # a missing cell before a spanned column is left empty, and a span
+        # does not continue past its row group
+        html = ("<table>"
+                "<thead><tr><th rowspan='3'>Key</th><th>Value</th></tr></thead>"
+                "<tbody>"
+                "<tr><td>a</td><td>b</td><td rowspan='0'>note</td></tr>"
+                "<tr><td>c</td></tr>"
+                "<tr><td>d</td><td>e</td></tr>"
+                "</tbody>"
+                "</table>")
+        self.assertEqual(self._tables(html), [[
+            ['Key', 'Value'],
+            ['a', 'b', 'note'],
+            ['c', '', 'note'],
+            ['d', 'e', 'note'],
+        ]])
+
+    def test_invalid_and_oversized_spans(self):
+        html = ("<table>"
+                "<tr><td colspan='x'>A</td><td colspan=' 2px'>B</td><td rowspan='-1'>C</td></tr>"
+                "<tr><td colspan='0'>D</td><td colspan='99999'>E</td></tr>"
+                "</table>")
+        rows = self._tables(html)[0]
+        self.assertEqual(rows[0], ['A', 'B', 'B', 'C'])
+        self.assertEqual(rows[1], ['D'] + ['E'] * 1000)
+        long_span = "<table><tr><td colspan='" + '9' * 5000 + "'>x</td></tr></table>"
+        self.assertEqual(self._tables(long_span), [[['x'] * 1000]])
+
+    def test_cell_text_keeps_spaces_and_line_breaks(self):
+        html = ("<table><tr>"
+                "<td>Use <code>pip install</code> to <b>install</b></td>"
+                "<td>H<sub>2</sub>O and x<sup>2</sup></td>"
+                "<td>first<br>second<p>third</p></td>"
+                "<td>&nbsp;</td>"
+                "<td>10&nbsp;kg<!-- note --><script>var x = 1;</script></td>"
+                "<td><pre>\ndef f():\n    return 1\n</pre></td>"
+                "</tr></table>")
+        self.assertEqual(self._tables(html), [[[
+            'Use pip install to install',
+            'H2O and x2',
+            'first\nsecond\nthird',
+            '',
+            '10\xa0kg',
+            'def f():\n    return 1',
+        ]]])
 
     def test_resume_only_extracts_tables_for_missing_rows(self):
         html = "<table><tr><td>A</td></tr></table>"

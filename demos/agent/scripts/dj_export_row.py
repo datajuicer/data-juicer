@@ -14,7 +14,8 @@ from typing import Any, Dict, Iterator, Optional, Tuple
 # Match data_juicer.utils.constant.Fields (no package import in demos scripts)
 DJ_META = "__dj__meta__"
 DJ_STATS = "__dj__stats__"
-_REQUEST_ID_KEYS = ("agent_request_id", "request_id", "trace_id", "id")
+# Follow AgentDialogNormalizeMapper defaults before trying the extra top-level alias.
+_REQUEST_ID_KEYS = ("request_id", "trace_id", "id", "agent_request_id")
 
 
 def _parse_if_string(val: Any) -> Any:

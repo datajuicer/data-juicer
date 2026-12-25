@@ -39,6 +39,17 @@ def test_infer_stats_path_and_exporter_roundtrip(tmp_path):
     assert MOD.get_dj_meta(next(MOD.iter_merged_export_rows(str(mp)))[1])["agent_bad_case_tier"] == "watchlist"
 
 
+@pytest.mark.parametrize("key", ["request_id", "trace_id", "id"])
+def test_request_id_precedence_matches_default_dialog_mapper(tmp_path, key):
+    rows = [json.dumps({key: rid, "agent_request_id": "run"}) for rid in ("r1", "r2")]
+    path = str(_pair(tmp_path, rows, [_s("r1"), _s("r2")]))
+    assert len(list(MOD.iter_merged_export_rows(path))) == 2
+
+    _pair(tmp_path, rows, [_s("r2"), _s("r1")])
+    with pytest.raises(ValueError, match="line 1: agent_request_id mismatch"):
+        list(MOD.iter_merged_export_rows(path))
+
+
 def test_utf8_bom_solo_and_both_sides(tmp_path):
     b, nl = "\ufeff", "\n"
     r1, r2 = {"id": "r1", "__dj__meta__": {"agent_bad_case_tier": "high_precision"}}, {"id": "r2"}

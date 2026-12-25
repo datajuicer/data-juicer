@@ -3,9 +3,11 @@ import datetime
 import io
 import os
 import re
+import sys
 from fractions import Fraction
 from typing import ClassVar, Dict, List, Optional, Tuple, Union
 
+import multiprocess as mp
 import numpy as np
 import PIL
 from datasets import Audio, Image
@@ -246,8 +248,23 @@ def pil_to_opencv(pil_image):
 
 def detect_faces(image, detector, **extra_kwargs):
     img = pil_to_opencv(image)
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-    dets = detector.detectMultiScale(gray, **extra_kwargs)
+    # On macOS the cascade can crash in OpenCL. Forked workers also inherit a
+    # stale OpenCV thread pool that can fail as early as the grayscale conversion.
+    worker = sys.platform == "darwin" and mp.parent_process() is not None
+    disable_opencl = worker and cv2.ocl.useOpenCL()
+    threads = cv2.getNumThreads() if worker and mp.get_start_method() == "fork" else 1
+    if threads > 1:
+        cv2.setNumThreads(1)
+    if disable_opencl:
+        cv2.ocl.setUseOpenCL(False)
+    try:
+        gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        dets = detector.detectMultiScale(gray, **extra_kwargs)
+    finally:
+        if disable_opencl:
+            cv2.ocl.setUseOpenCL(True)
+        if threads > 1:
+            cv2.setNumThreads(threads)
     rectified_dets = []
     for x, y, w, h in dets:
         x = max(x, 0)

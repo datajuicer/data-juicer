@@ -43,6 +43,39 @@ class MMTest(DataJuicerTestCaseBase):
             os.system(f'rm -rf {self.temp_output_path}')
         super().tearDown()
 
+    def test_detect_faces_restores_macos_worker_settings_on_error(self):
+        from unittest.mock import Mock, patch
+        from data_juicer.utils import mm_utils
+
+        detector = Mock()
+        image = load_image(self.img_path)
+        with patch('sys.platform', 'darwin'), patch(
+                'multiprocess.parent_process', return_value=object()), patch(
+                    'multiprocess.get_start_method', return_value='fork'), patch.object(
+                        mm_utils, 'cv2') as backend:
+            backend.ocl.useOpenCL.return_value = True
+            backend.getNumThreads.return_value = 4
+            settings = []
+            backend.ocl.setUseOpenCL.side_effect = lambda v: settings.append(('ocl', v))
+            backend.setNumThreads.side_effect = lambda v: settings.append(('threads', v))
+
+            def detect(gray):
+                self.assertCountEqual(settings, [('threads', 1), ('ocl', False)])
+                raise ValueError('detector failed')
+
+            detector.detectMultiScale.side_effect = detect
+            with self.assertRaisesRegex(ValueError, 'detector failed'):
+                mm_utils.detect_faces(image, detector)
+            self.assertCountEqual(settings[2:], [('threads', 4), ('ocl', True)])
+
+            settings.clear()
+            backend.ocl.useOpenCL.return_value = False
+            backend.getNumThreads.return_value = 1
+            detector.detectMultiScale.side_effect = None
+            detector.detectMultiScale.return_value = [(1, 2, 3, 4)]
+            self.assertEqual(mm_utils.detect_faces(image, detector), [[1, 2, 3, 4]])
+            self.assertEqual(settings, [])
+
     def test_special_tokens(self):
         self.assertEqual(
             remove_special_tokens(

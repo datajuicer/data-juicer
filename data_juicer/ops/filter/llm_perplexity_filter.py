@@ -78,15 +78,29 @@ class LLMPerplexityFilter(Filter):
             # TODO: chat template
             full_text = " ".join([msg["content"] for msg in msgs]).strip()
             response_text = msgs[-1]["content"].strip()
+            if not response_text:
+                return float("nan")
             max_length = self.model_params.get("max_length", None)
-            full_tokenized = tokenizer(full_text, max_length=max_length, truncation=True, return_tensors="pt")
+            full_tokenized = tokenizer(
+                full_text,
+                max_length=max_length,
+                truncation=True,
+                return_offsets_mapping=tokenizer.is_fast,
+                return_tensors="pt",
+            )
             input_ids = full_tokenized["input_ids"]
-            response_ids = tokenizer(response_text, max_length=max_length, truncation=True, return_tensors="pt")[
-                "input_ids"
-            ][0]
-            response_len = len(response_ids) - int(tokenizer.bos_token_id is not None)
             labels = input_ids.clone()
-            labels[0, :-response_len] = -100
+            if tokenizer.is_fast:
+                # The response alone may be split into a different number of tokens than inside the full text.
+                response_start = len(full_text) - len(response_text)
+                # Mask only the prefix. A trailing EOS can have the same (0, 0) offset as a BOS.
+                response_tokens = full_tokenized["offset_mapping"][0, :, 1] > response_start
+                labels[0, response_tokens.cumsum(0) == 0] = -100
+            else:
+                response_ids = tokenizer(response_text, max_length=max_length, truncation=True)["input_ids"]
+                # Some tokenizers define a BOS token without adding it.
+                response_len = len(response_ids) - int(response_ids[:1] == [tokenizer.bos_token_id])
+                labels[0, : max(input_ids.shape[1] - response_len, 0)] = -100
 
             input_ids = input_ids.to(model.device)
             labels = labels.to(model.device)

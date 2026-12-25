@@ -29,6 +29,7 @@ from loguru import logger
 
 from data_juicer.ops.base_op import OPERATORS
 from data_juicer.ops.op_fusion import FUSION_STRATEGIES
+from data_juicer.utils.config_utils import redact_sensitive_config
 from data_juicer.utils.constant import RAY_JOB_ENV_VAR
 from data_juicer.utils.logger_utils import setup_logger
 from data_juicer.utils.mm_utils import SpecialTokens
@@ -1135,7 +1136,10 @@ def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
             # Use a default local work directory for remote exports
             # This is where logs, checkpoints, and other local artifacts will be stored
             cfg.work_dir = os.path.abspath("./outputs")
-            logger.info(f"Using default work_dir [{cfg.work_dir}] for remote export_path [{cfg.export_path}]")
+            logger.info(
+                f"Using default work_dir [{cfg.work_dir}] for remote export_path "
+                f"[{redact_sensitive_config(cfg.export_path)}]"
+            )
     else:
         # For local paths, convert to absolute path
         cfg.export_path = os.path.abspath(cfg.export_path)
@@ -1177,7 +1181,7 @@ def init_setup_from_cfg(cfg: Namespace, load_configs_only=False):
         logger.info("dataset_path config is empty; dataset is present")
     else:
         logger.warning(
-            f"dataset_path [{cfg.get('dataset_path', '')}] is not a valid "
+            f"dataset_path [{redact_sensitive_config(cfg.get('dataset_path', ''))}] is not a valid "
             f"local path, AND dataset is not present. "
             f"Please check and retry, otherwise we "
             f"will treat dataset_path as a remote dataset or a "
@@ -1658,7 +1662,10 @@ def validate_config_for_resumption(cfg: Namespace, work_dir: str, original_args:
             if not cli_match:
                 logger.error("   [cli] CLI arguments differ:")
                 for diff in cli_differences:
-                    logger.error(f"      {diff['key']}: {diff['original']} → {diff['current']}")
+                    key = diff["key"]
+                    original = redact_sensitive_config({key: diff["original"]})[key]
+                    current = redact_sensitive_config({key: diff["current"]})[key]
+                    logger.error(f"      {key}: {original} → {current}")
             logger.error("💡 Use the same config file and CLI arguments for resumption")
             cfg._same_yaml_config = False
             return False
@@ -1842,7 +1849,7 @@ def display_config(cfg: Namespace):
         _ = shown_cfg.pop(op)
 
     # construct the table as 2 columns
-    config_table = [(k, pprint.pformat(v, compact=True)) for k, v in shown_cfg.items()]
+    config_table = [(k, pprint.pformat(v, compact=True)) for k, v in redact_sensitive_config(shown_cfg).items()]
     table = tabulate(config_table, headers=table_header, tablefmt="fancy_grid")
 
     logger.info("Configuration table: ")
@@ -1918,9 +1925,9 @@ def merge_config(ori_cfg: Namespace, new_cfg: Namespace):
             # merge parameters other than `cfg.process` and DJ-OPs
             if new_k in ori_cfg and new_k != "process" and "." not in new_k:
                 logger.info("=" * 15)
-                logger.info(f"Before merging, the cfg item is: " f"{new_k}: {ori_cfg[new_k]}")
+                logger.info(f"Before merging, the cfg item is: {redact_sensitive_config({new_k: ori_cfg[new_k]})}")
                 ori_cfg[new_k] = new_v
-                logger.info(f"After merging,  the cfg item is: " f"{new_k}: {new_v}")
+                logger.info(f"After merging,  the cfg item is: {redact_sensitive_config({new_k: new_v})}")
                 logger.info("=" * 15)
             else:
                 # merge parameters of DJ-OPs into cfg.process
@@ -1931,9 +1938,9 @@ def merge_config(ori_cfg: Namespace, new_cfg: Namespace):
                     op_order = ori_specified_op_idx[op_name]
                     ori_cfg_val = ori_cfg.process[op_order][op_name][para_name]
                     logger.info("=" * 15)
-                    logger.info(f"Before merging, the cfg item is: " f"{new_k}: {ori_cfg_val}")
+                    logger.info(f"Before merging, the cfg item is: {redact_sensitive_config({new_k: ori_cfg_val})}")
                     ori_cfg.process[op_order][op_name][para_name] = new_v
-                    logger.info(f"After merging,  the cfg item is: " f"{new_k}: {new_v}")
+                    logger.info(f"After merging,  the cfg item is: {redact_sensitive_config({new_k: new_v})}")
                     logger.info("=" * 15)
 
         ori_cfg = init_setup_from_cfg(ori_cfg)

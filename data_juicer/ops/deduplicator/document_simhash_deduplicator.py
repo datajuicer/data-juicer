@@ -130,10 +130,7 @@ class DocumentSimhashDeduplicator(Deduplicator):
         :param sample: input sample
         :return: sample with simhash value.
         """
-        # check if it's computed already
-        if HashKeys.simhash in sample:
-            return sample
-
+        # Rows derived from one sample, such as chunks, inherit its simhash, so never reuse it.
         text = sample[self.text_key]
 
         if self.lowercase:

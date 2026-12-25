@@ -5,6 +5,7 @@ from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.deduplicator.document_deduplicator import \
     DocumentDeduplicator
+from data_juicer.ops.mapper.text_chunk_mapper import TextChunkMapper
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -187,6 +188,20 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
         op = DocumentDeduplicator(lowercase=False, ignore_non_character=False)
         dup_pairs = self._run_doc_dedup(dataset, tgt_list, op, show_num=1)
         self.assertEqual(len(dup_pairs), 1)
+
+    def test_rehash_chunks_that_inherit_the_document_hash(self):
+        dataset = Dataset.from_list([
+            {'text': 'Alpha intro.\n\nShared footer.'},
+            {'text': 'Beta intro.\n\nShared footer.'},
+            {'text': 'Alpha intro.\n\nShared footer.'},
+        ])
+        op = DocumentDeduplicator(accelerator='cpu', auto_op_parallelism=False, num_proc=1)
+        chunker = TextChunkMapper(split_pattern='\n\n', accelerator='cpu', auto_op_parallelism=False, num_proc=1)
+
+        dataset = chunker.run(op.run(dataset))
+        result = op.run(dataset)
+
+        self.assertEqual(list(result['text']), ['Alpha intro.', 'Shared footer.', 'Beta intro.'])
 
 
 if __name__ == '__main__':

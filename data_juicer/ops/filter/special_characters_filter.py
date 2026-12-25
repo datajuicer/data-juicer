@@ -62,8 +62,9 @@ class SpecialCharactersFilter(Filter):
         samples_stats = samples[Fields.stats]
 
         for idx, stat in enumerate(samples_stats):
-            # check if it's computed already
-            if StatsKeys.special_char_ratio in stat:
+            if stat is None:
+                samples_stats[idx] = {}
+            elif stat.get(StatsKeys.special_char_ratio) is not None:
                 continue
             cur_text = samples_list[idx]
             # get ratio of special characters

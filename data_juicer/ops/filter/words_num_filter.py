@@ -98,8 +98,9 @@ class WordsNumFilter(Filter):
         words_key = f"{InterVars.words}-{self.model_key}-{self.text_key}"
 
         for idx, stat in enumerate(samples_stats):
-            # check if it's computed already
-            if StatsKeys.num_words in stat:
+            if stat is None:
+                samples_stats[idx] = {}
+            elif stat.get(StatsKeys.num_words) is not None:
                 continue
             # Without a tokenizer or fusion context, the word list and the
             # refined list are only consumed by len(); count them in bounded

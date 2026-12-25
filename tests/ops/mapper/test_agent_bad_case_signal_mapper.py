@@ -419,6 +419,73 @@ class TestAgentBadCaseSignalMapper(DataJuicerTestCaseBase):
                 codes = [s["code"] for s in out[Fields.meta][MetaKeys.agent_bad_case_signals]]
                 self.assertEqual("high_latency_ms" in codes, flagged)
 
+    INVALID_NUMBERS = (None, "", "N/A", "nan", float("nan"), float("inf"), float("-inf"), [1])
+
+    def run_op(self, meta=None, stats=None, **kwargs):
+        sample = {Fields.meta: dict(meta or {}), Fields.stats: dict(stats or {}), "query": "q", "response": "r"}
+        meta = AgentBadCaseSignalMapper(**kwargs).process_single(sample)[Fields.meta]
+        codes = [signal["code"] for signal in meta[MetaKeys.agent_bad_case_signals]]
+        return codes, meta[MetaKeys.agent_bad_case_tier]
+
+    def test_invalid_numbers_are_not_evidence(self):
+        record = json.dumps({"recommendation": ["discard"]})
+        for value in self.INVALID_NUMBERS:
+            meta = {
+                MetaKeys.tool_fail_count: value,
+                MetaKeys.tool_success_count: value,
+                MetaKeys.tool_success_ratio: value,
+                MetaKeys.total_tokens: value,
+                MetaKeys.agent_total_cost_time_ms: value,
+            }
+            stats = {
+                StatsKeys.llm_analysis_score: value,
+                StatsKeys.llm_analysis_record: record,
+                StatsKeys.llm_quality_score: value,
+                StatsKeys.llm_quality_record: record,
+                StatsKeys.llm_difficulty_score: value,
+                StatsKeys.perplexity: value,
+            }
+            options = {
+                "max_total_tokens": 10,
+                "max_latency_ms": 10,
+                "signal_on_high_perplexity": True,
+                "signal_hard_query_poor_reply": True,
+            }
+            with self.subTest(value=value):
+                self.assertEqual(self.run_op(meta, stats, **options), ([], "none"))
+
+    def test_invalid_number_does_not_hide_other_signals(self):
+        meta = {MetaKeys.agent_total_cost_time_ms: "N/A", MetaKeys.tool_fail_count: 1, MetaKeys.total_tokens: "20"}
+        codes, tier = self.run_op(meta, max_latency_ms=10, max_total_tokens=10)
+        self.assertEqual(codes, ["tool_message_error_pattern", "high_token_usage"])
+        self.assertEqual(tier, "high_precision")
+
+    def test_invalid_model_thresholds_use_the_default(self):
+        keys = ("max_total_tokens", "max_latency_ms", "perplexity_high_threshold")
+        meta = {
+            MetaKeys.agent_request_model: "m",
+            MetaKeys.total_tokens: 150,
+            MetaKeys.agent_total_cost_time_ms: 150,
+        }
+        stats = {StatsKeys.perplexity: 150.0}
+        flagged = ["high_token_usage", "high_latency_ms", "high_perplexity"]
+        cases = [(value, 100, flagged) for value in self.INVALID_NUMBERS]
+        cases += [(200, 100, []), ("200.0", 100, []), (100, 200, flagged)]
+        cases += [(value, value, []) for value in self.INVALID_NUMBERS]
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "cal.json"
+            for model_value, default_value, expected in cases:
+                calibration = {
+                    "default": dict.fromkeys(keys, default_value),
+                    "by_request_model": {"m": dict.fromkeys(keys, model_value)},
+                }
+                path.write_text(json.dumps(calibration), encoding="utf-8")
+                with self.subTest(model=model_value, default=default_value):
+                    codes, _ = self.run_op(
+                        meta, stats, auto_calibrate_thresholds=True, calibration_json_path=str(path)
+                    )
+                    self.assertEqual(codes, expected)
+
 
 if __name__ == "__main__":
     unittest.main()

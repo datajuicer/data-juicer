@@ -17,9 +17,9 @@ from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
+from data_juicer.core.optimizer import PlanOptimizationContext, resolve_plan_optimizer
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, OPEnvManager, load_ops
-from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils.lazy_loader import LazyLoader
 
 ray = LazyLoader("ray")
@@ -250,13 +250,16 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         }
         self.log_job_start(job_config, len(ops))
 
-        if self.cfg.op_fusion:
-            logger.info(f"Start OP fusion and reordering with strategy " f"[{self.cfg.fusion_strategy}]...")
-            ops = fuse_operators(
-                ops,
-                mapper_fusion=getattr(self.cfg, "mapper_fusion", True),
-                mapper_fusion_vram_limit=getattr(self.cfg, "mapper_fusion_vram_limit", 0.9),
-            )
+        optimizer = resolve_plan_optimizer(self.cfg)
+        opt_context = PlanOptimizationContext(
+            cfg=self.cfg,
+            executor_type=self.executor_type,
+            tracer=self.tracer,
+            extra={"skip_auto_parallelism": session is not None},
+        )
+        ops = optimizer.optimize(dataset, ops, opt_context)
+        if session is None:
+            dataset._plan_parallelism_resolved = True
 
         if session is not None or getattr(self.cfg, "elastic_juicer_adaptive_batching", False):
             from data_juicer.core.elasticjuicer.stage_identity import (

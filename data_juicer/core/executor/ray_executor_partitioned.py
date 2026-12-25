@@ -49,9 +49,9 @@ from data_juicer.core.executor.ray_gpu_resources import (
     make_gpu_probe,
     validate_ray_fallback,
 )
+from data_juicer.core.optimizer import PlanOptimizationContext, resolve_plan_optimizer
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, load_ops
-from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils.ckpt_utils import CheckpointStrategy, RayCheckpointManager
 from data_juicer.utils.config_utils import ConfigAccessor
 from data_juicer.utils.file_utils import is_remote_path
@@ -2425,14 +2425,13 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             for op in ops:
                 adaptive_batching_enabled(op, True)
 
-        # Check for op_fusion configuration with safe attribute access
-        if hasattr(self.cfg, "op_fusion") and self.cfg.op_fusion:
-            logger.info(f"Start OP fusion and reordering with strategy [{self.cfg.fusion_strategy}]...")
-            ops = fuse_operators(
-                ops,
-                mapper_fusion=getattr(self.cfg, "mapper_fusion", True),
-                mapper_fusion_vram_limit=getattr(self.cfg, "mapper_fusion_vram_limit", 0.9),
-            )
+        optimizer = resolve_plan_optimizer(self.cfg)
+        opt_context = PlanOptimizationContext(
+            cfg=self.cfg,
+            executor_type=self.executor_type,
+            extra={"skip_auto_parallelism": True},
+        )
+        ops = optimizer.optimize(None, ops, opt_context)
 
         self.cfg._resolved_stage_identities = assign_stage_identities(ops)
         return ops

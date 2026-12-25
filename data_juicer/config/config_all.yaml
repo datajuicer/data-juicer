@@ -63,6 +63,9 @@ op_fusion: false                                            # whether to fuse op
 fusion_strategy: 'probe'                                    # OP fusion strategy. Support ['greedy', 'probe'] now. 'greedy' means keep the basic OP order and put the fused OP to the last of each fused OP group. 'probe' means Data-Juicer will probe the running speed for each OP at the beginning and reorder the OPs and fused OPs according to their probed speed (fast to slow). It's 'probe' in default.
 cache_compress: null                                        # the compression method of the cache file, which can be specified in ['gzip', 'zstd', 'lz4']. If this parameter is None, the cache file will not be compressed. We recommend you turn on this argument when your input dataset is larger than tens of GB and your disk space is not enough.
 adaptive_batch_size: false                                  # adjust batch sizes for batched operators using probes in the default executor.
+plan_optimizer: null                                        # registered PlanOptimizer plugin name (null/'default' uses built-in DefaultPlanOptimizer).
+plan_optimizer_paths: []                                    # optional local .py files or package directories defining custom PlanOptimizer plugins.
+plan_optimizer_config: {}                                   # optional free-form configuration dict forwarded to the selected PlanOptimizer.
 
 # for data encryption / decryption
 decrypt_after_reading: false                                # whether to decrypt input files after reading. Each file is decrypted in-memory (plaintext never written to disk). HF cache is automatically disabled. Requires encryption_key_path or DJ_ENCRYPTION_KEY env var.

@@ -654,6 +654,27 @@ def build_base_parser() -> ArgumentParser:
         default=False,
         help="Use probe results to adjust batch sizes for batched operators in the default executor.",
     )
+    groups["execution"].add_argument(
+        "--plan_optimizer",
+        type=Optional[str],
+        default=None,
+        help="Name of a registered PlanOptimizer plugin (discovered via the "
+        "'data_juicer.plan_optimizers' entry point group or plan_optimizer_paths). "
+        "Defaults to the built-in 'default' optimizer.",
+    )
+    groups["execution"].add_argument(
+        "--plan_optimizer_paths",
+        type=Optional[List[str]],
+        default=None,
+        help="Optional local Python file or package directory paths defining custom "
+        "PlanOptimizer plugins. Forwarded to Ray runtime_env py_modules in Ray mode.",
+    )
+    groups["execution"].add_argument(
+        "--plan_optimizer_config",
+        type=Optional[Dict],
+        default=None,
+        help="Optional free-form configuration dict passed to the selected PlanOptimizer.",
+    )
     groups["pipeline"].add_argument(
         "--process",
         type=List[Dict],
@@ -1168,6 +1189,10 @@ def _init_configs(args, allow_auto, load_configs_only, exit_on_error, *, mapping
             os.environ[RAY_JOB_ENV_VAR] = "1"
         if cfg.custom_operator_paths:
             load_custom_operators(cfg.custom_operator_paths)
+        if getattr(cfg, "plan_optimizer_paths", None):
+            from data_juicer.core.optimizer import load_plan_optimizer_paths
+
+            load_plan_optimizer_paths(cfg.plan_optimizer_paths)
 
         with timing_context("Initializing setup from config"):
             cfg = _setup_resolved_config(cfg, load_configs_only)

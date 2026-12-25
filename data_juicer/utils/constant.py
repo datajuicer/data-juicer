@@ -3,6 +3,7 @@ import gzip
 import inspect
 import io
 import os
+import tempfile
 from enum import Enum
 
 import zstandard as zstd
@@ -251,8 +252,25 @@ class StatsKeysMeta(type):
             cls._accessed_by[caller_class].add(stat_key)
         return stat_key
 
+    def _untracked_stats_ops(cls, dj_cfg):
+        """Return configured stats-producing OPs without recorded stats keys."""
+        process = getattr(dj_cfg, "process", None) if dj_cfg else None
+        if not process:
+            return []
+        from data_juicer.ops.base_op import OPERATORS, produces_stats
+
+        untracked = []
+        for op_config in process:
+            op_name = next(iter(op_config))
+            op_class = OPERATORS.modules.get(op_name)
+            if op_class is not None and produces_stats(op_class) and op_name not in cls._accessed_by:
+                untracked.append(op_name)
+        return untracked
+
     def get_access_log(cls, dj_cfg=None, dataset=None):
-        if cls._accessed_by:
+        # Importing some OP modules already reads StatsKeys, so a non-empty
+        # log does not mean that the configured OPs have been tracked.
+        if cls._accessed_by and not cls._untracked_stats_ops(dj_cfg):
             return cls._accessed_by
         elif dj_cfg and dataset:
             tmp_dj_cfg = copy.deepcopy(dj_cfg)
@@ -270,11 +288,11 @@ class StatsKeysMeta(type):
             from data_juicer.config import get_init_configs
             from data_juicer.core import Analyzer
 
-            tmp_analyzer = Analyzer(get_init_configs(tmp_dj_cfg))
-
-            dataset = dataset.take(1)
-            # do not overwrite the true analysis results
-            tmp_analyzer.run(dataset=dataset, skip_export=True)
+            # skip_export skips the analysis reports, but not dataset export.
+            with tempfile.TemporaryDirectory() as tmp_dir:
+                tmp_dj_cfg.export_path = os.path.join(tmp_dir, "probe.jsonl")
+                tmp_analyzer = Analyzer(get_init_configs(tmp_dj_cfg))
+                tmp_analyzer.run(dataset=dataset.take(1), skip_export=True)
         elif dj_cfg:
             tmp_dj_cfg = copy.deepcopy(dj_cfg)
             # the access has been skipped due to the use of cache
@@ -285,10 +303,8 @@ class StatsKeysMeta(type):
                 logger.info("Begin to track the usage of ops with a dummy data sample")
 
                 # load the first line as tmp_data
-                tmp_f_name = None
                 first_line = None
                 if dj_cfg.dataset_path.endswith(".jsonl.zst"):
-                    tmp_f_name = dj_cfg.dataset_path.replace(".jsonl.zst", ".tmp.jsonl")
                     # Open the file in binary mode and
                     # create a Zstandard decompression context
                     with open(dj_cfg.dataset_path, "rb") as compressed_file:
@@ -299,43 +315,34 @@ class StatsKeysMeta(type):
                             text_stream = io.TextIOWrapper(reader, encoding="utf-8")
                             first_line = text_stream.readline()
                 elif dj_cfg.dataset_path.endswith(".jsonl.gz"):
-                    tmp_f_name = dj_cfg.dataset_path.replace(".jsonl.gz", ".tmp.jsonl")
                     with gzip.open(dj_cfg.dataset_path, "rt", encoding="utf-8") as orig_file:
                         first_line = orig_file.readline()
                 elif dj_cfg.dataset_path.endswith(".jsonl"):
-                    tmp_f_name = dj_cfg.dataset_path.replace(".jsonl", ".tmp.jsonl")
                     with open(dj_cfg.dataset_path, "r", encoding="utf-8") as orig_file:
                         first_line = orig_file.readline()
 
-                assert tmp_f_name is not None and first_line is not None, (
-                    "error when loading the first line, when " f"dj_cfg.dataset_path={dj_cfg.dataset_path}"
-                )
+                with tempfile.TemporaryDirectory() as tmp_dir:
+                    tmp_dj_cfg.dataset_path = os.path.join(tmp_dir, "sample.jsonl")
+                    tmp_dj_cfg.export_path = os.path.join(tmp_dir, "probe.jsonl")
+                    with open(tmp_dj_cfg.dataset_path, "w", encoding="utf-8") as tmp_file:
+                        tmp_file.write(first_line)
 
-                with open(tmp_f_name, "w", encoding="utf-8") as tmp_file:
-                    tmp_file.write(first_line)
+                    tmp_dj_cfg.use_cache = False
+                    tmp_dj_cfg.use_checkpoint = False
+                    tmp_dj_cfg.auto_op_parallelism = False  # Disable auto parallelism to track StatsKeys access
+                    tmp_dj_cfg.np = None  # Disable multiprocessing to track StatsKeys access
+                    # Force disable multiprocessing for each op to track StatsKeys access
+                    for op_config in tmp_dj_cfg.process:
+                        op_name = list(op_config.keys())[0]
+                        if op_config[op_name] is not None:
+                            op_config[op_name]["auto_op_parallelism"] = False
+                            op_config[op_name]["num_proc"] = None
 
-                tmp_dj_cfg.dataset_path = tmp_f_name
-                tmp_dj_cfg.use_cache = False
-                tmp_dj_cfg.use_checkpoint = False
-                tmp_dj_cfg.auto_op_parallelism = False  # Disable auto parallelism to track StatsKeys access
-                tmp_dj_cfg.np = None  # Disable multiprocessing to track StatsKeys access
-                # Force disable multiprocessing for each op to track StatsKeys access
-                for op_config in tmp_dj_cfg.process:
-                    op_name = list(op_config.keys())[0]
-                    if op_config[op_name] is not None:
-                        op_config[op_name]["auto_op_parallelism"] = False
-                        op_config[op_name]["num_proc"] = None
-
-                try:
                     from data_juicer.config import get_init_configs
                     from data_juicer.core import Analyzer
 
                     tmp_analyzer = Analyzer(get_init_configs(tmp_dj_cfg))
-                    # do not overwrite the true analysis results
                     tmp_analyzer.run(skip_export=True)
-                finally:
-                    if os.path.exists(tmp_f_name):
-                        os.remove(tmp_f_name)
             else:
                 raise NotImplementedError(
                     f"For now, the dummy data is supported for only jsonl type"

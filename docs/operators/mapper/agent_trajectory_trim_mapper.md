@@ -47,3 +47,8 @@ Fields derived from the original messages, such as `text` or `dialog_history`, a
 - [Source code](../../../data_juicer/ops/mapper/agent_trajectory_trim_mapper.py)
 - [Tests](../../../tests/ops/mapper/test_agent_trajectory_trim_mapper.py)
 - [Operator list](../../Operators.md)
+
+Both source fields are required. Rebuild the trajectory after reordering
+messages. Invalid turn boundaries raise a `ValueError` before any messages
+are removed. Compute other per-message annotations after trimming so that
+their indices refer to the retained prefix.

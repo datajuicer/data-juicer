@@ -22,13 +22,19 @@ class AgentTrajectoryTrimMapper(Mapper):
         :param trajectory_field: Trajectory produced by agent_trace_to_trajectory_mapper from the same messages.
         """
         super().__init__(**kwargs)
+        if not all(isinstance(key, str) and key.strip() for key in (messages_field, trajectory_field)):
+            raise ValueError("Choose non-empty message and trajectory field names")
         if messages_field == trajectory_field:
             raise ValueError("messages_field and trajectory_field must differ")
         self.messages_field = messages_field
         self.trajectory_field = trajectory_field
 
     def _get_output_features(self, input_features):
-        return {field: input_features[field] for field in (self.messages_field, self.trajectory_field)}
+        return {
+            field: input_features[field]
+            for field in (self.messages_field, self.trajectory_field)
+            if field in input_features
+        }
 
     def process_single(self, sample):
         messages = sample[self.messages_field] or []
@@ -43,9 +49,20 @@ class AgentTrajectoryTrimMapper(Mapper):
         if (trajectory["tool_call_count"], trajectory["orphan_result_count"]) != (turn_calls, turn_orphans):
             return sample
 
-        stop = kept[-1]["response_message_index"] + 1
-        if stop >= len(messages) or messages[stop]["role"] != "user":
-            raise ValueError("The trajectory does not match the messages")
+        for turn, following in zip(kept, turns[1:]):
+            start = turn.get("user_message_index")
+            end = turn.get("response_message_index")
+            if (
+                type(start) is not int
+                or type(end) is not int
+                or not 0 <= start < end < len(messages) - 1
+                or messages[start]["role"] != "user"
+                or messages[end]["role"] != "assistant"
+                or following.get("user_message_index") != end + 1
+                or messages[end + 1]["role"] != "user"
+            ):
+                raise ValueError("The trajectory does not match the messages")
+        stop = turns[len(kept)]["user_message_index"]
         call_count = sum(len(turn["tool_calls"]) for turn in kept)
         sample[self.messages_field] = messages[:stop]
         sample[self.trajectory_field] = {

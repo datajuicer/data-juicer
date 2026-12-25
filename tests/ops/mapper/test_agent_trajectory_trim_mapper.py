@@ -90,6 +90,21 @@ class AgentTrajectoryTrimMapperTest(unittest.TestCase):
         with self.assertRaises(KeyError):
             op.process_single({"messages": PLAIN_TURN})
 
+    def test_invalid_turn_boundaries_do_not_trim_messages(self):
+        for field in ("user_message_index", "response_message_index"):
+            for index in (-1, None, False, 999):
+                row = self.reconstruct([*PLAIN_TURN, user("Again")])
+                row["trajectory"]["turns"][0][field] = index
+                with self.subTest(field=field, index=index), self.assertRaisesRegex(ValueError, "does not match"):
+                    AgentTrajectoryTrimMapper().process_single(row)
+                self.assertEqual(row["messages"], [*PLAIN_TURN, user("Again")])
+
+    def test_empty_dataset_and_skipping_incomplete_schema(self):
+        op = AgentTrajectoryTrimMapper(skip_op_error=True, num_proc=1)
+        ds = NestedDataset.from_list([{"messages": PLAIN_TURN}])
+        self.assertEqual(len(op.run(ds.select([]))), 0)
+        self.assertEqual(len(op.run(ds)), 0)
+
     def test_trajectory_of_other_messages_is_rejected(self):
         row = self.reconstruct([SYSTEM, *PLAIN_TURN, user("Again")])
         for messages in (row["messages"][1:], row["messages"][:2]):

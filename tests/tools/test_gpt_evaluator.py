@@ -39,6 +39,42 @@ class GPTEvaluatorTest(DataJuicerTestCaseBase):
         except ImportError as e:
             self.skipTest(f"gpt_evaluator dependencies are not installed: {e}")
 
+    def make_evaluator(self, answer_ids, baseline_ids, questions=(9, 3)):
+        import tempfile
+
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        config = {"openai_organization": None, "openai_api_key": "unused", "result_file": str(Path(tmp.name) / "out")}
+        config.update({f"{name}_file": name for name in ["question", "answer", "baseline", "reviewer", "prompt"]})
+
+        def answers(ids):
+            return [dict(text=str(qid), **({"question_id": qid} if qid is not None else {})) for qid in ids]
+
+        rows = {
+            "question": [{"question_id": qid} for qid in questions],
+            "answer": answers(answer_ids), "baseline": answers(baseline_ids), "reviewer": [], "prompt": [],
+        }
+        with patch.object(self.module, "openai"), patch.object(
+            self.module.jsonlines, "open", side_effect=lambda path, mode, **kwargs: rows.get(path, FakeWriter())
+        ):
+            return self.module.GPTEvaluator(config)
+
+    def test_align_each_answer_set_to_question_order(self):
+        ev = self.make_evaluator([3, 9], [9, 3])
+        self.assertEqual([a["text"] for a in ev.answers], ["9", "3"])
+        self.assertEqual([a["text"] for a in ev.baseline], ["9", "3"])
+        ev = self.make_evaluator([None, None], [3, 9])
+        self.assertEqual([a["text"] for a in ev.baseline], ["9", "3"])
+
+    def test_ambiguous_ids_fail_before_opening_the_writer(self):
+        for ids in [[9, 9], [9], [9, 2], [9, None], [None], [9, 3, 4]]:
+            with self.subTest(ids=ids), self.assertRaises(ValueError):
+                self.make_evaluator(ids, [9, 3])
+        with self.assertRaises(ValueError):
+            self.make_evaluator([9, 3], [9, 9])
+        with self.assertRaises(ValueError):
+            self.make_evaluator([9, 3], [9, 3], questions=[9, 9])
+
     def run_evaluator(self, reviews):
         """Runs GPTEvaluator.run over len(reviews) // 2 questions with the judge replies given in ``reviews``."""
         n = len(reviews) // 2

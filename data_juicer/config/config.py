@@ -1,6 +1,5 @@
 import argparse
 import importlib.util
-import inspect
 import json
 import os
 import shutil
@@ -24,7 +23,10 @@ from jsonargparse.typing import ClosedUnitInterval, NonNegativeInt, PositiveInt
 from loguru import logger
 
 from data_juicer.config import option_sources
-from data_juicer.config.operator_parameters import add_operator_arguments
+from data_juicer.config.operator_parameters import (
+    add_operator_arguments,
+    operator_schema,
+)
 from data_juicer.config.recipe_snapshot import mapping_backups, record_mapping_recipe
 from data_juicer.ops.base_op import OPERATORS
 from data_juicer.ops.op_fusion import FUSION_STRATEGIES
@@ -1412,14 +1414,11 @@ def load_ops_with_stats_meta():
         if filter_name not in NON_STATS_FILTERS.modules
     ]
     # Auto mode has no recipe values for mandatory tagging parameters.
-    meta_ops = [
-        {name: {}}
-        for name, cls in TAGGING_OPS.modules.items()
-        if not any(
-            p.name != "self" and p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD) and p.default is p.empty
-            for p in inspect.signature(cls.__init__).parameters.values()
-        )
-    ]
+    meta_ops = []
+    for name, cls in TAGGING_OPS.modules.items():
+        _, actions = operator_schema(name, cls)
+        if not any(action.required for action in actions.values()):
+            meta_ops.append({name: {}})
     return stats_filters + meta_ops
 
 

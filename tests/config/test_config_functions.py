@@ -926,6 +926,18 @@ class LoadOpsWithStatsMetaTest(DataJuicerTestCaseBase):
             self.assertIsInstance(op_name, str)
             self.assertGreater(len(op_name), 0)
 
+    def test_skips_tagging_ops_with_required_params(self):
+        from data_juicer.config.operator_parameters import operator_schema
+        from data_juicer.ops.base_op import TAGGING_OPS
+
+        names = {name for step in load_ops_with_stats_meta() for name in step}
+        self.assertIn("extract_tables_from_html_mapper", names)
+        self.assertNotIn("llm_extract_mapper", names)
+        for name in names:
+            if name in TAGGING_OPS.modules:
+                actions = operator_schema(name, TAGGING_OPS.modules[name])[1]
+                self.assertFalse(any(action.required for action in actions.values()), name)
+
 
 class PrepareCfgsForExportTest(DataJuicerTestCaseBase):
 

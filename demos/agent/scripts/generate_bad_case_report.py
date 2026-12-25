@@ -47,7 +47,7 @@ import sys
 import urllib.error
 import urllib.request
 from collections import Counter, defaultdict, deque
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, DefaultDict, Dict, FrozenSet, Iterator, List, Optional, Set, Tuple
@@ -69,6 +69,7 @@ from dj_export_row import get_dj_meta, get_dj_stats, iter_merged_export_rows  # 
 # 流式报告：控制常驻内存的「详情」行数；全量计数仍逐行扫描。
 DEFAULT_DRILL_RETENTION_CAP = 48_000
 DEFAULT_INSIGHT_RETENTION_CAP = 14_000
+MAX_INSIGHT_MODEL_TABS = 16
 DEFAULT_DIALOG_METRIC_SAMPLES = 200_000
 
 # 机器枚举（jsonl / jq）不变；页面与图例用中文降低误解（原 high_precision ≠「高精度模型」）
@@ -409,6 +410,21 @@ def _finalize_cohort_rows(
     return out
 
 
+_Heap = List[Tuple[int, int, int, dict]]
+
+
+@dataclass
+class _TierSamples:
+    """One report variant and tier. Count eligible rows before applying display limits."""
+
+    count: int = 0
+    headlines: int = 0
+    omitted: int = 0
+    drill: _Heap = field(default_factory=list)
+    insights: _Heap = field(default_factory=list)
+    model_counts: Counter = field(default_factory=Counter)
+
+
 @dataclass
 class StreamedReportSnapshot:
     n_rows: int
@@ -421,17 +437,7 @@ class StreamedReportSnapshot:
     skill_stats: Tuple[int, int, int]
     dialog_series: Dict[str, List[float]]
     locale_probe_rows: List[dict]
-    hp_drill_pool: List[dict]
-    wl_drill_pool: List[dict]
-    hp_insight_pool: List[dict]
-    wl_insight_pool: List[dict]
-    n_hp_total: int
-    n_wl_total: int
-    insight_headline_hp: int
-    insight_headline_wl: int
-    insight_pii_omitted_hp: int
-    insight_pii_omitted_wl: int
-    drill_pool_truncated: bool
+    samples: Dict[Tuple[str, bool], _TierSamples]
 
 
 def _stream_scan_report_inputs(
@@ -442,6 +448,10 @@ def _stream_scan_report_inputs(
     insight_cap: int,
     dialog_sample_cap: int,
     rng: random.Random,
+    need_safe: bool = True,
+    need_audit: bool = True,
+    use_model_tabs: bool = True,
+    model_tab_group: str = "full",
 ) -> StreamedReportSnapshot:
     tier_cnt: Counter = Counter()
     high_c: Counter = Counter()
@@ -462,13 +472,15 @@ def _stream_scan_report_inputs(
     dialog_series: Dict[str, List[float]] = {}
     dialog_seen: Dict[str, int] = {}
     locale_probe: deque = deque(maxlen=120)
-    hp_drill_h: List[Tuple[int, int, int, dict]] = []
-    wl_drill_h: List[Tuple[int, int, int, dict]] = []
-    hp_insight_h: List[Tuple[int, int, int, dict]] = []
-    wl_insight_h: List[Tuple[int, int, int, dict]] = []
-    n_hp = n_wl = 0
-    ih_hp = ih_wl = 0
-    pii_om_hp = pii_om_wl = 0
+
+    group = "family" if model_tab_group == "family" else "full"
+    # Retain only the requested variants, with independent eligibility and ranking.
+    samples = {
+        (tier, safe): _TierSamples()
+        for tier in ("high_precision", "watchlist")
+        for safe, enabled in ((True, need_safe), (False, need_audit))
+        if enabled
+    }
     n_rows = 0
     for g, row in _iter_all_merged_rows(paths):
         if row_limit is not None and n_rows >= row_limit:
@@ -520,25 +532,27 @@ def _stream_scan_report_inputs(
         _dialog_series_reservoir_add(
             dialog_series, dialog_seen, row, dialog_sample_cap, rng
         )
-        st = _insight_sort_tuple(row, g)
-        if tier == "high_precision":
-            n_hp += 1
-            _heap_push_bounded_min_sort(hp_drill_h, st, row, drill_cap)
-        elif tier == "watchlist":
-            n_wl += 1
-            _heap_push_bounded_min_sort(wl_drill_h, st, row, drill_cap)
-        ins = meta.get("agent_insight_llm") or {}
-        if isinstance(ins, dict) and (ins.get("headline") or "").strip():
-            if tier == "high_precision":
-                ih_hp += 1
-                if _exclude_insight_card_for_pii_row(row, ins):
-                    pii_om_hp += 1
-                _heap_push_bounded_min_sort(hp_insight_h, st, row, insight_cap)
-            elif tier == "watchlist":
-                ih_wl += 1
-                if _exclude_insight_card_for_pii_row(row, ins):
-                    pii_om_wl += 1
-                _heap_push_bounded_min_sort(wl_insight_h, st, row, insight_cap)
+        if tier not in ("high_precision", "watchlist"):
+            continue
+        key = _insight_sort_tuple(row, g)
+        ins = meta.get("agent_insight_llm")
+        headline = isinstance(ins, dict) and bool((ins.get("headline") or "").strip())
+        excluded = need_safe and _row_has_pii_audit_signals(row)
+        for safe in (True, False):
+            pool = samples.get((tier, safe))
+            if pool is None:
+                continue
+            if safe and excluded:
+                pool.omitted += int(headline)
+                continue
+            pool.count += 1
+            _heap_push_bounded_min_sort(pool.drill, key, row, drill_cap)
+            if headline:
+                pool.headlines += 1
+                _heap_push_bounded_min_sort(pool.insights, key, row, insight_cap)
+                if use_model_tabs:
+                    pool.model_counts[_insight_model_tab_bucket(row, group=group)] += 1
+
     cohort_rows = _finalize_cohort_rows(tier_only_counts, tier_sig_counts)
     macro_counters = {
         "tool_primary": macro_tool_primary,
@@ -549,11 +563,7 @@ def _stream_scan_report_inputs(
         "topic": macro_topic,
         "sentiment": macro_sentiment,
     }
-    hp_drill = _heap_to_sorted_rows(hp_drill_h)
-    wl_drill = _heap_to_sorted_rows(wl_drill_h)
-    hp_ins = _heap_to_sorted_rows(hp_insight_h)
-    wl_ins = _heap_to_sorted_rows(wl_insight_h)
-    drill_trunc = (n_hp > len(hp_drill)) or (n_wl > len(wl_drill))
+
     return StreamedReportSnapshot(
         n_rows=n_rows,
         tier_cnt=tier_cnt,
@@ -565,17 +575,7 @@ def _stream_scan_report_inputs(
         skill_stats=(si_rows, si_with, si_slots),
         dialog_series=dialog_series,
         locale_probe_rows=list(locale_probe),
-        hp_drill_pool=hp_drill,
-        wl_drill_pool=wl_drill,
-        hp_insight_pool=hp_ins,
-        wl_insight_pool=wl_ins,
-        n_hp_total=n_hp,
-        n_wl_total=n_wl,
-        insight_headline_hp=ih_hp,
-        insight_headline_wl=ih_wl,
-        insight_pii_omitted_hp=pii_om_hp,
-        insight_pii_omitted_wl=pii_om_wl,
-        drill_pool_truncated=drill_trunc,
+        samples=samples,
     )
 
 
@@ -2878,30 +2878,65 @@ def _insight_model_tabs_html(
     en: bool,
     model_tab_group: str = "full",
     model_tier: Optional[Dict[str, Counter]] = None,
+    all_rows: Optional[List[dict]] = None,
+    total_candidates: Optional[int] = None,
+    bucket_totals: Optional[Dict[str, int]] = None,
 ) -> str:
     if not candidates:
         return ""
     group = "family" if model_tab_group == "family" else "full"
+    cap_limit = max(0, int(limit))
+    tab_cap = max(0, int(model_tab_limit))
+    shown_all = (
+        list(all_rows[:cap_limit])
+        if all_rows is not None
+        else list(candidates[:cap_limit])
+    )
     buckets: DefaultDict[str, List[dict]] = defaultdict(list)
     for row in candidates:
-        bk = _insight_model_tab_bucket(row, group=group)
-        buckets[bk].append(row)
+        buckets[_insight_model_tab_bucket(row, group=group)].append(row)
     batch_vol: Optional[Counter] = None
     if model_tier:
         batch_vol = _insight_tab_batch_volume_by_bucket(model_tier, group=group)
-    tab_keys = list(buckets.keys())
-    if batch_vol is not None:
-        tab_order = sorted(
-            tab_keys,
-            key=lambda bk: (-int(batch_vol.get(bk, 0)), bk),
+
+    def _bucket_total(bk: str) -> int:
+        n_b = len(buckets.get(bk) or ())
+        if bucket_totals is not None:
+            n_b = max(n_b, int(bucket_totals.get(bk, 0)))
+        return n_b
+
+    # Rank the same model groups even if the retained sample lacks some of
+    # them. Building tabs only from the sample keeps the row budget intact.
+    keys = bucket_totals or buckets
+    volume = batch_vol or {bk: _bucket_total(bk) for bk in keys}
+    ranked = heapq.nsmallest(MAX_INSIGHT_MODEL_TABS, keys, key=lambda bk: (-volume.get(bk, 0), bk))
+    tab_order = [bk for bk in ranked if bk in buckets]
+    note = ""
+    if len(tab_order) < len(keys):
+        msg = (
+            f"Showing {len(tab_order)} of {len(keys)} model groups. Tabs are limited to the "
+            f"top {MAX_INSIGHT_MODEL_TABS} by batch volume with retained examples."
+            if en
+            else f"展示 {len(keys)} 个模型分组中的 {len(tab_order)} 个。"
+            f"仅展示批次样本量前 {MAX_INSIGHT_MODEL_TABS} 组中有保留样本的分组。"
         )
-    else:
-        tab_order = sorted(tab_keys, key=lambda bk: (-len(buckets[bk]), bk))
-    list_html = "".join(
-        _insight_card_html(r, anchor_by_rid, en=en) for r in candidates[:limit]
+        if len(tab_order) < len(ranked):
+            msg += (
+                " Increase --insight-retention-cap to retain more examples."
+                if en else " 可增大 --insight-retention-cap 以保留更多样本。"
+            )
+        note = f"<p class='note'>{msg}</p>"
+    if len(keys) <= 1 or not tab_order:
+        list_html = "".join(
+            _insight_card_html(r, anchor_by_rid, en=en) for r in shown_all
+        )
+        return note + f"<div class='insight-list'>{list_html}</div>"
+
+    total_all = (
+        max(len(shown_all), int(total_candidates))
+        if total_candidates is not None
+        else max(len(shown_all), len(candidates))
     )
-    if len(tab_order) <= 1:
-        return f"<div class='insight-list'>{list_html}</div>"
 
     if group == "family":
         aria = "Insight cards by model family" if en else "按模型族分组的 Insight 卡片"
@@ -2912,6 +2947,7 @@ def _insight_model_tabs_html(
             else "按完整 agent_request_model 分组的 Insight 卡片"
         )
     parts: List[str] = [
+        note,
         "<div class='insight-tab-host'>",
         f"<p class='note'>{html.escape(aria)}</p>",
         f"<div class='scenario-tabs' role='tablist' aria-label='{html.escape(aria)}'>",
@@ -2928,25 +2964,25 @@ def _insight_model_tabs_html(
         )
 
     pid_all = f"{sec_id}-panel-all"
-    shown_all = candidates[:limit]
     parts.append(
         f"<button type='button' class='scenario-tab active' role='tab' "
         f"aria-selected='true' aria-controls='{html.escape(pid_all, quote=True)}' "
         f"id='{html.escape(sec_id + '-tab-all', quote=True)}' "
         f"data-panel='{html.escape(pid_all, quote=True)}'>"
-        f"{html.escape(('All' if en else '全部') + f' ({len(shown_all)}/{len(candidates)})')}"
+        f"{html.escape(('All' if en else '全部') + f' ({len(shown_all)}/{total_all})')}"
         f"</button>"
     )
     for i, bk in enumerate(tab_order):
         rows_b = buckets[bk]
         if not rows_b:
             continue
-        shown = rows_b[:model_tab_limit]
+        shown = rows_b[:tab_cap]
+        tot_b = _bucket_total(bk)
         pid = f"{sec_id}-panel-m{i}"
         tab_id = f"{sec_id}-tab-m{i}"
         cap_full = _insight_model_tab_caption(bk, group=group, en=en)
         cap_short = _truncate_insight_tab_caption(cap_full)
-        tab_label = f"{cap_short} ({len(shown)}/{len(rows_b)})"
+        tab_label = f"{cap_short} ({len(shown)}/{tot_b})"
         title_attr = f" title='{html.escape(cap_full, quote=True)}'"
         parts.append(
             f"<button type='button' class='scenario-tab' role='tab' "
@@ -2961,7 +2997,7 @@ def _insight_model_tabs_html(
         rows_b = buckets[bk]
         if not rows_b:
             continue
-        shown = rows_b[:model_tab_limit]
+        shown = rows_b[:tab_cap]
         pid = f"{sec_id}-panel-m{i}"
         panel_block(pid, shown, active=False)
     parts.extend(panels)
@@ -2986,6 +3022,8 @@ def _insight_section_rich_html(
     use_display_diversify: bool = True,
     insight_candidate_pool: Optional[List[dict]] = None,
     insight_pii_omitted_full_count: Optional[int] = None,
+    insight_total_full_count: Optional[int] = None,
+    insight_by_model_totals: Optional[Dict[str, int]] = None,
 ) -> str:
     """Insight cards from ``agent_insight_llm`` plus headline/audit clusters.
 
@@ -3019,18 +3057,26 @@ def _insight_section_rich_html(
         omitted_pii = (
             int(insight_pii_omitted_full_count or 0) if hide_pii else 0
         )
+        total_candidates = (
+            max(len(candidates), int(insight_total_full_count))
+            if insight_total_full_count is not None
+            else len(candidates)
+        )
+        insight_pool_truncated = total_candidates > len(candidates)
     else:
         candidates, omitted_pii = _collect_tier_insight_candidates(
             rows, tier, hide_pii=hide_pii
         )
-    if not candidates and omitted_pii == 0:
+        total_candidates = len(candidates)
+        insight_pool_truncated = False
+    if total_candidates == 0 and omitted_pii == 0:
         return (
             f"<section class='insight-sec' id='{sec_id}'>"
             f"<h2>单条 Insight 摘录（{html.escape(tier_zh)}）</h2>"
             "<p class='note'>本档下暂无带 <code>headline</code> 的 "
             "<code>meta.agent_insight_llm</code>（可能未跑 insight 算子，或解析失败）。</p></section>"
         )
-    if hide_pii and not candidates and omitted_pii > 0:
+    if hide_pii and total_candidates == 0 and omitted_pii > 0:
         msg = (
             f"{omitted_pii} headline row(s) in this tier omitted here (PII audit / redaction); "
             "open the PII audit HTML or export."
@@ -3148,13 +3194,18 @@ def _insight_section_rich_html(
     if use_model_tabs:
         body_html = _insight_model_tabs_html(
             sec_id,
-            display_rows,
+            candidates,
             limit,
             max(1, model_tab_limit),
             anchor_by_rid,
             en=en,
             model_tab_group=model_tab_group,
             model_tier=model_tier,
+            all_rows=display_rows,
+            total_candidates=total_candidates,
+            bucket_totals=(
+                insight_by_model_totals if insight_pool_truncated else None
+            ),
         )
     else:
         body_html = "".join(
@@ -3189,6 +3240,10 @@ def _insight_sections_html(
     insight_wl_pool: Optional[List[dict]] = None,
     insight_pii_omitted_hp: Optional[int] = None,
     insight_pii_omitted_wl: Optional[int] = None,
+    insight_hp_total: Optional[int] = None,
+    insight_wl_total: Optional[int] = None,
+    insight_hp_model_totals: Optional[Dict[str, int]] = None,
+    insight_wl_model_totals: Optional[Dict[str, int]] = None,
 ) -> str:
     """Render insight sections for both high_precision and watchlist tiers."""
     blocks = [
@@ -3208,6 +3263,8 @@ def _insight_sections_html(
             use_display_diversify=use_display_diversify,
             insight_candidate_pool=insight_hp_pool,
             insight_pii_omitted_full_count=insight_pii_omitted_hp,
+            insight_total_full_count=insight_hp_total,
+            insight_by_model_totals=insight_hp_model_totals,
         ),
         _insight_section_rich_html(
             rows,
@@ -3225,6 +3282,8 @@ def _insight_sections_html(
             use_display_diversify=use_display_diversify,
             insight_candidate_pool=insight_wl_pool,
             insight_pii_omitted_full_count=insight_pii_omitted_wl,
+            insight_total_full_count=insight_wl_total,
+            insight_by_model_totals=insight_wl_model_totals,
         ),
     ]
     return "".join(blocks)
@@ -4525,7 +4584,7 @@ def main() -> int:
         type=int,
         default=8,
         metavar="N",
-        help="每个模型子 Tab 内最多展示几条 Insight（需未加 --no-insight-model-tabs）",
+        help=f"每个模型子 Tab 最多展示 N 条 Insight，按批次样本量取前 {MAX_INSIGHT_MODEL_TABS} 组中的有样本分组",
     )
     ap.add_argument(
         "--insight-model-tab-group",
@@ -4613,14 +4672,14 @@ def main() -> int:
         type=int,
         default=DEFAULT_DRILL_RETENTION_CAP,
         metavar="N",
-        help="流式模式下每档（强怀疑/待观察）最多保留 N 条进入 case study 候选池（默认 48000）",
+        help="流式模式下每个报告版本的每档（强怀疑/待观察）最多保留 N 条进入 case study 候选池（默认 48000）",
     )
     ap.add_argument(
         "--insight-retention-cap",
         type=int,
         default=DEFAULT_INSIGHT_RETENTION_CAP,
         metavar="N",
-        help="流式模式下每档最多保留 N 条带 headline 的 Insight 候选（默认 14000）",
+        help="流式模式下每个报告版本的每档最多保留 N 条带 headline 的 Insight 候选（默认 14000）",
     )
     ap.add_argument(
         "--dialog-metric-samples",
@@ -4630,6 +4689,13 @@ def main() -> int:
         help="对话/token/时延直方图与分位数每指标最多贮样 N 行（默认 200000，全量扫描计数）",
     )
     args = ap.parse_args()
+
+    rpv = str(args.report_pii_variants).strip().lower()
+    need_safe = rpv in ("both", "safe")
+    need_audit = rpv in ("both", "audit")
+    use_model_tabs = not args.no_insight_model_tabs
+    model_tab_group = str(args.insight_model_tab_group)
+    model_tab_limit = max(1, int(args.insight_model_tab_limit))
 
     snap: Optional[StreamedReportSnapshot] = None
     rows: List[dict]
@@ -4648,14 +4714,21 @@ def main() -> int:
             insight_cap=max(1, int(args.insight_retention_cap)),
             dialog_sample_cap=max(0, int(args.dialog_metric_samples)),
             rng=rng,
+            need_safe=need_safe,
+            need_audit=need_audit,
+            use_model_tabs=use_model_tabs,
+            model_tab_group=model_tab_group,
         )
         if snap.n_rows <= 0:
             print("ERROR: no rows loaded; check --input path(s).", file=sys.stderr)
             return 2
-        if snap.drill_pool_truncated:
+        hp = snap.samples[("high_precision", not need_audit)]
+        wl = snap.samples[("watchlist", not need_audit)]
+        if hp.count > len(hp.drill) or wl.count > len(wl.drill):
+            hp_n, wl_n = hp.count, wl.count
             print(
                 "NOTE: 大规模流式模式：case study / drill 导出仅从每档优先保留的候选池中选取；"
-                f"强怀疑 {snap.n_hp_total} 条 / 待观察 {snap.n_wl_total} 条（池上限各 {args.drill_retention_cap}）。"
+                f"强怀疑 {hp_n} 条 / 待观察 {wl_n} 条（池上限各 {args.drill_retention_cap}）。"
                 "可调 --drill-retention-cap / --insight-retention-cap。",
                 file=sys.stderr,
             )
@@ -4779,10 +4852,9 @@ def main() -> int:
     insight_semantic_k = 15
 
     variants: List[Tuple[str, Path]] = []
-    rpv = str(args.report_pii_variants).strip().lower()
-    if rpv in ("both", "safe"):
+    if need_safe:
         variants.append(("safe", out_path))
-    if rpv in ("both", "audit"):
+    if need_audit:
         audit_p = out_path if rpv == "audit" else _pii_audit_report_path(out_path)
         variants.append(("audit", audit_p))
     wrote_both = rpv == "both"
@@ -4803,6 +4875,9 @@ def main() -> int:
 
     for variant, target_html in variants:
         hide_pii = variant == "safe"
+        if snap is not None:
+            hp = snap.samples[("high_precision", hide_pii)]
+            wl = snap.samples[("watchlist", hide_pii)]
         drill_html = ""
         export_rel: Optional[str] = None
         drill_show: List[dict] = []
@@ -4811,28 +4886,52 @@ def main() -> int:
             display_n = max(0, args.drilldown_display_max)
             scale_note = ""
             if snap is not None:
-                total_drill = snap.n_hp_total + snap.n_wl_total
-                hp_f = _filter_drill_pool_rows(snap.hp_drill_pool, exclude_pii=hide_pii)
-                wl_f = _filter_drill_pool_rows(snap.wl_drill_pool, exclude_pii=hide_pii)
+                n_hp_elig, n_wl_elig = hp.count, wl.count
+                n_elig_total = n_hp_elig + n_wl_elig
+                total_drill = (
+                    min(cap_export, n_elig_total)
+                    if cap_export is not None
+                    else n_elig_total
+                )
+                hp_f = _heap_to_sorted_rows(hp.drill)
+                wl_f = _heap_to_sorted_rows(wl.drill)
                 drill_all = _merge_drill_all_entries(hp_f, wl_f, cap_export)
                 combined = hp_f + wl_f
-                if snap.drill_pool_truncated:
+                pool_truncated = (n_hp_elig > len(hp_f)) or (n_wl_elig > len(wl_f))
+                if pool_truncated:
                     cap = int(args.drill_retention_cap)
                     if str(html_page_lang).lower().startswith("en"):
-                        scale_note = (
-                            "<p class='note'>This batch has "
-                            f"<strong>{total_drill}</strong> high_precision+watchlist rows; "
-                            "in-page cards and drill JSONL are drawn from a "
-                            f"<strong>priority-retained pool of up to {cap}</strong> per tier "
-                            "(streaming mode; tune <code>--drill-retention-cap</code>).</p>"
-                        )
+                        if hide_pii:
+                            scale_note = (
+                                "<p class='note'>This batch has "
+                                f"<strong>{n_elig_total}</strong> non-PII high_precision+watchlist rows; "
+                                "in-page cards and drill JSONL are drawn from a "
+                                f"<strong>priority-retained pool of up to {cap}</strong> per tier "
+                                "(streaming mode; tune <code>--drill-retention-cap</code>).</p>"
+                            )
+                        else:
+                            scale_note = (
+                                "<p class='note'>This batch has "
+                                f"<strong>{n_elig_total}</strong> high_precision+watchlist rows; "
+                                "in-page cards and drill JSONL are drawn from a "
+                                f"<strong>priority-retained pool of up to {cap}</strong> per tier "
+                                "(streaming mode; tune <code>--drill-retention-cap</code>).</p>"
+                            )
                     else:
-                        scale_note = (
-                            "<p class='note'>本批强怀疑+待观察合计 <strong>"
-                            f"{total_drill}</strong> 条；页内与 drill 导出仅来自每档最多保留 "
-                            f"<strong>{cap}</strong> 条的优先池（流式模式，可调 "
-                            "<code>--drill-retention-cap</code>）。</p>"
-                        )
+                        if hide_pii:
+                            scale_note = (
+                                "<p class='note'>本批强怀疑+待观察（排除 PII 后）合计 <strong>"
+                                f"{n_elig_total}</strong> 条；页内与 drill 导出仅来自每档最多保留 "
+                                f"<strong>{cap}</strong> 条的优先池（流式模式，可调 "
+                                "<code>--drill-retention-cap</code>）。</p>"
+                            )
+                        else:
+                            scale_note = (
+                                "<p class='note'>本批强怀疑+待观察合计 <strong>"
+                                f"{n_elig_total}</strong> 条；页内与 drill 导出仅来自每档最多保留 "
+                                f"<strong>{cap}</strong> 条的优先池（流式模式，可调 "
+                                "<code>--drill-retention-cap</code>）。</p>"
+                            )
                 if display_n:
                     pick_rows = _pick_balanced_diverse_drill_rows(
                         combined,
@@ -4889,32 +4988,36 @@ def main() -> int:
                 insight_section_html = _insight_sections_html(
                     rows if rows else snap.locale_probe_rows,
                     args.sample_headlines,
-                    max(1, int(args.insight_model_tab_limit)),
-                    not args.no_insight_model_tabs,
+                    model_tab_limit,
+                    use_model_tabs,
                     anchor_by_rid,
                     html_lang=html_page_lang,
                     use_semantic_cluster=not args.no_insight_semantic_cluster,
                     semantic_max_k=insight_semantic_k,
-                    model_tab_group=str(args.insight_model_tab_group),
+                    model_tab_group=model_tab_group,
                     model_tier=model_tier,
                     hide_pii=hide_pii,
                     use_display_diversify=use_div,
-                    insight_hp_pool=snap.hp_insight_pool,
-                    insight_wl_pool=snap.wl_insight_pool,
-                    insight_pii_omitted_hp=snap.insight_pii_omitted_hp,
-                    insight_pii_omitted_wl=snap.insight_pii_omitted_wl,
+                    insight_hp_pool=_heap_to_sorted_rows(hp.insights),
+                    insight_wl_pool=_heap_to_sorted_rows(wl.insights),
+                    insight_pii_omitted_hp=hp.omitted,
+                    insight_pii_omitted_wl=wl.omitted,
+                    insight_hp_total=hp.headlines,
+                    insight_wl_total=wl.headlines,
+                    insight_hp_model_totals=hp.model_counts,
+                    insight_wl_model_totals=wl.model_counts,
                 )
             else:
                 insight_section_html = _insight_sections_html(
                     rows,
                     args.sample_headlines,
-                    max(1, int(args.insight_model_tab_limit)),
-                    not args.no_insight_model_tabs,
+                    model_tab_limit,
+                    use_model_tabs,
                     anchor_by_rid,
                     html_lang=html_page_lang,
                     use_semantic_cluster=not args.no_insight_semantic_cluster,
                     semantic_max_k=insight_semantic_k,
-                    model_tab_group=str(args.insight_model_tab_group),
+                    model_tab_group=model_tab_group,
                     model_tier=model_tier,
                     hide_pii=hide_pii,
                     use_display_diversify=use_div,

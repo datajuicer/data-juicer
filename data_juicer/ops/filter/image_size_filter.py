@@ -22,6 +22,8 @@ class ImageSizeFilter(Filter):
 
     _batched_op = True
 
+    _parameter_validators = {"min_size": size_to_bytes, "max_size": size_to_bytes}
+
     def __init__(self, min_size: str = "0", max_size: str = "1TB", any_or_all: str = "any", *args, **kwargs):
         """
         Initialization method.

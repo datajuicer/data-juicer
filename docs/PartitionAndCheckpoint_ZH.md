@@ -166,6 +166,14 @@ dj-process --config config.yaml --resume 20260805_115141_81270d
 dj-process --config config.yaml --resume my_experiment_001
 ```
 
+通过 Python 的 `recipe.run(mapping)` 启动作业时，可以在原字典上加入日志中打印的作业 ID 来恢复：
+
+```python
+recipe.run({**mapping, "resume": job_id})
+```
+
+作业将原始配方保存在 `metadata/recipe.json`。恢复时会比对配方字段和步骤顺序，忽略用于定位作业的顶层 `job_id` 和 `resume`。
+
 `--resume` 仅支持 `ray_partitioned` 执行器。它会依次执行严格续跑流程：
 
 1. 定位原任务的工作目录和检查点目录；

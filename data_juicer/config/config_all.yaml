@@ -602,6 +602,12 @@ process:
   - robot_episode_quality_mapper:
       steps_field: "steps"
       output_field: "episode_quality"
+  - robot_valid_segment_mapper:
+      steps_field: "steps"
+      output_field: "valid_segments"
+      max_gap_ms: 1000.0
+      min_steps: 2
+      required_cameras: null
   - robot_episode_alignment_mapper:                         # align timestamped robot observations to episode actions
       episode_field: episode                                  # input field containing timestamped actions, states, and cameras
       steps_field: steps                                      # output field containing aligned steps

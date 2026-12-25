@@ -1,6 +1,11 @@
 import os
 import unittest
+from unittest.mock import patch
+
+import numpy as np
 import pandas as pd
+from matplotlib.axes import Axes
+from wordcloud import WordCloud
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.analysis.column_wise_analysis import get_row_col, ColumnWiseAnalysis
@@ -193,6 +198,56 @@ class ColumnWiseAnalysisTest(DataJuicerTestCaseBase):
                 os.path.join(self.temp_output_path, f'{meta}-hist.png')))
             self.assertTrue(os.path.exists(
                 os.path.join(self.temp_output_path, f'{meta}-wordcloud.png')))
+
+    def test_samples_without_values_are_skipped(self):
+        # e.g. image filters write an empty list for samples without images and
+        # llm_extract_mapper writes None for samples without text
+        dataset = NestedDataset.from_list([
+            {Fields.stats: {'ratios': ratios, 'num': num},
+             Fields.meta: {f'{DEFAULT_PREFIX}lang': lang, f'{DEFAULT_PREFIX}topics': topics}}
+            for ratios, num, lang, topics in [
+                ([1.0, 2.0], 1.0, 'zh', ['cat', 'dog']),
+                ([], None, None, []),
+                ([3.0], 3.0, 'en', ['cat']),
+            ]
+        ])
+        for save_stats_in_one_file in [True, False]:
+            with self.subTest(save_stats_in_one_file=save_stats_in_one_file):
+                medians = []
+                words = set()
+                draw_boxplot = Axes.boxplot
+                draw_words = WordCloud.generate_from_frequencies
+
+                def record_boxplot(ax, data, *args, **kwargs):
+                    result = draw_boxplot(ax, data, *args, **kwargs)
+                    medians.append(result['medians'][0].get_ydata()[0])
+                    return result
+
+                def record_words(wc, frequencies, *args, **kwargs):
+                    words.update(frequencies)
+                    return draw_words(wc, frequencies, *args, **kwargs)
+
+                analysis = ColumnWiseAnalysis(
+                    dataset, self.temp_output_path,
+                    save_stats_in_one_file=save_stats_in_one_file)
+                with patch.object(Axes, 'boxplot', record_boxplot), \
+                        patch.object(WordCloud, 'generate_from_frequencies', record_words):
+                    analysis.analyze()
+
+                self.assertCountEqual(medians, [2.0, 2.0])
+                self.assertEqual(words, {'zh', 'en', 'cat', 'dog'})
+
+    def test_no_sample_has_values(self):
+        # e.g. an image OP on a text-only dataset
+        dataset = NestedDataset.from_dict({
+            Fields.stats: [{'ratios': np.array([], dtype=np.float64)}] * 3,
+            Fields.meta: [{}] * 3,
+        })
+        for save_stats_in_one_file in [True, False]:
+            with self.subTest(save_stats_in_one_file=save_stats_in_one_file):
+                ColumnWiseAnalysis(
+                    dataset, self.temp_output_path,
+                    save_stats_in_one_file=save_stats_in_one_file).analyze()
 
 
 if __name__ == '__main__':

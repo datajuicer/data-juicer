@@ -178,6 +178,20 @@ class VideoResizeAspectRatioMapperTest(DataJuicerTestCaseBase):
         out_path = dataset.to_list()[0]['videos'][0]
         self.assertEqual(self._count_audio_streams(out_path), 0)
 
+    def test_source_file_tracks_input_before_resize(self):
+        import tempfile
+        from data_juicer.utils.constant import Fields
+
+        with tempfile.TemporaryDirectory() as directory:
+            op = VideoResizeAspectRatioMapper(min_ratio='2', max_ratio='3', save_dir=directory)
+            original = self.vid1_path
+            sample = {'videos': [original], Fields.source_file: ['older.mp4']}
+            result = op.process_single(sample)
+            self.assertNotEqual(result['videos'][0], original)
+            self.assertEqual(result[Fields.source_file], [original])
+            fresh = op.process_single({'videos': [original]})
+            self.assertEqual(fresh[Fields.source_file], [original])
+
 
 if __name__ == '__main__':
     unittest.main()

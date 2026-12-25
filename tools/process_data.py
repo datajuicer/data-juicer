@@ -3,6 +3,7 @@ from contextlib import contextmanager
 
 from loguru import logger
 
+from data_juicer import recipe
 from data_juicer.config import init_configs
 
 
@@ -19,26 +20,8 @@ def main():
     with timing_context("Loading configuration"):
         cfg = init_configs()
 
-    with timing_context("Initializing executor"):
-        if cfg.executor_type == "default":
-            from data_juicer.core import DefaultExecutor
-
-            executor = DefaultExecutor(cfg)
-        elif cfg.executor_type == "ray":
-            from data_juicer.core.executor.ray_executor import RayExecutor
-
-            executor = RayExecutor(cfg)
-        elif cfg.executor_type == "ray_partitioned":
-            from data_juicer.core.executor.ray_executor_partitioned import (
-                PartitionedRayExecutor,
-            )
-
-            executor = PartitionedRayExecutor(cfg)
-        else:
-            raise ValueError(f"Unsupported executor type: {cfg.executor_type}")
-
     with timing_context("Running executor"):
-        executor.run()
+        recipe.run(cfg)
 
 
 if __name__ == "__main__":

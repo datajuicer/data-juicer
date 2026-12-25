@@ -6,7 +6,9 @@ from data_juicer.core import Analyzer
 
 def test_fused_tagging_mapper_is_analyzed():
     analyzer = Analyzer.__new__(Analyzer)
+    analyzer.event_logger = None
     analyzer.cfg = SimpleNamespace(
+        export_original_dataset=False,
         np=1,
         auto=False,
         process=[],
@@ -40,7 +42,9 @@ def test_fused_tagging_mapper_is_analyzed():
     assert result is dataset
     assert fuse_operators.call_args.kwargs["mapper_fusion"] is False
     dataset.process.assert_called_once_with(
-        fused_op,
+        [fused_op],
         work_dir="test-work-dir",
+        observe_op=None,
+        metrics_path=None,
         open_monitor=False,
     )

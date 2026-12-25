@@ -4,11 +4,15 @@ import os
 from collections import defaultdict
 from dataclasses import dataclass
 from enum import Enum
+from functools import lru_cache
+from importlib import metadata
+from pathlib import Path
 from typing import Dict, List, Optional, Union
 
 from loguru import logger
 from packaging.requirements import Requirement as PackageRequirement
 from packaging.specifiers import SpecifierSet
+from packaging.utils import canonicalize_name
 
 
 def parse_single_requirement(req_str: str):
@@ -577,18 +581,42 @@ class OPEnvManager:
             )
 
 
-def analyze_lazy_loaded_requirements_for_code_file(code_file: str) -> List[str]:
+@lru_cache(maxsize=1)
+def _optional_packages():
+    # Restrict ordinary import inference to DJ extras. Import names alone are
+    # not safe distribution names (e.g. a project's own "utils" module).
+    project = Path(__file__).resolve().parents[2] / "pyproject.toml"
+    if project.is_file():
+        import tomli
+
+        extras = tomli.loads(project.read_text(encoding="utf-8"))["project"]["optional-dependencies"]
+        requirements = [PackageRequirement(item) for group in extras.values() for item in group]
+    else:
+        requirements = [PackageRequirement(item) for item in metadata.requires("py-data-juicer") or []]
+        requirements = [req for req in requirements if req.marker and "extra ==" in str(req.marker)]
+    return {canonicalize_name(req.name) for req in requirements}
+
+
+def analyze_lazy_loaded_requirements_for_code_file(code_file: str, *, include_optional_imports=False) -> List[str]:
     with open(code_file, "r") as fin:
         code_content = fin.read()
-    return analyze_lazy_loaded_requirements(code_content)
+    return analyze_lazy_loaded_requirements(code_content, include_optional_imports=include_optional_imports)
 
 
-def analyze_lazy_loaded_requirements(code_content: str) -> List[str]:
+def analyze_lazy_loaded_requirements(code_content: str, *, include_optional_imports=False) -> List[str]:
     import ast
 
+    from data_juicer.utils.lazy_loader import LazyLoader
+
     reqs = []
+    imports = set()
     tree = ast.parse(code_content)
     for node in ast.walk(tree):
+        if include_optional_imports:
+            if isinstance(node, ast.Import):
+                imports.update(alias.name.split(".")[0] for alias in node.names)
+            elif isinstance(node, ast.ImportFrom) and not node.level:
+                imports.add(node.module.split(".")[0])
         if isinstance(node, ast.Call):
             callee = ast.unparse(node.func)
             if callee == "LazyLoader":
@@ -603,10 +631,13 @@ def analyze_lazy_loaded_requirements(code_content: str) -> List[str]:
                     if target_args[i] in kwargs:
                         parsed_args[target_args[i]] = ast.literal_eval(kwargs[target_args[i]])
                 req = Requirement()
-                if "package_name" in parsed_args:
+                if parsed_args.get("package_name"):
                     req.name = parsed_args["package_name"]
                 else:
-                    req.name = parsed_args["module_name"]
+                    module = parsed_args["module_name"].split(".")[0]
+                    if module == "data_juicer":
+                        continue
+                    req.name = LazyLoader.get_package_name(module)
                 if "package_url" in parsed_args:
                     req.url = parsed_args["package_url"]
                 reqs.append(str(req))
@@ -620,5 +651,8 @@ def analyze_lazy_loaded_requirements(code_content: str) -> List[str]:
                 if parsed_args:
                     req_list = ast.literal_eval(parsed_args)
                     reqs.extend(req_list)
-            # ignore other situations
+    if imports:
+        packages = {canonicalize_name(LazyLoader.get_package_name(module)) for module in imports}
+        known = {canonicalize_name(PackageRequirement(req).name) for req in reqs}
+        reqs.extend(sorted((packages & _optional_packages()) - known))
     return reqs

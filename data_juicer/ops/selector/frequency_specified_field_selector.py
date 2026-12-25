@@ -15,6 +15,15 @@ from ..base_op import OPERATORS, Selector
 _NAN_SENTINEL = object()
 
 
+def _nested_value(value, keys):
+    for key in keys:
+        if value is None:
+            return None
+        assert key in value.keys(), "'{}' not in {}".format(key, value.keys())
+        value = value[key]
+    return value
+
+
 def _normalize_value(v):
     """Normalize a field value so it can be used reliably as a dict key.
 
@@ -84,14 +93,13 @@ class FrequencySpecifiedFieldSelector(Selector):
         field_keys = self.field_key.split(".")
         assert field_keys[0] in dataset.features.keys(), "'{}' not in {}".format(field_keys[0], dataset.features.keys())
 
+        nested_keys = field_keys[1:]
+
         # First pass: count frequencies only (O(unique_values) memory),
         # instead of storing the full index list for every value (O(n) memory).
         value_counts = {}
         for i, item in enumerate(iter_column(dataset, field_keys[0])):
-            field_value = item
-            for key in field_keys[1:]:
-                assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
-                field_value = field_value[key]
+            field_value = _nested_value(item, nested_keys)
             assert (
                 field_value is None or isinstance(field_value, str) or isinstance(field_value, numbers.Number)
             ), "The {} item is not String, Numbers or NoneType".format(i)
@@ -129,10 +137,7 @@ class FrequencySpecifiedFieldSelector(Selector):
         # the most-frequent value come first, then the next, etc.
         selected_indices_by_value = {v: [] for v in selected_values}
         for i, item in enumerate(iter_column(dataset, field_keys[0])):
-            field_value = item
-            for key in field_keys[1:]:
-                assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
-                field_value = field_value[key]
+            field_value = _nested_value(item, nested_keys)
             key = _normalize_value(field_value)
             if key in selected_indices_by_value:
                 selected_indices_by_value[key].append(i)

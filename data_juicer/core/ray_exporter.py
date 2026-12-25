@@ -53,7 +53,7 @@ class RayExporter:
             dataset.
         :param encrypt_before_export: whether to encrypt each exported file
             in-place after Ray has finished writing. All files inside the
-            export directory will be encrypted. S3 paths are skipped.
+            export directory will be encrypted. Remote paths are skipped.
             Default: False.
         :param encryption_key_path: path to a file containing the Fernet key.
             Falls back to the ``DJ_ENCRYPTION_KEY`` environment variable when
@@ -75,7 +75,7 @@ class RayExporter:
         self.encrypt_before_export = encrypt_before_export
         self._fernet = None
         if encrypt_before_export:
-            if urlparse(export_path).scheme.lower() in ("s3", "hdfs"):
+            if is_remote_path(export_path):
                 logger.warning(
                     "encrypt_before_export is True but export_path is a remote "
                     f"path ({export_path}). Local-file encryption is skipped. "
@@ -155,9 +155,20 @@ class RayExporter:
         cols = dataset.columns()
         remote_export = is_remote_path(export_path)
         if cols is None and not remote_export:
+            if os.path.isdir(export_path):
+                logger.warning(
+                    f"Dataset is empty and export path {export_path} is an existing directory; "
+                    "skipping empty file creation."
+                )
+                return
+            os.makedirs(os.path.dirname(export_path) or ".", exist_ok=True)
+            if os.path.isdir(export_path):
+                logger.warning(
+                    f"Dataset is empty and export path {export_path} is a directory; skipping empty file creation."
+                )
+                return
             # Empty dataset with unknown schema - create an empty file
             logger.warning(f"Dataset is empty, creating empty export file at {export_path}")
-            os.makedirs(os.path.dirname(export_path) or ".", exist_ok=True)
             with open(export_path, "w"):
                 pass  # Create empty file
             return
@@ -180,13 +191,14 @@ class RayExporter:
             dataset = dataset.drop_columns(removed_fields)
 
         export_method = RayExporter._router()[self.export_format]
+        export_extra_args = dict(self.export_extra_args)
         export_kwargs = {
-            "export_extra_args": self.export_extra_args,
+            "export_extra_args": export_extra_args,
             "export_format": self.export_format,
         }
         # Add S3 filesystem if available
         if self.s3_filesystem is not None:
-            export_kwargs["export_extra_args"]["filesystem"] = self.s3_filesystem
+            export_extra_args["filesystem"] = self.s3_filesystem
         # Add HDFS filesystem if available; PyArrow needs the bare path
         # (without the hdfs:// scheme) when a filesystem is provided.
         # Keep the original path for remote-path checks below;
@@ -194,15 +206,24 @@ class RayExporter:
         if self.hdfs_filesystem is not None:
             from data_juicer.utils.hdfs_utils import strip_hdfs_scheme
 
-            export_kwargs["export_extra_args"]["filesystem"] = self.hdfs_filesystem
+            export_extra_args["filesystem"] = self.hdfs_filesystem
             export_path = strip_hdfs_scheme(export_path)
         if self.export_shard_size > 0:
             dataset_nbytes = dataset.size_bytes()
+            if dataset_nbytes is None and callable(getattr(dataset, "materialize", None)):
+                dataset = dataset.materialize()
+                dataset_nbytes = dataset.size_bytes()
             dataset_num_rows = dataset.count()
             if dataset_num_rows:
-                num_shards = min(int(dataset_nbytes / self.export_shard_size) + 1, dataset_num_rows)
-                rows_per_file = int(dataset_num_rows / num_shards)
-                export_kwargs["export_extra_args"]["min_rows_per_file"] = rows_per_file
+                if dataset_nbytes is None:
+                    logger.warning(
+                        "Cannot determine dataset size in bytes (size_bytes() returned None); "
+                        "skipping min_rows_per_file calculation for export_shard_size."
+                    )
+                else:
+                    num_shards = max(1, min(int(dataset_nbytes / self.export_shard_size) + 1, dataset_num_rows))
+                    rows_per_file = max(1, int(dataset_num_rows / num_shards))
+                    export_extra_args["min_rows_per_file"] = rows_per_file
 
         # Ensure export directory exists (Ray's write_json treats export_path as a directory).
         # Skip for any remote path (s3://, hdfs://, ...); the remote filesystem

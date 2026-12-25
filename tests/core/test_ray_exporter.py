@@ -325,6 +325,26 @@ class TestRayExporter(DataJuicerTestCaseBase):
                 np.testing.assert_array_equal(arr, tgt_arr)
                 self.assertEqual(sampling_rate, tgt_sampling_rate)
 
+    @TEST_TAG('ray')
+    def test_lazy_dataset_export_with_shard_size(self):
+        import ray
+
+        lazy_ds = ray.data.from_items(self.data).filter(lambda row: True).map(lambda row: row)
+
+        out_path = osp.join(self.tmp_dir, 'lazy_out.jsonl')
+        ray_exporter = RayExporter(
+            out_path,
+            export_shard_size=1024,
+            keep_stats_in_res_ds=False,
+            keep_hashes_in_res_ds=False,
+        )
+        ray_exporter.export(lazy_ds)
+
+        self.assertEqual(ray_exporter.export_extra_args, {})
+        ds = ray.data.read_json(out_path)
+        data_list = ds.take_all()
+        self.assertListOfDictEqual(data_list, self._pop_raw_data_keys([Fields.stats, HashKeys.hash]))
+
 
 class RayExporterEncryptTest(DataJuicerTestCaseBase):
     """Unit tests for RayExporter encryption features (no Ray dependency)."""
@@ -536,6 +556,235 @@ class RayExporterEncryptTest(DataJuicerTestCaseBase):
 
         self.assertEqual(open(fpath, 'rb').read(), sentinel,
                          'File should not be modified when encryption is off')
+
+
+class RayExporterEdgeCaseTest(DataJuicerTestCaseBase):
+    """Unit tests for RayExporter lazy sizing, extra_args isolation, and edge cases."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp_dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        super().tearDown()
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+
+    def _capture_warnings(self):
+        from loguru import logger as _logger
+
+        warnings_seen = []
+        handler_id = _logger.add(
+            lambda msg: warnings_seen.append(str(msg)),
+            level='WARNING',
+            format='{message}',
+        )
+        return _logger, handler_id, warnings_seen
+
+    def test_lazy_dataset_materializes_for_shard_size(self):
+        out_path = os.path.join(self.tmp_dir, 'out.jsonl')
+        exporter = RayExporter(out_path, export_shard_size=1000)
+
+        materialized_ds = MagicMock()
+        materialized_ds.size_bytes.return_value = 2500
+        materialized_ds.count.return_value = 10
+
+        lazy_ds = MagicMock()
+        lazy_ds.columns.return_value = ['text']
+        lazy_ds.size_bytes.return_value = None
+        lazy_ds.materialize.return_value = materialized_ds
+
+        exporter.export(lazy_ds)
+
+        lazy_ds.materialize.assert_called_once_with()
+        lazy_ds.count.assert_not_called()
+        lazy_ds.write_json.assert_not_called()
+        materialized_ds.write_json.assert_called_once_with(out_path, force_ascii=False, min_rows_per_file=3)
+
+    def test_size_bytes_none_without_materialize_skips_min_rows_per_file_with_warning(self):
+        class NoMaterializeDataset:
+            def __init__(self):
+                self.write_kwargs = None
+                self.write_path = None
+
+            def columns(self):
+                return ['text']
+
+            def size_bytes(self):
+                return None
+
+            def count(self):
+                return 10
+
+            def write_json(self, path, **kwargs):
+                self.write_path = path
+                self.write_kwargs = kwargs
+
+        out_path = os.path.join(self.tmp_dir, 'out.jsonl')
+        exporter = RayExporter(out_path, export_shard_size=1000)
+        dataset = NoMaterializeDataset()
+
+        _logger, handler_id, warnings_seen = self._capture_warnings()
+        try:
+            exporter.export(dataset)
+        finally:
+            _logger.remove(handler_id)
+
+        self.assertEqual(dataset.write_path, out_path)
+        self.assertEqual(dataset.write_kwargs, {'force_ascii': False})
+        self.assertTrue(
+            any('size_bytes' in w for w in warnings_seen),
+            'Expected warning about size_bytes() returning None',
+        )
+
+    def test_size_bytes_none_after_materialize_skips_min_rows_per_file_with_warning(self):
+        out_path = os.path.join(self.tmp_dir, 'out.jsonl')
+        exporter = RayExporter(out_path, export_shard_size=1000)
+
+        materialized_ds = MagicMock()
+        materialized_ds.size_bytes.return_value = None
+        materialized_ds.count.return_value = 10
+
+        lazy_ds = MagicMock()
+        lazy_ds.columns.return_value = ['text']
+        lazy_ds.size_bytes.return_value = None
+        lazy_ds.materialize.return_value = materialized_ds
+
+        _logger, handler_id, warnings_seen = self._capture_warnings()
+        try:
+            exporter.export(lazy_ds)
+        finally:
+            _logger.remove(handler_id)
+
+        lazy_ds.materialize.assert_called_once_with()
+        materialized_ds.write_json.assert_called_once_with(out_path, force_ascii=False)
+        self.assertTrue(
+            any('size_bytes' in w for w in warnings_seen),
+            'Expected warning about size_bytes() returning None',
+        )
+
+    def test_size_bytes_zero_and_rows_per_file_lower_bound(self):
+        cases = (
+            (0, 5, 1024, {'force_ascii': False, 'min_rows_per_file': 5}),
+            (0, 0, 1024, {'force_ascii': False}),
+            (100_000, 5, 100, {'force_ascii': False, 'min_rows_per_file': 1}),
+        )
+        for size_bytes, count, shard_size, expected_kwargs in cases:
+            with self.subTest(size_bytes=size_bytes, count=count, shard_size=shard_size):
+                out_path = os.path.join(self.tmp_dir, f'out_{size_bytes}_{count}.jsonl')
+                exporter = RayExporter(out_path, export_shard_size=shard_size)
+                dataset = MagicMock()
+                dataset.columns.return_value = ['text']
+                dataset.size_bytes.return_value = size_bytes
+                dataset.count.return_value = count
+
+                exporter.export(dataset)
+
+                dataset.materialize.assert_not_called()
+                dataset.write_json.assert_called_once_with(out_path, **expected_kwargs)
+
+    def test_export_extra_args_not_mutated_across_calls(self):
+        from unittest.mock import sentinel
+
+        out_path = os.path.join(self.tmp_dir, 'out.jsonl')
+        exporter = RayExporter(out_path, export_shard_size=1000, custom_arg='keep')
+
+        first_ds = MagicMock()
+        first_ds.columns.return_value = ['text']
+        first_ds.size_bytes.return_value = 2500
+        first_ds.count.return_value = 10
+        exporter.export(first_ds)
+        first_ds.write_json.assert_called_once_with(
+            out_path, force_ascii=False, custom_arg='keep', min_rows_per_file=3
+        )
+        self.assertEqual(exporter.export_extra_args, {'custom_arg': 'keep'})
+
+        second_ds = MagicMock()
+        second_ds.columns.return_value = ['text']
+        second_ds.size_bytes.return_value = 0
+        second_ds.count.return_value = 0
+        exporter.export(second_ds)
+        second_ds.write_json.assert_called_once_with(out_path, force_ascii=False, custom_arg='keep')
+        self.assertEqual(exporter.export_extra_args, {'custom_arg': 'keep'})
+
+        for path, writer_path in (
+            ('s3://bucket/out.parquet', 's3://bucket/out.parquet'),
+            ('hdfs://namenode:8020/out.parquet', '/out.parquet'),
+        ):
+            with self.subTest(path=path):
+                with patch('data_juicer.core.ray_exporter.create_filesystem_for_path') as mock_create_fs:
+                    mock_create_fs.return_value = sentinel.filesystem, {'custom_arg': 'keep'}
+                    remote_exporter = RayExporter(path, export_shard_size=1000, custom_arg='keep')
+
+                remote_ds = MagicMock()
+                remote_ds.columns.return_value = ['text']
+                remote_ds.size_bytes.return_value = 2500
+                remote_ds.count.return_value = 10
+                remote_exporter.export(remote_ds)
+
+                remote_ds.write_parquet.assert_called_once_with(
+                    writer_path, filesystem=sentinel.filesystem, custom_arg='keep', min_rows_per_file=3
+                )
+                self.assertEqual(remote_exporter.export_extra_args, {'custom_arg': 'keep'})
+
+    def test_remote_scheme_disables_encryption_with_warning(self):
+        env = os.environ.copy()
+        env.pop('DJ_ENCRYPTION_KEY', None)
+        for path in (
+            'gs://some-bucket/out.jsonl',
+            'GS://SOME-BUCKET/out.jsonl',
+            'https://example.com/out.jsonl',
+        ):
+            with self.subTest(path=path):
+                _logger, handler_id, warnings_seen = self._capture_warnings()
+                try:
+                    with patch.dict(os.environ, env, clear=True):
+                        exporter = RayExporter(export_path=path, encrypt_before_export=True)
+                finally:
+                    _logger.remove(handler_id)
+                self.assertFalse(exporter.encrypt_before_export)
+                self.assertIsNone(exporter._fernet)
+                self.assertTrue(
+                    any('encrypt_before_export' in w for w in warnings_seen),
+                    f'Expected warning about remote encrypt_before_export for {path}',
+                )
+
+    def test_empty_local_export_directory_and_nonexistent_path(self):
+        dataset = MagicMock()
+        dataset.columns.return_value = None
+
+        with self.subTest(case='existing_directory'):
+            existing_dir = os.path.join(self.tmp_dir, 'existing_dir')
+            os.makedirs(existing_dir)
+            sentinel_file = os.path.join(existing_dir, 'keep.txt')
+            with open(sentinel_file, 'w') as f:
+                f.write('keep')
+            exporter = RayExporter(existing_dir, export_type='jsonl')
+            _logger, handler_id, warnings_seen = self._capture_warnings()
+            try:
+                exporter.export(dataset)
+            finally:
+                _logger.remove(handler_id)
+            self.assertTrue(os.path.isdir(existing_dir))
+            self.assertEqual(open(sentinel_file).read(), 'keep')
+            self.assertTrue(any('directory' in w for w in warnings_seen))
+
+        with self.subTest(case='nonexistent_file'):
+            nonexistent_file = os.path.join(self.tmp_dir, 'nested', 'empty.jsonl')
+            exporter = RayExporter(nonexistent_file)
+            exporter.export(dataset)
+            self.assertTrue(os.path.isfile(nonexistent_file))
+            self.assertEqual(os.path.getsize(nonexistent_file), 0)
+
+        with self.subTest(case='nonexistent_trailing_separator'):
+            new_dir = os.path.join(self.tmp_dir, 'new_dir') + os.sep
+            exporter = RayExporter(new_dir, export_type='jsonl')
+            _logger, handler_id, warnings_seen = self._capture_warnings()
+            try:
+                exporter.export(dataset)
+            finally:
+                _logger.remove(handler_id)
+            self.assertTrue(os.path.isdir(new_dir))
+            self.assertTrue(any('directory' in w for w in warnings_seen))
 
 
 if __name__ == '__main__':

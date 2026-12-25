@@ -17,18 +17,20 @@ _QUERY_PARAMETER_PATTERN = re.compile(r"([?&])([^=&#]+)=([^&#]*)")
 
 def _credential_key(key):
     """Recognize common credential names, including dotted and camelCase options."""
-    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", str(key))
+    name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", str(key))
+    name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
     words = re.findall(r"[a-z0-9]+", name.lower())
     if not words:
         return False
     if any(word in {"password", "passwd", "secret", "credential", "credentials", "authorization"} for word in words):
         return True
-    if words[-1] == "token":
+    if words[-1] in {"token", "sas"}:
         return True
     credential_pairs = (["access", "key"], ["account", "key"], ["api", "key"], ["private", "key"], ["sas", "key"])
     return (
         any(words[i : i + 2] in credential_pairs for i in range(len(words) - 1))
-        or words[-2:] == ["connection", "string"]
+        or words[-2:] in (["connection", "string"], ["master", "key"], ["customer", "key"])
+        or words[-3:] == ["sse", "c", "key"]
         or "".join(words)
         in {
             "apikey",
@@ -44,7 +46,6 @@ def _credential_key(key):
             "bearertoken",
             "sastoken",
             "sharedaccesssignature",
-            "sas",
         }
     )
 

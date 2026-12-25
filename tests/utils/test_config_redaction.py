@@ -60,6 +60,32 @@ class ConfigRedactionTest(unittest.TestCase):
             {"connection_string": "***", "clientsecret": "***", "sas_key": "***", "enable_cache": True},
         )
 
+    def test_cloud_storage_credentials(self):
+        keys = (
+            "OSSAccessKeyId",
+            "SASKey",
+            "AWSAccountKey",
+            "GCSPrivateKey",
+            "azure_storage_master_key",
+            "azure_storage_sas",
+            "azure_sas",
+            "aws_server_side_encryption_customer_key",
+            "sse_customer_key",
+            "aws_sse_c_key",
+        )
+        public = {"aws_region": "us-east-1", "aws_web_identity_token_file": "/tmp/token", "allow_http": False}
+        options = {**dict.fromkeys(keys, "example"), **public}
+        config = {"dataset": {"configs": [{"storage_options": options}]}}
+        result = redact_sensitive_config(config)
+        self.assertEqual(result["dataset"]["configs"][0]["storage_options"], {**dict.fromkeys(keys, "***"), **public})
+        self.assertEqual(options, {**dict.fromkeys(keys, "example"), **public})
+
+    def test_oss_signed_query(self):
+        self.assertEqual(
+            redact_sensitive_config("https://host/blob?OSSAccessKeyId=example&Expires=123&Signature=example"),
+            "https://host/blob?OSSAccessKeyId=***&Expires=123&Signature=***",
+        )
+
     def test_uri_userinfo_and_signed_query(self):
         url = (
             "https://user:example-pass@host/bucket/file?version=3&X-Amz-Credential=example-id"

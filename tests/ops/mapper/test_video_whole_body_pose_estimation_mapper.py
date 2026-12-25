@@ -6,13 +6,18 @@ from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+import pytest
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.video_whole_body_pose_estimation_mapper import VideoWholeBodyPoseEstimationMapper
 from data_juicer.utils.mm_utils import SpecialTokens
 from data_juicer.utils.constant import Fields, MetaKeys
-from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
+from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 from data_juicer.utils.cache_utils import DATA_JUICER_ASSETS_CACHE
+
+
+# The pose task reads driver-local video and frame files.
+pytestmark = pytest.mark.ray_resources(num_cpus=2, object_store_memory=128 << 20)
 
 
 class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):
@@ -152,7 +157,7 @@ class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):
             return_value=load_pose_stub,
         )
 
-    @TEST_TAG('ray')
+    @pytest.mark.usefixtures("isolated_ray_cluster")
     def test_ray_task_preserves_pose_metadata_in_parquet(self):
         import pyarrow as pa
         import pyarrow.parquet as pq
@@ -170,40 +175,35 @@ class VideoWholeBodyPoseEstimationMapperTest(DataJuicerTestCaseBase):
         ]
         with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
             work_dir = Path(directory)
-            started_ray = not ray.is_initialized()
-            if started_ray:
-                ray.init(address='local', num_cpus=2, object_store_memory=128 << 20, include_dashboard=False)
-            try:
-                for name, samples, expected_sources in (
-                    ('missing', rows, [None, None]),
-                    ('mixed', mixed_rows, ['keep-me', None]),
-                ):
-                    with self.subTest(metadata=name):
-                        with self._stub_pose_model():
-                            op = VideoWholeBodyPoseEstimationMapper(
-                                frame_num=1,
-                                frame_dir=str(work_dir / f'{name}-frames'),
-                                num_proc=1,
-                                auto_op_parallelism=False,
-                                accelerator='cpu',
-                                ray_execution_mode='task',
-                            )
-                        dataset = RayDataset(ray.data.from_items(samples), auto_op_parallelism=False)
-                        output_path = str(work_dir / name)
-                        dataset.process([op]).data.write_parquet(output_path)
-                        table = pq.read_table(output_path)
-                        self.assertTrue(pa.types.is_struct(table.schema.field(Fields.meta).type), table.schema)
-                        output = sorted(table.to_pylist(), key=lambda row: row['id'])
-                        self.assertEqual([row['id'] for row in output], [0, 1])
-                        metadata = [row[Fields.meta] for row in output]
-                        self.assertEqual([value.get('source') for value in metadata], expected_sources)
-                        for value in metadata:
-                            tags = value[MetaKeys.pose_estimation_tags]
-                            self.assertEqual(np.asarray(tags['body_keypoints']).shape, (1, 1, 18, 2))
-            finally:
-                if started_ray:
-                    ray.shutdown()
+            for name, samples, expected_sources in (
+                ('missing', rows, [None, None]),
+                ('mixed', mixed_rows, ['keep-me', None]),
+            ):
+                with self.subTest(metadata=name):
+                    with self._stub_pose_model():
+                        op = VideoWholeBodyPoseEstimationMapper(
+                            frame_num=1,
+                            frame_dir=str(work_dir / f'{name}-frames'),
+                            num_proc=1,
+                            auto_op_parallelism=False,
+                            accelerator='cpu',
+                            ray_execution_mode='task',
+                        )
+                    dataset = RayDataset(ray.data.from_items(samples), auto_op_parallelism=False)
+                    output_path = str(work_dir / name)
+                    dataset.process([op]).data.write_parquet(output_path)
+                    table = pq.read_table(output_path)
+                    self.assertTrue(pa.types.is_struct(table.schema.field(Fields.meta).type), table.schema)
+                    output = sorted(table.to_pylist(), key=lambda row: row['id'])
+                    self.assertEqual([row['id'] for row in output], [0, 1])
+                    metadata = [row[Fields.meta] for row in output]
+                    self.assertEqual([value.get('source') for value in metadata], expected_sources)
+                    for value in metadata:
+                        tags = value[MetaKeys.pose_estimation_tags]
+                        self.assertEqual(np.asarray(tags['body_keypoints']).shape, (1, 1, 18, 2))
 
 
 if __name__ == '__main__':
-    unittest.main()
+    import sys
+
+    raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))

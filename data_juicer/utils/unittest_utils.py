@@ -232,41 +232,6 @@ class DataJuicerTestCaseBase(unittest.TestCase):
         return self.assertEqual(process_list_of_dict(first), process_list_of_dict(second))
 
 
-_EJ_TEST_DIR = "tests/core/elasticjuicer/"
-_EJ_DEPENDENCY_PREFIXES = (
-    _EJ_TEST_DIR,
-    "data_juicer/core/elasticjuicer/",
-    "data_juicer/core/executor/",
-    "data_juicer/core/data/",
-    ".github/workflows/docker/",
-)
-_EJ_DEPENDENCY_FILES = {
-    ".coveragerc",
-    ".github/workflows/unit-test-partial.yml",
-    ".github/workflows/unit-test.yml",
-    "pyproject.toml",
-    "uv.lock",
-    "tests/run.py",
-    "data_juicer/__init__.py",
-    "data_juicer/config/__init__.py",
-    "data_juicer/config/config.py",
-    "data_juicer/config/config_min.yaml",
-    "data_juicer/core/__init__.py",
-    "data_juicer/core/ray_exporter.py",
-    "data_juicer/ops/__init__.py",
-    "data_juicer/ops/base_op.py",
-    "data_juicer/ops/load.py",
-    "data_juicer/ops/op_fusion.py",
-    "data_juicer/utils/ckpt_utils.py",
-    "data_juicer/utils/config_utils.py",
-    "data_juicer/utils/constant.py",
-    "data_juicer/utils/file_utils.py",
-    "data_juicer/utils/lazy_loader.py",
-    "data_juicer/utils/resource_utils.py",
-    "data_juicer/utils/unittest_utils.py",
-}
-
-
 def get_diff_files():
     changed_files = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD"])
     return [os.fsdecode(path) for path in changed_files.split(b"\0") if path]
@@ -279,35 +244,57 @@ def find_corresponding_test_file(file_path):
     if not basename.startswith("test_") and basename != "run.py":
         basename = "test_" + basename
     test_file = os.path.join(dir, basename)
-    if os.path.exists(test_file):
+    if os.path.isfile(test_file):
         return test_file
     else:
         return None
 
 
-def get_partial_test_cases():
-    test_files = {"tests/config/test_config.py"}
-    diff_files = get_diff_files()
-    if any(path.startswith(_EJ_DEPENDENCY_PREFIXES) or path in _EJ_DEPENDENCY_FILES for path in diff_files):
-        # EJ tests share helpers and cover execution paths across multiple modules.
-        test_files.update(path.as_posix() for path in Path(_EJ_TEST_DIR).rglob("test_*.py") if path.is_file())
+_CONFIG_EXECUTION_TESTS = (
+    "tests/core/executor/test_ray_executor.py",
+    "tests/core/elasticjuicer/test_ray_compute_flow.py",
+)
+_PARTIAL_TEST_DEPENDENCIES = {
+    "data_juicer/config/config.py": _CONFIG_EXECUTION_TESTS,
+    "data_juicer/config/config_min.yaml": _CONFIG_EXECUTION_TESTS,
+    "data_juicer/ops/__init__.py": ("tests/ops/test_load_op_plugins.py",),
+    "data_juicer/ops/base_op.py": (
+        "tests/core/executor/test_default_executor.py",
+        "tests/core/elasticjuicer/test_ray_compute_flow.py",
+    ),
+    "data_juicer/ops/op_fusion.py": ("tests/core/executor/test_ray_executor.py",),
+}
 
+
+class PartialTestSelectionError(ValueError):
+    pass
+
+
+def get_partial_test_cases():
+    """Select direct tests and explicit dependencies; None requests full collection."""
+    test_files = {"tests/config/test_config.py"}
+    suites = set()
     unmapped = []
-    for path in diff_files:
-        if path.startswith((_EJ_TEST_DIR, "data_juicer/core/elasticjuicer/")):
-            continue
-        if not path.startswith(("data_juicer/", "tests/")) or not path.endswith(".py"):
-            continue
-        if Path(path).name == "__init__.py" or not Path(path).is_file():
-            continue
-        test_file = find_corresponding_test_file(path)
-        if test_file is None:
-            unmapped.append(path)
-        else:
-            test_files.add(test_file)
+    changed_files = get_diff_files()
+    for path in changed_files:
+        test_files.update(_PARTIAL_TEST_DEPENDENCIES.get(path, ()))
+        if path.startswith("data_juicer/config/"):
+            suites.add("tests/config")
+        elif path.startswith("data_juicer/core/"):
+            suites.add("tests/core")
+        elif path.startswith(("data_juicer/", "tests/")) and path.endswith(".py"):
+            test_file = find_corresponding_test_file(path)
+            if test_file is not None:
+                test_files.add(test_file)
+            elif path.startswith("data_juicer/") and path not in _PARTIAL_TEST_DEPENDENCIES:
+                unmapped.append(path)
     if unmapped:
-        logger.warning(
-            f"Can't find corresponding test files for {len(unmapped)} files: {unmapped}. Will run all test cases."
+        raise PartialTestSelectionError(
+            f"No partial-test mapping for {sorted(unmapped)}. "
+            "Add a corresponding test or link existing tests in _PARTIAL_TEST_DEPENDENCIES."
         )
+    if {"tests/run.py", "tests/conftest.py"}.intersection(changed_files):
         return None
+    for suite in suites:
+        test_files.update(test.as_posix() for test in Path(suite).rglob("test_*.py") if test.is_file())
     return sorted(test_files)

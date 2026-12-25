@@ -21,6 +21,8 @@ from .test_partitioned_ray_compute_flow import (
     wait_for_gpus,
 )
 
+pytestmark = pytest.mark.ray_resources(num_cpus=6, num_gpus=2, object_store_memory=160 * 1024**2)
+
 
 @pytest.mark.parametrize("executor", ["ray", "ray_partitioned"])
 def test_top_level_defaults_and_cli(executor):
@@ -90,23 +92,6 @@ def test_profile_reuse_is_opt_out_and_independent_of_partitioning(tmp_path):
         assert probe.strict_cache and probe.resident_tuning
 
 
-@pytest.fixture(scope="module")
-def cluster():
-    assert not ray.is_initialized()
-    ray.init(
-        address="local",
-        num_cpus=6,
-        num_gpus=2,
-        object_store_memory=160 * 1024**2,
-        include_dashboard=False,
-        log_to_driver=False,
-    )
-    try:
-        yield
-    finally:
-        ray.shutdown()
-
-
 def top_recipe(tmp_path, executor, *, manual=False, failure=None, failure_file=None):
     recipe(tmp_path, checkpoint=failure_file is not None, failure=failure, failure_file=failure_file)
     path = tmp_path / "recipe.yaml"
@@ -124,7 +109,7 @@ def top_recipe(tmp_path, executor, *, manual=False, failure=None, failure_file=N
 
 
 @pytest.mark.parametrize("executor", ["ray", "ray_partitioned"])
-def test_top_level_auto_respects_layout_and_budget(cluster, tmp_path, monkeypatch, executor):
+def test_top_level_auto_respects_layout_and_budget(isolated_ray_cluster, tmp_path, monkeypatch, executor):
     cfg = top_recipe(tmp_path, executor)
     original = GPUMemoryProbe.resolve_admission
 
@@ -156,7 +141,7 @@ def test_top_level_auto_respects_layout_and_budget(cluster, tmp_path, monkeypatc
 
 
 @pytest.mark.parametrize("failure", [None, "ordinary"])
-def test_ray_manual_restores_order_and_releases_pool(cluster, tmp_path, monkeypatch, failure):
+def test_ray_manual_restores_order_and_releases_pool(isolated_ray_cluster, tmp_path, monkeypatch, failure):
     cfg = top_recipe(tmp_path, "ray", manual=True, failure=failure)
 
     def measured(self, dataset, ops):
@@ -179,7 +164,7 @@ def test_ray_manual_restores_order_and_releases_pool(cluster, tmp_path, monkeypa
     wait_for_gpus()
 
 
-def test_ray_auto_plans_after_each_cpu_boundary(cluster, tmp_path, monkeypatch):
+def test_ray_auto_plans_after_each_cpu_boundary(isolated_ray_cluster, tmp_path, monkeypatch):
     cfg = top_recipe(tmp_path, "ray")
     cfg.compute_flow["probe_policy"] = "always"
     cfg.compute_flow["reuse_profile"] = False
@@ -199,7 +184,7 @@ def test_ray_auto_plans_after_each_cpu_boundary(cluster, tmp_path, monkeypatch):
     wait_for_gpus()
 
 
-def test_top_level_resume_only_plans_unfinished_partitions(cluster, tmp_path, monkeypatch):
+def test_top_level_resume_only_plans_unfinished_partitions(isolated_ray_cluster, tmp_path, monkeypatch):
     failure_file = tmp_path / "fail"
     failure_file.touch()
     cfg = top_recipe(tmp_path, "ray_partitioned", failure="transient", failure_file=str(failure_file))
@@ -225,7 +210,7 @@ def test_top_level_resume_only_plans_unfinished_partitions(cluster, tmp_path, mo
     wait_for_gpus()
 
 
-def test_disabled_ray_skips_resident_setup_and_probe(cluster, tmp_path, monkeypatch):
+def test_disabled_ray_skips_resident_setup_and_probe(isolated_ray_cluster, tmp_path, monkeypatch):
     cfg = top_recipe(tmp_path, "ray")
     cfg.compute_flow["enabled"] = False
     cfg.process = [{"replace_content_mapper": {"pattern": "^", "repl": "cpu-", "num_proc": 1}}]

@@ -134,6 +134,7 @@ jobs:
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
         docker compose exec -e OPENAI_BASE_URL=${{ secrets.OPENAI_BASE_URL }} -e OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }} ray-head bash -c 'python tests/run.py --tag ray --mode regression'
+        docker compose exec -T ray-head python tests/run.py --tag ray-isolated --mode regression
         docker compose exec ray-head bash -c 'coverage combine'
         docker compose exec ray-head bash -c 'mv .coverage .coverage.ray'
 

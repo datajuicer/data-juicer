@@ -10,6 +10,7 @@ from unittest.mock import Mock, patch
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 from datasets import Dataset
 from datasets.formatting.formatting import LazyBatch, PythonFormatter
 
@@ -23,6 +24,10 @@ from data_juicer.ops.mapper import (
 )
 from data_juicer.utils.text_field_utils import read_text_from_sample, remove_text_from_dataset
 from data_juicer.utils.constant import Fields, MetaKeys
+
+
+# Workers must see the driver's temporary files.
+pytestmark = pytest.mark.ray_resources(num_cpus=2, object_store_memory=256 * 1024**2)
 
 
 class DropTextContractTest(unittest.TestCase):
@@ -150,59 +155,47 @@ class DropTextContractTest(unittest.TestCase):
                         expected_meta["source"] = "Alice visited Beijing"
                     self.assertEqual(result.to_list(), [{"id": 1, Fields.meta: expected_meta}])
 
+    @pytest.mark.usefixtures("isolated_ray_cluster")
     def test_ray_parquet_after_removing_last_nested_field(self):
         import ray
 
         from data_juicer.core.data.ray_dataset import RayDataset
 
-        owns_cluster = not ray.is_initialized()
-        if owns_cluster:
-            ray.init(
-                address="local",
-                num_cpus=2,
-                include_dashboard=False,
-                object_store_memory=256 * 1024**2,
-                log_to_driver=False,
-            )
-        try:
-            cases = [
-                ("text", {"text": "source"}, {}),
-                ("payload.text", {"payload": {"text": "source"}}, {}),
-                ("payload.text", {"payload": {"text": "source", "lang": "en"}}, {"payload": {"lang": "en"}}),
-                ("payload.parts.text", {"payload": {"parts": [{"text": "source"}]}}, {}),
-                (
-                    "payload.parts.text",
-                    {"payload": {"parts": [{"text": "source", "lang": "en"}, None]}},
-                    {"payload": {"parts": [{"lang": "en"}, None]}},
-                ),
-                (
-                    "payload.text",
-                    {"payload.text": "source", "payload": {"text": "keep", "lang": "en"}},
-                    {"payload": {"text": "keep", "lang": "en"}},
-                ),
-                (
-                    "payload.a.b",
-                    {"payload": {"a.b": "source", "a": {"b": "keep"}, "lang": "en"}},
-                    {"payload": {"a": {"b": "keep"}, "lang": "en"}},
-                ),
-            ]
-            for text_key, source, pruned in cases:
-                for drop_text, batch_mode in product((False, True), repeat=2):
-                    with self.subTest(text_key=text_key, source=source, drop_text=drop_text, batch_mode=batch_mode):
-                        op = self.make_keyword_op(batch_mode=batch_mode, batch_size=2)
-                        op.text_key = text_key
-                        op.drop_text = drop_text
-                        row = {"id": 1, **deepcopy(source), Fields.meta: {"keyword": ["cached"]}}
-                        expected = {"id": 1, **deepcopy(pruned if drop_text else source), Fields.meta: {"keyword": ["cached"]}}
-                        dataset = RayDataset(ray.data.from_items([row]), auto_op_parallelism=False)
-                        result = dataset.process(op).data.materialize()
-                        self.assertEqual(result.take_all(), [expected])
-                        with tempfile.TemporaryDirectory() as directory:
-                            result.write_parquet(directory)
-                            self.assertEqual(pq.read_table(directory).to_pylist(), [expected])
-        finally:
-            if owns_cluster:
-                ray.shutdown()
+        cases = [
+            ("text", {"text": "source"}, {}),
+            ("payload.text", {"payload": {"text": "source"}}, {}),
+            ("payload.text", {"payload": {"text": "source", "lang": "en"}}, {"payload": {"lang": "en"}}),
+            ("payload.parts.text", {"payload": {"parts": [{"text": "source"}]}}, {}),
+            (
+                "payload.parts.text",
+                {"payload": {"parts": [{"text": "source", "lang": "en"}, None]}},
+                {"payload": {"parts": [{"lang": "en"}, None]}},
+            ),
+            (
+                "payload.text",
+                {"payload.text": "source", "payload": {"text": "keep", "lang": "en"}},
+                {"payload": {"text": "keep", "lang": "en"}},
+            ),
+            (
+                "payload.a.b",
+                {"payload": {"a.b": "source", "a": {"b": "keep"}, "lang": "en"}},
+                {"payload": {"a": {"b": "keep"}, "lang": "en"}},
+            ),
+        ]
+        for text_key, source, pruned in cases:
+            for drop_text, batch_mode in product((False, True), repeat=2):
+                with self.subTest(text_key=text_key, source=source, drop_text=drop_text, batch_mode=batch_mode):
+                    op = self.make_keyword_op(batch_mode=batch_mode, batch_size=2)
+                    op.text_key = text_key
+                    op.drop_text = drop_text
+                    row = {"id": 1, **deepcopy(source), Fields.meta: {"keyword": ["cached"]}}
+                    expected = {"id": 1, **deepcopy(pruned if drop_text else source), Fields.meta: {"keyword": ["cached"]}}
+                    dataset = RayDataset(ray.data.from_items([row]), auto_op_parallelism=False)
+                    result = dataset.process(op).data.materialize()
+                    self.assertEqual(result.take_all(), [expected])
+                    with tempfile.TemporaryDirectory() as directory:
+                        result.write_parquet(directory)
+                        self.assertEqual(pq.read_table(directory).to_pylist(), [expected])
 
     def test_existing_nested_text(self):
         self.check_direct_and_dataset("payload.text", True)

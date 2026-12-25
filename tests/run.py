@@ -5,7 +5,6 @@
 import argparse
 import json
 import os
-import subprocess
 import sys
 from collections import Counter
 from fnmatch import fnmatchcase
@@ -15,7 +14,6 @@ from unittest import TestCase
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-ELASTICJUICER_TESTS = ROOT / "tests" / "core" / "elasticjuicer"
 STANDALONE_DURATIONS = ROOT / "tests" / "standalone_operator_durations.json"
 
 
@@ -33,6 +31,25 @@ def split_standalone_tests(nodeids, durations):
     return shards
 
 
+def tags_for_item(item):
+    # fixturenames includes transitive fixture dependencies and usefixtures.
+    if "isolated_ray_cluster" in item.fixturenames:
+        if "ray_cluster" in item.fixturenames:
+            raise pytest.UsageError(f"{item.nodeid} requests incompatible Ray fixtures")
+        return ("ray-isolated",)
+    if "ray_cluster" in item.fixturenames:
+        return ("ray",)
+    return getattr(item.obj, "__test_tags__", ("standalone",))
+
+
+def validate_shards(plan):
+    shards = plan["shards"]
+    if len(shards) != 2 or not all(shards):
+        raise pytest.UsageError("Expected two non-empty standalone shards.")
+    if Counter(shards[0] + shards[1]) != Counter(plan["collected"]):
+        raise pytest.UsageError("Shard assignments do not match the full collection.")
+
+
 class CollectionRules:
     def __init__(self, args):
         self.args = args
@@ -44,12 +61,16 @@ class CollectionRules:
     def select_files(self):
         if self.args.shard_index is not None:
             plan = json.loads(self.args.shard_plan.read_text())
-            self.expected_nodeids = plan[self.args.shard_index]
+            validate_shards(plan)
+            self.expected_nodeids = plan["shards"][self.args.shard_index]
             self.included_files = {ROOT / nodeid.split("::", 1)[0] for nodeid in self.expected_nodeids}
         elif self.args.mode == "partial":
-            from data_juicer.utils.unittest_utils import get_partial_test_cases
+            from data_juicer.utils.unittest_utils import PartialTestSelectionError, get_partial_test_cases
 
-            included_files = get_partial_test_cases()
+            try:
+                included_files = get_partial_test_cases()
+            except PartialTestSelectionError as exc:
+                raise pytest.UsageError(str(exc)) from exc
             if included_files is not None:
                 self.included_files = {ROOT / path for path in included_files}
 
@@ -61,8 +82,6 @@ class CollectionRules:
         self.select_files()
 
     def pytest_ignore_collect(self, collection_path, config):
-        if collection_path.is_relative_to(ELASTICJUICER_TESTS):
-            return True
         if self.included_files is not None and collection_path.suffix == ".py":
             if collection_path not in self.included_files:
                 if fnmatchcase(collection_path.name, self.args.pattern):
@@ -70,22 +89,12 @@ class CollectionRules:
                 return True
         return None
 
-    def ej_paths(self, directory):
-        if directory is None:
-            return []
-        if self.included_files is None:
-            return [directory]
-        return sorted(
-            path for path in self.included_files
-            if path.is_relative_to(directory) and fnmatchcase(path.name, self.args.pattern)
-        )
-
     @pytest.hookimpl(tryfirst=True)
     def pytest_collection_modifyitems(self, config, items):
         selected = []
         deselected = []
         for item in items:
-            if self.args.tag in getattr(item.obj, "__test_tags__", ("standalone",)):
+            if self.args.tag in tags_for_item(item):
                 if item.cls is not None and issubclass(item.cls, TestCase):
                     item.cls.current_tag = self.args.tag
                 selected.append(item)
@@ -113,14 +122,22 @@ class CollectionRules:
                 raise pytest.UsageError("Standalone collection contains duplicate test IDs.")
             durations = json.loads(STANDALONE_DURATIONS.read_text())
             shards = split_standalone_tests(nodeids, durations)
-            self.args.shard_plan.write_text(json.dumps(shards, indent=2) + "\n")
+            plan = {"collected": nodeids, "shards": shards}
+            validate_shards(plan)
+            self.args.shard_plan.write_text(json.dumps(plan, indent=2) + "\n")
             print(f"Standalone shard plan: {len(shards[0])} + {len(shards[1])} tests.", flush=True)
 
 
-def pytest_arguments(args, paths):
+def pytest_arguments(args):
     command = [
-        "-o", "addopts=", "-o", f"python_files={args.pattern}",
-        "-p", "no:cacheprovider", "-q", *map(str, paths),
+        "-o",
+        "addopts=",
+        "-o",
+        f"python_files={args.pattern}",
+        "-p",
+        "no:cacheprovider",
+        "-q",
+        str(Path(args.test_dir).resolve()),
     ]
     if args.collect_only:
         command.append("--collect-only")
@@ -130,52 +147,29 @@ def pytest_arguments(args, paths):
 
 
 def run_pytest(args):
-    env = os.environ.copy()
-    coverage_file = Path(env.get("COVERAGE_FILE", ".coverage")).resolve()
-    test_dir = Path(args.test_dir).resolve()
-    ej_dir = None
-    if args.tag == "ray":
-        if ELASTICJUICER_TESTS.is_relative_to(test_dir):
-            ej_dir = ELASTICJUICER_TESTS
-        elif test_dir.is_relative_to(ELASTICJUICER_TESTS):
-            ej_dir = test_dir
-        if ej_dir is not None and not any(path.is_file() for path in ej_dir.rglob(args.pattern)):
-            ej_dir = None
+    if args.tag == "ray-isolated":
+        os.environ["RAY_ADDRESS"] = "local"
+        for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL"):
+            os.environ.pop(name, None)
+    if not args.collect_only:
+        coverage_file = Path(os.environ.get("COVERAGE_FILE", ".coverage")).resolve()
+        suffix = "isolated" if args.tag == "ray-isolated" else "ordinary"
+        os.environ["COVERAGE_FILE"] = f"{coverage_file}.{suffix}"
 
     rules = CollectionRules(args)
-    if test_dir != ej_dir:
-        if not args.collect_only:
-            os.environ["COVERAGE_FILE"] = f"{coverage_file}.ordinary"
-        status = pytest.main(pytest_arguments(args, [test_dir]), plugins=[rules])
-        if status == pytest.ExitCode.NO_TESTS_COLLECTED and (
-            rules.empty_tag_selection or rules.excluded_matching_files or ej_dir is not None
-        ):
-            status = pytest.ExitCode.OK
-        if status != pytest.ExitCode.OK:
-            return status
-    else:
-        rules.select_files()
-
-    ej_paths = rules.ej_paths(ej_dir)
-    if not ej_paths:
-        if ej_dir is not None:
-            print("No ElasticJuicer test files selected by the partial test plan.", flush=True)
+    status = pytest.main(pytest_arguments(args), plugins=[rules])
+    if (
+        status == pytest.ExitCode.NO_TESTS_COLLECTED
+        and args.shard_plan is None
+        and (rules.empty_tag_selection or rules.excluded_matching_files)
+    ):
         return pytest.ExitCode.OK
-
-    # An inherited Ray session can make ElasticJuicer recovery tests skip or fail.
-    env["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT), str(ROOT / "tests"), env.get("PYTHONPATH"))))
-    env["RAY_ADDRESS"] = "local"
-    for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL"):
-        env.pop(name, None)
-    if not args.collect_only:
-        env["COVERAGE_FILE"] = f"{coverage_file}.ej"
-    command = [sys.executable, "-B", "-m", "pytest", *pytest_arguments(args, ej_paths)]
-    return subprocess.run(command, cwd=ROOT, env=env, check=False).returncode
+    return status
 
 
 def main():
     parser = argparse.ArgumentParser("test runner")
-    parser.add_argument("--tag", choices=("standalone", "ray"), default="standalone")
+    parser.add_argument("--tag", choices=("standalone", "ray", "ray-isolated"), default="standalone")
     parser.add_argument("--pattern", default="test_*.py")
     parser.add_argument("--mode", choices=("partial", "regression"), default="partial")
     parser.add_argument("--test_dir", default="tests")
@@ -199,6 +193,8 @@ def main():
     sys.path.insert(0, str(ROOT))
     sys.path.insert(0, str(ROOT / "tests"))
 
+    # Ray workers also need to import test-defined actors and operators.
+    os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT), str(ROOT / "tests"), os.getenv("PYTHONPATH"))))
     return run_pytest(args)
 
 

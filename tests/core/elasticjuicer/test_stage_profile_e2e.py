@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 import yaml
-from core.elasticjuicer.test_stage_profile import (
+from .test_stage_profile import (
     ProfileThresholdMapper,
     profile_batch,
     profile_op,
@@ -23,6 +23,8 @@ from data_juicer.core.elasticjuicer.stage_identity import assign_stage_identitie
 from data_juicer.core.elasticjuicer.stage_profile import StageProfileSession
 from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
 from data_juicer.ops.base_op import OPERATORS
+
+pytestmark = pytest.mark.ray_resources(num_cpus=4, num_gpus=1, object_store_memory=100 * 1024**2)
 
 
 class InspectableAdaptiveActor(RayAdaptiveMapperActor):
@@ -59,20 +61,8 @@ class AuditedProfileMapper(ProfileThresholdMapper):
         return super().process_batched(samples)
 
 
-@pytest.fixture(scope="module")
-def local_ray():
-    ray = pytest.importorskip("ray")
-    if ray.is_initialized():
-        pytest.skip("Requires an isolated local Ray cluster")
-    ray.init(address="local", num_cpus=4, num_gpus=1, include_dashboard=False, object_store_memory=100 * 1024**2)
-    try:
-        yield ray
-    finally:
-        ray.shutdown()
-
-
-def test_killed_actor_replacement_inherits_from_live_job_service(local_ray, tmp_path):
-    ray = local_ray
+def test_killed_actor_replacement_inherits_from_live_job_service(isolated_ray_cluster, tmp_path):
+    ray = isolated_ray_cluster
     op = profile_op()
     manifest = assign_stage_identities([op])
     stage_id = manifest["stages"][0]["stage_id"]
@@ -95,24 +85,24 @@ def test_killed_actor_replacement_inherits_from_live_job_service(local_ray, tmp_
     try:
         cold = create_actor(session)
         actors.append(cold)
-        expected = ray.get(cold.__call__.remote(profile_batch()))
-        cold_info = ray.get(cold.diagnostics.remote())
+        expected = ray.get(cold.__call__.remote(profile_batch()), timeout=60)
+        cold_info = ray.get(cold.diagnostics.remote(), timeout=60)
         ray.kill(cold, no_restart=True)
         replacement = create_actor(session)
         actors.append(replacement)
-        assert ray.get(replacement.__call__.remote(profile_batch())) == expected
-        warm_info = ray.get(replacement.diagnostics.remote())
+        assert ray.get(replacement.__call__.remote(profile_batch()), timeout=60) == expected
+        warm_info = ray.get(replacement.diagnostics.remote(), timeout=60)
         assert cold_info["actor_id"] != warm_info["actor_id"]
         assert (cold_info["first_batch_size"], warm_info["first_batch_size"]) == (8, 2)
         assert warm_info["oom_retries"] < cold_info["oom_retries"]
         assert warm_info["seeded"] == 1
-        snapshot = ray.get(session.store.snapshot.remote())
+        snapshot = ray.get(session.store.snapshot.remote(), timeout=60)
         assert warm_info["actor_id"] in snapshot["profiles"][0]["seeded_actor_ids"]
         assert independent.start()
         isolated = create_actor(independent)
         actors.append(isolated)
-        assert ray.get(isolated.__call__.remote(profile_batch())) == expected
-        isolated_info = ray.get(isolated.diagnostics.remote())
+        assert ray.get(isolated.__call__.remote(profile_batch()), timeout=60) == expected
+        isolated_info = ray.get(isolated.diagnostics.remote(), timeout=60)
         assert isolated_info["first_batch_size"] == 8
         assert isolated_info["seeded"] == 0
     finally:
@@ -122,7 +112,9 @@ def test_killed_actor_replacement_inherits_from_live_job_service(local_ray, tmp_
         independent.finish()
 
 
-def test_public_execution_groups_seed_on_off_and_completed_checkpoint_reuse(local_ray, tmp_path, monkeypatch):
+def test_public_execution_groups_seed_on_off_and_completed_checkpoint_reuse(
+    isolated_ray_cluster, tmp_path, monkeypatch
+):
     OPERATORS.register_module(AuditedProfileMapper._name)(AuditedProfileMapper)
     rows = [{"id": i, "text": str(i), "meta": {"attempts": 0}, "cost": "small"} for i in range(64)]
     source = tmp_path / "input.jsonl"

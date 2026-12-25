@@ -21,6 +21,20 @@ class Writer:
         self.print_only = print_only
         self.summary_only = summary_only
 
+    def _init_run(self, **kwargs):
+        if not self.base_url:
+            return wandb.init(**kwargs)
+        # Login reads the environment before applying per-run settings.
+        previous = os.environ.get("WANDB_BASE_URL")
+        os.environ["WANDB_BASE_URL"] = self.base_url
+        try:
+            return wandb.init(**kwargs)
+        finally:
+            if previous is None:
+                del os.environ["WANDB_BASE_URL"]
+            else:
+                os.environ["WANDB_BASE_URL"] = previous
+
 
 DEFAULT_HELM_BENCHMARKS = [
     {"name": "mmlu", "metrics": ["EM"]},
@@ -71,7 +85,8 @@ class HelmWriter(Writer):
             self.leaderboard_metrics = (
                 self.conf["leaderboard_metrics"] if "leaderboard_metrics" in self.conf else DEFAULT_HELM_METRICS
             )
-            self.excluded_models = self.conf["excluded_models"] if "excluded_models" in self.conf else []
+            # configs based on earlier versions of leaderboard_example.yaml use excluded_runs
+            self.excluded_models = self.conf.get("excluded_models", self.conf.get("excluded_runs")) or []
             return
         self.parse_from_helm = False
         self.parse_from_file = False
@@ -135,7 +150,7 @@ class HelmWriter(Writer):
         if self.print_only:
             print(sum_scores)
         else:
-            run = wandb.init(
+            run = self._init_run(
                 project=self.project,
                 group="leaderboard",
                 name="leaderboard",
@@ -252,7 +267,7 @@ class HelmWriter(Writer):
             config["token_num"] = self.conf["token_num"]
         if "token_per_iteration" in self.conf:
             config["token_per_iteration"] = self.conf["token_per_iteration"]
-        run = wandb.init(
+        run = self._init_run(
             project=self.project,
             group=self.model,
             name=name,

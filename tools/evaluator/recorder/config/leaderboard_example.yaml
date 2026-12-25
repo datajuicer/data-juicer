@@ -8,6 +8,6 @@ leaderboard_metrics:
   - raft.EM
   - hellaswag.EM
   - ...
-excluded_runs:
-  - <run1 to exclude>
+excluded_models:
+  - <model to exclude>
   - ...

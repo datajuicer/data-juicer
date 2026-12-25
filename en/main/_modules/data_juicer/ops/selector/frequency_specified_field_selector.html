@@ -507,7 +507,8 @@
 <span class="sd">    top ratio or a fixed number (topk) of the most frequent values. If both top_ratio and</span>
 <span class="sd">    topk are provided, the one resulting in fewer samples is used. The sorting order can be</span>
 <span class="sd">    controlled with the reverse parameter. The operator processes the dataset and returns a</span>
-<span class="sd">    new dataset containing only the selected samples."""</span>
+<span class="sd">    new dataset containing only the selected samples. Empty datasets are returned unchanged.</span>
+<span class="sd">    For a single row, a top_ratio below 1 selects zero values."""</span>
 
 <div class="viewcode-block" id="FrequencySpecifiedFieldSelector.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.frequency_specified_field_selector.html#data_juicer.ops.selector.FrequencySpecifiedFieldSelector.__init__">[docs]</a>
@@ -553,7 +554,7 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.frequency_specified_field_selector.html#data_juicer.ops.selector.FrequencySpecifiedFieldSelector.process">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">field_key</span><span class="p">:</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">field_key</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">top_ratio</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">field_key</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">top_ratio</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">top_ratio</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
                 <span class="k">return</span> <span class="n">dataset</span><span class="o">.</span><span class="n">select</span><span class="p">([])</span>
             <span class="k">return</span> <span class="n">dataset</span>
 

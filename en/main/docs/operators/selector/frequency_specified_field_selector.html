@@ -473,8 +473,8 @@
 <p>This operator selects samples based on the frequency of values in a specified field. The field can be multi-level, with keys separated by dots. It supports filtering by either a top ratio or a fixed number (topk) of the most frequent values. If both top_ratio and topk are provided, the one resulting in fewer samples is used. The sorting order can be controlled with the reverse parameter. The operator processes the dataset and returns a new dataset containing only the selected samples.</p>
 <p>根据指定字段的频率筛选样本的选择器。</p>
 <p>该算子根据指定字段的值频率选择样本。字段可以是多级的，键之间用点分隔。它支持按顶部比例或固定数量（topk）的最频繁值进行筛选。如果同时提供了 top_ratio 和 topk，则使用导致样本较少的那个。可以通过 reverse 参数控制排序顺序。该算子处理数据集并返回仅包含所选样本的新数据集。</p>
-<p>With a configured field, <code class="docutils literal notranslate"><span class="pre">top_ratio:</span> <span class="pre">0</span></code> returns zero rows while preserving the schema, including for a single-row dataset.</p>
-<p>指定字段后，<code class="docutils literal notranslate"><span class="pre">top_ratio:</span> <span class="pre">0</span></code> 返回零行并保留原有字段结构，对单行数据同样适用。</p>
+<p>With a configured field, a selection that covers no value group returns zero rows while preserving the schema. A single-row dataset follows the same count, so a ratio below one drops its row.</p>
+<p>指定字段后，若选中的取值分组数量为零，则返回零行并保留原有字段结构。单行数据集同样按该数量计算，因此小于一的比例会丢弃这一行。</p>
 <p>Type 算子类型: <strong>selector</strong></p>
 <p>Tags 标签: cpu</p>
 <section id="parameter-configuration">

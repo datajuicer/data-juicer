@@ -499,7 +499,8 @@
 <span class="sd">    `top_ratio` and `topk` are provided, the one resulting in fewer samples is used. The</span>
 <span class="sd">    sorting order can be ascending or descending, controlled by the `reverse` parameter. The</span>
 <span class="sd">    key metric is the value of the specified field. NaN scores rank last in both directions,</span>
-<span class="sd">    and tied scores retain input order."""</span>
+<span class="sd">    and tied scores retain input order. Empty datasets are returned unchanged.</span>
+<span class="sd">    For a single row, a top_ratio below 1 selects zero rows."""</span>
 
 <div class="viewcode-block" id="TopkSpecifiedFieldSelector.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.topk_specified_field_selector.html#data_juicer.ops.selector.TopkSpecifiedFieldSelector.__init__">[文档]</a>
@@ -545,7 +546,7 @@
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.selector.topk_specified_field_selector.html#data_juicer.ops.selector.TopkSpecifiedFieldSelector.process">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span> <span class="ow">or</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">field_key</span><span class="p">:</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">field_key</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">top_ratio</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">field_key</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">top_ratio</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">top_ratio</span> <span class="o">&lt;</span> <span class="mi">1</span><span class="p">:</span>
                 <span class="k">return</span> <span class="n">dataset</span><span class="o">.</span><span class="n">select</span><span class="p">([])</span>
             <span class="k">return</span> <span class="n">dataset</span>
 

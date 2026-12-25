@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 from typing import Dict, List
 
 import numpy
@@ -231,24 +232,44 @@ class DataJuicerTestCaseBase(unittest.TestCase):
         return self.assertEqual(process_list_of_dict(first), process_list_of_dict(second))
 
 
-# for partial unittest
-def get_diff_files(prefix_filter=["data_juicer/", "tests/"]):
-    """Get git diff files in target dirs except the __init__.py files"""
-    changed_files = (
-        subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=ACMRT", "origin/main...HEAD"],
-            universal_newlines=True,
-        )
-        .strip()
-        .split("\n")
-    )
-    return [
-        f
-        for f in changed_files
-        if any([f.startswith(prefix) for prefix in prefix_filter])
-        and f.endswith(".py")
-        and not f.endswith("__init__.py")
-    ]
+_EJ_TEST_DIR = "tests/core/elasticjuicer/"
+_EJ_DEPENDENCY_PREFIXES = (
+    _EJ_TEST_DIR,
+    "data_juicer/core/elasticjuicer/",
+    "data_juicer/core/executor/",
+    "data_juicer/core/data/",
+    ".github/workflows/docker/",
+)
+_EJ_DEPENDENCY_FILES = {
+    ".coveragerc",
+    ".github/workflows/unit-test-partial.yml",
+    ".github/workflows/unit-test.yml",
+    "pyproject.toml",
+    "uv.lock",
+    "tests/run.py",
+    "data_juicer/__init__.py",
+    "data_juicer/config/__init__.py",
+    "data_juicer/config/config.py",
+    "data_juicer/config/config_min.yaml",
+    "data_juicer/core/__init__.py",
+    "data_juicer/core/ray_exporter.py",
+    "data_juicer/ops/__init__.py",
+    "data_juicer/ops/base_op.py",
+    "data_juicer/ops/load.py",
+    "data_juicer/ops/op_fusion.py",
+    "data_juicer/utils/ckpt_utils.py",
+    "data_juicer/utils/config_utils.py",
+    "data_juicer/utils/constant.py",
+    "data_juicer/utils/file_utils.py",
+    "data_juicer/utils/lazy_loader.py",
+    "data_juicer/utils/resource_utils.py",
+    "data_juicer/utils/unittest_utils.py",
+}
+
+
+def get_diff_files():
+    changed_files = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD"])
+    return [os.fsdecode(path) for path in changed_files.split(b"\0") if path]
 
 
 def find_corresponding_test_file(file_path):
@@ -265,17 +286,28 @@ def find_corresponding_test_file(file_path):
 
 
 def get_partial_test_cases():
-    must_run = {"tests/config/test_config.py"}
+    test_files = {"tests/config/test_config.py"}
     diff_files = get_diff_files()
-    test_files = [find_corresponding_test_file(file_path) for file_path in diff_files]
-    if None in test_files:
-        # can't find corresponding test files for some changed files: run all
-        no_test_diff_files = [file_path for i, file_path in enumerate(diff_files) if test_files[i] is None]
+    if any(path.startswith(_EJ_DEPENDENCY_PREFIXES) or path in _EJ_DEPENDENCY_FILES for path in diff_files):
+        # EJ tests share helpers and cover execution paths across multiple modules.
+        test_files.update(path.as_posix() for path in Path(_EJ_TEST_DIR).rglob("test_*.py") if path.is_file())
+
+    unmapped = []
+    for path in diff_files:
+        if path.startswith((_EJ_TEST_DIR, "data_juicer/core/elasticjuicer/")):
+            continue
+        if not path.startswith(("data_juicer/", "tests/")) or not path.endswith(".py"):
+            continue
+        if Path(path).name == "__init__.py" or not Path(path).is_file():
+            continue
+        test_file = find_corresponding_test_file(path)
+        if test_file is None:
+            unmapped.append(path)
+        else:
+            test_files.add(test_file)
+    if unmapped:
         logger.warning(
-            f"Can't find corresponding test files for {len(no_test_diff_files)} files: {no_test_diff_files}."
-            f" Will run all test cases."
+            f"Can't find corresponding test files for {len(unmapped)} files: {unmapped}. Will run all test cases."
         )
         return None
-    # add test cases that must be run
-    test_files = list(must_run.union(set(test_files)))
-    return test_files
+    return sorted(test_files)

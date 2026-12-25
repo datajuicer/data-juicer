@@ -19,41 +19,70 @@ jobs:
   unittest-single:
     runs-on: [GPU, unittest]
     environment: Testing
+    env:
+      COMPOSE_FILE: docker-compose.standalone.yml
+      COMPOSE_PROJECT_NAME: dj-standalone-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        working-directory: dj-${{ github.run_id }}/.github/workflows/docker
+        shell: bash
     steps:
     - uses: actions/checkout@v3
       with:
         path: dj-${{ github.run_id }}
+        persist-credentials: false
 
-    - name: Setup docker compose
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
+    - name: Prepare standalone workspaces
       run: |
-        docker compose up -d
+        workspace=$(mktemp -d "$RUNNER_TEMP/dj-standalone-XXXXXX")
+        printf 'STANDALONE_WORKSPACE_1=%s\n' "$workspace" >> "$GITHUB_ENV"
+        git -C ../../.. archive HEAD | tar -x -C "$workspace"
+        mkdir -p ../../../.standalone-results
 
-    - name: Install data-juicer
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      run: |
-        docker compose exec ray-head bash -c 'uv pip install --system -e .\[all\]'
-        docker compose exec ray-head python scripts/ci/prepare_opencv.py
-        docker compose exec ray-worker bash -c 'uv pip install --system -e .\[all\]'
-        docker compose exec ray-worker python scripts/ci/prepare_opencv.py
+    - name: Start isolated standalone containers
+      run: docker compose up -d
 
-    - name: Print Pip Dependency Tree
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
+    - name: Seed model caches and install data-juicer
       run: |
-        docker compose exec ray-head bash -c 'uv pip install --system pipdeptree'
-        docker compose exec ray-head bash -c 'pipdeptree'
+        for service in standalone-0 standalone-1; do
+          docker compose exec -T "$service" bash -euc '
+            mkdir -p /data/huggingface/hub /data/{torch,nltk,EasyOCR,u2net}
+            shopt -s nullglob
+            for model in /seed/huggingface/hub/models--*; do cp -as "$model" /data/huggingface/hub/; done
+            if [ -d /seed/nltk ]; then cp -a /seed/nltk/. /data/nltk/; fi
+            for cache in torch EasyOCR u2net; do
+              if [ -d "/seed/$cache" ]; then cp -as "/seed/$cache/." "/data/$cache/"; fi
+            done
+            uv pip install --system -e ".[all]"
+            python scripts/ci/prepare_opencv.py
+          '
+        done
 
-    - name: Clean dataset cache
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
+    - name: Run standalone shards
+      env:
+        OPENAI_BASE_URL: ${{ secrets.OPENAI_BASE_URL }}
+        OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
       run: |
-        docker compose exec ray-head rm -rf /data/huggingface/dataset
+        plan=/results/test-plan.json
+        compose=(docker compose exec -T -e OPENAI_BASE_URL -e OPENAI_API_KEY)
+        runner=(python tests/run.py --tag standalone --mode regression --shard-plan "$plan")
+        "${compose[@]}" standalone-0 "${runner[@]}" --collect-only
+        "${compose[@]}" -e COVERAGE_FILE=/results/.coverage.0 standalone-0 "${runner[@]}" --shard-index 0 &
+        shard0=$!
+        "${compose[@]}" -e COVERAGE_FILE=/results/.coverage.1 standalone-1 "${runner[@]}" --shard-index 1 &
+        shard1=$!
+        status=0
+        wait "$shard0" || status=1
+        wait "$shard1" || status=1
+        if (( status )); then exit "$status"; fi
 
-    - name: Run unittest standalone
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
+    - name: Combine standalone coverage
       run: |
-        docker compose exec -e OPENAI_BASE_URL=${{ secrets.OPENAI_BASE_URL }} -e OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }} ray-head bash -c 'python tests/run.py --tag standalone --mode regression'
-        docker compose exec ray-head bash -c 'coverage combine'
-        docker compose exec ray-head bash -c 'mv .coverage .coverage.standalone'
+        results=../../../.standalone-results
+        test -s "$results/.coverage.0.ordinary"
+        test -s "$results/.coverage.1.ordinary"
+        docker compose exec -T -e COVERAGE_FILE=/results/.coverage standalone-0 coverage combine /results
+        mv "$results/.coverage" ../../../.coverage.standalone
 
     - name: Upload coverage report of standalone
       uses: actions/upload-artifact@v4
@@ -62,16 +91,18 @@ jobs:
         include-hidden-files: true
         path: dj-${{ github.run_id }}/.coverage.standalone
 
-    - name: Remove docker compose
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      if: always()
-      run: |
-        docker compose down --remove-orphans
+    - name: Remove standalone containers and caches
+      if: always() && env.STANDALONE_WORKSPACE_1 != ''
+      run: docker compose down --volumes --remove-orphans
 
     - name: Cleanup workspace
       if: always()
+      working-directory: ${{ github.workspace }}
       run: |
-        rm -rf  dj-${{ github.run_id }}
+        if [[ ${STANDALONE_WORKSPACE_1:-} == "$RUNNER_TEMP"/dj-standalone-* ]]; then
+          rm -rf -- "$STANDALONE_WORKSPACE_1"
+        fi
+        rm -rf -- "dj-$GITHUB_RUN_ID"
 
   unittest-dist:
     runs-on: [GPU, unittest]
@@ -105,11 +136,6 @@ jobs:
         docker compose exec -e OPENAI_BASE_URL=${{ secrets.OPENAI_BASE_URL }} -e OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }} ray-head bash -c 'python tests/run.py --tag ray --mode regression'
         docker compose exec ray-head bash -c 'coverage combine'
         docker compose exec ray-head bash -c 'mv .coverage .coverage.ray'
-
-    - name: Run ElasticJuicer pytest contracts and local Ray recovery
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      run: |
-        docker compose exec -e PYTHONPATH=.:tests -e RAY_ADDRESS=local -e CUDA_VISIBLE_DEVICES=0,1 -e COVERAGE_FILE=.coverage.ray ray-head python -m pytest -q --cov=data_juicer --cov-append --cov-report= tests/core/elasticjuicer
 
     - name: Upload coverage report of ray
       uses: actions/upload-artifact@v4

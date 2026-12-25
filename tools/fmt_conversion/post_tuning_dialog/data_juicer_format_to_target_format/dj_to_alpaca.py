@@ -43,20 +43,25 @@ import jsonlines as jl
 from loguru import logger
 from tqdm import tqdm
 
+if __package__:
+    from ._dialog_fields import dialogue_fields, extra_fields
+else:
+    from _dialog_fields import dialogue_fields, extra_fields
+
 
 def dj_to_alpaca(
     sample,
     input_key: str = "input",
     output_key: str = "output",
 ):
-    modified_keys = {"query", "response"}
-    new_sample = {key: sample[key] for key in sample if key not in modified_keys and sample[key]}
+    query, response, _ = dialogue_fields(sample, require_answers=False)
+    new_sample = extra_fields(sample, {"query", "response"})
 
     # key mapping
-    if "query" in sample:
-        new_sample[input_key] = sample["query"]
-    if "response" in sample:
-        new_sample[output_key] = sample["response"]
+    if query is not None:
+        new_sample[input_key] = query
+    if response is not None:
+        new_sample[output_key] = response
 
     return new_sample
 

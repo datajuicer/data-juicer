@@ -46,6 +46,11 @@ import jsonlines as jl
 from loguru import logger
 from tqdm import tqdm
 
+if __package__:
+    from ._dialog_fields import dialogue_fields, extra_fields
+else:
+    from _dialog_fields import dialogue_fields, extra_fields
+
 
 def dj_to_ms_swift_sharegpt(
     sample,
@@ -55,26 +60,29 @@ def dj_to_ms_swift_sharegpt(
     system_key: str = "system",
     instruction_key: str = "instruction",
 ):
-    modified_keys = {"query", "response", "history", "system", "instruction"}
-    new_sample = {key: sample[key] for key in sample if key not in modified_keys}
+    query, response, history = dialogue_fields(sample)
+    system = sample.get("system")
+    instruction = sample.get("instruction")
+    new_sample = extra_fields(sample, {"query", "response", "history", "system", "instruction"})
 
     # find system prompt and instruction
-    if "system" in sample:
-        new_sample[system_key] = sample["system"]
-    if "instruction" in sample:
-        new_sample[instruction_key] = sample["instruction"]
+    if system:
+        new_sample[system_key] = system
+    if instruction:
+        new_sample[instruction_key] = instruction
 
     # construct conversation
     conversation = []
     # add dialogs
-    for query, response in sample["history"]:
+    for h_query, h_response in history:
         conversation.append(
             {
-                human_key: query,
-                assistant_key: response,
+                human_key: h_query or "",
+                assistant_key: h_response,
             }
         )
-    conversation.append({human_key: sample["query"], assistant_key: sample["response"] if "response" in sample else ""})
+    if query or response:
+        conversation.append({human_key: query or "", assistant_key: response or ""})
 
     new_sample[conversation_key] = conversation
 

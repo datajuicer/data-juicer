@@ -26,6 +26,17 @@ class RemoveCommentsMapperTest(DataJuicerTestCaseBase):
         ]
         self._run_remove_comments(samples, RemoveCommentsMapper())
 
+    def test_inline_comment_after_line_break(self):
+        # `\\` is a LaTeX line break, so the `%` after it starts a comment;
+        # an odd number of backslashes still escapes the percent sign.
+        samples = [
+            {'text': r'MIT \\%22.7 & 3.0 \\', 'target': r'MIT \\'},
+            {'text': 'x\n\\\\% c\ny', 'target': 'x\n\\\\\ny'},
+            {'text': r'x \\\\% c', 'target': r'x \\\\'},
+            {'text': r'x \\\% y', 'target': r'x \\\% y'},
+        ]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
     def test_inline_only_preserves_full_line_comments(self):
         samples = [{
             'text': '%first\n%second\nBody%inline',

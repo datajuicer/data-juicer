@@ -19,6 +19,8 @@ class AudioSizeFilter(Filter):
     kept if at least one of its audio files meets the size criteria. In 'all' mode, all
     audio files must meet the size criteria for the sample to be kept."""
 
+    _parameter_validators = {"min_size": size_to_bytes, "max_size": size_to_bytes}
+
     def __init__(self, min_size: str = "0", max_size: str = "1TB", any_or_all: str = "any", *args, **kwargs):
         """
         Initialization method.

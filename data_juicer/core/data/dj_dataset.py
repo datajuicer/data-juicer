@@ -6,6 +6,7 @@ import json
 import os
 import traceback
 from abc import ABC, abstractmethod
+from contextlib import nullcontext
 from functools import wraps
 from time import time
 from typing import Any, Dict, List, Optional, Union
@@ -261,6 +262,9 @@ class NestedDataset(Dataset, DJDataset):
         tracer=None,
         adapter=None,
         open_monitor=True,
+        observe_op=None,
+        metrics_path=None,
+        on_checkpoint=None,
     ):
         # Local import to avoid logger being serialized in multiprocessing
         from loguru import logger
@@ -297,10 +301,21 @@ class NestedDataset(Dataset, DJDataset):
                     "exporter": exporter,
                     "tracer": tracer,
                 }
-                if open_monitor:
-                    dataset, resource_util_per_op = Monitor.monitor_func(op.run, args=run_args)
-                else:
-                    dataset = op.run(**run_args)
+                # Keep the observer on the driver, outside the objects sent to worker processes.
+                observation = observe_op(op._name, idx - 1, op_num, len(dataset)) if observe_op else nullcontext()
+                with observation as metrics:
+                    if open_monitor:
+                        dataset, resource_util_per_op = Monitor.monitor_func(
+                            op.run,
+                            args=run_args,
+                            stream_path=metrics_path,
+                            operation_name=op._name,
+                            operation_idx=idx - 1,
+                        )
+                    else:
+                        dataset = op.run(**run_args)
+                    if metrics is not None:
+                        metrics["output_rows"] = len(dataset)
                 # record processed ops
                 if checkpointer is not None:
                     checkpointer.record(op._op_cfg)
@@ -324,7 +339,9 @@ class NestedDataset(Dataset, DJDataset):
             if checkpointer and dataset is not self:
                 logger.info("Writing checkpoint of dataset processed by " "last op...")
                 dataset.cleanup_cache_files()
-                checkpointer.save_ckpt(dataset)
+                saved = checkpointer.save_ckpt(dataset)
+                if on_checkpoint and saved and len(dataset):
+                    on_checkpoint(saved)
             # make summarization on the monitor results
             if work_dir and open_monitor:
                 # get the analyzed version
@@ -388,6 +405,11 @@ class NestedDataset(Dataset, DJDataset):
                 and called_func.__self__.use_cuda()
             ):
                 kargs["with_rank"] = True
+
+        # HF datasets may create a pool and a manager socket even for one worker.
+        # Keep single-process CPU steps in the caller. Ranked jobs need their worker rank.
+        if kargs.get("num_proc") == 1 and not kargs.get("with_rank"):
+            kargs["num_proc"] = None
 
         if "new_fingerprint" not in kargs or kargs["new_fingerprint"] is None:
             new_fingerprint = generate_fingerprint(self, *args, **kargs)

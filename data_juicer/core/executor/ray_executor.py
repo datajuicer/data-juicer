@@ -18,7 +18,6 @@ from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
 from data_juicer.core.ray_exporter import RayExporter
-from data_juicer.core.tracer.ray_tracer import RayTracer
 from data_juicer.ops import Filter, Mapper, OPEnvManager, load_ops
 from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -130,6 +129,8 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         self.open_tracer = self.cfg.open_tracer
         if self.open_tracer:
             logger.info("Preparing tracer...")
+            from data_juicer.core.tracer.ray_tracer import RayTracer
+
             self.tracer = RayTracer.remote(
                 self.work_dir,
                 self.cfg.op_list_to_trace,
@@ -194,7 +195,7 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process)
+            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type)
 
         # LLM data contains very large single json objects (lines). PyArrow's default block_size
         # for open_json is only 1MB. We increase it massively (e.g. 256MB) to avoid the

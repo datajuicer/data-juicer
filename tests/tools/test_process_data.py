@@ -157,7 +157,9 @@ class ProcessDataRayTest(DataJuicerTestCaseBase):
                         'any_or_all': 'any',
                         'memory': '8GB'
                     },
-                    'image_aspect_ratio_filter':{
+                },
+                {
+                    'image_aspect_ratio_filter': {
                         'min_ratio': 0.5,
                         'max_ratio': 2.0
                     }
@@ -183,6 +185,7 @@ class ProcessDataRayTest(DataJuicerTestCaseBase):
 
         self.assertEqual(len(dataset['jsonl']), 3)
         for item in dataset['jsonl']:
+            self.assertIn('image_nsfw_score', item['__dj__stats__'])
             self.assertIn('aspect_ratios', item['__dj__stats__'])
 
     @TEST_TAG("ray")

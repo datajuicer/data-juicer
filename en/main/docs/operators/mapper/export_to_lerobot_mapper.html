@@ -487,7 +487,7 @@ dataset_dir/
 ├── info.json
 ├── tasks.jsonl
 ├── episodes.jsonl
-└── modality.json</p>
+└── modality.json (only for the LIBERO layout with 8 state and 7 action dimensions)</p>
 <p>将处理后的视频数据导出为 LeRobot v2.0 数据集格式（LIBERO 风格）。</p>
 <p>专为 Ray 分布式执行设计：每个 actor 使用基于 UUID 的名称独立写入文件（无需跨进程协调）。所有 actor 完成后，调用一次 <code class="docutils literal notranslate"><span class="pre">finalize_dataset()</span></code> 以分配连续的 episode 索引、重命名文件并生成元数据。</p>
 <p>处理阶段（并行，每个 actor）：
@@ -503,7 +503,7 @@ dataset_dir/
 ├── info.json
 ├── tasks.jsonl
 ├── episodes.jsonl
-└── modality.json</p>
+└── modality.json（仅适用于状态为 8 维、动作为 7 维的 LIBERO 布局）</p>
 <p>Type 算子类型: <strong>mapper</strong></p>
 <p>Tags 标签: cpu, multimodal</p>
 <section id="parameter-configuration">

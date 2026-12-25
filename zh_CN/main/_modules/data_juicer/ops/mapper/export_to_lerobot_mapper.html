@@ -479,7 +479,9 @@
 <span class="kn">import</span><span class="w"> </span><span class="nn">os</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">shutil</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">subprocess</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">tempfile</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">uuid</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pathlib</span><span class="w"> </span><span class="kn">import</span> <span class="n">Path</span>
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
@@ -493,7 +495,7 @@
 
 <span class="n">cv2</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"cv2"</span><span class="p">,</span> <span class="s2">"opencv-contrib-python"</span><span class="p">)</span>
 <span class="n">pa</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"pyarrow"</span><span class="p">,</span> <span class="s2">"pyarrow"</span><span class="p">)</span>
-<span class="n">pd</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"pandas"</span><span class="p">,</span> <span class="s2">"pandas"</span><span class="p">)</span>
+<span class="n">pq</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"pyarrow.parquet"</span><span class="p">,</span> <span class="s2">"pyarrow"</span><span class="p">)</span>
 
 <span class="n">DEFAULT_CHUNKS_SIZE</span> <span class="o">=</span> <span class="mi">1000</span>
 
@@ -523,7 +525,7 @@
 <span class="sd">          ├── info.json</span>
 <span class="sd">          ├── tasks.jsonl</span>
 <span class="sd">          ├── episodes.jsonl</span>
-<span class="sd">          └── modality.json</span>
+<span class="sd">          └── modality.json (only for the LIBERO layout with 8 state and 7 action dimensions)</span>
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="ExportToLeRobotMapper.__init__">
@@ -606,29 +608,28 @@
 <span class="sd">            sequential 0..T-1 when not provided.</span>
 <span class="sd">        """</span>
         <span class="n">T</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">)</span>
-        <span class="n">states_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">states</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
-        <span class="n">actions_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">actions</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="n">states_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">states</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)</span>
+        <span class="n">actions_arr</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">actions</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">)[:</span><span class="n">T</span><span class="p">]</span>
+        <span class="n">indices</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">T</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+        <span class="n">frame_ids</span> <span class="o">=</span> <span class="n">indices</span>
+        <span class="k">if</span> <span class="n">valid_frame_ids</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">valid_frame_ids</span><span class="p">):</span>
+            <span class="n">frame_ids</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">valid_frame_ids</span><span class="p">[:</span><span class="n">T</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
 
-        <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
-        <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">T</span><span class="p">):</span>
-            <span class="n">frame_id</span> <span class="o">=</span> <span class="n">valid_frame_ids</span><span class="p">[</span><span class="n">t</span><span class="p">]</span> <span class="k">if</span> <span class="n">valid_frame_ids</span> <span class="k">else</span> <span class="n">t</span>
-            <span class="n">rows</span><span class="o">.</span><span class="n">append</span><span class="p">(</span>
-                <span class="p">{</span>
-                    <span class="s2">"observation.state"</span><span class="p">:</span> <span class="n">states_arr</span><span class="p">[</span><span class="n">t</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span>
-                    <span class="s2">"action"</span><span class="p">:</span> <span class="n">actions_arr</span><span class="p">[</span><span class="n">t</span><span class="p">]</span><span class="o">.</span><span class="n">tolist</span><span class="p">(),</span>
-                    <span class="s2">"timestamp"</span><span class="p">:</span> <span class="nb">float</span><span class="p">(</span><span class="n">frame_id</span><span class="p">)</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">fps</span><span class="p">,</span>
-                    <span class="s2">"frame_index"</span><span class="p">:</span> <span class="n">frame_id</span><span class="p">,</span>
-                    <span class="s2">"episode_index"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>  <span class="c1"># placeholder</span>
-                    <span class="s2">"index"</span><span class="p">:</span> <span class="n">t</span><span class="p">,</span>  <span class="c1"># placeholder</span>
-                    <span class="s2">"task_index"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>  <span class="c1"># placeholder</span>
-                    <span class="s2">"next.done"</span><span class="p">:</span> <span class="n">t</span> <span class="o">==</span> <span class="n">T</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span>
-                <span class="p">}</span>
-            <span class="p">)</span>
-
-        <span class="n">df</span> <span class="o">=</span> <span class="n">pd</span><span class="o">.</span><span class="n">DataFrame</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span>
+        <span class="n">zeros</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">zeros</span><span class="p">(</span><span class="n">T</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
+        <span class="n">table</span> <span class="o">=</span> <span class="n">pa</span><span class="o">.</span><span class="n">table</span><span class="p">(</span>
+            <span class="p">{</span>
+                <span class="s2">"observation.state"</span><span class="p">:</span> <span class="n">pa</span><span class="o">.</span><span class="n">FixedSizeListArray</span><span class="o">.</span><span class="n">from_arrays</span><span class="p">(</span><span class="n">states_arr</span><span class="o">.</span><span class="n">ravel</span><span class="p">(),</span> <span class="n">states_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span>
+                <span class="s2">"action"</span><span class="p">:</span> <span class="n">pa</span><span class="o">.</span><span class="n">FixedSizeListArray</span><span class="o">.</span><span class="n">from_arrays</span><span class="p">(</span><span class="n">actions_arr</span><span class="o">.</span><span class="n">ravel</span><span class="p">(),</span> <span class="n">actions_arr</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="mi">1</span><span class="p">]),</span>
+                <span class="s2">"timestamp"</span><span class="p">:</span> <span class="p">(</span><span class="n">frame_ids</span> <span class="o">/</span> <span class="bp">self</span><span class="o">.</span><span class="n">fps</span><span class="p">)</span><span class="o">.</span><span class="n">astype</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">float32</span><span class="p">),</span>
+                <span class="s2">"frame_index"</span><span class="p">:</span> <span class="n">frame_ids</span><span class="p">,</span>
+                <span class="s2">"episode_index"</span><span class="p">:</span> <span class="n">zeros</span><span class="p">,</span>
+                <span class="s2">"index"</span><span class="p">:</span> <span class="n">indices</span><span class="p">,</span>
+                <span class="s2">"task_index"</span><span class="p">:</span> <span class="n">zeros</span><span class="p">,</span>
+                <span class="s2">"next.done"</span><span class="p">:</span> <span class="n">indices</span> <span class="o">==</span> <span class="n">T</span> <span class="o">-</span> <span class="mi">1</span><span class="p">,</span>
+            <span class="p">}</span>
+        <span class="p">)</span>
         <span class="n">path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">staging_data_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}</span><span class="s2">.parquet"</span><span class="p">)</span>
-        <span class="n">table</span> <span class="o">=</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_pandas</span><span class="p">(</span><span class="n">df</span><span class="p">)</span>
-        <span class="n">pa</span><span class="o">.</span><span class="n">parquet</span><span class="o">.</span><span class="n">write_table</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
+        <span class="n">pq</span><span class="o">.</span><span class="n">write_table</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">path</span><span class="p">)</span>
 
         <span class="k">return</span> <span class="n">path</span><span class="p">,</span> <span class="n">T</span>
 
@@ -660,24 +661,14 @@
 <span class="sd">        :param fps: Output video frame rate.</span>
 <span class="sd">        :return: output_path on success, None on failure.</span>
 <span class="sd">        """</span>
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">frame_paths</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">frame_paths</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">frame_paths</span><span class="p">[</span><span class="mi">0</span><span class="p">]:</span>
             <span class="k">return</span> <span class="kc">None</span>
 
-        <span class="c1"># Read all frames and collect raw bytes upfront</span>
         <span class="n">first</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="n">frame_paths</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span>
         <span class="k">if</span> <span class="n">first</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to read frame 0 (</span><span class="si">{</span><span class="n">frame_paths</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="si">}</span><span class="s2">); aborting video encode."</span><span class="p">)</span>
             <span class="k">return</span> <span class="kc">None</span>
         <span class="n">h</span><span class="p">,</span> <span class="n">w</span> <span class="o">=</span> <span class="n">first</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>
-
-        <span class="n">raw_chunks</span> <span class="o">=</span> <span class="p">[</span><span class="n">first</span><span class="o">.</span><span class="n">tobytes</span><span class="p">()]</span>
-        <span class="k">for</span> <span class="n">p</span> <span class="ow">in</span> <span class="n">frame_paths</span><span class="p">[</span><span class="mi">1</span><span class="p">:]:</span>
-            <span class="n">img</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">img</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
-                <span class="k">continue</span>
-            <span class="k">if</span> <span class="n">img</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span> <span class="o">!=</span> <span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">w</span><span class="p">):</span>
-                <span class="n">img</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">resize</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">h</span><span class="p">))</span>
-            <span class="n">raw_chunks</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">img</span><span class="o">.</span><span class="n">tobytes</span><span class="p">())</span>
-        <span class="n">raw_data</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">raw_chunks</span><span class="p">)</span>
 
         <span class="n">cmd</span> <span class="o">=</span> <span class="p">[</span>
             <span class="s2">"ffmpeg"</span><span class="p">,</span>
@@ -709,13 +700,46 @@
             <span class="n">output_path</span><span class="p">,</span>
         <span class="p">]</span>
         <span class="k">try</span><span class="p">:</span>
-            <span class="n">proc</span> <span class="o">=</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">Popen</span><span class="p">(</span><span class="n">cmd</span><span class="p">,</span> <span class="n">stdin</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">PIPE</span><span class="p">,</span> <span class="n">stdout</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">PIPE</span><span class="p">,</span> <span class="n">stderr</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">PIPE</span><span class="p">)</span>
-            <span class="n">_</span><span class="p">,</span> <span class="n">stderr</span> <span class="o">=</span> <span class="n">proc</span><span class="o">.</span><span class="n">communicate</span><span class="p">(</span><span class="nb">input</span><span class="o">=</span><span class="n">raw_data</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">proc</span><span class="o">.</span><span class="n">returncode</span> <span class="o">!=</span> <span class="mi">0</span><span class="p">:</span>
-                <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ffmpeg encode failed (rc=</span><span class="si">{</span><span class="n">proc</span><span class="o">.</span><span class="n">returncode</span><span class="si">}</span><span class="s2">): "</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">stderr</span><span class="o">.</span><span class="n">decode</span><span class="p">()[</span><span class="o">-</span><span class="mi">300</span><span class="p">:]</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
-                <span class="k">return</span> <span class="kc">None</span>
+            <span class="c1"># A file cannot fill a stderr pipe and block FFmpeg while we write stdin.</span>
+            <span class="k">with</span> <span class="n">tempfile</span><span class="o">.</span><span class="n">TemporaryFile</span><span class="p">()</span> <span class="k">as</span> <span class="n">stderr</span><span class="p">:</span>
+                <span class="n">proc</span> <span class="o">=</span> <span class="n">subprocess</span><span class="o">.</span><span class="n">Popen</span><span class="p">(</span><span class="n">cmd</span><span class="p">,</span> <span class="n">stdin</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">PIPE</span><span class="p">,</span> <span class="n">stdout</span><span class="o">=</span><span class="n">subprocess</span><span class="o">.</span><span class="n">DEVNULL</span><span class="p">,</span> <span class="n">stderr</span><span class="o">=</span><span class="n">stderr</span><span class="p">)</span>
+                <span class="n">broken_pipe</span> <span class="o">=</span> <span class="kc">False</span>
+                <span class="n">unreadable_frame</span> <span class="o">=</span> <span class="kc">None</span>
+                <span class="k">try</span><span class="p">:</span>
+                    <span class="c1"># Popen closes stdin and waits even if a write or the final flush fails.</span>
+                    <span class="k">with</span> <span class="n">proc</span><span class="p">:</span>
+                        <span class="n">proc</span><span class="o">.</span><span class="n">stdin</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="nb">memoryview</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">first</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)))</span>
+                        <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">frame_path</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">frame_paths</span><span class="p">[</span><span class="mi">1</span><span class="p">:],</span> <span class="n">start</span><span class="o">=</span><span class="mi">1</span><span class="p">):</span>
+                            <span class="n">img</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="n">frame_path</span><span class="p">)</span> <span class="k">if</span> <span class="n">frame_path</span> <span class="k">else</span> <span class="kc">None</span>
+                            <span class="k">if</span> <span class="n">img</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                                <span class="n">unreadable_frame</span> <span class="o">=</span> <span class="p">(</span><span class="n">idx</span><span class="p">,</span> <span class="n">frame_path</span><span class="p">)</span>
+                                <span class="n">proc</span><span class="o">.</span><span class="n">kill</span><span class="p">()</span>
+                                <span class="k">break</span>
+                            <span class="k">if</span> <span class="n">img</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span> <span class="o">!=</span> <span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">w</span><span class="p">):</span>
+                                <span class="n">img</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">resize</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="p">(</span><span class="n">w</span><span class="p">,</span> <span class="n">h</span><span class="p">))</span>
+                            <span class="n">proc</span><span class="o">.</span><span class="n">stdin</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="nb">memoryview</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">ascontiguousarray</span><span class="p">(</span><span class="n">img</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint8</span><span class="p">)))</span>
+                <span class="k">except</span> <span class="ne">BrokenPipeError</span><span class="p">:</span>
+                    <span class="n">broken_pipe</span> <span class="o">=</span> <span class="kc">True</span>
+                <span class="k">if</span> <span class="n">unreadable_frame</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">idx</span><span class="p">,</span> <span class="n">bad_path</span> <span class="o">=</span> <span class="n">unreadable_frame</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to read frame </span><span class="si">{</span><span class="n">idx</span><span class="si">}</span><span class="s2"> (</span><span class="si">{</span><span class="n">bad_path</span><span class="si">}</span><span class="s2">); aborting video encode."</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">output_path</span><span class="p">):</span>
+                        <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span>
+                    <span class="k">return</span> <span class="kc">None</span>
+                <span class="k">if</span> <span class="n">proc</span><span class="o">.</span><span class="n">returncode</span> <span class="ow">or</span> <span class="n">broken_pipe</span><span class="p">:</span>
+                    <span class="n">stderr</span><span class="o">.</span><span class="n">seek</span><span class="p">(</span><span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">stderr</span><span class="o">.</span><span class="n">tell</span><span class="p">()</span> <span class="o">-</span> <span class="mi">300</span><span class="p">))</span>
+                    <span class="n">message</span> <span class="o">=</span> <span class="n">stderr</span><span class="o">.</span><span class="n">read</span><span class="p">()</span><span class="o">.</span><span class="n">decode</span><span class="p">(</span><span class="n">errors</span><span class="o">=</span><span class="s2">"replace"</span><span class="p">)</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ffmpeg encode failed (rc=</span><span class="si">{</span><span class="n">proc</span><span class="o">.</span><span class="n">returncode</span><span class="si">}</span><span class="s2">): </span><span class="si">{</span><span class="n">message</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">output_path</span><span class="p">):</span>
+                        <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span>
+                    <span class="k">return</span> <span class="kc">None</span>
+        <span class="k">except</span> <span class="ne">FileNotFoundError</span><span class="p">:</span>
+            <span class="c1"># A missing encoder would silently drop every segment.</span>
+            <span class="k">raise</span>
         <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
             <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"ffmpeg encode error: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">output_path</span><span class="p">):</span>
+                <span class="n">os</span><span class="o">.</span><span class="n">remove</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span>
             <span class="k">return</span> <span class="kc">None</span>
 
         <span class="k">return</span> <span class="n">output_path</span> <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">output_path</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
@@ -757,17 +781,19 @@
 
         <span class="n">all_frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_get_frame_paths</span><span class="p">(</span><span class="n">sample</span><span class="p">)</span>
         <span class="n">exported_episodes</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="n">sample_action_dim</span> <span class="o">=</span> <span class="nb">next</span><span class="p">((</span><span class="nb">len</span><span class="p">(</span><span class="n">row</span><span class="p">)</span> <span class="k">for</span> <span class="n">seg</span> <span class="ow">in</span> <span class="n">segments</span> <span class="k">for</span> <span class="n">row</span> <span class="ow">in</span> <span class="p">(</span><span class="n">seg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"actions"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[])</span> <span class="k">if</span> <span class="n">row</span><span class="p">),</span> <span class="mi">7</span><span class="p">)</span>
 
         <span class="k">for</span> <span class="n">seg</span> <span class="ow">in</span> <span class="n">segments</span><span class="p">:</span>
             <span class="n">states</span> <span class="o">=</span> <span class="n">seg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"states"</span><span class="p">,</span> <span class="p">[])</span>
-            <span class="n">actions</span> <span class="o">=</span> <span class="n">seg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"actions"</span><span class="p">,</span> <span class="p">[])</span>
+            <span class="n">actions</span> <span class="o">=</span> <span class="n">seg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"actions"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">[]</span>
 
             <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
                 <span class="k">continue</span>
 
-            <span class="c1"># Pad actions with zeros if missing (e.g. last segment)</span>
-            <span class="k">if</span> <span class="ow">not</span> <span class="n">actions</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">actions</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">):</span>
-                <span class="n">actions</span> <span class="o">=</span> <span class="p">[[</span><span class="mf">0.0</span><span class="p">]</span> <span class="o">*</span> <span class="mi">7</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">)</span>
+            <span class="c1"># Keep recorded actions and pad only the missing tail.</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">actions</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">):</span>
+                <span class="n">action_dim</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">actions</span><span class="p">[</span><span class="mi">0</span><span class="p">])</span> <span class="k">if</span> <span class="n">actions</span> <span class="k">else</span> <span class="n">sample_action_dim</span>
+                <span class="n">actions</span> <span class="o">=</span> <span class="n">actions</span> <span class="o">+</span> <span class="p">[[</span><span class="mf">0.0</span><span class="p">]</span> <span class="o">*</span> <span class="n">action_dim</span><span class="p">]</span> <span class="o">*</span> <span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">states</span><span class="p">)</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">actions</span><span class="p">))</span>
 
             <span class="c1"># Task description from VLM caption</span>
             <span class="n">caption</span> <span class="o">=</span> <span class="n">seg</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"caption"</span><span class="p">,</span> <span class="p">{})</span>
@@ -794,20 +820,29 @@
 
             <span class="n">ep_uuid</span> <span class="o">=</span> <span class="n">uuid</span><span class="o">.</span><span class="n">uuid4</span><span class="p">()</span><span class="o">.</span><span class="n">hex</span>
 
-            <span class="c1"># Stage parquet</span>
-            <span class="n">parquet_path</span><span class="p">,</span> <span class="n">num_frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stage_parquet</span><span class="p">(</span><span class="n">states</span><span class="p">,</span> <span class="n">actions</span><span class="p">,</span> <span class="n">ep_uuid</span><span class="p">,</span> <span class="n">seg_relative_fids</span><span class="p">)</span>
-
-            <span class="c1"># Create segment video from frame images</span>
+            <span class="c1"># Create segment video from frame images before staging parquet or</span>
+            <span class="c1"># metadata so unreadable frames cannot shift timestamps relative to rows.</span>
             <span class="n">video_dst</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="k">if</span> <span class="n">all_frames</span><span class="p">:</span>
-                <span class="n">seg_frame_paths</span> <span class="o">=</span> <span class="p">[</span>
-                    <span class="n">all_frames</span><span class="p">[</span><span class="n">fid</span><span class="p">]</span>
-                    <span class="k">for</span> <span class="n">fid</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="n">start</span><span class="p">,</span> <span class="nb">min</span><span class="p">(</span><span class="n">end</span> <span class="o">+</span> <span class="mi">1</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">all_frames</span><span class="p">)))</span>
-                    <span class="k">if</span> <span class="n">fid</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">all_frames</span><span class="p">)</span> <span class="ow">and</span> <span class="n">all_frames</span><span class="p">[</span><span class="n">fid</span><span class="p">]</span>
-                <span class="p">]</span>
-                <span class="k">if</span> <span class="n">seg_frame_paths</span><span class="p">:</span>
-                    <span class="n">video_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">staging_video_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}</span><span class="s2">.mp4"</span><span class="p">)</span>
-                    <span class="n">video_dst</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_encode_frames_to_video</span><span class="p">(</span><span class="n">seg_frame_paths</span><span class="p">,</span> <span class="n">video_path</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">fps</span><span class="p">)</span>
+                <span class="n">expected_span</span> <span class="o">=</span> <span class="n">end</span> <span class="o">-</span> <span class="n">start</span> <span class="o">+</span> <span class="mi">1</span>
+                <span class="k">if</span> <span class="n">start</span> <span class="o">&lt;</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">expected_span</span> <span class="o">&lt;=</span> <span class="mi">0</span> <span class="ow">or</span> <span class="n">end</span> <span class="o">&gt;=</span> <span class="nb">len</span><span class="p">(</span><span class="n">all_frames</span><span class="p">):</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                        <span class="sa">f</span><span class="s2">"Segment frame range [</span><span class="si">{</span><span class="n">start</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">end</span><span class="si">}</span><span class="s2">] out of bounds for "</span>
+                        <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">all_frames</span><span class="p">)</span><span class="si">}</span><span class="s2"> frames; skipping segment."</span>
+                    <span class="p">)</span>
+                    <span class="k">continue</span>
+                <span class="n">seg_frame_paths</span> <span class="o">=</span> <span class="n">all_frames</span><span class="p">[</span><span class="n">start</span> <span class="p">:</span> <span class="n">end</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="nb">all</span><span class="p">(</span><span class="n">seg_frame_paths</span><span class="p">):</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Segment [</span><span class="si">{</span><span class="n">start</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">end</span><span class="si">}</span><span class="s2">] contains empty frame path; skipping segment."</span><span class="p">)</span>
+                    <span class="k">continue</span>
+                <span class="n">video_path</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">staging_video_dir</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}</span><span class="s2">.mp4"</span><span class="p">)</span>
+                <span class="n">video_dst</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_encode_frames_to_video</span><span class="p">(</span><span class="n">seg_frame_paths</span><span class="p">,</span> <span class="n">video_path</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">fps</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">video_dst</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Failed to encode video for segment [</span><span class="si">{</span><span class="n">start</span><span class="si">}</span><span class="s2">, </span><span class="si">{</span><span class="n">end</span><span class="si">}</span><span class="s2">]; skipping segment."</span><span class="p">)</span>
+                    <span class="k">continue</span>
+
+            <span class="c1"># Stage parquet</span>
+            <span class="n">parquet_path</span><span class="p">,</span> <span class="n">num_frames</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_stage_parquet</span><span class="p">(</span><span class="n">states</span><span class="p">,</span> <span class="n">actions</span><span class="p">,</span> <span class="n">ep_uuid</span><span class="p">,</span> <span class="n">seg_relative_fids</span><span class="p">)</span>
 
             <span class="c1"># Stage metadata</span>
             <span class="bp">self</span><span class="o">.</span><span class="n">_stage_episode_meta</span><span class="p">(</span><span class="n">ep_uuid</span><span class="p">,</span> <span class="n">num_frames</span><span class="p">,</span> <span class="n">task_desc</span><span class="p">,</span> <span class="n">video_dst</span><span class="p">)</span>
@@ -1015,6 +1050,8 @@
 
 <span class="sd">        Must be called ONCE after all Ray actors have finished.</span>
 <span class="sd">        This is single-threaded — no concurrency issues.</span>
+<span class="sd">        The StarVLA LIBERO map in `meta/modality.json` is only valid for</span>
+<span class="sd">        8-dimensional states and 7-dimensional actions.</span>
 
 <span class="sd">        Steps:</span>
 <span class="sd">          1. Collect all episode metadata fragments from staging</span>
@@ -1030,8 +1067,6 @@
         <span class="n">staging_video</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">staging_dir</span><span class="p">,</span> <span class="s2">"videos"</span><span class="p">)</span>
         <span class="n">staging_meta</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">staging_dir</span><span class="p">,</span> <span class="s2">"meta"</span><span class="p">)</span>
         <span class="n">meta_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">output_dir</span><span class="p">,</span> <span class="s2">"meta"</span><span class="p">)</span>
-
-        <span class="n">ExportToLeRobotMapper</span><span class="o">.</span><span class="n">_write_modality_json</span><span class="p">(</span><span class="n">meta_dir</span><span class="p">)</span>
 
         <span class="c1"># 1. Collect all episode metadata fragments</span>
         <span class="n">episodes</span> <span class="o">=</span> <span class="p">[]</span>
@@ -1053,11 +1088,19 @@
         <span class="c1"># 2. Sort for deterministic ordering</span>
         <span class="n">episodes</span><span class="o">.</span><span class="n">sort</span><span class="p">(</span><span class="n">key</span><span class="o">=</span><span class="k">lambda</span> <span class="n">e</span><span class="p">:</span> <span class="n">e</span><span class="p">[</span><span class="s2">"uuid"</span><span class="p">])</span>
 
-        <span class="c1"># 3. Assign sequential episode_index, build task index</span>
+        <span class="c1"># 3. Check all schemas before publishing any episode files.</span>
+        <span class="n">feature_dims</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="n">task_to_index</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">global_frame_offset</span> <span class="o">=</span> <span class="mi">0</span>
 
         <span class="k">for</span> <span class="n">ep_idx</span><span class="p">,</span> <span class="n">ep</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">episodes</span><span class="p">):</span>
+            <span class="n">ep_uuid</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"uuid"</span><span class="p">]</span>
+            <span class="n">schema</span> <span class="o">=</span> <span class="n">pq</span><span class="o">.</span><span class="n">read_schema</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">staging_data</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}</span><span class="s2">.parquet"</span><span class="p">))</span>
+            <span class="n">dims</span> <span class="o">=</span> <span class="p">(</span><span class="n">schema</span><span class="o">.</span><span class="n">field</span><span class="p">(</span><span class="s2">"observation.state"</span><span class="p">)</span><span class="o">.</span><span class="n">type</span><span class="o">.</span><span class="n">list_size</span><span class="p">,</span> <span class="n">schema</span><span class="o">.</span><span class="n">field</span><span class="p">(</span><span class="s2">"action"</span><span class="p">)</span><span class="o">.</span><span class="n">type</span><span class="o">.</span><span class="n">list_size</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">feature_dims</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">feature_dims</span> <span class="o">!=</span> <span class="n">dims</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Episode </span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}</span><span class="s2"> has state/action dimensions </span><span class="si">{</span><span class="n">dims</span><span class="si">}</span><span class="s2">, expected </span><span class="si">{</span><span class="n">feature_dims</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+            <span class="n">feature_dims</span> <span class="o">=</span> <span class="n">dims</span>
+
             <span class="n">ep</span><span class="p">[</span><span class="s2">"episode_index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ep_idx</span>
             <span class="n">ep</span><span class="p">[</span><span class="s2">"global_frame_offset"</span><span class="p">]</span> <span class="o">=</span> <span class="n">global_frame_offset</span>
             <span class="n">global_frame_offset</span> <span class="o">+=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"length"</span><span class="p">]</span>
@@ -1078,27 +1121,31 @@
             <span class="n">os</span><span class="o">.</span><span class="n">makedirs</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">output_dir</span><span class="p">,</span> <span class="s2">"videos"</span><span class="p">,</span> <span class="n">chunk_name</span><span class="p">,</span> <span class="s2">"observation.images.image"</span><span class="p">),</span> <span class="n">exist_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
         <span class="c1"># 5. Process each episode: rewrite parquet, move video</span>
+        <span class="k">for</span> <span class="n">ep</span> <span class="ow">in</span> <span class="n">episodes</span><span class="p">:</span>
+            <span class="n">ep_uuid</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"uuid"</span><span class="p">]</span>
+            <span class="n">ep_idx</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"episode_index"</span><span class="p">]</span>
+            <span class="n">chunk_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"chunk-</span><span class="si">{</span><span class="n">ep_idx</span><span class="w"> </span><span class="o">//</span><span class="w"> </span><span class="n">chunks_size</span><span class="si">:</span><span class="s2">03d</span><span class="si">}</span><span class="s2">"</span>
+            <span class="n">src_parquet</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">staging_data</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}</span><span class="s2">.parquet"</span><span class="p">)</span>
+            <span class="n">table</span> <span class="o">=</span> <span class="n">pq</span><span class="o">.</span><span class="n">read_table</span><span class="p">(</span><span class="n">src_parquet</span><span class="p">)</span>
+
+            <span class="c1"># Global row indices are independent of source video frame IDs.</span>
+            <span class="n">offset</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"global_frame_offset"</span><span class="p">]</span>
+            <span class="k">for</span> <span class="n">name</span><span class="p">,</span> <span class="n">values</span> <span class="ow">in</span> <span class="p">(</span>
+                <span class="p">(</span><span class="s2">"episode_index"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">table</span><span class="p">),</span> <span class="n">ep_idx</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)),</span>
+                <span class="p">(</span><span class="s2">"task_index"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">full</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">table</span><span class="p">),</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"task_index"</span><span class="p">],</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)),</span>
+                <span class="p">(</span><span class="s2">"index"</span><span class="p">,</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="n">offset</span><span class="p">,</span> <span class="n">offset</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">table</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)),</span>
+            <span class="p">):</span>
+                <span class="n">table</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">set_column</span><span class="p">(</span><span class="n">table</span><span class="o">.</span><span class="n">schema</span><span class="o">.</span><span class="n">get_field_index</span><span class="p">(</span><span class="n">name</span><span class="p">),</span> <span class="n">name</span><span class="p">,</span> <span class="n">pa</span><span class="o">.</span><span class="n">array</span><span class="p">(</span><span class="n">values</span><span class="p">))</span>
+
+            <span class="n">dst_parquet</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">output_dir</span><span class="p">,</span> <span class="s2">"data"</span><span class="p">,</span> <span class="n">chunk_name</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"episode_</span><span class="si">{</span><span class="n">ep_idx</span><span class="si">:</span><span class="s2">06d</span><span class="si">}</span><span class="s2">.parquet"</span><span class="p">)</span>
+            <span class="n">pq</span><span class="o">.</span><span class="n">write_table</span><span class="p">(</span><span class="n">table</span><span class="p">,</span> <span class="n">dst_parquet</span><span class="p">)</span>
+
+        <span class="c1"># Keep staged videos intact until all episodes have compatible schemas.</span>
         <span class="n">total_videos</span> <span class="o">=</span> <span class="mi">0</span>
         <span class="k">for</span> <span class="n">ep</span> <span class="ow">in</span> <span class="n">episodes</span><span class="p">:</span>
             <span class="n">ep_uuid</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"uuid"</span><span class="p">]</span>
             <span class="n">ep_idx</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"episode_index"</span><span class="p">]</span>
             <span class="n">chunk_name</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"chunk-</span><span class="si">{</span><span class="n">ep_idx</span><span class="w"> </span><span class="o">//</span><span class="w"> </span><span class="n">chunks_size</span><span class="si">:</span><span class="s2">03d</span><span class="si">}</span><span class="s2">"</span>
-
-            <span class="c1"># Rewrite parquet with correct indices</span>
-            <span class="n">src_parquet</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">staging_data</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}</span><span class="s2">.parquet"</span><span class="p">)</span>
-            <span class="k">if</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">exists</span><span class="p">(</span><span class="n">src_parquet</span><span class="p">):</span>
-                <span class="n">table</span> <span class="o">=</span> <span class="n">pa</span><span class="o">.</span><span class="n">parquet</span><span class="o">.</span><span class="n">read_table</span><span class="p">(</span><span class="n">src_parquet</span><span class="p">)</span>
-                <span class="n">df</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">to_pandas</span><span class="p">()</span>
-
-                <span class="n">df</span><span class="p">[</span><span class="s2">"episode_index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ep_idx</span>
-                <span class="n">df</span><span class="p">[</span><span class="s2">"task_index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"task_index"</span><span class="p">]</span>
-                <span class="c1"># Global row indices are independent of source video frame IDs.</span>
-                <span class="n">df</span><span class="p">[</span><span class="s2">"index"</span><span class="p">]</span> <span class="o">=</span> <span class="n">ep</span><span class="p">[</span><span class="s2">"global_frame_offset"</span><span class="p">]</span> <span class="o">+</span> <span class="n">np</span><span class="o">.</span><span class="n">arange</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">df</span><span class="p">),</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">int64</span><span class="p">)</span>
-
-                <span class="n">dst_parquet</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">output_dir</span><span class="p">,</span> <span class="s2">"data"</span><span class="p">,</span> <span class="n">chunk_name</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"episode_</span><span class="si">{</span><span class="n">ep_idx</span><span class="si">:</span><span class="s2">06d</span><span class="si">}</span><span class="s2">.parquet"</span><span class="p">)</span>
-                <span class="n">out_table</span> <span class="o">=</span> <span class="n">pa</span><span class="o">.</span><span class="n">Table</span><span class="o">.</span><span class="n">from_pandas</span><span class="p">(</span><span class="n">df</span><span class="p">)</span>
-                <span class="n">pa</span><span class="o">.</span><span class="n">parquet</span><span class="o">.</span><span class="n">write_table</span><span class="p">(</span><span class="n">out_table</span><span class="p">,</span> <span class="n">dst_parquet</span><span class="p">)</span>
-
             <span class="c1"># Move video file</span>
             <span class="n">video_ext</span> <span class="o">=</span> <span class="n">ep</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"video_ext"</span><span class="p">,</span> <span class="s2">".mp4"</span><span class="p">)</span>
             <span class="n">src_video</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">staging_video</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">ep_uuid</span><span class="si">}{</span><span class="n">video_ext</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
@@ -1130,15 +1177,24 @@
         <span class="n">video_base_dir</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">output_dir</span><span class="p">,</span> <span class="s2">"videos"</span><span class="p">)</span>
         <span class="n">video_info</span> <span class="o">=</span> <span class="n">ExportToLeRobotMapper</span><span class="o">.</span><span class="n">_probe_video_resolution</span><span class="p">(</span><span class="n">video_base_dir</span><span class="p">)</span>
 
-        <span class="c1"># 9. Write info.json with features</span>
+        <span class="c1"># 9. Write feature metadata for the validated layout</span>
+        <span class="n">state_dim</span><span class="p">,</span> <span class="n">action_dim</span> <span class="o">=</span> <span class="n">feature_dims</span>
+        <span class="k">if</span> <span class="n">feature_dims</span> <span class="o">==</span> <span class="p">(</span><span class="mi">8</span><span class="p">,</span> <span class="mi">7</span><span class="p">):</span>
+            <span class="n">ExportToLeRobotMapper</span><span class="o">.</span><span class="n">_write_modality_json</span><span class="p">(</span><span class="n">meta_dir</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="p">(</span><span class="n">Path</span><span class="p">(</span><span class="n">meta_dir</span><span class="p">)</span> <span class="o">/</span> <span class="s2">"modality.json"</span><span class="p">)</span><span class="o">.</span><span class="n">unlink</span><span class="p">(</span><span class="n">missing_ok</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
+            <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span>
+                <span class="sa">f</span><span class="s2">"Skipping LIBERO modality.json for state/action dimensions </span><span class="si">{</span><span class="n">feature_dims</span><span class="si">}</span><span class="s2">, expected (8, 7)."</span>
+            <span class="p">)</span>
+
         <span class="n">features</span> <span class="o">=</span> <span class="p">{</span>
             <span class="s2">"observation.state"</span><span class="p">:</span> <span class="p">{</span>
                 <span class="s2">"dtype"</span><span class="p">:</span> <span class="s2">"float32"</span><span class="p">,</span>
-                <span class="s2">"shape"</span><span class="p">:</span> <span class="p">[</span><span class="mi">8</span><span class="p">],</span>
+                <span class="s2">"shape"</span><span class="p">:</span> <span class="p">[</span><span class="n">state_dim</span><span class="p">],</span>
             <span class="p">},</span>
             <span class="s2">"action"</span><span class="p">:</span> <span class="p">{</span>
                 <span class="s2">"dtype"</span><span class="p">:</span> <span class="s2">"float32"</span><span class="p">,</span>
-                <span class="s2">"shape"</span><span class="p">:</span> <span class="p">[</span><span class="mi">7</span><span class="p">],</span>
+                <span class="s2">"shape"</span><span class="p">:</span> <span class="p">[</span><span class="n">action_dim</span><span class="p">],</span>
             <span class="p">},</span>
             <span class="s2">"observation.images.image"</span><span class="p">:</span> <span class="p">{</span>
                 <span class="s2">"dtype"</span><span class="p">:</span> <span class="s2">"video"</span><span class="p">,</span>
@@ -1164,6 +1220,7 @@
                 <span class="s2">"shape"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span>
                 <span class="s2">"names"</span><span class="p">:</span> <span class="kc">None</span><span class="p">,</span>
             <span class="p">},</span>
+            <span class="s2">"next.done"</span><span class="p">:</span> <span class="p">{</span><span class="s2">"dtype"</span><span class="p">:</span> <span class="s2">"bool"</span><span class="p">,</span> <span class="s2">"shape"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span> <span class="s2">"names"</span><span class="p">:</span> <span class="kc">None</span><span class="p">},</span>
             <span class="s2">"frame_index"</span><span class="p">:</span> <span class="p">{</span>
                 <span class="s2">"dtype"</span><span class="p">:</span> <span class="s2">"int64"</span><span class="p">,</span>
                 <span class="s2">"shape"</span><span class="p">:</span> <span class="p">[</span><span class="mi">1</span><span class="p">],</span>

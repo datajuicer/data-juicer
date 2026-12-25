@@ -492,7 +492,7 @@ sequential episode indices, rename files, and generate metadata.</p>
 <div><p>├── info.json
 ├── tasks.jsonl
 ├── episodes.jsonl
-└── modality.json</p>
+└── modality.json (only for the LIBERO layout with 8 state and 7 action dimensions)</p>
 </div></blockquote>
 </dd>
 </dl>
@@ -539,7 +539,9 @@ Used in segment mode to create per-segment videos.</p></li>
 <span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">finalize_dataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_dir</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">robot_type</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'egodex_hand'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">chunks_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1000</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/export_to_lerobot_mapper.html#ExportToLeRobotMapper.finalize_dataset"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.finalize_dataset" title="Link to this definition">¶</a></dt>
 <dd><p>Merge staged files into final LeRobot dataset structure.</p>
 <p>Must be called ONCE after all Ray actors have finished.
-This is single-threaded — no concurrency issues.</p>
+This is single-threaded — no concurrency issues.
+The StarVLA LIBERO map in <cite>meta/modality.json</cite> is only valid for
+8-dimensional states and 7-dimensional actions.</p>
 <dl class="simple">
 <dt>Steps:</dt><dd><ol class="arabic simple">
 <li><p>Collect all episode metadata fragments from staging</p></li>

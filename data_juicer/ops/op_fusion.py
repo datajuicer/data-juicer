@@ -1,10 +1,17 @@
 import sys
+from functools import wraps
 from typing import Any, List, Optional
 
 import numpy as np
 from loguru import logger
 
-from data_juicer.ops.base_op import OP, OPERATORS, Filter, Mapper
+from data_juicer.ops.base_op import (
+    OP,
+    OPERATORS,
+    Filter,
+    Mapper,
+    catch_map_batches_exception,
+)
 from data_juicer.ops.fused_batch_executor import (
     GENERAL_FUSED_EXECUTION_POLICY,
     execute_sequential_batch,
@@ -199,15 +206,65 @@ class FusedFilter(Filter):
         return samples
 
     def process_batched(self, samples):
+        return self._process_fused(samples)
+
+    def _process_fused(self, samples, tracer=None):
         # Only return True when all filters return True
         res = None
         for op in self.fused_filters:
             this_res = np.array(list(op.process_batched(samples)))
+            if tracer is not None:
+                # Trace each row under the first filter that rejects it, as
+                # when the filters run one by one
+                rejected = np.logical_not(this_res)
+                if res is not None:
+                    rejected = np.logical_and(res, rejected)
+                _trace_rejected_rows(tracer, op._name, samples, rejected)
             if res is not None:
                 res = np.logical_and(res, this_res)
             else:
                 res = this_res
         return res
+
+    def run(self, dataset, *, exporter=None, tracer=None, reduce=True):
+        """
+        Run the fused filters. With a tracer, rows rejected by a fused filter
+        are traced under the name of that filter.
+        """
+        from data_juicer.core.tracer import should_trace_op
+
+        if not (reduce and tracer and any(should_trace_op(tracer, op._name) for op in self.fused_filters)):
+            return super().run(dataset, exporter=exporter, tracer=tracer, reduce=reduce)
+
+        # The wrapped bound method keeps the tracer out of the fingerprint
+        @wraps(self.process_batched)
+        def process_and_trace(samples):
+            return self._process_fused(samples, tracer)
+
+        original_process = self.process
+        self.process = catch_map_batches_exception(
+            process_and_trace, skip_op_error=self.skip_op_error, op_name=self._name
+        )
+        try:
+            return super().run(dataset, exporter=exporter, tracer=tracer, reduce=reduce)
+        finally:
+            self.process = original_process
+
+
+def _trace_rejected_rows(tracer, op_name, samples, rejected):
+    from data_juicer.core.tracer import (
+        check_tracer_collect_complete,
+        collect_for_filter,
+        should_trace_op,
+    )
+
+    if not rejected.any() or not should_trace_op(tracer, op_name):
+        return
+    keys = list(samples.keys())
+    for i in np.flatnonzero(rejected):
+        if check_tracer_collect_complete(tracer, op_name):
+            break
+        collect_for_filter(tracer, op_name, {key: samples[key][i] for key in keys}, False)
 
 
 @OPERATORS.register_module("general_fused_op")

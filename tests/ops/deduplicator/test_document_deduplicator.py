@@ -153,6 +153,25 @@ class DocumentDeduplicatorTest(DataJuicerTestCaseBase):
         dup_pairs = self._run_doc_dedup(dataset, tgt_list, op)
         self.assertEqual(len(dup_pairs), 0)
     
+    def test_repeated_hashes_across_batches_in_indexed_dataset(self):
+        from data_juicer.utils.constant import HashKeys
+
+        # Make the first and last occurrences lie on opposite sides of a batch boundary.
+        size = 10003
+        ds = Dataset.from_dict({
+            "id": list(range(size)),
+            HashKeys.hash: [str(i % 10000) for i in range(size)],
+        }).select(range(size - 1, -1, -1))
+        op = DocumentDeduplicator()
+        with patch.object(ds, "select_columns", wraps=ds.select_columns) as project:
+            result, pairs = op.process(ds)
+        project.assert_called_once_with([HashKeys.hash])
+        self.assertEqual(list(result["id"]), list(range(size - 1, 2, -1)))
+        self.assertEqual(pairs, {})
+        traced, pairs = op.process(ds, show_num=1)
+        self.assertEqual(list(result["id"]), list(traced["id"]))
+        self.assertEqual([row["id"] for row in pairs["2"]], [10002, 2])
+
     def test_show_num(self):
         ds_list = [
             {

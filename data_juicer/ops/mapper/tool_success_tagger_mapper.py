@@ -137,13 +137,15 @@ class ToolSuccessTaggerMapper(Mapper):
             role = (m.get("role") or "").lower()
             if role not in self.tool_role_names:
                 continue
-            content = _content_to_str(m.get("content"))
             flag = m.get(self.tool_error_flag_key) if self.tool_error_flag_key else None
-            if isinstance(flag, bool):
+            has_flag = isinstance(flag, bool)
+            content = _content_to_str(m.get("content")) if self.store_per_tool_results or not has_flag else ""
+            if has_flag:
                 label = "error" if flag else "success"
             else:
                 label = _classify_tool_content(content, self._success_pats, self._error_pats)
-            results.append({"content_preview": content[:200], "result": label})
+            if self.store_per_tool_results:
+                results.append({"content_preview": content[:200], "result": label})
             if label == "success":
                 success_count += 1
             elif label == "error":

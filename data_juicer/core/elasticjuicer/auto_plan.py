@@ -1,9 +1,50 @@
 """Choose a feasible fixed resident pool using sampled work per source row."""
 
 import math
+from collections.abc import Mapping
 from dataclasses import replace
 
 from .compute_flow import ComputeFlowError
+
+_RAY_GPU_SCALE = 10_000
+
+
+def is_positive_finite(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value > 0
+
+
+def ray_gpu_units(gpus):
+    """Convert a GPU quantity into Ray's 1e-4 fixed-point resource units."""
+    if not isinstance(gpus, (int, float)) or isinstance(gpus, bool) or not math.isfinite(gpus) or gpus <= 0:
+        return 0
+    return math.floor(gpus * _RAY_GPU_SCALE + 1e-6)
+
+
+def ray_gpu_slots(free_gpus, actors_per_gpu):
+    """Return resident worker slots fitting in free_gpus under Ray's 1e-4 fixed-point rounding."""
+    if (
+        not isinstance(free_gpus, (int, float))
+        or isinstance(free_gpus, bool)
+        or not math.isfinite(free_gpus)
+        or free_gpus <= 0
+    ):
+        return 0
+    per_worker_units = _RAY_GPU_SCALE // actors_per_gpu
+    if per_worker_units <= 0:
+        return math.floor(free_gpus * actors_per_gpu)
+    return ray_gpu_units(free_gpus) // per_worker_units
+
+
+def _stage_demand(op):
+    profile = getattr(op, "_ej_resident_profile", None)
+    if not isinstance(profile, Mapping):
+        return 1
+    share = profile.get("input_share")
+    rps = getattr(op, "_gpu_rows_per_second", None)
+    if not (is_positive_finite(share) and is_positive_finite(rps)):
+        return 1
+    demand = share / rps
+    return demand if math.isfinite(demand) and demand > 0 else 1
 
 
 def performance_probe_reason(options, source_rows):
@@ -24,7 +65,9 @@ def resolve_pool(options, ops, nodes, cpu_reserve, source_rows=None, free=None):
     available = min(int(node["GPU"]) * density, math.floor((node.get("CPU", 0) - cpu_reserve) / cpus))
     if free is not None:
         available = min(
-            available, math.floor(free.get("GPU", 0) * density), math.floor((free.get("CPU", 0) - cpu_reserve) / cpus)
+            available,
+            ray_gpu_slots(free.get("GPU", 0), density),
+            math.floor((free.get("CPU", 0) - cpu_reserve) / cpus),
         )
     if options.max_gpus is not None:
         available = min(available, options.max_gpus * density)
@@ -40,14 +83,7 @@ def resolve_pool(options, ops, nodes, cpu_reserve, source_rows=None, free=None):
         raise ComputeFlowError("Static allocation requires one available worker per stage")
     # With no performance sample, start from equal weights. The live queues and
     # observed service times will update allocations after inputs become ready.
-    demand = [
-        (
-            op._ej_resident_profile["input_share"] / op._gpu_rows_per_second
-            if getattr(op, "_ej_resident_profile", None)
-            else 1
-        )
-        for op in ops
-    ]
+    demand = [_stage_demand(op) for op in ops]
     if options.stage_slots:
         slots = options.stage_slots
     else:

@@ -64,6 +64,22 @@ python tools/postprocess/data_mixture.py --data_path 1 a.jsonl 3 b.jsonl \
 导出完成后，清单会一次性切换到新目录。旧目录保留给仍在读取旧清单的任务，待这些任务结束后再清理。
 移动导出结果时，请同时复制清单及它引用的分片。加载示例见 [英文文档](README.md#publish-a-complete-set-of-token-budget-shards)。
 
+##### 只读验收已发布的分片清单
+
+搬迁或复制导出目录后，可以按清单顺序只读核验本地分片（不写入任何文件，也不重算 tokenizer）：
+
+```shell
+python tools/postprocess/data_mixture.py --verify_manifest output/mixed.jsonl.manifest.json
+
+# 分片位于另一根目录或需要 JSON 报告时：
+python tools/postprocess/data_mixture.py \
+    --verify_manifest output/mixed.jsonl.manifest.json \
+    --shards_dir /mnt/relocated_root \
+    --json
+```
+
+验收仅面向符合 v1 规范的本地普通分片，按固定大小分块流式校验路径边界与去重、字节数、SHA-256、`\n` 行数以及顶层 `rows`/`tokens` 汇总一致，不写入文件、不逐行解析 JSON/UTF-8 语法、也不重算 tokenizer（通过返回 `0`，不一致或清单无效返回 `1`，参数错误或网络路径返回 `2`）。Python 接口为 `data_juicer.utils.data_mixture.verify_jsonl_manifest`。
+
 ### 反序列化 jsonl 文件中的元字段
 
 该工具通常和 [serialize_meta.py](../preprocess/serialize_meta.py) 配合使用，将指定字段反序列化为原始格式。

@@ -4,12 +4,13 @@ import io
 import json
 import os
 import random
+import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
 from collections import Counter
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import date, datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
@@ -487,6 +488,201 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                     self.assertEqual(len(paths), 2 if shard_size else 1)
                     exported = [row for path in paths for row in pq.read_table(path).to_pylist()]
                     self.assertEqual(exported, expected)
+
+    def _run_cli(self, argv):
+        script = Path(self.mixture.__file__)
+        checkout = script.parents[2]
+        python_path = os.pathsep.join(filter(None, [str(checkout), os.environ.get("PYTHONPATH")]))
+        env = {**os.environ, "PYTHONPATH": python_path}
+        return subprocess.run(
+            [sys.executable, str(script), *argv],
+            cwd=checkout,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+
+    def _run_verify_in_process(self, argv):
+        stdout, stderr = io.StringIO(), io.StringIO()
+        code = 0
+        with patch.object(sys, "argv", ["data_mixture.py", *argv]), redirect_stdout(stdout), redirect_stderr(stderr):
+            try:
+                self.mixture.run_mixture()
+            except SystemExit as exc:
+                code = exc.code if isinstance(exc.code, int) else 1
+        return code, stdout.getvalue(), stderr.getvalue()
+
+    def test_cli_verify_manifest_flags_and_in_process_modes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            rows = [{"id": i, "body": f"item {i} alpha beta"} for i in range(6)]
+            output = root / "published" / "mixed.jsonl"
+            output.parent.mkdir(parents=True)
+            _, count, tokens = write_streamed_jsonl_shards(
+                iter(rows),
+                str(output),
+                budget=8,
+                text_field="body",
+                publish_manifest=True,
+            )
+            manifest = shard_manifest_path(output)
+
+            code, out, err = self._run_verify_in_process(["--verify_manifest", str(manifest)])
+            self.assertEqual((code, err), (0, ""))
+            self.assertIn(f"verified 3 shard(s), {count} rows, {tokens} tokens", out)
+
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(manifest), "--json"])
+            self.assertEqual(code, 0)
+            payload = json.loads(out)
+            self.assertTrue(payload["ok"])
+            self.assertEqual(
+                (payload["shard_count"], payload["actual_rows"], payload["expected_tokens"]), (3, count, tokens)
+            )
+
+            empty_output = root / "empty" / "mixed.jsonl"
+            empty_output.parent.mkdir()
+            write_streamed_jsonl_shards([], str(empty_output), budget=4, publish_manifest=True)
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(shard_manifest_path(empty_output))])
+            self.assertEqual(code, 0)
+            self.assertIn("verified 0 shard(s), 0 rows, 0 tokens", out)
+
+            moved = root / "moved_bundle"
+            shutil.move(str(output.parent), str(moved))
+            moved_manifest = shard_manifest_path(moved / "mixed.jsonl")
+            self.assertEqual(self._run_verify_in_process(["--verify_manifest", str(moved_manifest)])[0], 0)
+
+            manifest_data = json.loads((moved / "mixed.jsonl.manifest.json").read_text(encoding="utf-8"))
+            gen_name = Path(manifest_data["shards"][0]["path"]).parent.name
+            alt_root = root / "alt_shards_root"
+            alt_root.mkdir()
+            shutil.move(str(moved / gen_name), str(alt_root / gen_name))
+            code, out, _ = self._run_verify_in_process(
+                ["--verify_manifest", str(moved_manifest), "--shards_dir", str(alt_root)]
+            )
+            self.assertEqual(code, 0)
+            self.assertIn(f"shards_dir {alt_root}", out)
+
+            fail_out = root / "fail.jsonl"
+            write_streamed_jsonl_shards(iter(rows), str(fail_out), budget=8, text_field="body", publish_manifest=True)
+            fail_m = shard_manifest_path(fail_out)
+            fail_data = json.loads(fail_m.read_text(encoding="utf-8"))
+            s0, s1 = root / fail_data["shards"][0]["path"], root / fail_data["shards"][1]["path"]
+            b0, saved = s0.read_bytes(), s1.read_bytes()
+            s1.unlink()
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(fail_m), "--json"])
+            self.assertEqual(code, 1)
+            data_missing = json.loads(out)
+            self.assertFalse(data_missing["ok"])
+            self.assertEqual(
+                (data_missing["issues"][0]["code"], data_missing["issues"][0]["shard_index"]), ("missing_file", 1)
+            )
+
+            s1.write_bytes(saved.replace(b"item 2", b"item X", 1))
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(fail_m)])
+            self.assertEqual(code, 1)
+            self.assertIn("[shard 1 |", out)
+            self.assertIn("sha256_mismatch", out)
+            s1.write_bytes(saved)
+
+            s0.write_bytes(saved)
+            s1.write_bytes(b0)
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(fail_m), "--json"])
+            self.assertEqual(code, 1)
+            self.assertEqual([s["index"] for s in json.loads(out)["shards"] if not s["ok"]], [0, 1])
+            s0.write_bytes(b0)
+            s1.write_bytes(saved)
+
+            dup_m = root / "dup.manifest.json"
+            dup_m.write_text(
+                json.dumps(
+                    dict(
+                        fail_data,
+                        rows=fail_data["rows"] + fail_data["shards"][0]["rows"],
+                        tokens=fail_data["tokens"] + fail_data["shards"][0]["tokens"],
+                        shards=[fail_data["shards"][0], fail_data["shards"][0], *fail_data["shards"][1:]],
+                    )
+                ),
+                encoding="utf-8",
+            )
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(dup_m), "--json"])
+            self.assertEqual(code, 1)
+            self.assertEqual(json.loads(out)["issues"][0]["code"], "duplicate_path")
+
+            bad_summary = root / "bad_summary.manifest.json"
+            bad_summary.write_text(
+                json.dumps(dict(fail_data, rows=fail_data["rows"] + 5, tokens=fail_data["tokens"] + 1)),
+                encoding="utf-8",
+            )
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(bad_summary)])
+            self.assertEqual(code, 1)
+            self.assertIn("summary_rows_mismatch", out)
+            self.assertIn("summary_tokens_mismatch", out)
+
+            non_dict_m = root / "non_dict.manifest.json"
+            non_dict_m.write_text(json.dumps(dict(fail_data, shards=["bad"])), encoding="utf-8")
+            code, out, _ = self._run_verify_in_process(["--verify_manifest", str(non_dict_m)])
+            self.assertEqual(code, 1)
+            self.assertIn("[shard 0] invalid_shard_entry", out)
+            self.assertNotIn("| None", out)
+
+            cases = [
+                (["--verify_manifest", "s3://example-bucket/mixed.jsonl.manifest.json"], "local"),
+                (["--verify_manifest", " s3://example-bucket/mixed.jsonl.manifest.json"], "local"),
+                (["--verify_manifest", str(manifest), "--shards_dir", "https://example.com/shards"], "local"),
+                (["--verify_manifest", str(manifest), "--data_path", "unused.jsonl"], "cannot be combined"),
+                (["--verify_manifest", str(manifest), "--export_path", "out.jsonl"], "cannot be combined"),
+                (["--verify_manifest", str(manifest), "--publish_manifest"], "cannot be combined"),
+                (["--verify_manifest", str(manifest), "--tokenizer", "tiktoken"], "cannot be combined"),
+                (["--data_path", "unused.jsonl", "--shards_dir", directory], "--shards_dir requires --verify_manifest"),
+                (["--data_path", "unused.jsonl", "--json"], "--json requires --verify_manifest"),
+                ([], "--data_path is required unless --verify_manifest is set"),
+            ]
+            for argv, message in cases:
+                with self.subTest(argv=argv):
+                    stderr = io.StringIO()
+                    with patch.object(sys, "argv", ["data_mixture.py", *argv]), redirect_stderr(stderr):
+                        with self.assertRaises(SystemExit) as error:
+                            self.mixture.parse_args()
+                    self.assertEqual(error.exception.code, 2)
+                    self.assertIn(message, stderr.getvalue())
+
+    def test_cli_verify_manifest_subprocess_smoke(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "mixed.jsonl"
+            rows = [{"id": i, "text": f"doc {i} extra"} for i in range(4)]
+            _, count, tokens = write_streamed_jsonl_shards(iter(rows), str(output), budget=6, publish_manifest=True)
+            manifest = shard_manifest_path(output)
+
+            script = Path(self.mixture.__file__)
+            checkout = script.parents[2]
+            python_path = os.pathsep.join(filter(None, [str(checkout), os.environ.get("PYTHONPATH")]))
+            probe = (
+                "import importlib.util, json, sys; "
+                f"spec = importlib.util.spec_from_file_location('m', {str(script)!r}); "
+                "mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(mod); "
+                "loaded = [m for m in ('torch', 'transformers', 'tiktoken', "
+                "'data_juicer.core.data.dataset_builder', 'data_juicer.core.exporter') if m in sys.modules]; "
+                "sys.argv = ['data_mixture.py', '--verify_manifest', sys.argv[1], '--json']; "
+                "mod.run_mixture(); "
+                "sys.stdout.write('LOADED:' + ','.join(loaded) + '\\n')"
+            )
+            res = subprocess.run(
+                [sys.executable, "-B", "-c", probe, str(manifest)],
+                cwd=checkout,
+                env={**os.environ, "PYTHONPATH": python_path},
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertEqual(res.stderr, "")
+            body, loaded_line = res.stdout.rsplit("LOADED:", 1)
+            self.assertEqual(loaded_line.strip(), "")
+            payload = json.loads(body)
+            self.assertTrue(payload["ok"])
+            self.assertEqual((payload["actual_rows"], payload["expected_tokens"]), (count, tokens))
 
 
 if __name__ == "__main__":

@@ -120,6 +120,30 @@ class TestDialogQualityMappersSmoke(DataJuicerTestCaseBase):
 
     @patch(_M + ".prepare_model")
     @patch(_M + ".get_model")
+    def test_resume_partially_scored_rows(self, mock_get, mock_prepare):
+        from data_juicer.core.data import NestedDataset
+
+        key = MetaKeys.agent_trace_coherence
+        rows = NestedDataset.from_list(
+            [
+                {"text": "first", Fields.meta: {key: {"score": 2.0}}},
+                {"text": "second", Fields.meta: {"source": "log"}},
+                {"text": "third", Fields.meta: None},
+            ]
+        )
+        mock_get.return_value.return_value = '{"score": 4, "reason": "ok"}'
+        op = AgentTraceCoherenceMapper()
+        self.assertEqual(op.process_single(rows[0])[Fields.meta][key]["score"], 2.0)
+        for i in (1, 2):
+            with self.subTest(row=i):
+                meta = op.process_single(rows[i])[Fields.meta]
+                self.assertEqual(meta[key]["score"], 4.0)
+                if i == 1:
+                    self.assertEqual(meta["source"], "log")
+        self.assertEqual(mock_get.return_value.call_count, 2)
+
+    @patch(_M + ".prepare_model")
+    @patch(_M + ".get_model")
     def test_agent_trace_coherence_mapper(self, mock_get, mock_prepare):
         def fake_client(messages, **kwargs):
             return '{"score": 4, "reason": "ok"}'

@@ -285,6 +285,14 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertIn("final line", r)
         self.assertIn("omitted from middle", r)
 
+    def test_history_caps_smaller_than_truncation_marker(self):
+        messages = [
+            {"role": "user", "content": "abcdefghijk"},
+            {"role": "assistant", "content": "123456789"},
+        ]
+        history = _messages_to_history(messages, history_max_user_chars=5, history_max_assistant_trace_chars=1)
+        self.assertEqual(history, [("abcd…", "…")])
+
     def test_compress_head_tail_small_budget_uses_short_marker(self):
         text = "abcdef" * 100
         out = _compress_head_tail(text, max_chars=80)

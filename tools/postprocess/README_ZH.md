@@ -1,6 +1,6 @@
 # 后处理工具
 
-[`tools/postprocess`](.) 中的脚本用于对 Data-Juicer 处理后的数据集进行 token 计数、数据混合、元字段反序列化等操作。
+[`tools/postprocess`](.) 中的脚本用于对 Data-Juicer 处理后的数据集进行 token 计数、数据混合、元字段反序列化以及离线统计回归检查等操作。
 
 ## 用法
 
@@ -84,3 +84,26 @@ python tools/postprocess/deserialize_meta.py --help
 - `num_proc` (optional): worker 进程数量，默认为 1
 
 **注意事项:** 经过反序列化后原始文件中所有被序列化的字段都会放在`‘serialized_key’`中，这样做是为了保证 data-juicer 处理后生成的字段不会和原有的元字段冲突。
+
+### 比较统计 JSONL 导出
+
+使用 [compare_stats.py](compare_stats.py) 流式比较两个显式指定的 Data-Juicer `*_stats.jsonl` / `.jsonl.gz` 文件，仅在 stdout 输出严格 JSON（覆盖率、有效/缺失/非有限/无效计数与均值对比），不写文件、不输出原始样本。
+
+```shell
+python tools/postprocess/compare_stats.py \
+    --baseline v1/result_stats.jsonl \
+    --candidate v2/result_stats.jsonl \
+    --metrics text_len lang_score \
+    --max_abs_diff text_len=20 \
+    --max_coverage_drop lang_score=0.01
+
+# 查看帮助
+python tools/postprocess/compare_stats.py --help
+```
+
+- `--baseline` / `--candidate`：一个或多个显式 `.jsonl` / `.jsonl.gz` 文件路径（不接受目录、空路径和 `.zst`）。
+- `--metrics`：需要比较的数值统计量名称，支持嵌套点路径（如 `llm_semantic_usage.total_tokens`）及可选 `<stats_field>.` 前缀（如 `__dj__stats__.text_len`）。
+- `--stats_field`：统计容器字段，默认 `__dj__stats__`（不回退顶层字段；非字典容器计入 `invalid_count`）；传 `""` 表示直接读取顶层字段。
+- 覆盖率固定以各自侧 `total_rows` 为分母（空 `.jsonl` 为 `null`）；不设阈值时仅报告并退出 `0`，缺失与非有限值会拉低覆盖率且不计入 `mean`。
+- 可选按指标阈值（可重复 `METRIC=VALUE`）：`--max_abs_diff` 与 `--max_coverage_drop`（差值不可用时按失败处理）。
+- 退出码：`0` 表示通过或仅报告，`1` 表示触发阈值失败（仍向 stdout 输出 JSON 报告），`2` 表示参数或输入错误（含 0 字节或损坏的 `.jsonl.gz`）。

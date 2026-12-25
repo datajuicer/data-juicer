@@ -313,10 +313,17 @@ class PartitionedDAGStrategy(DAGExecutionStrategy):
     def __init__(self, num_partitions: int):
         self.num_partitions = num_partitions
 
+    @staticmethod
+    def _normalize_convergence_points(convergence_points: Optional[List[int]], num_operations: int) -> List[int]:
+        """Return sorted, unique, in-range convergence point indices."""
+        if not convergence_points:
+            return []
+        return sorted({idx for idx in convergence_points if not isinstance(idx, bool) and 0 <= idx < num_operations})
+
     def generate_dag_nodes(self, operations: List, **kwargs) -> Dict[str, Any]:
         """Generate DAG nodes for partitioned execution using scatter-gather pattern."""
         nodes = {}
-        convergence_points = kwargs.get("convergence_points", [])
+        convergence_points = self._normalize_convergence_points(kwargs.get("convergence_points"), len(operations))
 
         # Generate partition-specific nodes
         for partition_id in range(self.num_partitions):
@@ -337,32 +344,31 @@ class PartitionedDAGStrategy(DAGExecutionStrategy):
                 }
 
         # Generate scatter-gather nodes for global operations
-        for conv_idx, conv_point in enumerate(convergence_points):
-            if conv_point < len(operations):
-                op = operations[conv_point]
-                sg_node = ScatterGatherNode(
-                    operation_index=conv_point,
-                    operation_name=op._name,
-                    input_partitions=list(range(self.num_partitions)),
-                    output_partitions=list(range(self.num_partitions)),
-                )
+        for conv_point in convergence_points:
+            op = operations[conv_point]
+            sg_node = ScatterGatherNode(
+                operation_index=conv_point,
+                operation_name=op._name,
+                input_partitions=list(range(self.num_partitions)),
+                output_partitions=list(range(self.num_partitions)),
+            )
 
-                nodes[sg_node.node_id] = {
-                    "node_id": sg_node.node_id,
-                    "operation_name": op._name,
-                    "execution_order": conv_point + 1,
-                    "node_type": DAGNodeType.SCATTER_GATHER.value,
-                    "operation_index": conv_point,
-                    "input_partitions": sg_node.input_partitions,
-                    "output_partitions": sg_node.output_partitions,
-                    "dependencies": [],
-                    "status": "pending",
-                    "start_time": None,
-                    "end_time": None,
-                    "actual_duration": None,
-                    "error_message": None,
-                    "scatter_gather_node": sg_node,
-                }
+            nodes[sg_node.node_id] = {
+                "node_id": sg_node.node_id,
+                "operation_name": op._name,
+                "execution_order": conv_point + 1,
+                "node_type": DAGNodeType.SCATTER_GATHER.value,
+                "operation_index": conv_point,
+                "input_partitions": sg_node.input_partitions,
+                "output_partitions": sg_node.output_partitions,
+                "dependencies": [],
+                "status": "pending",
+                "start_time": None,
+                "end_time": None,
+                "actual_duration": None,
+                "error_message": None,
+                "scatter_gather_node": sg_node,
+            }
 
         return nodes
 
@@ -377,36 +383,39 @@ class PartitionedDAGStrategy(DAGExecutionStrategy):
         """Build dependencies for partitioned execution using scatter-gather pattern.
 
         - Partition operations depend on previous operation in same partition
-        - Scatter-gather nodes depend on ALL partitions from previous op
+        - Scatter-gather nodes depend on the previous scatter-gather node when the
+          previous op is also a convergence point, otherwise on ALL partitions from
+          the previous op
         - Post-scatter-gather partition ops depend on the scatter-gather node
         """
-        convergence_points = kwargs.get("convergence_points", [])
-
-        # Find all scatter-gather nodes
-        sg_nodes = {
-            node_id: node
+        sg_nodes_by_op_idx = {
+            node["operation_index"]: node_id
             for node_id, node in nodes.items()
-            if node.get("node_type") == DAGNodeType.SCATTER_GATHER.value
+            if node.get("node_type") == DAGNodeType.SCATTER_GATHER.value and "operation_index" in node
         }
+
+        raw_convergence_points = kwargs.get("convergence_points")
+        if raw_convergence_points is None:
+            raw_convergence_points = list(sg_nodes_by_op_idx.keys())
+        convergence_points = self._normalize_convergence_points(raw_convergence_points, len(operations))
+        convergence_points_set = set(convergence_points)
 
         # First, build scatter-gather dependencies (only once, not per-partition)
         for op_idx in convergence_points:
-            if op_idx >= len(operations):
+            sg_node_id = sg_nodes_by_op_idx.get(op_idx)
+            if not sg_node_id or op_idx == 0:
                 continue
 
-            # Find the scatter-gather node for this operation
-            sg_node_id = None
-            for nid, node in sg_nodes.items():
-                if node.get("operation_index") == op_idx:
-                    sg_node_id = nid
-                    break
-
-            if sg_node_id and op_idx > 0:
-                # Scatter-gather depends on PREVIOUS operation's partition outputs
-                prev_op = operations[op_idx - 1]
+            prev_op_idx = op_idx - 1
+            if prev_op_idx in convergence_points_set:
+                prev_sg_node_id = sg_nodes_by_op_idx.get(prev_op_idx)
+                if prev_sg_node_id and prev_sg_node_id not in nodes[sg_node_id]["dependencies"]:
+                    nodes[sg_node_id]["dependencies"].append(prev_sg_node_id)
+            else:
+                prev_op = operations[prev_op_idx]
                 for pid in range(self.num_partitions):
-                    dep_node = self.get_dag_node_id(prev_op._name, op_idx - 1, partition_id=pid)
-                    if dep_node in nodes:
+                    dep_node = self.get_dag_node_id(prev_op._name, prev_op_idx, partition_id=pid)
+                    if dep_node in nodes and dep_node not in nodes[sg_node_id]["dependencies"]:
                         nodes[sg_node_id]["dependencies"].append(dep_node)
 
         # Build partition-specific dependencies
@@ -414,19 +423,15 @@ class PartitionedDAGStrategy(DAGExecutionStrategy):
             prev_node_id = None
             for op_idx, op in enumerate(operations):
                 # Skip convergence points - they're handled by scatter-gather nodes
-                if op_idx in convergence_points:
-                    # Find the scatter-gather node to use as prev_node for next op
-                    for nid, node in sg_nodes.items():
-                        if node.get("operation_index") == op_idx:
-                            prev_node_id = nid
-                            break
+                if op_idx in convergence_points_set:
+                    prev_node_id = sg_nodes_by_op_idx.get(op_idx, prev_node_id)
                     continue
 
                 # Regular partition operation
                 node_id = self.get_dag_node_id(op._name, op_idx, partition_id=partition_id)
                 if node_id in nodes:
                     # Depends on previous node in this partition (could be partition op or scatter-gather)
-                    if prev_node_id:
+                    if prev_node_id and prev_node_id not in nodes[node_id]["dependencies"]:
                         nodes[node_id]["dependencies"].append(prev_node_id)
                     prev_node_id = node_id
 

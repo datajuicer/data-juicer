@@ -383,10 +383,204 @@ class PartitionedDAGStrategyTest(DataJuicerTestCaseBase):
         self.strategy.build_dependencies(nodes, ops, convergence_points=[1])
 
         # Scatter-gather node should depend on all partitions from previous op
-        sg_node = nodes.get("sg_001_deduplicator")
-        if sg_node:  # If scatter-gather node was created
-            # Should have dependencies from all partitions
-            pass  # Exact behavior depends on implementation
+        expected_filter_deps = [f"op_001_filter_partition_{pid}" for pid in range(3)]
+        self.assertEqual(nodes["sg_001_deduplicator"]["dependencies"], expected_filter_deps)
+
+        # Post-convergence partition ops should depend on the scatter-gather node
+        for pid in range(3):
+            self.assertEqual(
+                nodes[f"op_003_mapper_partition_{pid}"]["dependencies"],
+                ["sg_001_deduplicator"],
+            )
+
+        # Preserved convergence partition nodes exist per contract and are never depended upon
+        all_deps = {dep for node in nodes.values() for dep in node["dependencies"]}
+        for pid in range(3):
+            conv_partition_id = f"op_002_deduplicator_partition_{pid}"
+            self.assertIn(conv_partition_id, nodes)
+            self.assertNotIn(conv_partition_id, all_deps)
+
+        self.assertTrue(self.strategy.validate_dag(nodes))
+
+    def test_build_dependencies_consecutive_scatter_gather(self):
+        """Test consecutive scatter-gather nodes link directly without orphan dependencies."""
+        ops = [
+            MockOperation("filter"),
+            MockOperation("dedup_1"),
+            MockOperation("dedup_2"),
+            MockOperation("mapper"),
+        ]
+        nodes = self.strategy.generate_dag_nodes(ops, convergence_points=[1, 2])
+        self.strategy.build_dependencies(nodes, ops, convergence_points=[1, 2])
+
+        filter_nodes = [f"op_001_filter_partition_{pid}" for pid in range(3)]
+        mapper_nodes = [f"op_004_mapper_partition_{pid}" for pid in range(3)]
+
+        self.assertEqual(nodes["sg_001_dedup_1"]["dependencies"], filter_nodes)
+        self.assertEqual(nodes["sg_002_dedup_2"]["dependencies"], ["sg_001_dedup_1"])
+        for mapper_node in mapper_nodes:
+            self.assertEqual(nodes[mapper_node]["dependencies"], ["sg_002_dedup_2"])
+
+        # Convergence partition nodes stay present for compatibility and have no incoming deps
+        all_deps = {dep for node in nodes.values() for dep in node["dependencies"]}
+        for pid in range(3):
+            for conv_node in (
+                f"op_002_dedup_1_partition_{pid}",
+                f"op_003_dedup_2_partition_{pid}",
+            ):
+                self.assertIn(conv_node, nodes)
+                self.assertNotIn(conv_node, all_deps)
+
+        self.assertTrue(self.strategy.validate_dag(nodes))
+
+        # Verify can_execute_node unblocks strictly in execution order
+        completed = set()
+        for fn in filter_nodes:
+            self.assertTrue(self.strategy.can_execute_node(fn, nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("sg_001_dedup_1", nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("sg_002_dedup_2", nodes, completed))
+        for mn in mapper_nodes:
+            self.assertFalse(self.strategy.can_execute_node(mn, nodes, completed))
+
+        completed.update(filter_nodes[:2])
+        self.assertFalse(self.strategy.can_execute_node("sg_001_dedup_1", nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("sg_002_dedup_2", nodes, completed))
+
+        completed.add(filter_nodes[2])
+        self.assertTrue(self.strategy.can_execute_node("sg_001_dedup_1", nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("sg_002_dedup_2", nodes, completed))
+        for mn in mapper_nodes:
+            self.assertFalse(self.strategy.can_execute_node(mn, nodes, completed))
+
+        completed.add("sg_001_dedup_1")
+        self.assertTrue(self.strategy.can_execute_node("sg_002_dedup_2", nodes, completed))
+        for mn in mapper_nodes:
+            self.assertFalse(self.strategy.can_execute_node(mn, nodes, completed))
+
+        completed.add("sg_002_dedup_2")
+        for mn in mapper_nodes:
+            self.assertTrue(self.strategy.can_execute_node(mn, nodes, completed))
+
+    def test_build_dependencies_consecutive_scatter_gather_from_index_zero(self):
+        """Test consecutive scatter-gather nodes starting at operation index 0."""
+        ops = [
+            MockOperation("dedup_0"),
+            MockOperation("dedup_1"),
+            MockOperation("dedup_2"),
+            MockOperation("mapper"),
+        ]
+        nodes = self.strategy.generate_dag_nodes(ops, convergence_points=[0, 1, 2])
+        self.strategy.build_dependencies(nodes, ops, convergence_points=[0, 1, 2])
+
+        self.assertEqual(nodes["sg_000_dedup_0"]["dependencies"], [])
+        self.assertEqual(nodes["sg_001_dedup_1"]["dependencies"], ["sg_000_dedup_0"])
+        self.assertEqual(nodes["sg_002_dedup_2"]["dependencies"], ["sg_001_dedup_1"])
+
+        mapper_nodes = [f"op_004_mapper_partition_{pid}" for pid in range(3)]
+        for mn in mapper_nodes:
+            self.assertEqual(nodes[mn]["dependencies"], ["sg_002_dedup_2"])
+
+        self.assertTrue(self.strategy.validate_dag(nodes))
+
+        completed = set()
+        self.assertTrue(self.strategy.can_execute_node("sg_000_dedup_0", nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("sg_001_dedup_1", nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("sg_002_dedup_2", nodes, completed))
+
+        completed.add("sg_000_dedup_0")
+        self.assertTrue(self.strategy.can_execute_node("sg_001_dedup_1", nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("sg_002_dedup_2", nodes, completed))
+
+        completed.add("sg_001_dedup_1")
+        self.assertTrue(self.strategy.can_execute_node("sg_002_dedup_2", nodes, completed))
+        for mn in mapper_nodes:
+            self.assertFalse(self.strategy.can_execute_node(mn, nodes, completed))
+
+        completed.add("sg_002_dedup_2")
+        for mn in mapper_nodes:
+            self.assertTrue(self.strategy.can_execute_node(mn, nodes, completed))
+
+    def test_build_dependencies_single_convergence_at_start_and_end(self):
+        """Test single convergence operation at index 0 and at the last index."""
+        # Convergence at index 0
+        start_ops = [MockOperation("dedup"), MockOperation("mapper")]
+        start_nodes = self.strategy.generate_dag_nodes(start_ops, convergence_points=[0])
+        self.strategy.build_dependencies(start_nodes, start_ops, convergence_points=[0])
+
+        self.assertEqual(start_nodes["sg_000_dedup"]["dependencies"], [])
+        for pid in range(3):
+            self.assertEqual(start_nodes[f"op_002_mapper_partition_{pid}"]["dependencies"], ["sg_000_dedup"])
+        self.assertTrue(self.strategy.validate_dag(start_nodes))
+
+        completed = set()
+        self.assertTrue(self.strategy.can_execute_node("sg_000_dedup", start_nodes, completed))
+        self.assertFalse(self.strategy.can_execute_node("op_002_mapper_partition_0", start_nodes, completed))
+        completed.add("sg_000_dedup")
+        for pid in range(3):
+            self.assertTrue(self.strategy.can_execute_node(f"op_002_mapper_partition_{pid}", start_nodes, completed))
+
+        # Convergence at last index
+        end_ops = [MockOperation("filter"), MockOperation("mapper"), MockOperation("dedup")]
+        end_nodes = self.strategy.generate_dag_nodes(end_ops, convergence_points=[2])
+        self.strategy.build_dependencies(end_nodes, end_ops, convergence_points=[2])
+
+        for pid in range(3):
+            self.assertEqual(
+                end_nodes[f"op_002_mapper_partition_{pid}"]["dependencies"],
+                [f"op_001_filter_partition_{pid}"],
+            )
+        self.assertEqual(
+            end_nodes["sg_002_dedup"]["dependencies"],
+            [f"op_002_mapper_partition_{pid}" for pid in range(3)],
+        )
+        self.assertTrue(self.strategy.validate_dag(end_nodes))
+
+    def test_convergence_points_unsorted_duplicates_and_out_of_range(self):
+        """Test normalization of unsorted, duplicate, and out-of-range convergence points."""
+        ops = [
+            MockOperation("filter"),
+            MockOperation("dedup_1"),
+            MockOperation("dedup_2"),
+            MockOperation("mapper"),
+        ]
+        raw_points = [2, 1, 2, -1, 99]
+        nodes = self.strategy.generate_dag_nodes(ops, convergence_points=raw_points)
+        sg_node_ids = {
+            nid for nid, node in nodes.items() if node["node_type"] == DAGNodeType.SCATTER_GATHER.value
+        }
+        self.assertEqual(sg_node_ids, {"sg_001_dedup_1", "sg_002_dedup_2"})
+
+        self.strategy.build_dependencies(nodes, ops, convergence_points=raw_points)
+        expected_filter_deps = [f"op_001_filter_partition_{pid}" for pid in range(3)]
+        self.assertEqual(nodes["sg_001_dedup_1"]["dependencies"], expected_filter_deps)
+        self.assertEqual(nodes["sg_002_dedup_2"]["dependencies"], ["sg_001_dedup_1"])
+        for pid in range(3):
+            self.assertEqual(nodes[f"op_004_mapper_partition_{pid}"]["dependencies"], ["sg_002_dedup_2"])
+
+        # Re-running build_dependencies should remain idempotent (no duplicate edges)
+        self.strategy.build_dependencies(nodes, ops, convergence_points=raw_points)
+        self.assertEqual(nodes["sg_001_dedup_1"]["dependencies"], expected_filter_deps)
+        self.assertEqual(nodes["sg_002_dedup_2"]["dependencies"], ["sg_001_dedup_1"])
+        for pid in range(3):
+            self.assertEqual(nodes[f"op_004_mapper_partition_{pid}"]["dependencies"], ["sg_002_dedup_2"])
+
+        self.assertTrue(self.strategy.validate_dag(nodes))
+
+    def test_build_dependencies_infers_convergence_points_when_omitted(self):
+        """Test build_dependencies infers convergence points from scatter-gather nodes when omitted."""
+        ops = [
+            MockOperation("filter"),
+            MockOperation("dedup_1"),
+            MockOperation("dedup_2"),
+            MockOperation("mapper"),
+        ]
+        nodes = self.strategy.generate_dag_nodes(ops, convergence_points=[1, 2])
+        self.strategy.build_dependencies(nodes, ops)
+
+        self.assertEqual(nodes["sg_002_dedup_2"]["dependencies"], ["sg_001_dedup_1"])
+        for pid in range(3):
+            self.assertEqual(nodes[f"op_004_mapper_partition_{pid}"]["dependencies"], ["sg_002_dedup_2"])
+        self.assertTrue(self.strategy.validate_dag(nodes))
 
     # ==================== Execution Readiness Tests ====================
 

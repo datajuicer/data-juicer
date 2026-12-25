@@ -1,10 +1,12 @@
 """Clustering tests independent of the optional native SimHash extension."""
 
+import importlib.util
 import random
 import unittest
 from collections import defaultdict
-from types import SimpleNamespace
 from unittest.mock import patch
+
+import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.deduplicator import document_simhash_deduplicator as module
@@ -47,42 +49,107 @@ def graph_oracle(rows, edges, show_num):
     return kept, traces
 
 
+def hamming_edges(hashes, distance):
+    unique = list(dict.fromkeys(hashes))
+    return [(x, y) for i, x in enumerate(unique) for y in unique[i + 1 :] if (x ^ y).bit_count() <= distance]
+
+
+def clustered_hashes(rng, centers, per_center, max_flips):
+    hashes = []
+    for _ in range(centers):
+        center = rng.getrandbits(64)
+        for _ in range(per_center):
+            value = center
+            for bit in rng.sample(range(64), rng.randint(0, max_flips)):
+                value ^= 1 << bit
+            hashes.append(value)
+    return hashes
+
+
 class SimhashClusteringTest(unittest.TestCase):
-    def check_graph(self, hashes, edges):
+    def check_graph(self, hashes, num_blocks=6, hamming_distance=4):
         rows = [{"id": i, "text": f"payload-{i}", HashKeys.simhash: str(h)} for i, h in enumerate(hashes)]
         dataset = Dataset.from_list(rows)
+        edges = hamming_edges(hashes, hamming_distance)
+        op = module.DocumentSimhashDeduplicator(num_blocks=num_blocks, hamming_distance=hamming_distance)
         for show_num in (0, 1, 3, 100):
             with self.subTest(show_num=show_num):
-                backend = SimpleNamespace(find_all=lambda *args: edges)
-                with patch.object(module, "simhash", backend):
-                    result, traces = module.DocumentSimhashDeduplicator().process(dataset, show_num=show_num)
+                result, traces = op.process(dataset, show_num=show_num)
                 expected_rows, expected_traces = graph_oracle(rows, edges, show_num)
                 self.assertEqual(result.to_list(), expected_rows)
                 self.assertEqual(traces, expected_traces)
         self.assertEqual(dataset.to_list(), rows)
 
     def test_transitive_matches_duplicates_and_isolates(self):
+        # 0x0 and 0xFF only match through 0xF; 0xF0F0F0F000000000 and its
+        # 3-bit neighbor form a pair; the remaining values are isolated.
+        pair = 0xF0F0F0F000000000
         large = 2**64 - 1
-        self.check_graph([3, 1, 9, 2, 1, large, large, 8, 7], [(1, 2), (2, 3), (7, 8), (8, 7), (9, 9)])
+        self.check_graph([0xFF, 0x0, 0x5555555555555555, 0xF, 0x0, large, large, pair ^ 0b111, pair])
 
     def test_hamming_matches(self):
         hashes = [0, 1, 3, 7, 15, 2**63, 2**64 - 1, 1]
-        unique = list(dict.fromkeys(hashes))
-        edges = [(x, y) for i, x in enumerate(unique) for y in unique[i + 1 :] if (x ^ y).bit_count() <= 1]
-        self.check_graph(hashes, edges)
+        self.check_graph(hashes, hamming_distance=1)
 
-    def test_random_graphs_and_edge_order(self):
+    def test_random_clusters(self):
         rng = random.Random(29)
-        for case in range(12):
-            hashes = [rng.getrandbits(64) for _ in range(40)]
-            rows = rng.choices(hashes, k=70) + hashes
-            edges = [tuple(rng.sample(hashes, 2)) for _ in range(case * 5)]
-            with self.subTest(case=case):
-                self.check_graph(rows, edges)
-                self.check_graph(rows, [(y, x) for x, y in reversed(edges)])
+        for num_blocks, hamming_distance in ((6, 4), (6, 3), (5, 4), (8, 3), (3, 2), (12, 6)):
+            hashes = clustered_hashes(rng, 15, 4, hamming_distance + 2)
+            rows = rng.choices(hashes, k=30) + hashes
+            with self.subTest(num_blocks=num_blocks, hamming_distance=hamming_distance):
+                self.check_graph(rows, num_blocks, hamming_distance)
 
-    def test_long_chain(self):
-        self.check_graph(list(range(2000, 0, -1)), [(i, i + 1) for i in range(1, 2000)])
+    def test_long_gray_code_path(self):
+        # consecutive Gray codes differ in one bit
+        self.check_graph([i ^ (i >> 1) for i in range(2000, 0, -1)], num_blocks=2, hamming_distance=1)
+
+    def test_dense_cluster_merges_matches_in_batches(self):
+        # A center and all 64 one-bit neighbors are pairwise within 2 bits:
+        # 2,080 matches for 65 hashes, merged in batches of at least 65.
+        center = 0x0123456789ABCDEF
+        hashes = [center] + [center ^ (1 << bit) for bit in range(64)]
+        merges = []
+        components = module.csgraph.connected_components
+
+        def count_merges(*args, **kwargs):
+            merges.append(1)
+            return components(*args, **kwargs)
+
+        with patch.object(module, "_MATCH_BATCH_EDGES", 1), patch.object(
+            module.csgraph, "connected_components", count_merges
+        ):
+            parent = module._cluster_simhashes(np.array(hashes, dtype=np.uint64), 6, 2)
+        self.assertEqual(parent, {value: min(hashes) for value in hashes})
+        self.assertGreater(len(merges), 1)
+
+    def test_small_batches_and_chunks_match_oracle(self):
+        # merges and chunk boundaries fall inside the runs of every table
+        rng = random.Random(5)
+        with patch.object(module, "_MATCH_BATCH_EDGES", 1), patch.object(module, "_MATCH_CHUNK_PAIRS", 3):
+            for num_blocks, hamming_distance in ((6, 4), (8, 3), (4, 2)):
+                hashes = clustered_hashes(rng, 12, 8, hamming_distance + 2) + clustered_hashes(rng, 1, 60, 2)
+                with self.subTest(num_blocks=num_blocks, hamming_distance=hamming_distance):
+                    self.check_graph(hashes, num_blocks, hamming_distance)
+
+    def test_byte_popcount_matches_bit_count(self):
+        rng = random.Random(3)
+        values = [0, 1, 2**63, 2**64 - 1] + [rng.getrandbits(64) for _ in range(200)]
+        counts = module._popcount_bytes(np.array(values, dtype=np.uint64))
+        self.assertEqual(counts.tolist(), [value.bit_count() for value in values])
+
+    @unittest.skipUnless(importlib.util.find_spec("simhash"), "simhash-pybind is not installed")
+    def test_components_match_native_find_all(self):
+        rng = random.Random(11)
+        for num_blocks, hamming_distance in ((6, 4), (6, 3), (8, 3), (4, 3)):
+            hashes = clustered_hashes(rng, 40, 6, hamming_distance + 2)
+            values = np.array(hashes, dtype=np.uint64)
+            edges = module.simhash.find_all(values, num_blocks, hamming_distance)
+            expected = graph_oracle([{HashKeys.simhash: str(h)} for h in hashes], edges, 0)[0]
+            with self.subTest(num_blocks=num_blocks, hamming_distance=hamming_distance):
+                rows = [{HashKeys.simhash: str(h)} for h in hashes]
+                op = module.DocumentSimhashDeduplicator(num_blocks=num_blocks, hamming_distance=hamming_distance)
+                result, _ = op.process(Dataset.from_list(rows))
+                self.assertEqual(result.to_list(), expected)
 
     def test_empty_and_singleton_do_not_query(self):
         for rows in ([], [{"text": "only", HashKeys.simhash: "1"}]):

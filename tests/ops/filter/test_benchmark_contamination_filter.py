@@ -154,6 +154,27 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
                     with patch(f"{module}.NGRAM_HASH_BLOCK_SIZE", 5):
                         np.testing.assert_array_equal(op._ngram_hashes(normalized), expected, strict=True)
 
+    def test_word_chunks_preserve_cross_boundary_ngrams(self):
+        module = BenchmarkContaminationFilter.__module__
+        texts = [" \t\n ", "singleword", "a b c d e f g h i", "αβ\u2003x\r\n \t中  abcdefghijklmnop   y z "]
+        for size in (1, 2, 5, 13):
+            op = BenchmarkContaminationFilter(tokenization="word", ngram_size=size, normalize_whitespace=False)
+            for text in texts:
+                with self.subTest(size=size, text=text):
+                    expected = op._ngram_hashes(text)
+                    with patch(f"{module}.WORD_CHUNK_SIZE", 3), patch(f"{module}.NGRAM_HASH_BLOCK_SIZE", 2):
+                        np.testing.assert_array_equal(op._ngram_hashes(text), expected, strict=True)
+
+    def test_word_chunks_normalize_whitespace_and_match_reference(self):
+        module = BenchmarkContaminationFilter.__module__
+        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, tokenization="word", ngram_size=8)
+        sample = "\t " + "\u2003\r\n  ".join(BENCH_EN.split()) + " \n"
+        expected = op._normalize(sample)
+        with patch(f"{module}.WORD_CHUNK_SIZE", 7):
+            self.assertEqual(op._normalize(sample), expected)
+            self.assertEqual(op._normalize(" \t\n" * 10), "")
+            self.assertEqual(self._run_filter([{"text": sample}, {"text": UNRELATED_EN}], op), [{"text": UNRELATED_EN}])
+
     def test_reference_reuses_normalized_text_within_cache_limits(self):
         records = ["  ＣＡＴ  ", "cat", "elephant", "ＥＬＥＰＨＡＮＴ", "cactus"]
         with open(self.bench_path, "w", encoding="utf-8") as stream:

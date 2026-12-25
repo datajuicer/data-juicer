@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from loguru import logger
 
@@ -55,6 +56,23 @@ class EntityAttributeAggregatorUnitTest(DataJuicerTestCaseBase):
     def test_validates_required_fields(self):
         with self.assertRaises(ValueError):
             EntityAttributeAggregator(entity=None, attribute="身份背景")
+
+    def test_skips_missing_metadata_in_a_group(self):
+        op = EntityAttributeAggregator(
+            api_model="any-model",
+            entity="李莲花",
+            attribute="身份背景",
+            input_key=MetaKeys.event_description,
+        )
+        sample = {
+            Fields.meta: [{}, {op.input_key: "first"}, None, {op.input_key: None}, {op.input_key: "last"}],
+            Fields.batch_meta: {},
+        }
+        with patch.object(op, "attribute_summary", return_value="result") as summarize:
+            op.process_single(sample)
+            summarize.assert_called_once_with(["first", "last"], rank=None)
+        self.assertEqual(sample[Fields.batch_meta][op.output_key], "result")
+
 
 @skip_if_from_fork("Skipping API-based test because running from a fork repo")
 class EntityAttributeAggregatorTest(DataJuicerTestCaseBase):

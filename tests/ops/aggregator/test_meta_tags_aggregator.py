@@ -1,9 +1,11 @@
 import unittest
+from unittest.mock import MagicMock, patch
 
 from loguru import logger
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.aggregator import MetaTagsAggregator
+from data_juicer.ops.grouper import NaiveGrouper
 from data_juicer.utils.constant import DEFAULT_API_MODEL, Fields, MetaKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, skip_if_from_fork
 
@@ -25,6 +27,41 @@ class MetaTagsAggregatorUnitTest(DataJuicerTestCaseBase):
 
         invalid_tag = {Fields.meta: [{MetaKeys.dialog_sentiment_labels: 7}]}
         self.assertIs(op.process_single(invalid_tag), invalid_tag)
+
+    def test_skips_missing_metadata_without_writing_new_tags(self):
+        key = MetaKeys.query_sentiment_label
+        op = MetaTagsAggregator(api_model="any-model", meta_tag_key=key)
+        with patch.object(op, "meta_map", return_value={"开心": "积极"}) as merge:
+            missing = [None, {}, {key: None}]
+            op.process_single({Fields.meta: missing})
+            merge.assert_not_called()
+            sample = {Fields.meta: missing + [{key: "开心"}]}
+            op.process_single(sample)
+            merge.assert_called_once_with({"开心": 1}, rank=None)
+            self.assertEqual(sample[Fields.meta], [None, {}, {key: None}, {key: "积极"}])
+
+    def test_skips_grouped_samples_without_tag(self):
+        samples = [
+            {"text": "a", Fields.meta: {MetaKeys.query_sentiment_label: "开心"}},
+            {"text": "b", Fields.meta: {"chunk_id": 1}},
+            {"text": "c", Fields.meta: {MetaKeys.query_sentiment_label: "难过"}},
+        ]
+        grouped = NaiveGrouper().run(Dataset.from_list(samples))
+        model = MagicMock(return_value="** 开心归类为积极 **\n** 难过归类为消极 **")
+        op = MetaTagsAggregator(
+            api_model="any-model",
+            meta_tag_key=MetaKeys.query_sentiment_label,
+        )
+        with patch(
+            "data_juicer.ops.aggregator.meta_tags_aggregator.get_model",
+            return_value=(model, None),
+        ):
+            result = op.process_single(grouped[0])
+
+        tags = [meta[MetaKeys.query_sentiment_label] for meta in result[Fields.meta]]
+        self.assertEqual(tags, ["积极", None, "消极"])
+        prompt = model.call_args.args[0][1]["content"]
+        self.assertNotIn("None", prompt)
 
 @skip_if_from_fork("Skipping API-based test because running from a fork repo")
 class MetaTagsAggregatorTest(DataJuicerTestCaseBase):

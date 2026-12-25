@@ -190,13 +190,15 @@ class EntityAttributeAggregator(Aggregator):
         if self.output_key in sample[Fields.batch_meta]:
             return sample
 
-        if Fields.meta not in sample or self.input_key not in sample[Fields.meta][0]:
-            logger.warning("The input key does not exist in the sample!")
+        metas = sample.get(Fields.meta)
+        if not isinstance(metas, list):
+            logger.warning("Require a list of metadata as input!")
             return sample
 
-        sub_docs = [d[self.input_key] for d in sample[Fields.meta]]
-        # if not batched sample
-        if not is_string_list(sub_docs):
+        sub_docs = [
+            meta[self.input_key] for meta in metas if isinstance(meta, dict) and meta.get(self.input_key) is not None
+        ]
+        if not sub_docs or not is_string_list(sub_docs):
             logger.warning("Require string meta as input!")
             return sample
 

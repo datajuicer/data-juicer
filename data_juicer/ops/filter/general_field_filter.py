@@ -15,8 +15,8 @@ class GeneralFieldFilter(Filter):
     comparisons. For example: "10 < num <= 30 and text != 'nothing here' and __dj__meta__.a
     == 3". The condition is evaluated for each sample, and only samples that meet the
     condition are kept. The result of the filter condition is stored in the sample's stats
-    under the key 'general_field_filter_condition'. If the filter condition is empty or
-    already computed, the sample is not re-evaluated."""
+    under the key 'general_field_filter_condition'. Each non-empty condition is
+    evaluated against the current fields, replacing the previous result."""
 
     def __init__(self, filter_condition: str = "", *args, **kwargs):
         """
@@ -35,11 +35,8 @@ class GeneralFieldFilter(Filter):
                 raise ValueError(f"Invalid filter condition: {filter_condition}") from e
 
     def compute_stats_single(self, sample, context=False):
-        if (
-            not self.filter_condition
-            or self.filter_condition == ""
-            or StatsKeys.general_field_filter_condition in sample[Fields.stats]
-        ):
+        # The shared result key identifies neither the expression nor its input values.
+        if not self.filter_condition:
             return sample
 
         transformer = ExpressionTransformer(sample)
@@ -49,6 +46,8 @@ class GeneralFieldFilter(Filter):
         return sample
 
     def process_single(self, sample: Dict) -> bool:
+        if not self.filter_condition:
+            return True
         return sample.get(Fields.stats, {}).get(StatsKeys.general_field_filter_condition, True)
 
 

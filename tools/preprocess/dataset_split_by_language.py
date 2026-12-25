@@ -4,7 +4,6 @@
 import json
 import os
 
-import fire
 from datasets import concatenate_datasets
 from datasets.exceptions import DatasetGenerationError
 from datasets.features import Json
@@ -231,4 +230,6 @@ def main(src_dir, target_dir, text_key=None, suffixes=None, num_proc=1):
 
 
 if __name__ == "__main__":
+    import fire
+
     fire.Fire(main)

@@ -156,6 +156,6 @@ python tools/preprocess/serialize_meta.py --help
 ```
 - `src_dir`: 存储原始 jsonl 文件的路径。
 - `target_dir`: 保存转换后的 jsonl 文件的路径。
-- `text_key`: 不会被序列化的字段对应的 key, 默认为 “text”。
+- `text_key`: 不会被序列化的字段对应的 key, 默认为 “text”。缺少该 key 的行会把全部字段保存在 `serialized_key` 中。
 - `serialized_key`: 序列化后的信息保存的字段对应的 key, 默认为 “source_info”。
 - `num_proc` (可选): worker 进程数量，默认为 1

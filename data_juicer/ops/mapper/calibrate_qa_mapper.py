@@ -95,7 +95,7 @@ class CalibrateQAMapper(Mapper):
         return input_prompt
 
     def parse_output(self, raw_output):
-        match = re.match(self.output_pattern, raw_output)
+        match = re.match(self.output_pattern, raw_output, re.DOTALL)
         if match:
             return match.group(1).strip(), match.group(2).strip()
         else:

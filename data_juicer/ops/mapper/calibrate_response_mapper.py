@@ -24,7 +24,7 @@ class CalibrateResponseMapper(CalibrateQAMapper):
         if self.output_pattern != self.DEFAULT_OUTPUT_PATTERN:
             import re
 
-            match = re.match(self.output_pattern, raw_output)
+            match = re.match(self.output_pattern, raw_output, re.DOTALL)
             if match:
                 return None, match.group(match.lastindex).strip()
         return None, raw_output.strip()

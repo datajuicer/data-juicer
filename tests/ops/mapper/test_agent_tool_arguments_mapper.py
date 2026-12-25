@@ -34,6 +34,20 @@ class AgentToolArgumentsMapperTest(unittest.TestCase):
         self.assertEqual([(c["message_index"], c["call_index"]) for c in report["calls"]], [(1, i) for i in range(7)])
         self.assertNotIn("北京", str(report))
 
+    def test_malformed_containers_and_duplicate_requirements(self):
+        op = AgentToolArgumentsMapper(tools_field="tools")
+        for field in ("tools", "tool_calls"):
+            row = {"messages": messages(call("{}")), "tools": []}
+            target = row if field == "tools" else row["messages"][1]
+            target[field] = "unexpected string"
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, field):
+                op.process_single(row)
+        row = {
+            "messages": messages(call("{}")),
+            "tools": [{"function": {"name": "search", "parameters": {"required": ["q", "k", "q"]}}}],
+        }
+        self.assertEqual(op.process_single(row)["tool_arguments"]["calls"][0]["missing_keys"], ["q", "k"])
+
     def test_strict_json_objects_and_name(self):
         row = {"chat": messages(call('{"n":NaN}'), call('{"x":1,"x":2}'), call("null"), call("{}", ""), call("{}"))}
         op = AgentToolArgumentsMapper(messages_field="chat", output_field="report")

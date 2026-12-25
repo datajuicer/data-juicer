@@ -50,3 +50,10 @@ A present key with a null value counts as present. Malformed required-key
 lists and ambiguous function names raise an error. The check does not
 validate nested schemas, value types or tool execution results.
 Calls that pass the enabled checks receive `ok`.
+
+Run after any step that removes or reorders messages. Keep the argument
+format consistent across input rows. Mixing strings and objects may cause
+the dataset reader to infer a different type before auditing. When present,
+`tools` and `tool_calls` must be lists. An empty declaration list means
+there are no known functions, while a null declaration list means the
+declarations are unavailable.

@@ -19,6 +19,8 @@ def _unique_keys(pairs):
 def _requirements(tools):
     if tools is None:
         return None
+    if not isinstance(tools, list):
+        raise ValueError("Expected tools to be a list of declarations")
     requirements = {}
     for tool in tools:
         function = tool.get("function") if isinstance(tool, dict) else None
@@ -35,7 +37,7 @@ def _requirements(tools):
             required = []
         if not isinstance(required, list) or not all(isinstance(key, str) for key in required):
             raise ValueError("Expected a list of string keys in required")
-        requirements[name] = required
+        requirements[name] = list(dict.fromkeys(required))
     return requirements
 
 
@@ -91,7 +93,10 @@ class AgentToolArgumentsMapper(Mapper):
         :param output_field: Destination for call records and valid/invalid counts.
         """
         super().__init__(**kwargs)
-        if not messages_field or not output_field or len({messages_field, tools_field, output_field}) != 3:
+        fields = (messages_field, tools_field, output_field)
+        if not all(isinstance(key, str) and key.strip() for key in fields if key != ""):
+            raise ValueError("Field names must be strings with non-whitespace characters")
+        if not messages_field or not output_field or len(set(fields)) != 3:
             raise ValueError("Choose distinct input and output fields")
         self.messages_field = messages_field
         self.tools_field = tools_field
@@ -121,7 +126,12 @@ class AgentToolArgumentsMapper(Mapper):
         for message_index, message in enumerate(sample[self.messages_field] or []):
             if not message or message.get("role") != "assistant":
                 continue
-            for call_index, call in enumerate(message.get("tool_calls") or []):
+            calls = message.get("tool_calls")
+            if calls is None:
+                continue
+            if not isinstance(calls, list):
+                raise ValueError("Expected tool_calls to be a list")
+            for call_index, call in enumerate(calls):
                 status, missing = _check(call, bool(self.tools_field), requirements)
                 valid += status == "ok"
                 records.append(

@@ -1,4 +1,5 @@
 import bs4
+from datasets import List, Value
 
 from data_juicer.utils.constant import Fields, MetaKeys
 
@@ -44,9 +45,29 @@ class ExtractTablesFromHtmlMapper(Mapper):
         self.retain_html_tags = retain_html_tags
         self.include_header = include_header
 
+    def _get_output_features(self, input_features):
+        meta = input_features.get(Fields.meta)
+        if meta is None or meta == Value("null"):
+            meta = {}
+        if not isinstance(meta, dict):
+            return {}
+        # A table-free first batch only contains empty lists in either mode.
+        cell = Value("string")
+        tables = List(cell) if self.retain_html_tags else List(List(List(cell)))
+        # Refine nulls from empty lists, but do not cast a cache produced in the other mode.
+        cached = meta.get(self.tables_field_name)
+        expected = tables
+        while isinstance(cached, List) and isinstance(expected, List):
+            cached, expected = cached.feature, expected.feature
+        if cached is not None and cached != Value("null") and cached != expected:
+            return {}
+        return {Fields.meta: {**meta, self.tables_field_name: tables}}
+
     def process_single(self, sample):
-        # check if it's generated already
-        if self.tables_field_name in sample[Fields.meta]:
+        if sample.get(Fields.meta) is None:
+            sample[Fields.meta] = {}
+        # Arrow fills missing keys with null. An empty list is a cached result.
+        if sample[Fields.meta].get(self.tables_field_name) is not None:
             return sample
 
         # parse the HTML content using BeautifulSoup

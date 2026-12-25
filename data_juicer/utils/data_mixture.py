@@ -19,7 +19,17 @@ from uuid import uuid4
 
 def whitespace_token_count(text: str) -> int:
     """Cheap, dependency-free token proxy (whitespace words)."""
-    return len(text.split())
+    chunk_size = 64 * 1024
+    if type(text) is not str or len(text) <= chunk_size:
+        return len(text.split())
+
+    count = 0
+    for start in range(0, len(text), chunk_size):
+        count += len(text[start : start + chunk_size].split())
+        # A word crossing a chunk boundary was counted on both sides.
+        if start and not text[start - 1].isspace() and not text[start].isspace():
+            count -= 1
+    return count
 
 
 def build_token_counter(tokenizer: str = "whitespace") -> Callable[[str], int]:

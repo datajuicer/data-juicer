@@ -67,6 +67,8 @@ dj-process --config config.yaml --keep_stats_in_res_ds true
 
 In local mode, `export_path` is a file path. Include a `.jsonl`, `.json`, or `.parquet` extension, or set `export_type` explicitly.
 
+For Parquet, an empty local result still carries its column types. With sharding enabled, the exporter writes one zero-row `*-00-of-01.parquet` file. The local reader also accepts valid empty shards alongside non-empty ones. A zero-byte file is not a valid Parquet shard.
+
 In Ray mode, `export_path` is a directory for output files, even when the path ends in `.jsonl`. Ray writes files according to the dataset block layout; `export_shard_size: 0` uses that default layout.
 
 ## Shard Export (Local Mode)

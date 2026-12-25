@@ -688,6 +688,8 @@
                 <span class="n">meta_cnts</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="o">=</span> <span class="mi">1</span>
 
         <span class="k">for</span> <span class="n">meta</span> <span class="ow">in</span> <span class="n">metas</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">meta</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">)</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                <span class="k">continue</span>
             <span class="n">tag</span> <span class="o">=</span> <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">]</span>
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tag</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
                 <span class="n">update_dict</span><span class="p">(</span><span class="n">tag</span><span class="p">)</span>
@@ -698,13 +700,18 @@
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Meta tag must be string or list of string!"</span><span class="p">)</span>
                 <span class="k">return</span> <span class="n">sample</span>
 
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">meta_cnts</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">sample</span>
+
         <span class="n">tag_map</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">meta_map</span><span class="p">(</span><span class="n">meta_cnts</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="n">rank</span><span class="p">)</span>
-        <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="nb">len</span><span class="p">(</span><span class="n">metas</span><span class="p">)):</span>
-            <span class="n">tag</span> <span class="o">=</span> <span class="n">metas</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">meta</span> <span class="ow">in</span> <span class="n">metas</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">meta</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="n">tag</span> <span class="o">=</span> <span class="n">meta</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">)</span>
             <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">tag</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">tag</span> <span class="ow">in</span> <span class="n">tag_map</span><span class="p">:</span>
-                <span class="n">metas</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">tag_map</span><span class="p">[</span><span class="n">tag</span><span class="p">]</span>
+                <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">tag_map</span><span class="p">[</span><span class="n">tag</span><span class="p">]</span>
             <span class="k">elif</span> <span class="n">is_string_list</span><span class="p">(</span><span class="n">tag</span><span class="p">):</span>
-                <span class="n">metas</span><span class="p">[</span><span class="n">i</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">tag_map</span><span class="p">[</span><span class="n">t</span><span class="p">]</span> <span class="k">if</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tag_map</span> <span class="k">else</span> <span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tag</span><span class="p">]</span>
+                <span class="n">meta</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">meta_tag_key</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">tag_map</span><span class="p">[</span><span class="n">t</span><span class="p">]</span> <span class="k">if</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tag_map</span> <span class="k">else</span> <span class="n">t</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="n">tag</span><span class="p">]</span>
 
         <span class="k">return</span> <span class="n">sample</span></div>
 </div>

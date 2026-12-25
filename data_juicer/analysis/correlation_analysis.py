@@ -121,28 +121,27 @@ def annotate_heatmap(im, data=None, valfmt="{x:.2f}", textcolors=("black", "whit
 
 
 def is_numeric_list_series(series):
-    """
-    Whether a series is a numerical-list column.
-    """
-    # drop nan
-    non_null = series.dropna()
-    if non_null.empty:
-        return False
+    """Require at least one number and allow missing rows or list items."""
+    has_number = False
+    for values in series.dropna():
+        if not isinstance(values, list):
+            return False
+        for item in values:
+            if not pd.api.types.is_scalar(item):
+                return False
+            if pd.isna(item):
+                continue
+            if not isinstance(item, numbers.Number):
+                return False
+            has_number = True
+    return has_number
 
-    # check if all values are lists
-    all_lists = non_null.apply(lambda x: isinstance(x, list)).all()
-    if not all_lists:
-        return False
 
-    # check if there are non-empty lists
-    has_non_empty_list = non_null.apply(lambda x: isinstance(x, list) and len(x) > 0).any()
-    if not has_non_empty_list:
-        return False
-
-    # check if all values in the list are numeric
-    all_numeric = non_null.apply(lambda x: all(isinstance(i, numbers.Number) for i in x) if len(x) > 0 else True).all()
-
-    return all_numeric
+def _numeric_list_mean(values):
+    if not isinstance(values, list):
+        return np.nan
+    valid = [item for item in values if pd.notna(item)]
+    return np.mean(valid) if valid else np.nan
 
 
 class CorrelationAnalysis:
@@ -161,9 +160,7 @@ class CorrelationAnalysis:
             if pd.api.types.is_numeric_dtype(self.stats[col_name]):
                 continue
             elif is_numeric_list_series(self.stats[col_name]):
-                self.stats[col_name] = self.stats[col_name].apply(
-                    lambda x: np.mean(x) if isinstance(x, list) and len(x) > 0 else np.nan
-                )
+                self.stats[col_name] = self.stats[col_name].apply(_numeric_list_mean)
             else:
                 self.stats = self.stats.drop(col_name, axis=1)
 

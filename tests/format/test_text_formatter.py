@@ -91,6 +91,64 @@ class TextFormatterTest(DataJuicerTestCaseBase):
                 for d in dataset_dirs
             ]
 
+    def test_unreadable_docx_is_reported_not_dropped(self):
+        """Report the source of an extraction failure even if another file succeeds."""
+        try:
+            from docx import Document
+        except ImportError:
+            self.skipTest("python-docx not installed")
+
+        with tempfile.TemporaryDirectory() as tmp, patch(
+            "data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")
+        ):
+            docs_dir = os.path.join(tmp, "docs")
+            os.makedirs(docs_dir)
+            good = Document()
+            good.add_paragraph("readable document")
+            good.save(os.path.join(docs_dir, "good.docx"))
+            # A .docx is a zip archive; plain bytes make python-docx raise.
+            with open(os.path.join(docs_dir, "broken.docx"), "wb") as fh:
+                fh.write(b"not a docx archive")
+
+            formatter = TextFormatter(docs_dir)
+            with self.assertRaises(RuntimeError) as ctx:
+                formatter.load_dataset(num_proc=2)
+            self.assertIn("broken.docx", str(ctx.exception))
+            self.assertIsNotNone(ctx.exception.__cause__)
+
+    def test_retry_after_pdf_failure_preserves_docx_source(self):
+        from importlib.util import find_spec
+
+        if find_spec("pdfplumber") is None:
+            self.skipTest("pdfplumber not installed")
+        try:
+            from docx import Document
+        except ImportError:
+            self.skipTest("python-docx not installed")
+
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")),
+        ):
+            docs = os.path.join(tmp, "docs")
+            os.makedirs(docs)
+            good = os.path.join(docs, "good.docx")
+            broken = os.path.join(docs, "broken.pdf")
+            document = Document()
+            document.add_paragraph("first file")
+            document.save(good)
+            with open(broken, "wb") as fh:
+                fh.write(b"not a PDF")
+
+            formatter = TextFormatter(docs)
+            # Force a successful extraction before the failing file type.
+            formatter.data_files = {".docx": [good], ".pdf": [broken]}
+            for _ in range(2):
+                with self.assertRaisesRegex(RuntimeError, "broken[.]pdf"):
+                    formatter.load_dataset(num_proc=1)
+                self.assertEqual(formatter.data_files[".docx"], [good])
+                self.assertEqual(os.listdir(os.path.join(tmp, "cache", "docs")), [])
+
     def test_docx_files_with_the_same_name(self):
         (texts,) = self._load_docx_datasets(
             [

@@ -472,7 +472,7 @@
 <span class="c1"># Extract token usage from agent response (choices, usage, response_metadata).</span>
 <span class="c1"># Multi-format: OpenAI, Anthropic, generic usage objects.</span>
 
-<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Set</span><span class="p">,</span> <span class="n">Tuple</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Set</span><span class="p">,</span> <span class="n">Tuple</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.ops.base_op</span><span class="w"> </span><span class="kn">import</span> <span class="n">OPERATORS</span><span class="p">,</span> <span class="n">TAGGING_OPS</span><span class="p">,</span> <span class="n">Mapper</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.constant</span><span class="w"> </span><span class="kn">import</span> <span class="n">Fields</span><span class="p">,</span> <span class="n">MetaKeys</span>
@@ -480,8 +480,8 @@
 <span class="n">OP_NAME</span> <span class="o">=</span> <span class="s2">"usage_counter_mapper"</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_usage_dedup_key</span><span class="p">(</span><span class="n">u</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
-<span class="w">    </span><span class="sd">"""Stable key so duplicate copies of the same usage (e.g. top-level + choice) merge."""</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_normalize_usage</span><span class="p">(</span><span class="n">u</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">"""Normalize usage counts to ints, falling back to prompt+completion for invalid totals."""</span>
     <span class="k">try</span><span class="p">:</span>
         <span class="n">p</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"prompt_tokens"</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span><span class="p">)</span>
     <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
@@ -491,14 +491,21 @@
     <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
         <span class="n">c</span> <span class="o">=</span> <span class="mi">0</span>
     <span class="n">raw_t</span> <span class="o">=</span> <span class="n">u</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"total_tokens"</span><span class="p">)</span>
+    <span class="n">t</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>
     <span class="k">if</span> <span class="n">raw_t</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
         <span class="k">try</span><span class="p">:</span>
             <span class="n">t</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">raw_t</span><span class="p">)</span>
         <span class="k">except</span> <span class="p">(</span><span class="ne">TypeError</span><span class="p">,</span> <span class="ne">ValueError</span><span class="p">):</span>
-            <span class="n">t</span> <span class="o">=</span> <span class="n">p</span> <span class="o">+</span> <span class="n">c</span>
-    <span class="k">else</span><span class="p">:</span>
+            <span class="n">t</span> <span class="o">=</span> <span class="n">p</span> <span class="o">+</span> <span class="n">c</span> <span class="k">if</span> <span class="p">(</span><span class="n">p</span> <span class="ow">or</span> <span class="n">c</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
+    <span class="k">elif</span> <span class="n">p</span> <span class="ow">or</span> <span class="n">c</span><span class="p">:</span>
         <span class="n">t</span> <span class="o">=</span> <span class="n">p</span> <span class="o">+</span> <span class="n">c</span>
     <span class="k">return</span> <span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">t</span><span class="p">)</span>
+
+
+<span class="k">def</span><span class="w"> </span><span class="nf">_usage_dedup_key</span><span class="p">(</span><span class="n">u</span><span class="p">:</span> <span class="nb">dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">]:</span>
+<span class="w">    </span><span class="sd">"""Stable key so duplicate copies of the same usage (e.g. top-level + choice) merge."""</span>
+    <span class="n">p</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">t</span> <span class="o">=</span> <span class="n">_normalize_usage</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
+    <span class="k">return</span> <span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">t</span> <span class="k">if</span> <span class="n">t</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">p</span> <span class="o">+</span> <span class="n">c</span><span class="p">)</span>
 
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_dedupe_usages_preserve_order</span><span class="p">(</span><span class="n">usages</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">List</span><span class="p">[</span><span class="nb">dict</span><span class="p">]:</span>
@@ -536,15 +543,20 @@
     <span class="k">return</span> <span class="p">{</span><span class="s2">"prompt_tokens"</span><span class="p">:</span> <span class="n">p</span><span class="p">,</span> <span class="s2">"completion_tokens"</span><span class="p">:</span> <span class="n">c</span><span class="p">,</span> <span class="s2">"total_tokens"</span><span class="p">:</span> <span class="n">usage</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"total_tokens"</span><span class="p">)}</span>
 
 
-<span class="k">def</span><span class="w"> </span><span class="nf">_aggregate_usage</span><span class="p">(</span><span class="n">usages</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">:</span>
-<span class="w">    </span><span class="sd">"""Sum prompt/completion; total if present else prompt+completion."""</span>
-    <span class="n">p</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"prompt_tokens"</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">usages</span><span class="p">)</span>
-    <span class="n">c</span> <span class="o">=</span> <span class="nb">sum</span><span class="p">(</span><span class="n">u</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"completion_tokens"</span><span class="p">)</span> <span class="ow">or</span> <span class="mi">0</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">usages</span><span class="p">)</span>
-    <span class="n">totals</span> <span class="o">=</span> <span class="p">[</span><span class="n">u</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"total_tokens"</span><span class="p">)</span> <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">usages</span> <span class="k">if</span> <span class="n">u</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"total_tokens"</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">]</span>
-    <span class="n">t</span> <span class="o">=</span> <span class="n">totals</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="k">if</span> <span class="n">totals</span> <span class="k">else</span> <span class="kc">None</span>
-    <span class="k">if</span> <span class="n">t</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">and</span> <span class="p">(</span><span class="n">p</span> <span class="ow">or</span> <span class="n">c</span><span class="p">):</span>
-        <span class="n">t</span> <span class="o">=</span> <span class="n">p</span> <span class="o">+</span> <span class="n">c</span>
-    <span class="k">return</span> <span class="n">p</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="n">t</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">_aggregate_usage</span><span class="p">(</span><span class="n">usages</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">dict</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Tuple</span><span class="p">[</span><span class="nb">int</span><span class="p">,</span> <span class="nb">int</span><span class="p">,</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">int</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">"""Sum prompt/completion and per-block totals (falling back to prompt+completion)."""</span>
+    <span class="n">p</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">c</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">t_sum</span> <span class="o">=</span> <span class="mi">0</span>
+    <span class="n">has_total</span> <span class="o">=</span> <span class="kc">False</span>
+    <span class="k">for</span> <span class="n">u</span> <span class="ow">in</span> <span class="n">usages</span><span class="p">:</span>
+        <span class="n">up</span><span class="p">,</span> <span class="n">uc</span><span class="p">,</span> <span class="n">ut</span> <span class="o">=</span> <span class="n">_normalize_usage</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
+        <span class="n">p</span> <span class="o">+=</span> <span class="n">up</span>
+        <span class="n">c</span> <span class="o">+=</span> <span class="n">uc</span>
+        <span class="k">if</span> <span class="n">ut</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">t_sum</span> <span class="o">+=</span> <span class="n">ut</span>
+            <span class="n">has_total</span> <span class="o">=</span> <span class="kc">True</span>
+    <span class="k">return</span> <span class="n">p</span><span class="p">,</span> <span class="n">c</span><span class="p">,</span> <span class="p">(</span><span class="n">t_sum</span> <span class="k">if</span> <span class="n">has_total</span> <span class="k">else</span> <span class="kc">None</span><span class="p">)</span>
 
 
 <div class="viewcode-block" id="UsageCounterMapper">

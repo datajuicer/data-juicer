@@ -41,7 +41,9 @@ class KeyValueGrouper(Grouper):
         self.naive_grouper = NaiveGrouper()
 
     def _group_key(self, sample):
-        return dict_to_hash({key: nested_access(sample, key) for key in self.group_by_keys})
+        return dict_to_hash(
+            {key: sample.get(key) if key in sample else nested_access(sample, key) for key in self.group_by_keys}
+        )
 
     def _group_key_columns(self, column_names):
         available = set(column_names)

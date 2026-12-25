@@ -414,7 +414,7 @@ class AgentBadCaseSignalMapper(Mapper):
 
         eff_max_lat = self._effective_max_latency_ms(meta)
         latency = meta.get(MetaKeys.agent_total_cost_time_ms)
-        if eff_max_lat is not None and latency is not None and int(latency) > eff_max_lat:
+        if eff_max_lat is not None and latency is not None and float(latency) > eff_max_lat:
             self._append(
                 signals,
                 "high_latency_ms",

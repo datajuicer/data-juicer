@@ -64,7 +64,17 @@ def _merge_outputs(outputs: List[Any]):
     if hasattr(first, "schema") and hasattr(first, "num_rows"):
         import pyarrow
 
-        return pyarrow.concat_tables(outputs)
+        if any(not isinstance(output, pyarrow.Table) for output in outputs):
+            raise AdaptiveBatchContractError("mapper output schema changed across micro-batches")
+        expected_columns = sorted(first.column_names)
+        if any(sorted(output.column_names) != expected_columns for output in outputs[1:]):
+            raise AdaptiveBatchContractError("mapper output schema changed across micro-batches")
+        if all(output.schema.equals(first.schema) for output in outputs[1:]):
+            return pyarrow.concat_tables(outputs)
+        try:
+            return pyarrow.concat_tables(outputs, promote_options="permissive")
+        except (pyarrow.ArrowInvalid, pyarrow.ArrowTypeError) as error:
+            raise AdaptiveBatchContractError(f"mapper output schema changed across micro-batches: {error}") from error
     if isinstance(first, Mapping):
         keys = list(first)
         expected_keys = set(keys)

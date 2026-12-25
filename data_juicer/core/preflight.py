@@ -13,7 +13,7 @@ computation begins:
 import argparse
 from copy import deepcopy
 from difflib import get_close_matches
-from typing import TYPE_CHECKING, Any, Dict, List, Optional
+from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 
 from jsonargparse import Namespace
 from loguru import logger
@@ -276,6 +276,40 @@ def pre_instantiation_check(process_list: List[Dict], *, executor_type=None, ana
 # ---------------------------------------------------------------------------
 
 
+def _has_available_column(column: Any, available_columns: Set[str]) -> bool:
+    """Return whether ``column`` or its top-level dotted root exists in ``available_columns``."""
+    if column in available_columns:
+        return True
+    if isinstance(column, str) and "." in column:
+        root = column.split(".", 1)[0]
+        return bool(root) and root in available_columns
+    return False
+
+
+def _record_output_columns(op: OP, available_columns: Set[str]) -> None:
+    """Add an operator's declared ``_output_columns`` (and dotted roots) to ``available_columns``."""
+    output_columns = getattr(op, "_output_columns", None)
+    if not output_columns:
+        return
+    if isinstance(output_columns, str):
+        output_columns = (output_columns,)
+    try:
+        iterator = iter(output_columns)
+    except TypeError:
+        return
+    for col in iterator:
+        if not isinstance(col, str):
+            continue
+        col = col.strip()
+        if not col:
+            continue
+        available_columns.add(col)
+        if "." in col:
+            root = col.split(".", 1)[0]
+            if root:
+                available_columns.add(root)
+
+
 def post_instantiation_check(
     ops: List[OP],
     dataset_schema: "Schema",
@@ -285,7 +319,7 @@ def post_instantiation_check(
     Validate pipeline state after operator instantiation.
 
     Checks:
-    - Each op's text_key exists in the dataset schema (non-default only)
+    - Each op's text_key exists in the dataset schema or upstream-produced columns (non-default only, supporting dotted nested keys)
     - Op type is supported by the configured executor (Ray mode restrictions)
     - Export path accessibility (if cfg provided)
 
@@ -299,6 +333,7 @@ def post_instantiation_check(
     """
     errors: List[PreflightError] = []
     schema_columns = set(dataset_schema.columns) if dataset_schema else set()
+    available_columns = set(schema_columns)
 
     # Determine executor type for compatibility checks
     executor_type = getattr(cfg, "executor_type", "default") if cfg else "default"
@@ -311,11 +346,15 @@ def post_instantiation_check(
         # Default text_key may not be needed by multimedia ops.
         op_base_params = type(op)._BASE_PARAMS if hasattr(type(op), "_BASE_PARAMS") else OP._BASE_PARAMS
         default_text_key = op_base_params.get("text_key", (str, "text"))[1]
-        if schema_columns and op.text_key != default_text_key and op.text_key not in schema_columns:
+        if (
+            schema_columns
+            and op.text_key != default_text_key
+            and not _has_available_column(op.text_key, available_columns)
+        ):
             errors.append(
                 PreflightError(
                     op_display_name,
-                    f"text_key '{op.text_key}' not found in dataset " f"columns: {sorted(schema_columns)}",
+                    f"text_key '{op.text_key}' not found in available columns: {sorted(available_columns)}",
                 )
             )
 
@@ -323,6 +362,8 @@ def post_instantiation_check(
         issue = _executor_issue(op, op_display_name, executor_type)
         if issue:
             errors.append(issue)
+
+        _record_output_columns(op, available_columns)
 
     # Check config-level constraints
     if cfg:

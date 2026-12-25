@@ -43,6 +43,7 @@ from .extract_entity_relation_mapper import ExtractEntityRelationMapper
 from .extract_event_mapper import ExtractEventMapper
 from .extract_keyword_mapper import ExtractKeywordMapper
 from .extract_nickname_mapper import ExtractNicknameMapper
+from .extract_preference_prompt_mapper import ExtractPreferencePromptMapper
 from .extract_support_text_mapper import ExtractSupportTextMapper
 from .extract_tables_from_html_mapper import ExtractTablesFromHtmlMapper
 from .fix_unicode_mapper import FixUnicodeMapper
@@ -222,6 +223,7 @@ __all__ = [
     "ExtractEventMapper",
     "ExtractKeywordMapper",
     "ExtractNicknameMapper",
+    "ExtractPreferencePromptMapper",
     "ExtractSupportTextMapper",
     "ExtractTablesFromHtmlMapper",
     "FixUnicodeMapper",

@@ -359,6 +359,12 @@ process:
       drop_text: false                                        # If drop the text in the output.
       model_params: {}                                        # Parameters for initializing the API model.
       sampling_params: {}                                     # Extra parameters passed to the API call. e.g {'temperature': 0.9, 'top_p': 0.95}
+  - extract_preference_prompt_mapper:                       # split preference pairs stored as two full conversations into a prompt and two completions
+      prompt_key: 'prompt'                                    # field to store the shared prompt
+      chosen_key: 'chosen'                                    # field with the preferred conversation, replaced by the preferred completion
+      rejected_key: 'rejected'                                # field with the other conversation, replaced by the other completion
+      status_key: 'preference_status'                         # field to store the pair status. Only 'ok' and 'multi_turn' rows are split
+      overwrite_prompt: false                                 # whether to replace an existing prompt field. If it's false, an existing field raises an error
   - extract_support_text_mapper:                            # extract support sub text for a summary.
       api_model: 'gpt-4o'                                     # API model name.
       summary_key: 'event_description'                        # The key name in the meta field to store the input summary. It's "event_description" in default.

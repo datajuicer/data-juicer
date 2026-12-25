@@ -5,6 +5,7 @@ import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
+from jsonargparse import Namespace
 from data_juicer.core.executor.event_logging_mixin import EventLogger
 from data_juicer.core.executor.ray_executor import RayExecutor
 from data_juicer.config import init_configs
@@ -214,6 +215,146 @@ class RayExecutorEncryptTest(DataJuicerTestCaseBase):
         })
         captured = self._build_executor_no_ray(cfg)
         self.assertEqual(captured.get('encryption_key_path'), self._key_file)
+
+
+class RayExecutorExportAwsCredentialsTest(unittest.TestCase):
+    """Tests that RayExecutor extracts export_aws_credentials for both dict and Namespace configs."""
+
+    _UNSET = object()
+    _AWS_FIELDS = (
+        'aws_access_key_id',
+        'aws_secret_access_key',
+        'aws_session_token',
+        'aws_region',
+        'endpoint_url',
+    )
+    _FULL_CREDS = {
+        'aws_access_key_id': 'test-access-key',
+        'aws_secret_access_key': 'test-secret-key',
+        'aws_session_token': 'test-session-token',
+        'aws_region': 'us-west-2',
+        'endpoint_url': 'http://localhost:9000',
+    }
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.work_dir = temp.name
+
+    def _make_cfg(self, **overrides):
+        values = {
+            'work_dir': self.work_dir,
+            'export_path': 's3://my-bucket/output.jsonl',
+            'export_type': None,
+            'export_shard_size': 0,
+            'keep_stats_in_res_ds': False,
+            'keep_hashes_in_res_ds': False,
+            'encrypt_before_export': False,
+            'encryption_key_path': None,
+            'export_extra_args': {},
+            'export_aws_credentials': None,
+            'event_logging': {'enabled': False},
+            'open_tracer': False,
+            'min_common_dep_num_to_combine': -1,
+        }
+        values.update(overrides)
+        cfg = Namespace()
+        for key, value in values.items():
+            if value is not self._UNSET:
+                setattr(cfg, key, value)
+        return cfg
+
+    def _build_and_capture_exporter_kwargs(self, cfg):
+        mock_ctx = MagicMock()
+        mock_ctx.get_job_id.return_value = 'test-job'
+        with (
+            patch('data_juicer.core.executor.ray_executor.ray') as mock_ray,
+            patch('data_juicer.utils.ray_utils.initialize_ray'),
+            patch('data_juicer.core.executor.ray_executor.DatasetBuilder'),
+            patch('data_juicer.core.executor.ray_executor.RayExporter') as mock_exporter,
+        ):
+            mock_ray.get_runtime_context.return_value = mock_ctx
+            RayExecutor(cfg)
+        mock_exporter.assert_called_once()
+        return mock_exporter.call_args.kwargs
+
+    def test_s3_export_credentials_from_dict(self):
+        creds = dict(self._FULL_CREDS, unrelated_key='ignored')
+        cfg = self._make_cfg(export_aws_credentials=creds)
+        kwargs = self._build_and_capture_exporter_kwargs(cfg)
+        for field, value in self._FULL_CREDS.items():
+            self.assertEqual(kwargs[field], value)
+        self.assertNotIn('unrelated_key', kwargs)
+
+    def test_s3_export_credentials_from_namespace(self):
+        creds = Namespace(**self._FULL_CREDS, unrelated_key='ignored')
+        cfg = self._make_cfg(export_path='S3://my-bucket/output.jsonl', export_aws_credentials=creds)
+        kwargs = self._build_and_capture_exporter_kwargs(cfg)
+        for field, value in self._FULL_CREDS.items():
+            self.assertEqual(kwargs[field], value)
+        self.assertNotIn('unrelated_key', kwargs)
+
+    def test_s3_export_credentials_partial_ignores_none(self):
+        for creds in (
+            {
+                'aws_access_key_id': 'test-access-key',
+                'aws_secret_access_key': None,
+                'endpoint_url': None,
+            },
+            Namespace(
+                aws_access_key_id='test-access-key',
+                aws_secret_access_key=None,
+                endpoint_url=None,
+            ),
+        ):
+            with self.subTest(creds_type=type(creds).__name__):
+                cfg = self._make_cfg(
+                    export_extra_args={'endpoint_url': 'http://existing:9000', 'aws_region': 'eu-west-1'},
+                    export_aws_credentials=creds,
+                )
+                kwargs = self._build_and_capture_exporter_kwargs(cfg)
+                self.assertEqual(kwargs['aws_access_key_id'], 'test-access-key')
+                self.assertEqual(kwargs['endpoint_url'], 'http://existing:9000')
+                self.assertEqual(kwargs['aws_region'], 'eu-west-1')
+                self.assertNotIn('aws_secret_access_key', kwargs)
+                self.assertNotIn('aws_session_token', kwargs)
+
+    def test_s3_export_credentials_none_and_unset(self):
+        for creds in (None, self._UNSET):
+            with self.subTest(creds=creds):
+                cfg = self._make_cfg(export_aws_credentials=creds)
+                kwargs = self._build_and_capture_exporter_kwargs(cfg)
+                for field in self._AWS_FIELDS:
+                    self.assertNotIn(field, kwargs)
+
+    def test_export_extra_args_none_namespace_and_no_mutation(self):
+        extra_dict = {'custom_arg': 'from-dict'}
+        cfg_dict = self._make_cfg(export_extra_args=extra_dict, export_aws_credentials=self._FULL_CREDS)
+        kwargs_dict = self._build_and_capture_exporter_kwargs(cfg_dict)
+        self.assertEqual(kwargs_dict['custom_arg'], 'from-dict')
+        self.assertEqual(kwargs_dict['aws_access_key_id'], 'test-access-key')
+        self.assertEqual(extra_dict, {'custom_arg': 'from-dict'})
+
+        cfg_none = self._make_cfg(export_extra_args=None, export_aws_credentials=self._FULL_CREDS)
+        kwargs_none = self._build_and_capture_exporter_kwargs(cfg_none)
+        self.assertEqual(kwargs_none['aws_access_key_id'], 'test-access-key')
+
+        extra_ns = Namespace(custom_arg='from-ns')
+        cfg_ns = self._make_cfg(export_extra_args=extra_ns, export_aws_credentials=Namespace(**self._FULL_CREDS))
+        kwargs_ns = self._build_and_capture_exporter_kwargs(cfg_ns)
+        self.assertEqual(kwargs_ns['custom_arg'], 'from-ns')
+        self.assertEqual(kwargs_ns['aws_access_key_id'], 'test-access-key')
+        self.assertEqual(extra_ns.as_dict(), {'custom_arg': 'from-ns'})
+
+    def test_non_s3_export_path_does_not_copy_credentials(self):
+        local_path = os.path.join(self.work_dir, 'res.jsonl')
+        for export_path in (local_path, 'hdfs://namenode/out.jsonl'):
+            for creds in (self._FULL_CREDS, Namespace(**self._FULL_CREDS)):
+                with self.subTest(export_path=export_path, creds_type=type(creds).__name__):
+                    cfg = self._make_cfg(export_path=export_path, export_aws_credentials=creds)
+                    kwargs = self._build_and_capture_exporter_kwargs(cfg)
+                    for field in self._AWS_FIELDS:
+                        self.assertNotIn(field, kwargs)
 
 
 if __name__ == '__main__':

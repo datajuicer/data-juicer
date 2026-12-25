@@ -24,8 +24,8 @@ Tags 标签: cpu
 | name 参数名 | type 类型 | default 默认值 | desc 说明 |
 |--------|------|--------|------|
 | `field_key` | <class 'str'> | `''` | Filter based on the specified numeric value corresponding to the target key. The target key corresponding to multi-level field information need to be separated by '.'. |
-| `min_value` | <class 'float'> | `-9223372036854775807` | The min filter value in SpecifiedNumericField op, samples will be filtered if their specified numeric field value is below this parameter. |
-| `max_value` | <class 'float'> | `9223372036854775807` | The max filter value in SpecifiedNumericField op, samples will be filtered if their specified numeric field value exceeds this parameter. |
+| `min_value` | typing.Union[int, float] | `-9223372036854775807` | The min filter value in SpecifiedNumericField op, samples will be filtered if their specified numeric field value is below this parameter. |
+| `max_value` | typing.Union[int, float] | `9223372036854775807` | The max filter value in SpecifiedNumericField op, samples will be filtered if their specified numeric field value exceeds this parameter. |
 | `args` |  | `''` | extra args |
 | `kwargs` |  | `''` | extra args |
 

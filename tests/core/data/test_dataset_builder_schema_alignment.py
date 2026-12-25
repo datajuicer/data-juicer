@@ -134,7 +134,12 @@ class DatasetBuilderSchemaAlignmentTest(DataJuicerTestCaseBase):
                 ("st.jsonl", '{"text":"b","tag":{"k":"v"}}\n', {"k": Value("string")}, {"k": "v"}),
                 ("ls.jsonl", '{"text":"b","tag":["x"]}\n', List(Value("string")), ["x"]),
             ]:
-                ds = _load_local([c_empty, _w(p / fn, body)])
+                source = _w(p / fn, body)
+                if fn == "s.csv":
+                    # pandas 3 can infer large_string for the non-empty source.
+                    feat = _load_local([source]).features["tag"]
+                    self.assertIn(feat, (Value("string"), Value("large_string")))
+                ds = _load_local([c_empty, source])
                 self.assertEqual(
                     (ds.features["tag"], ds.to_list()[0]["tag"], ds.to_list()[1]["tag"]), (feat, None, val)
                 )

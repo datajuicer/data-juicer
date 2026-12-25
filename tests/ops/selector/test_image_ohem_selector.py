@@ -43,6 +43,15 @@ class ImageOHEMSelectorTest(DataJuicerTestCaseBase):
         ).process(self._dataset())
         self.assertEqual([sample["id"] for sample in result], [4, 3])
 
+    def test_top_ratio_float_error_does_not_drop_a_row(self):
+        dataset = Dataset.from_list([{"id": i, "images": []} for i in range(100)])
+        result = ImageOHEMSelector(
+            score_fn=lambda model, samples, images, device: [sample["id"] for sample in samples],
+            top_ratio=0.29,
+            device="cpu",
+        ).process(dataset)
+        self.assertEqual([sample["id"] for sample in result], list(range(99, 70, -1)))
+
     def test_annotation_uses_effective_retention(self):
         dataset = Dataset.from_list([{"id": i, "images": []} for i in range(10)])
         cases = ((1.0, 5, 5, 5), (0.59, None, 5, 5), (0.6, 7, 6, 10), (None, 20, 10, 10))

@@ -129,6 +129,43 @@ class RemoveHeaderMapperTest(DataJuicerTestCaseBase):
         samples = [{'text': text, 'target': text} for text in texts]
         self._run_remove_header(samples)
 
+    def test_spaced_commands_that_are_no_headers(self):
+        # A header with spaces is only taken if it is a real header; the
+        # real header below it is found instead.
+        body = '\\section{Introduction}\nReal body.\n'
+        prefixes = [
+            # `\\` is a line break followed by the word "part"
+            'First line \\\\part {of the method} continues.\n',
+            'First line \\\\section {A} continues.\n',
+            # commented out
+            '% \\section {Draft Intro}\n',
+            '50\\% done % \\section {Draft Intro}\n',
+            # defined instead of used, or part of a macro definition
+            '\\renewcommand \\section {\\@startsection{section}{1}{0pt}{1ex}{1ex}{\\bf}}\n',
+            '\\newcommand{\\mypar}[1]{\\paragraph {#1}}\n',
+            # inside a verbatim environment
+            '\\begin{verbatim}\n\\section {Example}\n\\end{verbatim}\n',
+        ]
+        for prefix in prefixes:
+            with self.subTest(prefix=prefix):
+                samples = [{'text': f'\\begin{{document}}\n{prefix}{body}', 'target': body}]
+                self._run_remove_header(samples)
+
+    def test_spaced_headers_next_to_escapes_and_comments(self):
+        cases = [
+            # `\\` ends the previous line, so the header after it is real
+            ('Text \\\\\\section {Intro}\nBody', '\\section {Intro}\nBody'),
+            # an escaped percent sign starts no comment
+            ('50\\% \\section {Intro}\nBody', '\\section {Intro}\nBody'),
+            # an escaped hash is text in a title
+            ('\\begin{document}\n\\section {C\\# results}\nBody', '\\section {C\\# results}\nBody'),
+            # headers without spaces are found as before
+            ('% \\section{Draft}\n\\section{Intro}\nBody', '\\section{Draft}\n\\section{Intro}\nBody'),
+        ]
+        for text, target in cases:
+            with self.subTest(text=text):
+                self._run_remove_header([{'text': text, 'target': target}])
+
 
 if __name__ == '__main__':
     unittest.main()

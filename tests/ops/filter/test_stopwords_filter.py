@@ -73,6 +73,18 @@ class StopWordsFilterTest(DataJuicerTestCaseBase):
                              use_words_aug=True)
         self._run_stopwords_filter(dataset, tgt_list, op)
 
+    def test_sentence_punctuation_of_other_scripts(self):
+        # most of these sentences end with a stop word (है / ہے)
+        # directly followed by the danda or the Arabic full stop
+        for lang, text in [
+            ('hi', 'हिंदी भारत की सबसे अधिक बोली जाने वाली भाषा है। '
+                   'यह देवनागरी लिपि में लिखी जाती है। इसका इतिहास बहुत पुराना है।'),
+            ('ur', 'یہ میری کتاب ہے۔ وہ میرا دوست ہے۔ کیا یہ سچ ہے؟'),
+        ]:
+            dataset = Dataset.from_list([{'text': text}])
+            self._run_stopwords_filter(dataset, [{'text': text}],
+                                       StopWordsFilter(lang=lang))
+
 
 if __name__ == '__main__':
     unittest.main()

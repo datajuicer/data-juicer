@@ -1418,6 +1418,12 @@ process:
       upper_percentile:                                       # the upper bound of the percentile to be sampled
       lower_rank:                                             # the lower rank of the percentile to be sampled
       upper_rank:                                             # the upper rank of the percentile to be sampled
+  - stratified_field_selector:                              # selector to randomly select samples while keeping the share of each field value
+      field_key: '__dj__stats__.lang'                         # the field, or list of fields, whose values define the strata. Nested keys are separated by '.'
+      select_ratio:                                           # the ratio of samples to select, rounded down
+      select_num:                                             # the number of samples to select
+      min_per_stratum: 0                                      # the fewest samples to select from each stratum
+      seed: 42                                                # random seed for sampling inside each stratum
   - tags_specified_field_selector:                          # Selector to select samples based on the tags of specified field.
       field_key: '__dj__meta__.query_sentiment_label'         # the target keys corresponding to multi-level field information need to be separated by '.'
       target_tags: ['happy', 'sad']                           # Target tags to be select.

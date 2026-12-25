@@ -2,7 +2,7 @@
 
 Randomly selects a subset of samples from the dataset.
 
-This operator randomly selects a subset of samples based on either a specified ratio or a fixed number. If both `select_ratio` and `select_num` are provided, the one that results in fewer samples is used. The selection is skipped if the dataset has only one or no samples. The `random_sample` function is used to perform the actual sampling.
+This operator randomly selects a subset of samples based on either a specified ratio or a fixed number. If both `select_ratio` and `select_num` are provided, the one that results in fewer samples is used. Empty datasets are returned unchanged. A singleton is retained unless its configured ratio selects zero samples. The `random_sample` function is used to perform the actual sampling.
 
 - `select_ratio`: The ratio of samples to select (0 to 1).
 - `select_num`: The exact number of samples to select.
@@ -11,7 +11,7 @@ This operator randomly selects a subset of samples based on either a specified r
 
 从数据集中随机选择一部分样本。
 
-该算子根据指定的比例或固定数量随机选择一部分样本。如果同时提供了 `select_ratio` 和 `select_num`，则使用导致样本数量较少的那个。如果数据集中只有一个或没有样本，则跳过选择。实际采样使用 `random_sample` 函数执行。
+该算子根据指定的比例或固定数量随机选择一部分样本。如果同时提供了 `select_ratio` 和 `select_num`，则使用导致样本数量较少的那个。空数据集原样返回。只有一个样本时，若配置的比例对应零个样本，则返回空数据集。实际采样使用 `random_sample` 函数执行。
 
 - `select_ratio`：要选择的样本比例（0 到 1）。
 - `select_num`：要选择的确切样本数量。

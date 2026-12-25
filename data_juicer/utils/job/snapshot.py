@@ -7,13 +7,19 @@ to provide a comprehensive snapshot of what's done, what's not, and checkpointin
 
 import json
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from enum import Enum
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, Iterable, List, Optional, Tuple
 
 from loguru import logger
+
+from data_juicer.utils.job.common import (
+    _find_latest_events_file_in_dir,
+    _partition_state,
+    _records,
+)
 
 
 class ProcessingStatus(Enum):
@@ -93,6 +99,16 @@ class JobSnapshot:
     last_checkpoint_time: Optional[float] = None
     resumable: bool = False
     overall_status: ProcessingStatus = ProcessingStatus.NOT_STARTED
+    phase: Optional[str] = None
+    updated_at: Optional[float] = None
+    task: Optional[str] = None
+    error_message: Optional[str] = None
+    output_path: Optional[str] = None
+    result: Optional[Dict] = None
+    latest_checkpoint: Optional[Dict] = None
+    planned_partitions: Optional[int] = None
+    # A local step index is global to this run. Ray indices are per partition.
+    local_progress: Dict = field(default_factory=dict)
 
 
 class ProcessingSnapshotAnalyzer:
@@ -101,29 +117,16 @@ class ProcessingSnapshotAnalyzer:
     def __init__(self, work_dir: str):
         """Initialize the analyzer with work directory."""
         self.work_dir = Path(work_dir)
-        self.events_file = self._find_latest_events_file()
+        self.events_file = _find_latest_events_file_in_dir(self.work_dir)
         self.dag_file = self.work_dir / "dag_execution_plan.json"
         self.job_summary_file = self.work_dir / "job_summary.json"
-
-    def _find_latest_events_file(self) -> Path:
-        """Find the latest events file in the work directory."""
-        # Look for events files with timestamp pattern (events_*.jsonl)
-        events_files = list(self.work_dir.glob("events_*.jsonl"))
-        if events_files:
-            # Sort by modification time and return the latest
-            return max(events_files, key=lambda f: f.stat().st_mtime)
-
-        # Fallback to old naming convention for backward compatibility
-        return self.work_dir / "events.jsonl"
 
     def load_events(self) -> List[Dict]:
         """Load events from events.jsonl file."""
         events = []
-        if self.events_file.exists():
+        if self.events_file:
             try:
-                with open(self.events_file, "r") as f:
-                    for line in f:
-                        events.append(json.loads(line.strip()))
+                events.extend(event for _, event in _records(self.events_file))
                 logger.info(f"Loaded {len(events)} events from {self.events_file}")
             except Exception as e:
                 logger.error(f"Failed to load events: {e}")
@@ -159,126 +162,160 @@ class ProcessingSnapshotAnalyzer:
 
     def analyze_events(self, events: List[Dict]) -> Tuple[Dict[int, PartitionStatus], Dict[str, OperationStatus]]:
         """Analyze events to determine processing status."""
-        partition_statuses = {}
-        operation_statuses = {}
+        snapshot = self._snapshot_from_events(events)
+        return snapshot.partition_statuses, snapshot.operation_statuses
 
-        # Track job-level events
+    def _snapshot_from_events(self, events: Iterable[Dict]) -> JobSnapshot:
+        """Reduce one stream for both live observation and historical snapshots."""
+        snapshot = JobSnapshot(job_id=self.work_dir.name, partition_statuses={}, operation_statuses={})
         for event in events:
-            event_type = event.get("event_type")
+            kind = event.get("event_type", "")
+            meta = event.get("metadata") or {}
             timestamp = event.get("timestamp")
+            # Local executors emit processing_start before job_start. The latter adds configuration.
+            if kind in ("processing_start", "job_restart") or (
+                kind == "job_start" and snapshot.overall_status in (ProcessingStatus.COMPLETED, ProcessingStatus.FAILED)
+            ):
+                snapshot = JobSnapshot(job_id=self.work_dir.name, partition_statuses={}, operation_statuses={})
+            snapshot.updated_at = timestamp
+            snapshot.job_id = event.get("job_id") or snapshot.job_id
+            if kind in ("processing_start", "job_start", "job_restart"):
+                snapshot.overall_status = ProcessingStatus.IN_PROGRESS
+                snapshot.phase = "preparing"
+                snapshot.task = meta.get("task", snapshot.task)
+                snapshot.job_start_time = timestamp
+                if kind == "job_start":
+                    snapshot.checkpoint_strategy = meta.get("checkpoint_strategy")
+                    if (event.get("config") or {}).get("executor_type") == "ray_partitioned":
+                        snapshot.planned_partitions = event.get("total_partitions")
+            elif kind in ("job_complete", "job_failed"):
+                snapshot.job_end_time = timestamp
+                snapshot.local_progress["current_operator"] = None
+                if kind == "job_failed":
+                    snapshot.overall_status = ProcessingStatus.FAILED
+                    snapshot.error_message = event.get("error_message")
+                else:
+                    snapshot.overall_status = ProcessingStatus.COMPLETED
+                    snapshot.output_path = meta.get("output_path", event.get("output_path"))
+                    snapshot.result = meta.get("result") or {}
+                    snapshot.total_duration = meta.get("duration_seconds", event.get("duration"))
+                    if "total_operators" in snapshot.result:
+                        total = snapshot.result["total_operators"]
+                        snapshot.local_progress.update(completed_operators=total, total_operators=total)
+                snapshot.phase = snapshot.overall_status.value
+            elif kind in ("export_start", "analysis_start"):
+                snapshot.phase = "exporting" if kind == "export_start" else "analyzing"
+                snapshot.local_progress["current_operator"] = None
+            elif kind.startswith("partition_") and event.get("partition_id") is not None:
+                snapshot.phase = "processing"
+                self._update_partition(snapshot, event)
+            elif kind in ("op_start", "op_complete", "op_failed", "checkpoint_save", "checkpoint_load"):
+                if kind.startswith("op_"):
+                    snapshot.phase = "processing"
+                elif event.get("checkpoint_path"):
+                    snapshot.latest_checkpoint = {
+                        "path": event["checkpoint_path"],
+                        "event_type": kind,
+                        "timestamp": timestamp,
+                        "partition_id": event.get("partition_id"),
+                    }
+                if kind == "checkpoint_save":
+                    snapshot.last_checkpoint_time = timestamp
+                self._update_operation(snapshot, event)
 
-            if event_type == "job_start":
-                # Extract checkpoint strategy from metadata
-                metadata = event.get("metadata", {})
-                # Note: checkpoint_strategy is extracted but not used in this method
-                # It's used in generate_snapshot method
-                pass
+        partitions, operations = snapshot.partition_statuses, snapshot.operation_statuses
+        if snapshot.overall_status == ProcessingStatus.NOT_STARTED:
+            snapshot.overall_status = self.determine_overall_status(partitions, operations)
+        for key, count in self.calculate_statistics(partitions, operations).items():
+            setattr(snapshot, key, count)
+        if snapshot.planned_partitions is not None:
+            snapshot.total_partitions = snapshot.planned_partitions
+        snapshot.resumable = snapshot.checkpointed_operations > 0
+        if (
+            snapshot.total_duration is None
+            and snapshot.job_start_time is not None
+            and snapshot.job_end_time is not None
+        ):
+            snapshot.total_duration = snapshot.job_end_time - snapshot.job_start_time
+        return snapshot
 
-            elif event_type == "job_complete":
-                # Note: job_end_time is extracted but not used in this method
-                # It's used in generate_snapshot method
-                pass
+    @staticmethod
+    def _update_partition(snapshot, event):
+        kind = event["event_type"]
+        pid = event["partition_id"]
+        timestamp = event.get("timestamp")
+        meta = event.get("metadata") or {}
+        partitions = snapshot.partition_statuses
+        if pid not in partitions:
+            partitions[pid] = PartitionStatus(pid, ProcessingStatus.NOT_STARTED)
+        partition = partitions[pid]
+        if kind == "partition_creation_start":
+            partition.creation_start_time = timestamp
+        elif kind == "partition_creation_complete":
+            partition.creation_end_time = timestamp
+            partition.sample_count = meta.get("sample_count")
+        elif state := _partition_state(event):
+            partition.error_message = event.get("error_message") or meta.get("error")
+            if state == "processing":
+                partition.processing_start_time = timestamp
+                partition.processing_end_time = None
+                partition.status = ProcessingStatus.IN_PROGRESS
+            else:
+                partition.processing_end_time = timestamp
+                partition.status = ProcessingStatus(state)
 
-            elif event_type == "partition_creation_start":
-                partition_id = event.get("partition_id")
-                if partition_id not in partition_statuses:
-                    partition_statuses[partition_id] = PartitionStatus(
-                        partition_id=partition_id, status=ProcessingStatus.NOT_STARTED
-                    )
-                partition_statuses[partition_id].creation_start_time = timestamp
+    @staticmethod
+    def _update_operation(snapshot, event):
+        kind = event["event_type"]
+        pid = event.get("partition_id")
+        index = event.get("operation_idx")
+        name = event.get("operation_name")
+        timestamp = event.get("timestamp")
+        meta = event.get("metadata") or {}
+        key = f"p{pid}_op{index}_{name}"
+        partition = snapshot.partition_statuses.get(pid)
+        operations = snapshot.operation_statuses
+        if kind == "op_start":
+            operations[key] = OperationStatus(name, index, ProcessingStatus.IN_PROGRESS, start_time=timestamp)
+            if partition:
+                partition.current_operation = name
+        elif key in operations:
+            op = operations[key]
+            if kind == "op_complete":
+                op.status = ProcessingStatus.COMPLETED
+                op.end_time = timestamp
+                if timestamp is not None and op.start_time is not None:
+                    op.duration = timestamp - op.start_time
+                op.input_rows = meta.get("input_rows", event.get("input_rows"))
+                op.output_rows = meta.get("output_rows", event.get("output_rows"))
+                if partition:
+                    partition.completed_operations.append(name)
+            elif kind == "op_failed":
+                op.status = ProcessingStatus.FAILED
+                op.error_message = event.get("error_message")
+                if partition:
+                    partition.failed_operations.append(name)
+                    partition.status = ProcessingStatus.FAILED
+            elif kind == "checkpoint_save":
+                op.checkpoint_time = timestamp
+                op.status = ProcessingStatus.CHECKPOINTED
+                if partition:
+                    partition.checkpointed_operations.append(name)
 
-            elif event_type == "partition_creation_complete":
-                partition_id = event.get("partition_id")
-                if partition_id in partition_statuses:
-                    partition_statuses[partition_id].creation_end_time = timestamp
-                    metadata = event.get("metadata", {})
-                    partition_statuses[partition_id].sample_count = metadata.get("sample_count")
-
-            elif event_type == "partition_start":
-                partition_id = event.get("partition_id")
-                if partition_id in partition_statuses:
-                    partition_statuses[partition_id].processing_start_time = timestamp
-                    partition_statuses[partition_id].status = ProcessingStatus.IN_PROGRESS
-
-            elif event_type == "partition_complete":
-                partition_id = event.get("partition_id")
-                if partition_id in partition_statuses:
-                    partition_statuses[partition_id].processing_end_time = timestamp
-                    partition_statuses[partition_id].status = ProcessingStatus.COMPLETED
-
-            elif event_type == "partition_failed":
-                partition_id = event.get("partition_id")
-                if partition_id in partition_statuses:
-                    partition_statuses[partition_id].status = ProcessingStatus.FAILED
-                    partition_statuses[partition_id].error_message = event.get("error_message")
-
-            elif event_type == "op_start":
-                partition_id = event.get("partition_id")
-                op_idx = event.get("operation_idx")
-                op_name = event.get("operation_name")
-                key = f"p{partition_id}_op{op_idx}_{op_name}"
-
-                operation_statuses[key] = OperationStatus(
-                    operation_name=op_name,
-                    operation_idx=op_idx,
-                    status=ProcessingStatus.IN_PROGRESS,
-                    start_time=timestamp,
+        if "total_operators" in meta and index is not None and kind.startswith("op_"):
+            progress = snapshot.local_progress
+            progress.update(total_operators=meta["total_operators"], completed_operators=index)
+            if kind == "op_start":
+                progress.update(current_operator=name, remaining_samples=meta.get("input_rows"))
+            elif kind == "op_complete":
+                progress.update(
+                    current_operator=None,
+                    last_completed_operator=name,
+                    completed_operators=index + 1,
+                    remaining_samples=meta.get("output_rows"),
                 )
-
-                # Update partition status
-                if partition_id in partition_statuses:
-                    partition_statuses[partition_id].current_operation = op_name
-
-            elif event_type == "op_complete":
-                partition_id = event.get("partition_id")
-                op_idx = event.get("operation_idx")
-                op_name = event.get("operation_name")
-                key = f"p{partition_id}_op{op_idx}_{op_name}"
-
-                if key in operation_statuses:
-                    operation_statuses[key].end_time = timestamp
-                    operation_statuses[key].status = ProcessingStatus.COMPLETED
-                    if operation_statuses[key].start_time:
-                        operation_statuses[key].duration = timestamp - operation_statuses[key].start_time
-
-                    metadata = event.get("metadata", {})
-                    operation_statuses[key].input_rows = metadata.get("input_rows")
-                    operation_statuses[key].output_rows = metadata.get("output_rows")
-
-                    # Update partition status
-                    if partition_id in partition_statuses:
-                        partition_statuses[partition_id].completed_operations.append(op_name)
-
-            elif event_type == "op_failed":
-                partition_id = event.get("partition_id")
-                op_idx = event.get("operation_idx")
-                op_name = event.get("operation_name")
-                key = f"p{partition_id}_op{op_idx}_{op_name}"
-
-                if key in operation_statuses:
-                    operation_statuses[key].status = ProcessingStatus.FAILED
-                    operation_statuses[key].error_message = event.get("error_message")
-
-                    # Update partition status
-                    if partition_id in partition_statuses:
-                        partition_statuses[partition_id].failed_operations.append(op_name)
-                        partition_statuses[partition_id].status = ProcessingStatus.FAILED
-
-            elif event_type == "checkpoint_save":
-                partition_id = event.get("partition_id")
-                op_idx = event.get("operation_idx")
-                op_name = event.get("operation_name")
-                key = f"p{partition_id}_op{op_idx}_{op_name}"
-
-                if key in operation_statuses:
-                    operation_statuses[key].checkpoint_time = timestamp
-                    operation_statuses[key].status = ProcessingStatus.CHECKPOINTED
-
-                    # Update partition status
-                    if partition_id in partition_statuses:
-                        partition_statuses[partition_id].checkpointed_operations.append(op_name)
-
-        return partition_statuses, operation_statuses
+            else:
+                progress.update(current_operator=None, failed_operator=name)
 
     def determine_overall_status(
         self, partition_statuses: Dict[int, PartitionStatus], operation_statuses: Dict[str, OperationStatus]
@@ -331,71 +368,14 @@ class ProcessingSnapshotAnalyzer:
         """Generate a complete processing snapshot."""
         logger.info(f"Generating processing snapshot for work directory: {self.work_dir}")
 
-        # Load data
-        events = self.load_events()
-        dag_plan = self.load_dag_plan()
-        job_summary = self.load_job_summary()
-
-        # Extract job ID from directory name
-        job_id = self.work_dir.name
-
-        # Analyze events
-        partition_statuses, operation_statuses = self.analyze_events(events)
-
-        # Calculate statistics
-        stats = self.calculate_statistics(partition_statuses, operation_statuses)
-
-        # Determine overall status
-        overall_status = self.determine_overall_status(partition_statuses, operation_statuses)
-
-        # Extract timing information from job summary first, then fall back to events
-        job_start_time = None
-        job_end_time = None
-        total_duration = None
-
-        if job_summary:
-            # Use job summary timing if available (more accurate)
-            job_start_time = job_summary.get("start_time")
-            job_end_time = job_summary.get("end_time")
-            total_duration = job_summary.get("duration")
-        else:
-            # Fall back to event-based timing
-            for event in events:
-                if event.get("event_type") == "job_start":
-                    job_start_time = event.get("timestamp")
-                elif event.get("event_type") == "job_complete":
-                    job_end_time = event.get("timestamp")
-
-            if job_start_time and job_end_time:
-                total_duration = job_end_time - job_start_time
-
-        # Determine resumability
-        resumable = any(op.status == ProcessingStatus.CHECKPOINTED for op in operation_statuses.values())
-
-        # Extract checkpoint information
-        checkpoint_strategy = None
-        last_checkpoint_time = None
-        for event in events:
-            if event.get("event_type") == "job_start":
-                metadata = event.get("metadata", {})
-                checkpoint_strategy = metadata.get("checkpoint_strategy")
-            elif event.get("event_type") == "checkpoint_save":
-                last_checkpoint_time = event.get("timestamp")
-
-        return JobSnapshot(
-            job_id=job_id,
-            job_start_time=job_start_time,
-            job_end_time=job_end_time,
-            total_duration=total_duration,
-            partition_statuses=partition_statuses,
-            operation_statuses=operation_statuses,
-            dag_structure=dag_plan,
-            checkpoint_strategy=checkpoint_strategy,
-            last_checkpoint_time=last_checkpoint_time,
-            resumable=resumable,
-            overall_status=overall_status,
-            **stats,
-        )
+        snapshot = self._snapshot_from_events(self.load_events())
+        snapshot.dag_structure = self.load_dag_plan()
+        summary = self.load_job_summary()
+        if summary:
+            snapshot.job_start_time = summary.get("start_time", snapshot.job_start_time)
+            snapshot.job_end_time = summary.get("end_time", snapshot.job_end_time)
+            snapshot.total_duration = summary.get("duration", snapshot.total_duration)
+        return snapshot
 
     def to_json_dict(self, snapshot: JobSnapshot) -> Dict:
         """Convert snapshot to JSON-serializable dictionary with comprehensive progress tracking."""

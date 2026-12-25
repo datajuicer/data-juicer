@@ -55,6 +55,37 @@ for s in res_ds:
     print(s)
 ```
 
+**Explore the installed version and check a recipe**
+
+```python
+import data_juicer as dj
+
+dj.overview()
+dj.ops.search("text length")
+dj.ops.describe("text_length_filter")
+dj.config.describe("dataset")
+dj.recipe.validate("demos/process_simple/process.yaml")
+```
+
+Run with `dj.recipe.run(source)` or `dj.recipe.analyze(source)`. Inspect a job with `dj.job.status(work_dir)`.
+
+**Use DJ with a local agent**
+
+Run `dj-skill install` from your project root. It copies the bundled [Skill](.agents/skills/data-juicer/SKILL.md) into `.agents/skills/data-juicer/` for the next session. The Skill uses the Python API by default, including for YAML recipes. It also documents CLI commands for shell scripts. For remote access see [`dj-mcp`](docs/DJ_service.md#mcp-server).
+
+```bash
+dj-skill preview                    # Print the bundled instructions
+dj-skill install --global           # Install under the home directory
+dj-skill install --agent claude     # Use the project's .claude/skills
+dj-skill install --dest DIR         # Write DIR/data-juicer/SKILL.md
+dj-skill status                     # Compare project and bundled contents
+```
+
+After upgrading, check status with the same target flags. Review any local changes before using `install --force` to replace the file. Skill installation works offline.
+
+**Check recipe dependencies**
+
+Pass a mapping or YAML path to `dj.recipe.dependencies(source)` for inferred direct operator requirements in this interpreter. Check `missing`, `conflicts` and `unresolved`. For a trusted recipe and permission to change the environment, use `dj.recipe.install(source)` or `dj-install --config recipe.yaml` to install missing packages. The CLI loads recipe plugins. Review version conflicts, extras and direct URLs manually. Check models, hardware and remote workers separately.
 
 ---
 

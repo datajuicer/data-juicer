@@ -16,6 +16,18 @@ class _IntervalResourceError(RuntimeError):
     """Ordinary Ray actor minimums exceed the available resources."""
 
 
+def validate_gpu_probe_oom_policy(cfg, settings, options):
+    """Resolve the OOM policy for an active probe without initializing Ray or a probe."""
+    oom_policy = ConfigAccessor.get(settings, "gpu_probe_oom_policy", "fail")
+    if (
+        oom_policy == "adaptive"
+        and not options.auto_plan
+        and not ConfigAccessor.get(cfg, "elastic_juicer_adaptive_batching", False)
+    ):
+        raise ValueError("Adaptive preflight requires elastic_juicer_adaptive_batching=true")
+    return oom_policy
+
+
 def make_gpu_probe(cfg, work_dir, settings, options, *, fresh_probe=False):
     """Use the same probe policy for a Ray job or one partitioned interval."""
     from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
@@ -29,13 +41,7 @@ def make_gpu_probe(cfg, work_dir, settings, options, *, fresh_probe=False):
     timeout = get("gpu_probe_timeout_seconds")
     if timeout is None and (fresh_probe or options.auto_plan):
         timeout = _COMPUTE_FLOW_PROBE_TIMEOUT_SECONDS
-    oom_policy = get("gpu_probe_oom_policy", "fail")
-    if (
-        oom_policy == "adaptive"
-        and not options.auto_plan
-        and not ConfigAccessor.get(cfg, "elastic_juicer_adaptive_batching", False)
-    ):
-        raise ValueError("Adaptive preflight requires elastic_juicer_adaptive_batching=true")
+    oom_policy = validate_gpu_probe_oom_policy(cfg, settings, options)
     tuning = None
     if options.auto_plan:
         tuning = dict(

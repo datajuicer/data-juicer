@@ -137,7 +137,7 @@ def create_mcp_server(port: str = "8000"):
             ops_list = [line.strip() for line in file if line.strip()]
     else:
         ops_list = None
-    searcher = OPSearcher(ops_list)
+    searcher = OPSearcher(ops_list, include_paths=False)
     op_results = searcher.search()
 
     # Register all operators as MCP tools

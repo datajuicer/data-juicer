@@ -26,7 +26,6 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from dj_export_row import _parse_if_string  # noqa: E402
 from dj_export_row import (  # noqa: E402
     get_dj_meta,
     infer_stats_jsonl_path,
@@ -101,7 +100,7 @@ def main() -> int:
             for msg in _check_row(row, line_no, meta):
                 all_errs.append(f"{inp}: {msg}")
             if args.require_insight:
-                insight = _parse_if_string(meta.get("agent_insight_llm"))
+                insight = meta.get("agent_insight_llm")
                 if not isinstance(insight, dict) or not insight:
                     all_errs.append(f"{inp}: line {line_no}: agent_insight_llm missing or empty (need full pipeline)")
         n_json_total += n_json

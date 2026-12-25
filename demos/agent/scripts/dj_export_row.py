@@ -32,6 +32,11 @@ def get_dj_meta(row: Dict[str, Any]) -> Dict[str, Any]:
         m = row.get(key)
         m = _parse_if_string(m)
         if isinstance(m, dict):
+            insight = m.get("agent_insight_llm")
+            if isinstance(insight, str):
+                parsed = _parse_if_string(insight)
+                if isinstance(parsed, dict):
+                    return {**m, "agent_insight_llm": parsed}
             return m
     return {}
 

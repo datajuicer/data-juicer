@@ -50,6 +50,21 @@ def test_request_id_precedence_matches_default_dialog_mapper(tmp_path, key):
         list(MOD.iter_merged_export_rows(path))
 
 
+@pytest.mark.parametrize("sidecar", [False, True])
+def test_stringified_insight_preserves_headline_and_priority(tmp_path, sidecar):
+    insight = {"headline": "Review this case", "human_review_priority": "P0"}
+    meta = {"agent_request_id": "r1", "agent_insight_llm": json.dumps(insight)}
+    record = json.dumps({"__dj__meta__": meta})
+    if sidecar:
+        path = _pair(tmp_path, [M1], [record])
+    else:
+        path = tmp_path / "inline.jsonl"
+        path.write_text(record + "\n", encoding="utf-8")
+    _, row = next(MOD.iter_merged_export_rows(str(path)))
+    assert MOD.get_dj_meta(row)["agent_insight_llm"] == insight
+    assert row["__dj__meta__"] == meta
+
+
 def test_utf8_bom_solo_and_both_sides(tmp_path):
     b, nl = "\ufeff", "\n"
     r1, r2 = {"id": "r1", "__dj__meta__": {"agent_bad_case_tier": "high_precision"}}, {"id": "r2"}

@@ -77,3 +77,5 @@ plan_optimizer_paths:
 plan_optimizer_config:
   batch_size: 128
 ```
+
+> **提示（Ray 模式）：** 若本地插件通过 `plan_optimizer_paths` 返回自定义复合 `OP` 类，请传入**包含 `__init__.py` 的包目录**（而非单个 `.py` 文件），以确保 Ray `runtime_env["py_modules"]` 将该模块完整分发至远端 Worker。

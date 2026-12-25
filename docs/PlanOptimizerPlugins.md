@@ -77,3 +77,5 @@ plan_optimizer_paths:
 plan_optimizer_config:
   batch_size: 128
 ```
+
+> **Note (Ray mode):** When returning custom composite `OP` classes from a local plugin via `plan_optimizer_paths`, pass a **package directory containing `__init__.py`** (rather than a bare `.py` file) so Ray `runtime_env["py_modules"]` distributes the package cleanly to remote workers.

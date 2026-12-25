@@ -29,14 +29,21 @@ class RemoveHeaderMapper(Mapper):
         :param kwargs: extra args
         """
         super().__init__(*args, **kwargs)
-        headers = (
-            r"\\\bchapter\b\*?(?:\[(.*?)\])?\{(.*?)\}|"
-            r"\\\bpart\b\*?(?:\[(.*?)\])?\{(.*?)\}|"
-            r"\\\bsection\b\*?(?:\[(.*?)\])?\{(.*?)\}|"
-            r"\\\bsubsection\b\*?(?:\[(.*?)\])?\{(.*?)\}|"
-            r"\\\bsubsubsection\b\*?(?:\[(.*?)\])?\{(.*?)\}|"
-            r"\\\bparagraph\b\*?(?:\[(.*?)\])?\{(.*?)\}|"
-            r"\\\bsubparagraph\b\*?(?:\[(.*?)\])?\{(.*?)\}"
+        # LaTeX skips spaces and a single line break before the star, the
+        # optional argument and the title, so `\section {Intro}` and
+        # `\section*\n{Intro}` are headers too.
+        ws = r"[ \t]*(?:(?:\r\n|\r|\n)[ \t]*)?"
+        headers = "|".join(
+            rf"\\\b{name}\b(?:{ws}\*)?{ws}(?:\[(.*?)\]{ws})?\{{(.*?)\}}"
+            for name in (
+                "chapter",
+                "part",
+                "section",
+                "subsection",
+                "subsubsection",
+                "paragraph",
+                "subparagraph",
+            )
         )
         # `^(.*?)(...)` anchors the match to the start, so the engine has to
         # retry from every offset and cannot use its literal-prefix fast

@@ -78,6 +78,57 @@ class RemoveHeaderMapperTest(DataJuicerTestCaseBase):
         }]
         self._run_remove_header(samples)
 
+    def test_spaced_header_keeps_introduction(self):
+        # `\section {Introduction}` is a header in LaTeX; the introduction
+        # must not be cut away up to the next unspaced header.
+        samples = [{
+            'text':
+            '\\documentclass{article}\n\\begin{document}\n\\maketitle\n'
+            '\\section {Introduction}\nLarge language models are trained on '
+            'web text.\n\\section{Method}\nWe filter the corpus.\n'
+            '\\end{document}\n',
+            'target':
+            '\\section {Introduction}\nLarge language models are trained on '
+            'web text.\n\\section{Method}\nWe filter the corpus.\n'
+            '\\end{document}\n',
+        }]
+        self._run_remove_header(samples)
+
+    def test_header_with_spaces_or_line_break(self):
+        # LaTeX skips spaces and one line break before the star, the optional
+        # argument and the title. A document whose headers are all written
+        # this way must not be dropped.
+        cases = [
+            '\\section* {Introduction}',
+            '\\section*\n{Introduction}',
+            '\\section\r\n{Introduction}',
+            '\\section *\t{Introduction}',
+            '\\subsection [Data] {Data collection}',
+            '\\chapter\n  [Short]\n  {A long chapter title}',
+            '\\paragraph {Setup.}',
+        ]
+        for header in cases:
+            with self.subTest(header=header):
+                samples = [{
+                    'text': f'\\begin{{document}}\n\\maketitle\n{header}\nBody text.',
+                    'target': f'{header}\nBody text.',
+                }]
+                self._run_remove_header(samples)
+
+    def test_spaced_non_header_commands(self):
+        # Commands that only start with a heading name, a heading command
+        # used as an argument, and a heading separated from its title by a
+        # blank line are still not headers.
+        self.op = RemoveHeaderMapper(drop_no_head=False)
+        texts = [
+            '\\sectionmark {Intro}\nBody',
+            '\\titleformat{\\section} {\\Large\\bfseries}\nBody',
+            '\\partial {x}\nBody',
+            '\\section\n\n{Intro}\nBody',
+        ]
+        samples = [{'text': text, 'target': text} for text in texts]
+        self._run_remove_header(samples)
+
 
 if __name__ == '__main__':
     unittest.main()

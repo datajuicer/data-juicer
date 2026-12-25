@@ -478,6 +478,7 @@
 
 <span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
 <span class="kn">import</span><span class="w"> </span><span class="nn">logging</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">re</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">dataclasses</span><span class="w"> </span><span class="kn">import</span> <span class="n">dataclass</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">enum</span><span class="w"> </span><span class="kn">import</span> <span class="n">Enum</span>
 <span class="kn">from</span><span class="w"> </span><span class="nn">typing</span><span class="w"> </span><span class="kn">import</span> <span class="n">Any</span><span class="p">,</span> <span class="n">Dict</span><span class="p">,</span> <span class="n">List</span><span class="p">,</span> <span class="n">Optional</span><span class="p">,</span> <span class="n">Union</span>
@@ -587,8 +588,19 @@
     <span class="n">DIRECT</span> <span class="o">=</span> <span class="s2">"direct"</span>  <span class="c1"># Fast, no reasoning</span>
     <span class="n">COT</span> <span class="o">=</span> <span class="s2">"cot"</span>  <span class="c1"># Chain-of-Thought reasoning</span>
     <span class="n">FEW_SHOT</span> <span class="o">=</span> <span class="s2">"few_shot"</span>  <span class="c1"># Direct with examples</span>
-    <span class="n">COT_SHOT</span> <span class="o">=</span> <span class="s2">"cot_shot"</span>  <span class="c1"># Reasoning with examples</span></div>
+    <span class="n">COT_SHOT</span> <span class="o">=</span> <span class="s2">"cot_shot"</span>  <span class="c1"># Reasoning with examples</span>
 
+    <span class="nd">@classmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">_missing_</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="n">value</span><span class="p">):</span>
+        <span class="c1"># configs pass the strategy as a string, in lower or upper case</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="k">return</span> <span class="nb">next</span><span class="p">((</span><span class="n">s</span> <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="bp">cls</span> <span class="k">if</span> <span class="n">s</span><span class="o">.</span><span class="n">value</span> <span class="o">==</span> <span class="n">value</span><span class="o">.</span><span class="n">lower</span><span class="p">()),</span> <span class="kc">None</span><span class="p">)</span>
+        <span class="k">return</span> <span class="kc">None</span></div>
+
+
+
+<span class="c1"># strategies whose replies contain reasoning before the result</span>
+<span class="n">_COT_STRATEGIES</span> <span class="o">=</span> <span class="p">(</span><span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">COT</span><span class="p">,</span> <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">COT_SHOT</span><span class="p">)</span>
 
 
 <span class="c1"># ---- Default prompts for user-configurable schema/condition ----</span>
@@ -634,6 +646,11 @@
 
 <span class="n">DEFAULT_CONDITION_SYSTEM</span> <span class="o">=</span> <span class="s2">"You are a binary classifier. Answer only 'yes' or 'no', nothing else."</span>
 
+<span class="n">DEFAULT_CONDITION_COT_SYSTEM</span> <span class="o">=</span> <span class="p">(</span>
+    <span class="s2">"You are a binary classifier. Explain your reasoning first, "</span>
+    <span class="s2">"then end with a separate line: 'Answer: yes' or 'Answer: no'."</span>
+<span class="p">)</span>
+
 <span class="n">DEFAULT_CONDITION_USER_TEMPLATE</span> <span class="o">=</span> <span class="p">(</span>
     <span class="s2">"# Text</span><span class="se">\n</span><span class="si">{text}</span><span class="se">\n\n</span><span class="s2"># Condition</span><span class="se">\n</span><span class="si">{condition}</span><span class="se">\n\n</span><span class="s2">"</span> <span class="s2">"Does the text satisfy the condition? Answer yes or no."</span>
 <span class="p">)</span>  <span class="c1"># noqa: E501</span>
@@ -641,7 +658,7 @@
 <span class="n">DEFAULT_CONDITION_COT_TEMPLATE</span> <span class="o">=</span> <span class="p">(</span>
     <span class="s2">"# Text</span><span class="se">\n</span><span class="si">{text}</span><span class="se">\n\n</span><span class="s2"># Condition</span><span class="se">\n</span><span class="si">{condition}</span><span class="se">\n\n</span><span class="s2">"</span>
     <span class="s2">"Think step by step: analyze the text and condition, then determine if the text satisfies the condition. "</span>
-    <span class="s2">"Answer yes or no."</span>
+    <span class="s2">"End with a separate line: 'Answer: yes' or 'Answer: no'."</span>
 <span class="p">)</span>
 
 <span class="n">DEFAULT_CONDITION_FEW_SHOT_TEMPLATE</span> <span class="o">=</span> <span class="p">(</span>
@@ -654,7 +671,8 @@
     <span class="s2">"# Examples</span><span class="se">\n</span><span class="si">{examples}</span><span class="se">\n\n</span><span class="s2">"</span>
     <span class="s2">"# Text</span><span class="se">\n</span><span class="si">{text}</span><span class="se">\n\n</span><span class="s2"># Condition</span><span class="se">\n</span><span class="si">{condition}</span><span class="se">\n\n</span><span class="s2">"</span>
     <span class="s2">"Think step by step: analyze the text and condition based on the examples, "</span>
-    <span class="s2">"then determine if the text satisfies the condition. Answer yes or no."</span>
+    <span class="s2">"then determine if the text satisfies the condition. "</span>
+    <span class="s2">"End with a separate line: 'Answer: yes' or 'Answer: no'."</span>
 <span class="p">)</span>
 
 
@@ -669,7 +687,7 @@
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build user prompt for extraction. output_schema: {key: instruction}."""</span>
     <span class="n">instructions</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">"</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="sa">f</span><span class="s2">"- </span><span class="si">{</span><span class="n">k</span><span class="si">}</span><span class="s2">: </span><span class="si">{</span><span class="n">v</span><span class="si">}</span><span class="s2">"</span> <span class="k">for</span> <span class="n">k</span><span class="p">,</span> <span class="n">v</span> <span class="ow">in</span> <span class="n">output_schema</span><span class="o">.</span><span class="n">items</span><span class="p">())</span>
-    <span class="n">strategy</span> <span class="o">=</span> <span class="n">strategy</span> <span class="ow">or</span> <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span>
+    <span class="n">strategy</span> <span class="o">=</span> <span class="n">InferenceStrategy</span><span class="p">(</span><span class="n">strategy</span> <span class="ow">or</span> <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">)</span>
 
     <span class="n">template_map</span> <span class="o">=</span> <span class="p">{</span>
         <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">:</span> <span class="k">lambda</span><span class="p">:</span> <span class="n">DEFAULT_EXTRACT_USER_TEMPLATE</span><span class="o">.</span><span class="n">format</span><span class="p">(</span>
@@ -692,7 +710,7 @@
         <span class="p">),</span>
     <span class="p">}</span>
 
-    <span class="n">body</span> <span class="o">=</span> <span class="n">template_map</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">strategy</span><span class="p">,</span> <span class="n">template_map</span><span class="p">[</span><span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">])()</span>
+    <span class="n">body</span> <span class="o">=</span> <span class="n">template_map</span><span class="p">[</span><span class="n">strategy</span><span class="p">]()</span>
 
     <span class="k">if</span> <span class="n">knowledge_grounding</span><span class="p">:</span>
         <span class="n">body</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"# Background / grounding</span><span class="se">\n</span><span class="si">{</span><span class="n">knowledge_grounding</span><span class="si">}</span><span class="se">\n\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">body</span>
@@ -710,7 +728,7 @@
     <span class="n">examples</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Build user prompt for LLM condition filter (yes/no)."""</span>
-    <span class="n">strategy</span> <span class="o">=</span> <span class="n">strategy</span> <span class="ow">or</span> <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span>
+    <span class="n">strategy</span> <span class="o">=</span> <span class="n">InferenceStrategy</span><span class="p">(</span><span class="n">strategy</span> <span class="ow">or</span> <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">)</span>
 
     <span class="n">template_map</span> <span class="o">=</span> <span class="p">{</span>
         <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">:</span> <span class="k">lambda</span><span class="p">:</span> <span class="n">DEFAULT_CONDITION_USER_TEMPLATE</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">text</span><span class="o">=</span><span class="n">text</span><span class="p">,</span> <span class="n">condition</span><span class="o">=</span><span class="n">condition</span><span class="p">),</span>
@@ -727,7 +745,7 @@
         <span class="p">),</span>
     <span class="p">}</span>
 
-    <span class="n">body</span> <span class="o">=</span> <span class="n">template_map</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">strategy</span><span class="p">,</span> <span class="n">template_map</span><span class="p">[</span><span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">])()</span>
+    <span class="n">body</span> <span class="o">=</span> <span class="n">template_map</span><span class="p">[</span><span class="n">strategy</span><span class="p">]()</span>
 
     <span class="k">if</span> <span class="n">knowledge_grounding</span><span class="p">:</span>
         <span class="n">body</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"# Background</span><span class="se">\n</span><span class="si">{</span><span class="n">knowledge_grounding</span><span class="si">}</span><span class="se">\n\n</span><span class="s2">"</span> <span class="o">+</span> <span class="n">body</span>
@@ -811,6 +829,24 @@
 
 
 
+<span class="k">def</span><span class="w"> </span><span class="nf">_find_last_complete_object</span><span class="p">(</span><span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">keys</span><span class="p">:</span> <span class="n">List</span><span class="p">[</span><span class="nb">str</span><span class="p">])</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">[</span><span class="nb">str</span><span class="p">,</span> <span class="n">Any</span><span class="p">]]:</span>
+<span class="w">    </span><span class="sd">"""Return the last JSON object in ``text`` that has all ``keys``, skipping other brackets and drafts."""</span>
+    <span class="n">decoder</span> <span class="o">=</span> <span class="n">json</span><span class="o">.</span><span class="n">JSONDecoder</span><span class="p">()</span>
+    <span class="n">opening</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="sa">r</span><span class="s2">"[{\[]"</span><span class="p">)</span>
+    <span class="n">result</span> <span class="o">=</span> <span class="kc">None</span>
+    <span class="n">match</span> <span class="o">=</span> <span class="n">opening</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
+    <span class="k">while</span> <span class="n">match</span><span class="p">:</span>
+        <span class="k">try</span><span class="p">:</span>
+            <span class="n">data</span><span class="p">,</span> <span class="n">end</span> <span class="o">=</span> <span class="n">decoder</span><span class="o">.</span><span class="n">raw_decode</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">match</span><span class="o">.</span><span class="n">start</span><span class="p">())</span>
+        <span class="k">except</span> <span class="n">json</span><span class="o">.</span><span class="n">JSONDecodeError</span><span class="p">:</span>
+            <span class="n">end</span> <span class="o">=</span> <span class="n">match</span><span class="o">.</span><span class="n">start</span><span class="p">()</span> <span class="o">+</span> <span class="mi">1</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">data</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">and</span> <span class="nb">all</span><span class="p">(</span><span class="n">k</span> <span class="ow">in</span> <span class="n">data</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">keys</span><span class="p">):</span>
+                <span class="n">result</span> <span class="o">=</span> <span class="n">data</span>
+        <span class="n">match</span> <span class="o">=</span> <span class="n">opening</span><span class="o">.</span><span class="n">search</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">end</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">result</span>
+
+
 <div class="viewcode-block" id="extract_one">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.llm_semantic_ops.html#data_juicer.utils.llm_semantic_ops.extract_one">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">extract_one</span><span class="p">(</span>
@@ -832,6 +868,7 @@
 <span class="sd">    Returns (result, usage). result is dict by default, or RecordRow if return_record_row=True.</span>
 <span class="sd">    Compatible with both structured (JSON) and unstructured (e.g. plain text) input.</span>
 <span class="sd">    """</span>
+    <span class="n">strategy</span> <span class="o">=</span> <span class="n">InferenceStrategy</span><span class="p">(</span><span class="n">strategy</span> <span class="ow">or</span> <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">)</span>
     <span class="n">user_content</span> <span class="o">=</span> <span class="n">get_extract_prompt</span><span class="p">(</span><span class="n">input_text</span><span class="p">,</span> <span class="n">output_schema</span><span class="p">,</span> <span class="n">knowledge_grounding</span><span class="p">,</span> <span class="n">strategy</span><span class="p">,</span> <span class="n">examples</span><span class="p">)</span>
     <span class="n">messages</span> <span class="o">=</span> <span class="p">[</span>
         <span class="p">{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"system"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">system_prompt</span> <span class="ow">or</span> <span class="n">DEFAULT_EXTRACT_SYSTEM</span><span class="p">},</span>
@@ -849,6 +886,12 @@
         <span class="n">out</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="kc">None</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">out_keys</span><span class="p">}</span>
         <span class="k">return</span> <span class="p">(</span><span class="n">RecordRow</span><span class="o">.</span><span class="n">from_schema_dict</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="n">out_keys</span><span class="p">),</span> <span class="n">usage</span><span class="p">)</span> <span class="k">if</span> <span class="n">return_record_row</span> <span class="k">else</span> <span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="n">usage</span><span class="p">)</span>
     <span class="n">raw</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">strategy</span> <span class="ow">in</span> <span class="n">_COT_STRATEGIES</span><span class="p">:</span>
+        <span class="c1"># the reasoning before the result may contain brackets, too</span>
+        <span class="n">js</span> <span class="o">=</span> <span class="n">_find_last_complete_object</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="n">out_keys</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">js</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
+            <span class="n">out</span> <span class="o">=</span> <span class="p">{</span><span class="n">k</span><span class="p">:</span> <span class="n">js</span><span class="p">[</span><span class="n">k</span><span class="p">]</span> <span class="k">for</span> <span class="n">k</span> <span class="ow">in</span> <span class="n">out_keys</span><span class="p">}</span>
+            <span class="k">return</span> <span class="p">(</span><span class="n">RecordRow</span><span class="o">.</span><span class="n">from_schema_dict</span><span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="n">out_keys</span><span class="p">),</span> <span class="n">usage</span><span class="p">)</span> <span class="k">if</span> <span class="n">return_record_row</span> <span class="k">else</span> <span class="p">(</span><span class="n">out</span><span class="p">,</span> <span class="n">usage</span><span class="p">)</span>
     <span class="n">start_obj</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">"{"</span><span class="p">)</span>
     <span class="n">end_obj</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">rfind</span><span class="p">(</span><span class="s2">"}"</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span>
     <span class="n">start_arr</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">find</span><span class="p">(</span><span class="s2">"["</span><span class="p">)</span>
@@ -894,9 +937,11 @@
     <span class="n">sampling_params</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">Dict</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
 <span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">tuple</span><span class="p">[</span><span class="nb">bool</span><span class="p">,</span> <span class="n">LLMCallUsage</span><span class="p">]:</span>
 <span class="w">    </span><span class="sd">"""True iff the model says the text satisfies the condition (yes/no). Returns (result, usage)."""</span>
+    <span class="n">strategy</span> <span class="o">=</span> <span class="n">InferenceStrategy</span><span class="p">(</span><span class="n">strategy</span> <span class="ow">or</span> <span class="n">InferenceStrategy</span><span class="o">.</span><span class="n">DIRECT</span><span class="p">)</span>
+    <span class="n">use_cot</span> <span class="o">=</span> <span class="n">strategy</span> <span class="ow">in</span> <span class="n">_COT_STRATEGIES</span>
     <span class="n">user_content</span> <span class="o">=</span> <span class="n">get_condition_prompt</span><span class="p">(</span><span class="n">text</span><span class="p">,</span> <span class="n">condition</span><span class="p">,</span> <span class="n">knowledge_grounding</span><span class="p">,</span> <span class="n">strategy</span><span class="p">,</span> <span class="n">examples</span><span class="p">)</span>
     <span class="n">messages</span> <span class="o">=</span> <span class="p">[</span>
-        <span class="p">{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"system"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">DEFAULT_CONDITION_SYSTEM</span><span class="p">},</span>
+        <span class="p">{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"system"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">DEFAULT_CONDITION_COT_SYSTEM</span> <span class="k">if</span> <span class="n">use_cot</span> <span class="k">else</span> <span class="n">DEFAULT_CONDITION_SYSTEM</span><span class="p">},</span>
         <span class="p">{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">user_content</span><span class="p">},</span>
     <span class="p">]</span>
     <span class="n">raw</span><span class="p">,</span> <span class="n">usage</span> <span class="o">=</span> <span class="n">call_llm_sync</span><span class="p">(</span>
@@ -909,6 +954,11 @@
     <span class="k">if</span> <span class="ow">not</span> <span class="n">raw</span><span class="p">:</span>
         <span class="k">return</span> <span class="kc">False</span><span class="p">,</span> <span class="n">usage</span>
     <span class="n">low</span> <span class="o">=</span> <span class="n">raw</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span><span class="o">.</span><span class="n">lower</span><span class="p">()</span>
+    <span class="k">if</span> <span class="n">use_cot</span><span class="p">:</span>
+        <span class="c1"># the answer comes after the reasoning, e.g. "... Answer: yes" or "**Answer:** yes"</span>
+        <span class="n">answers</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="sa">r</span><span class="s2">"\banswer\s*:\W*(yes|no)\b"</span><span class="p">,</span> <span class="n">low</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">answers</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">answers</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"yes"</span><span class="p">,</span> <span class="n">usage</span>
     <span class="k">return</span> <span class="p">(</span><span class="n">low</span><span class="o">.</span><span class="n">startswith</span><span class="p">(</span><span class="s2">"yes"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">low</span> <span class="o">==</span> <span class="s2">"y"</span><span class="p">),</span> <span class="n">usage</span></div>
 
 </pre></div>

@@ -1,4 +1,7 @@
+import json
 import unittest
+
+from datasets import Dataset
 
 from data_juicer.ops.mapper.tool_success_tagger_mapper import (
     ToolSuccessTaggerMapper,
@@ -83,6 +86,90 @@ class ToolSuccessTaggerMapperTest(DataJuicerTestCaseBase):
         self.assertEqual([r["result"] for r in meta[MetaKeys.tool_results]], ["error", "error"])
         self.assertEqual(meta[MetaKeys.tool_fail_count], 2)
         self.assertEqual(meta[MetaKeys.tool_unknown_count], 0)
+
+    def assert_json_labels(self, results, expected, **kwargs):
+        """Check a result as an object, as JSON text, and as JSON in a text block."""
+        op = ToolSuccessTaggerMapper(**kwargs)
+        for result in results:
+            text = json.dumps(result)
+            messages = [
+                {"role": "tool", "content": content} for content in (result, text, [{"type": "text", "text": text}])
+            ]
+            with self.subTest(result=result):
+                meta = op.process_single({"messages": messages})[Fields.meta]
+                self.assertEqual([r["result"] for r in meta[MetaKeys.tool_results]], [expected] * 3)
+                self.assertEqual([r["content_preview"] for r in meta[MetaKeys.tool_results]], [text[:200]] * 3)
+
+    def test_json_fields_without_a_failure_are_successful(self):
+        self.assert_json_labels(
+            [
+                {"changed": True, "failed": False, "msg": "installed"},
+                {"took": 3, "_shards": {"total": 5, "successful": 5, "failed": 0}, "hits": {"total": 2}},
+                {"state": "done", "exception": None},
+                {"copied": ["a.txt"], "failed": []},
+                {"success": True, "error": None},
+                {"ok": True, "error": ""},
+                {"data": [1], "error": "None"},
+                {"data": [1], "error": {"code": 0, "message": ""}},
+                {"estimate": 1.2, "error": 0.02},
+                {"records": [{"id": 1, "error": "disk full"}]},
+                {"checks": [{"name": "lint", "success": False}]},
+                {},
+            ],
+            "success",
+        )
+
+    def test_json_fields_that_report_a_failure_are_errors(self):
+        self.assert_json_labels(
+            [
+                {"ok": False, "error": "channel_not_found"},
+                {"error": {"code": 429, "message": "Rate limit exceeded"}},
+                {"error": ["timeout"]},
+                {"error": True, "message": "timeout"},
+                {"success": False, "message": "quota exceeded"},
+                {"success": True, "error": "timeout"},
+                {"failed": True, "msg": "no package"},
+                {"_shards": {"total": 5, "failed": 2}},
+                {"copied": [], "failed": ["b.txt"]},
+                {"exception": "ValueError"},
+                {"message": "Error: disk full"},
+            ],
+            "error",
+        )
+
+    def test_json_array_rows(self):
+        op = ToolSuccessTaggerMapper()
+        rows = [[{"suite": "a", "failed": 0}], [{"suite": "a", "failed": 0}, {"suite": "b", "failed": 1}]]
+        messages = [{"role": "tool", "content": json.dumps(row)} for row in rows]
+        meta = op.process_single({"messages": messages})[Fields.meta]
+        self.assertEqual([r["result"] for r in meta[MetaKeys.tool_results]], ["success", "error"])
+
+    def test_text_that_is_not_json_keeps_using_patterns(self):
+        op = ToolSuccessTaggerMapper()
+        nested = "[" * 100000
+        texts = ["{failed", '{"failed": 0', "[INFO] job failed", "[INFO] done", "0 failed", nested, nested + "failed"]
+        messages = [{"role": "tool", "content": text} for text in texts]
+        meta = op.process_single({"messages": messages})[Fields.meta]
+        self.assertEqual(
+            [r["result"] for r in meta[MetaKeys.tool_results]],
+            ["error", "error", "error", "success", "error", "success", "error"],
+        )
+
+    def test_custom_error_patterns_match_the_original_json(self):
+        pattern = r'"failed": (?:false|0)'
+        self.assert_json_labels([{"failed": 0}, {"failed": False}], "error", error_patterns=[pattern])
+        self.assert_json_labels([{"error": "timeout"}, {"ok": False}], "success", error_patterns=[pattern])
+
+    def test_fields_added_by_arrow_do_not_change_other_rows(self):
+        """Arrow stores all objects in a column with the same fields and fills in null."""
+        rows = [
+            {"messages": [{"role": "tool", "content": {"rows": 3}}]},
+            {"messages": [{"role": "tool", "content": {"exception": "ValueError"}}]},
+        ]
+        loaded = Dataset.from_list(rows).to_list()
+        self.assertEqual(loaded[0]["messages"][0]["content"], {"rows": 3, "exception": None})
+        ratios = [ToolSuccessTaggerMapper().process_single(row)[Fields.meta][MetaKeys.tool_success_ratio] for row in loaded]
+        self.assertEqual(ratios, [1.0, 0.0])
 
     def test_content_to_str_normalizes_runtime_payload_shapes(self):
         self.assertEqual(_content_to_str(None), "")

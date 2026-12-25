@@ -6,10 +6,10 @@ class TsvFormatter(LocalFormatter):
     """
     The class is used to load and format tsv-type files.
 
-    Default suffixes is `['.tsv']`
+    Default suffixes include ``.tsv``, ``.tsv.gz``, and ``.tsv.zst``.
     """
 
-    SUFFIXES = [".tsv"]
+    SUFFIXES = [".tsv", ".tsv.gz", ".tsv.zst"]
 
     def __init__(self, dataset_path, suffixes=None, **kwargs):
         """

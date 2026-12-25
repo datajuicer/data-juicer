@@ -4,7 +4,7 @@
 
 ## 支持的数据集格式
 
-Data-Juicer 会自动检测本地文件的格式。支持的格式包括 `parquet`、`jsonl`、`json`、`csv`、`tsv`、`txt` 和 `jsonl.gz`。
+Data-Juicer 会自动检测本地文件的格式。支持的格式包括 `parquet`、`json`/`jsonl`、`csv`、`tsv`、`txt`，以及 `json`/`jsonl`、`csv`、`tsv` 的 gzip/zstd 压缩格式（`.json.gz`、`.jsonl.gz`、`.json.zst`、`.jsonl.zst`、`.csv.gz`、`.csv.zst`、`.tsv.gz`、`.tsv.zst`）。
 
 ### 本地数据集
 

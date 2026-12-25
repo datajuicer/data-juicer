@@ -93,7 +93,9 @@ class BenchmarkContaminationFilter(Filter):
             and ``--help`` keep working.
         :param benchmark_text_key: the field of each benchmark record that
             holds the text to match against. Records of a ``.jsonl`` or
-            ``.json`` file must be dicts that contain this field.
+            ``.json`` file must be dicts that contain this field. For JSON
+            objects wrapping lists of records, scalar siblings such as the
+            dataset description are treated as metadata.
         :param ngram_size: the size of the n-grams used for matching. 13
             is the value commonly used for decontamination in the
             literature; smaller values increase recall but also flag
@@ -263,11 +265,13 @@ class BenchmarkContaminationFilter(Filter):
                     payload = [payload]
                 else:
                     # a wrapper object, e.g. {"data": [{...}, {...}]}
+                    has_lists = any(isinstance(value, list) for value in payload.values())
                     records = []
                     for value in payload.values():
                         if isinstance(value, list):
                             records.extend(value)
-                        else:
+                        elif isinstance(value, dict) or not has_lists:
+                            # Preserve individual records and ID-to-text mappings.
                             records.append(value)
                     payload = records
             for record in payload:

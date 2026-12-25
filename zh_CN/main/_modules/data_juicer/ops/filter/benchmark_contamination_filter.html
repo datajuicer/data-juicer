@@ -574,7 +574,9 @@
 <span class="sd">            and ``--help`` keep working.</span>
 <span class="sd">        :param benchmark_text_key: the field of each benchmark record that</span>
 <span class="sd">            holds the text to match against. Records of a ``.jsonl`` or</span>
-<span class="sd">            ``.json`` file must be dicts that contain this field.</span>
+<span class="sd">            ``.json`` file must be dicts that contain this field. For JSON</span>
+<span class="sd">            objects wrapping lists of records, scalar siblings such as the</span>
+<span class="sd">            dataset description are treated as metadata.</span>
 <span class="sd">        :param ngram_size: the size of the n-grams used for matching. 13</span>
 <span class="sd">            is the value commonly used for decontamination in the</span>
 <span class="sd">            literature; smaller values increase recall but also flag</span>
@@ -745,11 +747,13 @@
                     <span class="n">payload</span> <span class="o">=</span> <span class="p">[</span><span class="n">payload</span><span class="p">]</span>
                 <span class="k">else</span><span class="p">:</span>
                     <span class="c1"># a wrapper object, e.g. {"data": [{...}, {...}]}</span>
+                    <span class="n">has_lists</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">list</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">payload</span><span class="o">.</span><span class="n">values</span><span class="p">())</span>
                     <span class="n">records</span> <span class="o">=</span> <span class="p">[]</span>
                     <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">payload</span><span class="o">.</span><span class="n">values</span><span class="p">():</span>
                         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
                             <span class="n">records</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
-                        <span class="k">else</span><span class="p">:</span>
+                        <span class="k">elif</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="nb">dict</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">has_lists</span><span class="p">:</span>
+                            <span class="c1"># Preserve individual records and ID-to-text mappings.</span>
                             <span class="n">records</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">value</span><span class="p">)</span>
                     <span class="n">payload</span> <span class="o">=</span> <span class="n">records</span>
             <span class="k">for</span> <span class="n">record</span> <span class="ow">in</span> <span class="n">payload</span><span class="p">:</span>

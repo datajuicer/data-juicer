@@ -511,7 +511,9 @@ a warning and keeps every sample, so that config validation
 and <code class="docutils literal notranslate"><span class="pre">--help</span></code> keep working.</p></li>
 <li><p><strong>benchmark_text_key</strong> -- the field of each benchmark record that
 holds the text to match against. Records of a <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code> or
-<code class="docutils literal notranslate"><span class="pre">.json</span></code> file must be dicts that contain this field.</p></li>
+<code class="docutils literal notranslate"><span class="pre">.json</span></code> file must be dicts that contain this field. For JSON
+objects wrapping lists of records, scalar siblings such as the
+dataset description are treated as metadata.</p></li>
 <li><p><strong>ngram_size</strong> -- the size of the n-grams used for matching. 13
 is the value commonly used for decontamination in the
 literature; smaller values increase recall but also flag

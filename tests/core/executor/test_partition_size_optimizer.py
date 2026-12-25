@@ -625,6 +625,238 @@ class PartitionSizeOptimizerTest(DataJuicerTestCaseBase):
         # Large sample should be at least 10x bigger due to 10KB text
         self.assertGreater(large_size, small_size * 5)
 
+    # ==================== Regression Tests for Edge Cases ====================
+
+    def test_analyze_processing_complexity_instantiated_ops(self):
+        """Test complexity scoring supports instantiated OP objects and mocks."""
+        from types import SimpleNamespace
+        from data_juicer.core.executor.partition_size_optimizer import PartitionSizeOptimizer
+
+        class VisionModelOp:
+            pass
+
+        optimizer = PartitionSizeOptimizer(self.cfg)
+        mock_op = MagicMock()
+        mock_op._name = "text_embedding_mapper"
+        pipeline = [
+            SimpleNamespace(_name="text_length_filter"),
+            SimpleNamespace(_name="whitespace_normalization"),
+            mock_op,
+            VisionModelOp(),
+        ]
+
+        complexity = optimizer.analyze_processing_complexity(pipeline)
+        # 2 high (0.3 each) + 1 medium (0.2) + 1 low (0.1) = 1.9
+        self.assertAlmostEqual(complexity, 1.9)
+
+    def test_analyze_processing_complexity_fused_ops_and_empty_dicts(self):
+        """Test complexity scoring unwraps fused wrappers and ignores empty entries."""
+        from types import SimpleNamespace
+        from data_juicer.core.executor.partition_size_optimizer import PartitionSizeOptimizer
+
+        class GeneralFusedOP:
+            def __init__(self, fused_ops):
+                self._name = "general_fused_op"
+                self.fused_ops = fused_ops
+
+        class FusedSequentialBatchOp:
+            def __init__(self, _ops=None, _fused_ops_input=None, op_specs=None):
+                self._name = "fused_sequential_batch_op"
+                self._ops = _ops
+                self._fused_ops_input = _fused_ops_input
+                self.op_specs = op_specs
+
+        class HelperMapperOp:
+            def __init__(self):
+                self._name = "video_optical_flow_mapper"
+                self.fused_ops = [SimpleNamespace(_name="video_extract_frames_mapper")]
+
+        optimizer = PartitionSizeOptimizer(self.cfg)
+        fused_filter = SimpleNamespace(
+            _name="fused_filter",
+            fused_filters=[
+                SimpleNamespace(_name="text_length_filter"),
+                SimpleNamespace(_name="image_embedding_filter"),
+            ],
+        )
+        fused_seq_input = FusedSequentialBatchOp(_fused_ops_input=[SimpleNamespace(_name="clean_text")])
+        fused_seq_ops = FusedSequentialBatchOp(_ops=[SimpleNamespace(_name="document_deduplicator")])
+        fused_seq_specs = FusedSequentialBatchOp(
+            op_specs=[{"class_name": "audio_tagging_mapper"}, {"name": "text_normalizer"}]
+        )
+        general_fused = GeneralFusedOP(
+            fused_ops=[SimpleNamespace(_name="neural_scorer"), SimpleNamespace(_name="foo_filter")]
+        )
+        helper_mapper = HelperMapperOp()
+        pipeline = [
+            fused_filter,
+            fused_seq_input,
+            fused_seq_ops,
+            fused_seq_specs,
+            general_fused,
+            helper_mapper,
+            {},
+            None,
+        ]
+
+        complexity = optimizer.analyze_processing_complexity(pipeline)
+        # high: image_embedding_filter, audio_tagging_mapper, neural_scorer (3 * 0.3 = 0.9)
+        # med: text_length_filter, document_deduplicator, foo_filter, video_optical_flow_mapper (4 * 0.2 = 0.8)
+        # low: clean_text, text_normalizer (2 * 0.1 = 0.2)
+        self.assertAlmostEqual(complexity, 2.9)
+
+    def test_analyze_dataset_characteristics_sparse_null_media_and_text(self):
+        """Test sparse/null media and mixed-type text values do not crash analysis."""
+        from data_juicer.core.executor.partition_size_optimizer import (
+            ModalityType,
+            PartitionSizeOptimizer,
+        )
+
+        optimizer = PartitionSizeOptimizer(self.cfg)
+        samples = [
+            {"text": None, "images": None, "audios": None, "videos": None},
+            {"text": ["hello", None, 123, "world"], "images": "img1.jpg", "audios": "", "videos": None},
+            {"text": [None, ""], "images": ["a.jpg", None], "audios": [], "videos": []},
+        ]
+        dataset = MockDataset(samples, total_count=3)
+
+        characteristics = optimizer.analyze_dataset_characteristics(dataset)
+        self.assertAlmostEqual(characteristics.avg_text_length, 10 / 3)
+        self.assertAlmostEqual(characteristics.avg_images_per_sample, 2 / 3)
+        self.assertEqual(characteristics.avg_audio_per_sample, 0.0)
+        self.assertEqual(characteristics.avg_video_per_sample, 0.0)
+        # Row 0: TEXT (default), Row 1: MULTIMODAL, Row 2: IMAGE
+        self.assertEqual(optimizer.detect_modality(samples[2]), ModalityType.IMAGE)
+
+    def test_calculate_target_partition_mb_none_and_dict_config(self):
+        """Test target_size_mb=None falls back to dynamic sizing and dict configs work."""
+        from data_juicer.core.executor.partition_size_optimizer import (
+            DataCharacteristics,
+            LocalResources,
+            ModalityType,
+            PartitionSizeOptimizer,
+        )
+
+        local_resources = LocalResources(
+            cpu_cores=8,
+            available_memory_gb=32.0,
+            total_memory_gb=64.0,
+            gpu_count=0,
+        )
+        characteristics = DataCharacteristics(
+            primary_modality=ModalityType.TEXT,
+            modality_distribution={ModalityType.TEXT: 100},
+            avg_text_length=500.0,
+            avg_images_per_sample=0.0,
+            avg_audio_per_sample=0.0,
+            avg_video_per_sample=0.0,
+            total_samples=100,
+            sample_size_analyzed=100,
+            memory_per_sample_mb=0.002,
+            processing_complexity_score=1.0,
+            data_skew_factor=0.0,
+        )
+
+        self.cfg.partition = Namespace(target_size_mb=None)
+        optimizer_none = PartitionSizeOptimizer(self.cfg)
+        self.assertEqual(optimizer_none.calculate_target_partition_mb(32.0), 64)
+        self.assertGreater(
+            optimizer_none.calculate_resource_aware_partition_size(characteristics, local_resources, None, 1.0), 0
+        )
+        self.assertGreater(
+            optimizer_none.calculate_optimal_max_size_mb(characteristics, local_resources, None, 1.0), 0
+        )
+
+        self.cfg.partition = {"target_size_mb": 512}
+        self.assertEqual(PartitionSizeOptimizer(self.cfg).calculate_target_partition_mb(32.0), 512)
+
+        self.cfg.partition = {"target_size_mb": None}
+        self.assertEqual(PartitionSizeOptimizer(self.cfg).calculate_target_partition_mb(32.0), 64)
+
+        dict_cfg = {"partition": {"target_size_mb": 192}}
+        self.assertEqual(PartitionSizeOptimizer(dict_cfg).calculate_target_partition_mb(32.0), 192)
+
+    def test_detect_local_resources_cpu_count_none_fallback(self):
+        """Test cpu_count() returning None falls back to 1 core."""
+        from data_juicer.core.executor.partition_size_optimizer import ResourceDetector
+
+        with patch("psutil.cpu_count", return_value=None):
+            resources = ResourceDetector.detect_local_resources()
+
+        self.assertEqual(resources.cpu_cores, 1)
+        self.assertEqual(ResourceDetector.calculate_optimal_worker_count(resources), 1)
+
+    def test_cluster_memory_edge_cases_and_worker_reasoning(self):
+        """Test cluster memory guardrails and effective core count in reasoning."""
+        from data_juicer.core.executor.partition_size_optimizer import (
+            ClusterResources,
+            DataCharacteristics,
+            LocalResources,
+            ModalityType,
+            PartitionSizeOptimizer,
+        )
+
+        optimizer = PartitionSizeOptimizer(self.cfg)
+        local = LocalResources(
+            cpu_cores=8,
+            available_memory_gb=32.0,
+            total_memory_gb=64.0,
+            gpu_count=0,
+        )
+        cluster_pos = ClusterResources(
+            num_nodes=2,
+            total_cpu_cores=192,
+            total_memory_gb=64.0,
+            available_cpu_cores=192,
+            available_memory_gb=16.0,
+            gpu_resources={},
+        )
+        self.assertEqual(optimizer._get_available_memory(local, cluster_pos), 16.0)
+
+        characteristics = DataCharacteristics(
+            primary_modality=ModalityType.IMAGE,
+            modality_distribution={ModalityType.IMAGE: 100},
+            avg_text_length=0.0,
+            avg_images_per_sample=1.0,
+            avg_audio_per_sample=0.0,
+            avg_video_per_sample=0.0,
+            total_samples=100,
+            sample_size_analyzed=100,
+            memory_per_sample_mb=1.0,
+            processing_complexity_score=1.0,
+            data_skew_factor=0.0,
+        )
+        for bad_mem in (0.0, -1.0):
+            with self.subTest(cluster_available_memory_gb=bad_mem):
+                cluster_bad = ClusterResources(
+                    num_nodes=2,
+                    total_cpu_cores=192,
+                    total_memory_gb=64.0,
+                    available_cpu_cores=192,
+                    available_memory_gb=bad_mem,
+                    gpu_resources={},
+                )
+                self.assertEqual(optimizer._get_available_memory(local, cluster_bad), 32.0)
+                self.assertGreater(
+                    optimizer.calculate_resource_aware_partition_size(characteristics, local, cluster_bad, 1.0), 0
+                )
+                self.assertGreater(optimizer.calculate_optimal_max_size_mb(characteristics, local, cluster_bad, 1.0), 0)
+
+        dataset = MockDataset([{"text": "sample", "images": [], "audios": [], "videos": []}], total_count=100)
+        with (
+            patch.object(optimizer.resource_detector, "detect_local_resources", return_value=local),
+            patch.object(optimizer.resource_detector, "detect_ray_cluster", return_value=cluster_pos),
+        ):
+            rec_cluster = optimizer.get_partition_recommendations(dataset, [])
+        self.assertIn("192 available cores", rec_cluster["reasoning"]["worker_count"])
+
+        with (
+            patch.object(optimizer.resource_detector, "detect_local_resources", return_value=local),
+            patch.object(optimizer.resource_detector, "detect_ray_cluster", return_value=None),
+        ):
+            rec_local = optimizer.get_partition_recommendations(dataset, [])
+        self.assertIn("8 available cores", rec_local["reasoning"]["worker_count"])
+
 
 class ModalityTypeEnumTest(DataJuicerTestCaseBase):
     """Tests for ModalityType enum."""

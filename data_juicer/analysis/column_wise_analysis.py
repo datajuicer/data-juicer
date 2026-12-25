@@ -3,6 +3,7 @@ import math
 import os
 
 import pandas as pd
+from loguru import logger
 from tqdm import tqdm
 
 from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
@@ -120,6 +121,10 @@ class ColumnWiseAnalysis:
             col_name for col_name in stats_and_meta.columns.to_list() if col_name in self.overall_result.columns
         ]
         num = len(all_columns)
+        if num == 0:
+            # e.g. only tagging OPs whose meta fields are not analyzed
+            logger.warning("There is no stats or meta column to plot, so the column-wise analysis is skipped.")
+            return
 
         # get the recommended "best" number of columns and rows
         rec_row, rec_col, grid_indexes = get_row_col(num, num_subcol)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass
 from enum import Enum
 from typing import Any, Dict, List, Optional, Union
@@ -94,6 +95,17 @@ class InferenceStrategy(Enum):
     FEW_SHOT = "few_shot"  # Direct with examples
     COT_SHOT = "cot_shot"  # Reasoning with examples
 
+    @classmethod
+    def _missing_(cls, value):
+        # configs pass the strategy as a string, in lower or upper case
+        if isinstance(value, str):
+            return next((s for s in cls if s.value == value.lower()), None)
+        return None
+
+
+# strategies whose replies contain reasoning before the result
+_COT_STRATEGIES = (InferenceStrategy.COT, InferenceStrategy.COT_SHOT)
+
 
 # ---- Default prompts for user-configurable schema/condition ----
 
@@ -138,6 +150,11 @@ DEFAULT_EXTRACT_COT_SHOT_TEMPLATE = (
 
 DEFAULT_CONDITION_SYSTEM = "You are a binary classifier. Answer only 'yes' or 'no', nothing else."
 
+DEFAULT_CONDITION_COT_SYSTEM = (
+    "You are a binary classifier. Explain your reasoning first, "
+    "then end with a separate line: 'Answer: yes' or 'Answer: no'."
+)
+
 DEFAULT_CONDITION_USER_TEMPLATE = (
     "# Text\n{text}\n\n# Condition\n{condition}\n\n" "Does the text satisfy the condition? Answer yes or no."
 )  # noqa: E501
@@ -145,7 +162,7 @@ DEFAULT_CONDITION_USER_TEMPLATE = (
 DEFAULT_CONDITION_COT_TEMPLATE = (
     "# Text\n{text}\n\n# Condition\n{condition}\n\n"
     "Think step by step: analyze the text and condition, then determine if the text satisfies the condition. "
-    "Answer yes or no."
+    "End with a separate line: 'Answer: yes' or 'Answer: no'."
 )
 
 DEFAULT_CONDITION_FEW_SHOT_TEMPLATE = (
@@ -158,7 +175,8 @@ DEFAULT_CONDITION_COT_SHOT_TEMPLATE = (
     "# Examples\n{examples}\n\n"
     "# Text\n{text}\n\n# Condition\n{condition}\n\n"
     "Think step by step: analyze the text and condition based on the examples, "
-    "then determine if the text satisfies the condition. Answer yes or no."
+    "then determine if the text satisfies the condition. "
+    "End with a separate line: 'Answer: yes' or 'Answer: no'."
 )
 
 
@@ -171,7 +189,7 @@ def get_extract_prompt(
 ) -> str:
     """Build user prompt for extraction. output_schema: {key: instruction}."""
     instructions = "\n".join(f"- {k}: {v}" for k, v in output_schema.items())
-    strategy = strategy or InferenceStrategy.DIRECT
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
 
     template_map = {
         InferenceStrategy.DIRECT: lambda: DEFAULT_EXTRACT_USER_TEMPLATE.format(
@@ -194,7 +212,7 @@ def get_extract_prompt(
         ),
     }
 
-    body = template_map.get(strategy, template_map[InferenceStrategy.DIRECT])()
+    body = template_map[strategy]()
 
     if knowledge_grounding:
         body = f"# Background / grounding\n{knowledge_grounding}\n\n" + body
@@ -209,7 +227,7 @@ def get_condition_prompt(
     examples: Optional[str] = None,
 ) -> str:
     """Build user prompt for LLM condition filter (yes/no)."""
-    strategy = strategy or InferenceStrategy.DIRECT
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
 
     template_map = {
         InferenceStrategy.DIRECT: lambda: DEFAULT_CONDITION_USER_TEMPLATE.format(text=text, condition=condition),
@@ -226,7 +244,7 @@ def get_condition_prompt(
         ),
     }
 
-    body = template_map.get(strategy, template_map[InferenceStrategy.DIRECT])()
+    body = template_map[strategy]()
 
     if knowledge_grounding:
         body = f"# Background\n{knowledge_grounding}\n\n" + body
@@ -306,6 +324,24 @@ def call_llm_sync(
         return "", usage
 
 
+def _find_last_complete_object(text: str, keys: List[str]) -> Optional[Dict[str, Any]]:
+    """Return the last JSON object in ``text`` that has all ``keys``, skipping other brackets and drafts."""
+    decoder = json.JSONDecoder()
+    opening = re.compile(r"[{\[]")
+    result = None
+    match = opening.search(text)
+    while match:
+        try:
+            data, end = decoder.raw_decode(text, match.start())
+        except json.JSONDecodeError:
+            end = match.start() + 1
+        else:
+            if isinstance(data, dict) and all(k in data for k in keys):
+                result = data
+        match = opening.search(text, end)
+    return result
+
+
 def extract_one(
     input_text: str,
     output_schema: Dict[str, str],
@@ -325,6 +361,7 @@ def extract_one(
     Returns (result, usage). result is dict by default, or RecordRow if return_record_row=True.
     Compatible with both structured (JSON) and unstructured (e.g. plain text) input.
     """
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
     user_content = get_extract_prompt(input_text, output_schema, knowledge_grounding, strategy, examples)
     messages = [
         {"role": "system", "content": system_prompt or DEFAULT_EXTRACT_SYSTEM},
@@ -342,6 +379,12 @@ def extract_one(
         out = {k: None for k in out_keys}
         return (RecordRow.from_schema_dict(out, out_keys), usage) if return_record_row else (out, usage)
     raw = raw.strip()
+    if strategy in _COT_STRATEGIES:
+        # the reasoning before the result may contain brackets, too
+        js = _find_last_complete_object(raw, out_keys)
+        if js is not None:
+            out = {k: js[k] for k in out_keys}
+            return (RecordRow.from_schema_dict(out, out_keys), usage) if return_record_row else (out, usage)
     start_obj = raw.find("{")
     end_obj = raw.rfind("}") + 1
     start_arr = raw.find("[")
@@ -384,9 +427,11 @@ def condition_filter_one(
     sampling_params: Optional[Dict] = None,
 ) -> tuple[bool, LLMCallUsage]:
     """True iff the model says the text satisfies the condition (yes/no). Returns (result, usage)."""
+    strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
+    use_cot = strategy in _COT_STRATEGIES
     user_content = get_condition_prompt(text, condition, knowledge_grounding, strategy, examples)
     messages = [
-        {"role": "system", "content": DEFAULT_CONDITION_SYSTEM},
+        {"role": "system", "content": DEFAULT_CONDITION_COT_SYSTEM if use_cot else DEFAULT_CONDITION_SYSTEM},
         {"role": "user", "content": user_content},
     ]
     raw, usage = call_llm_sync(
@@ -399,4 +444,9 @@ def condition_filter_one(
     if not raw:
         return False, usage
     low = raw.strip().lower()
+    if use_cot:
+        # the answer comes after the reasoning, e.g. "... Answer: yes" or "**Answer:** yes"
+        answers = re.findall(r"\banswer\s*:\W*(yes|no)\b", low)
+        if answers:
+            return answers[-1] == "yes", usage
     return (low.startswith("yes") or low == "y"), usage

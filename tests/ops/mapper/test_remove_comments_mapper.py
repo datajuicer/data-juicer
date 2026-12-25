@@ -92,6 +92,78 @@ class RemoveCommentsMapperTest(DataJuicerTestCaseBase):
                 self.assertEqual(len(result), len(samples))
                 self.assertEqual(result.to_list(), samples)
 
+    def test_percent_in_url_arguments_is_kept(self):
+        # url and hyperref read these arguments verbatim, so '%' is part of
+        # the address; a comment after the argument is still removed.
+        samples = [
+            {'text': 'Code is at \\url{https://github.com/org/repo/blob/main/a%20b.py}. % TODO\n',
+             'target': 'Code is at \\url{https://github.com/org/repo/blob/main/a%20b.py}. \n'},
+            {'text': 'See \\href{https://doi.org/10.1000/a%2Fb}{the 50\\% split}.%c\n',
+             'target': 'See \\href{https://doi.org/10.1000/a%2Fb}{the 50\\% split}.\n'},
+            {'text': '\\nolinkurl{http://example.com/?q=%E4%B8%AD} and \\url|a%b| %c',
+             'target': '\\nolinkurl{http://example.com/?q=%E4%B8%AD} and \\url|a%b| '},
+        ]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_percent_in_verbatim_environments_is_kept(self):
+        # code listings keep format strings, modulo operators and the
+        # comment lines of the listed language
+        samples = [{
+            'text': 'Run:\n\\begin{verbatim}\nprintf("%d\\n", x);\n% not a TeX comment\n\\end{verbatim}\n'
+                    '% a TeX comment\nDone. % note\n',
+            'target': 'Run:\n\\begin{verbatim}\nprintf("%d\\n", x);\n% not a TeX comment\n\\end{verbatim}\n'
+                      'Done. \n',
+        }, {
+            'text': '\\begin{lstlisting}[language=Python]\nif n % 2 == 0:\n    print("%s" % n)\n'
+                    '\\end{lstlisting}\n',
+            'target': '\\begin{lstlisting}[language=Python]\nif n % 2 == 0:\n    print("%s" % n)\n'
+                      '\\end{lstlisting}\n',
+        }, {
+            'text': '\\begin{minted}{matlab}\n% normalize\ny = x / 100; % percent\n\\end{minted}\n'
+                    '\\begin{Verbatim}[frame=single]\n50% off\n\\end{Verbatim}\n'
+                    '\\begin{alltt}\n\\textbf{rate}: 5%\n\\end{alltt}\n',
+            'target': '\\begin{minted}{matlab}\n% normalize\ny = x / 100; % percent\n\\end{minted}\n'
+                      '\\begin{Verbatim}[frame=single]\n50% off\n\\end{Verbatim}\n'
+                      '\\begin{alltt}\n\\textbf{rate}: 5%\n\\end{alltt}\n',
+        }]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_percent_in_inline_verbatim_is_kept(self):
+        samples = [
+            {'text': 'Use \\verb|%d| or \\verb*+%s+ here. % note',
+             'target': 'Use \\verb|%d| or \\verb*+%s+ here. '},
+            {'text': '\\lstinline{a % b} and \\lstinline[language=C]|printf("%d")| %c',
+             'target': '\\lstinline{a % b} and \\lstinline[language=C]|printf("%d")| '},
+            {'text': 'Compute \\mintinline{python}{n % 2}.%c',
+             'target': 'Compute \\mintinline{python}{n % 2}.'},
+        ]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_verbatim_markers_inside_comments_stay_comments(self):
+        samples = [
+            # a commented-out environment does not protect the lines between
+            {'text': '% \\begin{verbatim}\nreal text % comment A\n% \\end{verbatim}\nmore % comment B\n',
+             'target': 'real text \nmore \n'},
+            # a URL inside a comment is removed with the comment
+            {'text': 'text % see \\url{a%b}\n', 'target': 'text \n'},
+            # `\\` is a line break, so `url` is plain text and '%' a comment
+            {'text': 'x \\\\url{a%b}\n', 'target': 'x \\\\url{a\n'},
+            # commands that only start with a verbatim name
+            {'text': '\\urlstyle{same}% c\n\\pathname{x}% c\n', 'target': '\\urlstyle{same}\n\\pathname{x}\n'},
+            # an environment without its end is not protected
+            {'text': '\\begin{verbatim}\nunclosed % x\n', 'target': '\\begin{verbatim}\nunclosed \n'},
+        ]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_verbatim_is_kept_for_each_option(self):
+        text = '%head\n\\begin{verbatim}\n% code\na%b\n\\end{verbatim}\n\\url{x%y} z%c\n'
+        self._run_remove_comments(
+            [{'text': text, 'target': '%head\n\\begin{verbatim}\n% code\na%b\n\\end{verbatim}\n\\url{x%y} z\n'}],
+            RemoveCommentsMapper(multiline=False))
+        self._run_remove_comments(
+            [{'text': text, 'target': '\\begin{verbatim}\n% code\na%b\n\\end{verbatim}\n\\url{x%y} z%c\n'}],
+            RemoveCommentsMapper(inline=False))
+
     def test_tex_case(self):
 
         samples = [{

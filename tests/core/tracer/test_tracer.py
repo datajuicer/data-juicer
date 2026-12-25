@@ -624,6 +624,50 @@ class TracerTest(DataJuicerTestCaseBase):
         expected = [{'text': 'filtered text 1'}]
         self.assertEqual(expected, trace_records)
 
+    def test_show_num_limit_is_shared_by_tracer_copies(self):
+        """Each worker process holds its own copy of the tracer and shares
+        only the lock and the trace file."""
+        import copy
+        tracer = Tracer(self.work_dir, show_num=3, op_list_to_trace=['test_filter'])
+        workers = []
+        for _ in range(2):
+            worker = copy.copy(tracer)
+            worker.__dict__.update(copy.deepcopy({k: v for k, v in vars(tracer).items() if k != '_lock'}))
+            workers.append(worker)
+
+        collected = [workers[i % 2].collect_filter_sample('test_filter', {'text': str(i)}, False) for i in range(6)]
+
+        self.assertEqual(collected, [True, True, True, False, False, False])
+        self.assertTrue(tracer.is_collection_complete('test_filter'))
+        self.assertTrue(all(worker.is_collection_complete('test_filter') for worker in workers))
+        trace_file_path = os.path.join(self.work_dir, 'trace', 'sample_trace-test_filter.jsonl')
+        with jl.open(trace_file_path, 'r') as reader:
+            self.assertEqual(list(reader), [{'text': '0'}, {'text': '1'}, {'text': '2'}])
+
+    def test_show_num_limit_with_multiple_processes(self):
+        from multiprocessing import Manager
+
+        from data_juicer.core.data import NestedDataset
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.ops.mapper.whitespace_normalization_mapper import WhitespaceNormalizationMapper
+
+        rows = [{'text': f'sample\u3000{i}'} for i in range(40)]
+        mapper = WhitespaceNormalizationMapper(num_proc=2)
+        text_filter = TextLengthFilter(min_len=100, num_proc=2, batch_size=4)
+        with Manager() as manager:
+            tracer = Tracer(self.work_dir, show_num=3, op_list_to_trace=[mapper._name, text_filter._name],
+                            lock=manager.Lock())
+            dataset = mapper.run(NestedDataset.from_list(rows), tracer=tracer)
+            result = text_filter.run(dataset, tracer=tracer)
+            self.assertTrue(tracer.is_collection_complete(mapper._name))
+            self.assertTrue(tracer.is_collection_complete(text_filter._name))
+
+        self.assertEqual(len(result), 0)
+        for op_name in (mapper._name, text_filter._name):
+            trace_file_path = os.path.join(self.work_dir, 'trace', f'sample_trace-{op_name}.jsonl')
+            with jl.open(trace_file_path, 'r') as reader:
+                self.assertEqual(len(list(reader)), 3, op_name)
+
     def test_batched_mapper_wrapper_skips_batches_that_change_row_count(self):
         """Rows are not paired by position when a batched mapper drops or
         splits samples, e.g. a batch emptied by a skipped op error."""

@@ -50,11 +50,15 @@ class Tracer:
 
         # Sample-level tracing storage: op_name -> list of trace entries
         self._sample_traces = defaultdict(list)
-        # Thread lock for thread-safe sample collection (only used in non-Ray mode)
-        # In Ray mode, each worker will have its own tracer instance
+        # Lock for sample collection (only used in non-Ray mode). Pass a
+        # lock shared by all worker processes, e.g. ``Manager().Lock()``.
         self._lock = lock or Lock()
-        # Counter for each op to track how many samples have been collected
+        # Number of entries in the trace file of each op, and the size of the
+        # file up to which they were counted. Worker processes hold their own
+        # copies of the tracer, so entries written by other copies are
+        # counted from the file.
         self._collected_counts = defaultdict(int)
+        self._counted_sizes = defaultdict(int)
 
     def should_trace_op(self, op_name: str) -> bool:
         """
@@ -73,7 +77,7 @@ class Tracer:
         :return: True if enough samples have been collected
         """
         with self._lock:
-            return self._collected_counts[op_name] >= self.show_num
+            return not self._has_capacity(op_name)
 
     def collect_mapper_sample(self, op_name: str, original_sample: dict, processed_sample: dict, text_key: str):
         """
@@ -97,8 +101,7 @@ class Tracer:
             return False
 
         with self._lock:
-            # Double-check after acquiring lock
-            if self._collected_counts[op_name] >= self.show_num:
+            if not self._has_capacity(op_name):
                 return False
 
             entry = {}
@@ -111,11 +114,7 @@ class Tracer:
 
             logger.debug(f"Trace the entry in mapper [{op_name}]: {entry}")
 
-            self._collected_counts[op_name] += 1
-            with open(self.get_trace_file_path(op_name), "a") as f:
-                entry_str = pd.DataFrame([entry]).to_json(orient="records", lines=True, force_ascii=False)
-                f.write(entry_str)
-                f.flush()
+            self._write_trace_entry(op_name, entry)
 
             return True
 
@@ -138,19 +137,56 @@ class Tracer:
             return False
 
         with self._lock:
-            # Double-check after acquiring lock
-            if self._collected_counts[op_name] >= self.show_num:
+            if not self._has_capacity(op_name):
                 return False
 
             logger.debug(f"Trace the sample in filter [{op_name}]: {sample}")
 
-            self._collected_counts[op_name] += 1
-            with open(self.get_trace_file_path(op_name), "a") as f:
-                entry_str = pd.DataFrame([sample]).to_json(orient="records", lines=True, force_ascii=False)
-                f.write(entry_str)
-                f.flush()
+            self._write_trace_entry(op_name, sample)
 
             return True
+
+    def _has_capacity(self, op_name: str) -> bool:
+        """
+        Check whether the trace file of an operator holds fewer than show_num
+        entries, counting the entries appended by other copies of the tracer
+        since the last check. Must be called with the lock held.
+
+        :param op_name: the operator name
+        :return: True if another entry may be written
+        """
+        if self._collected_counts[op_name] >= self.show_num:
+            return False
+        path = self.get_trace_file_path(op_name)
+        try:
+            size = os.path.getsize(path)
+        except FileNotFoundError:
+            return True
+        offset = self._counted_sizes[op_name]
+        if size > offset:
+            with open(path, "rb") as f:
+                f.seek(offset)
+                # A trace entry may contain a large document. Read in chunks.
+                for block in iter(lambda: f.read(65536), b""):
+                    self._collected_counts[op_name] += block.count(b"\n")
+            self._counted_sizes[op_name] = size
+        return self._collected_counts[op_name] < self.show_num
+
+    def _write_trace_entry(self, op_name: str, entry: dict):
+        """
+        Append an entry to the trace file of an operator. Must be called with
+        the lock held, after a successful ``_has_capacity``.
+
+        :param op_name: the operator name
+        :param entry: the entry to write
+        """
+        trace_file_path = self.get_trace_file_path(op_name)
+        with open(trace_file_path, "a") as f:
+            entry_str = pd.DataFrame([entry]).to_json(orient="records", lines=True, force_ascii=False)
+            f.write(entry_str)
+            f.flush()
+            self._counted_sizes[op_name] = os.fstat(f.fileno()).st_size
+        self._collected_counts[op_name] += 1
 
     def get_trace_file_path(self, op_name: str) -> str:
         """

@@ -1,6 +1,7 @@
 import os
 from typing import Dict, List, Optional
 
+from datasets import Value
 from loguru import logger
 
 from data_juicer.ops.mapper.annotation.annotation_mapper import (
@@ -129,6 +130,16 @@ class HumanPreferenceAnnotationMapper(LabelStudioAnnotationMapper):
         if "text_key" not in kwargs:
             kwargs["text_key"] = prompt_key
 
+        # Prepare the label_config parameter
+        if label_config_file and os.path.exists(label_config_file):
+            with open(label_config_file, "r") as f:
+                kwargs["label_config"] = f.read().strip()
+                logger.info(f"Loaded label config from {label_config_file}")
+        elif not kwargs.get("label_config"):
+            kwargs["label_config"] = self.DEFAULT_LABEL_CONFIG.strip()
+            logger.info("Using default UI config for human preference annotation")
+
+        # The parent class creates the project with the label config
         super().__init__(**kwargs)
         # Store our class-specific attributes
         self.answer1_key = answer1_key
@@ -137,14 +148,20 @@ class HumanPreferenceAnnotationMapper(LabelStudioAnnotationMapper):
         self.chosen_key = chosen_key
         self.rejected_key = rejected_key
 
-        # Prepare the label_config parameter
-        if label_config_file and os.path.exists(label_config_file):
-            with open(label_config_file, "r") as f:
-                kwargs["label_config"] = f.read().strip()
-                logger.info(f"Loaded label config from {label_config_file}")
-        else:
-            kwargs["label_config"] = self.DEFAULT_LABEL_CONFIG.strip()
-            logger.info("Using default UI config for human preference annotation")
+    def _get_output_features(self, input_features):
+        if not self.wait_for_annotations:
+            return {}
+        answer = input_features.get(self.answer1_key, Value("string"))
+        return {self.chosen_key: answer, self.rejected_key: answer}
+
+    def process_batched(self, samples):
+        samples = super().process_batched(samples)
+        if self.wait_for_annotations:
+            # Without any annotation in this batch, the preference columns are still missing
+            num_samples = len(next(iter(samples.values())))
+            for key in (self.chosen_key, self.rejected_key):
+                samples.setdefault(key, [None] * num_samples)
+        return samples
 
     def _format_task(self, samples: List[Dict]) -> Dict:
         """Format samples as a Label Studio task for human preference.
@@ -224,28 +241,23 @@ class HumanPreferenceAnnotationMapper(LabelStudioAnnotationMapper):
         # Extract the preference information
         logger.debug(f"Processing annotation result: {annotation}")
 
-        all_keys = f"{self.answer1_key}{self.answer2_key}"
-        preference = None
+        selected = None
         for item in annotation["result"]:
             if item.get("type") == "pairwise":
                 # Get the selected option
                 selected = item.get("value", {}).get("selected")
                 if selected:
-                    # Map 'left'/'right' to 'answer1'/'answer2'
-                    if selected == "left":
-                        preference = self.answer1_key
-                    elif selected == "right":
-                        preference = self.answer2_key
-                    else:
-                        # In case it's already 'answer1'/'answer2'
-                        preference = selected
                     break
 
         # Store the preference result directly in the sample
-        chosen = preference if preference else "Unanswered"
-        rejected = all_keys.replace(preference, "") if preference else "Unanswered"
-        sample[self.chosen_key] = sample[chosen]
-        sample[self.rejected_key] = sample[rejected]
+        if selected in ("left", "answer1", self.answer1_key):
+            sample[self.chosen_key], sample[self.rejected_key] = sample[self.answer1_key], sample[self.answer2_key]
+        elif selected in ("right", "answer2", self.answer2_key):
+            sample[self.chosen_key], sample[self.rejected_key] = sample[self.answer2_key], sample[self.answer1_key]
+        else:
+            # The task was skipped or submitted without a selection
+            logger.warning(f"No preference was selected in annotation {annotation.get('id')}")
+            sample[self.chosen_key] = sample[self.rejected_key] = None
 
         logger.debug(f"Updated sample: {sample}")
         return sample

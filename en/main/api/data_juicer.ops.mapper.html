@@ -8884,6 +8884,45 @@ or backwards timestamps produce null latencies and are counted.</p>
 
 </dd></dl>
 
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotValidSegmentMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">RobotValidSegmentMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_valid_segment_mapper.html#RobotValidSegmentMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotValidSegmentMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Find contiguous robot episode segments with valid observations.</p>
+<p>Split on missing observations, non-increasing action times, or excessive
+timestamp gaps. Return half-open ranges of source step indices.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotValidSegmentMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">steps_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'steps'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'valid_segments'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_gap_ms</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1000.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_steps</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">required_cameras</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_valid_segment_mapper.html#RobotValidSegmentMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotValidSegmentMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>steps_field</strong> – Aligned robot steps.</p></li>
+<li><p><strong>output_field</strong> – Output list of valid step ranges.</p></li>
+<li><p><strong>max_gap_ms</strong> – Maximum gap between consecutive actions in a segment.</p></li>
+<li><p><strong>min_steps</strong> – Minimum number of steps retained per segment.</p></li>
+<li><p><strong>required_cameras</strong> – Names of required cameras; null requires all cameras in the episode.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotValidSegmentMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_valid_segment_mapper.html#RobotValidSegmentMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotValidSegmentMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -9824,6 +9863,11 @@ or backwards timestamps produce null latencies and are counted.</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.AgentToolLatencyMapper"><code class="docutils literal notranslate"><span class="pre">AgentToolLatencyMapper</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.AgentToolLatencyMapper.__init__"><code class="docutils literal notranslate"><span class="pre">AgentToolLatencyMapper.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.AgentToolLatencyMapper.process_single"><code class="docutils literal notranslate"><span class="pre">AgentToolLatencyMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotValidSegmentMapper"><code class="docutils literal notranslate"><span class="pre">RobotValidSegmentMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotValidSegmentMapper.__init__"><code class="docutils literal notranslate"><span class="pre">RobotValidSegmentMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotValidSegmentMapper.process_single"><code class="docutils literal notranslate"><span class="pre">RobotValidSegmentMapper.process_single()</span></code></a></li>
 </ul>
 </li>
 </ul>

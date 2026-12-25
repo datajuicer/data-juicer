@@ -326,6 +326,7 @@
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_gripper_tracking_mapper.html">robot_gripper_tracking_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_interaction_geometry_mapper.html">robot_interaction_geometry_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_object_tracking_mapper.html">robot_object_tracking_mapper</a></li>
+<li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/robot_valid_segment_mapper.html">robot_valid_segment_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_download_file_mapper.html">s3_download_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/s3_upload_file_mapper.html">s3_upload_file_mapper</a></li>
 <li class="toctree-l2"><a class="reference internal" href="docs/operators/mapper/scaffold_question_mapper.html">scaffold_question_mapper</a></li>
@@ -1204,10 +1205,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.audio_ffmpeg_wrapped_mapper.html#data_juicer.ops.mapper.audio_ffmpeg_wrapped_mapper.AudioFFmpegWrappedMapper.__init__">__init__() （data_juicer.ops.mapper.audio_ffmpeg_wrapped_mapper.AudioFFmpegWrappedMapper 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AudioAddGaussianNoiseMapper.__init__">__init__() （data_juicer.ops.mapper.AudioAddGaussianNoiseMapper 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.AudioFFmpegWrappedMapper.__init__">__init__() （data_juicer.ops.mapper.AudioFFmpegWrappedMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.calibrate_qa_mapper.html#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.__init__">__init__() （data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper 方法）</a>
@@ -1506,6 +1507,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.__init__">__init__() （data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.robot_valid_segment_mapper.html#data_juicer.ops.mapper.robot_valid_segment_mapper.RobotValidSegmentMapper.__init__">__init__() （data_juicer.ops.mapper.robot_valid_segment_mapper.RobotValidSegmentMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper.__init__">__init__() （data_juicer.ops.mapper.RobotDepthEstimationMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper.__init__">__init__() （data_juicer.ops.mapper.RobotDestinationGroundingMapper 方法）</a>
@@ -1519,6 +1522,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.__init__">__init__() （data_juicer.ops.mapper.RobotInteractionGeometryMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.__init__">__init__() （data_juicer.ops.mapper.RobotObjectTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotValidSegmentMapper.__init__">__init__() （data_juicer.ops.mapper.RobotValidSegmentMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.__init__">__init__() （data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper 方法）</a>
 </li>
@@ -5251,6 +5256,13 @@
 </li>
       </ul></li>
       <li>
+    data_juicer.ops.mapper.robot_valid_segment_mapper
+
+      <ul>
+        <li><a href="api/data_juicer.ops.mapper.robot_valid_segment_mapper.html#module-data_juicer.ops.mapper.robot_valid_segment_mapper">module</a>
+</li>
+      </ul></li>
+      <li>
     data_juicer.ops.mapper.s3_download_file_mapper
 
       <ul>
@@ -5481,6 +5493,8 @@
         <li><a href="api/data_juicer.ops.mapper.video_face_keypoints_mapper.html#module-data_juicer.ops.mapper.video_face_keypoints_mapper">module</a>
 </li>
       </ul></li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper
 
@@ -5488,8 +5502,6 @@
         <li><a href="api/data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper.html#module-data_juicer.ops.mapper.video_ffmpeg_wrapped_mapper">module</a>
 </li>
       </ul></li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li>
     data_juicer.ops.mapper.video_hand_action_compute_mapper
 
@@ -9762,6 +9774,8 @@
 </li>
         <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#module-data_juicer.ops.mapper.robot_object_tracking_mapper">data_juicer.ops.mapper.robot_object_tracking_mapper</a>
 </li>
+        <li><a href="api/data_juicer.ops.mapper.robot_valid_segment_mapper.html#module-data_juicer.ops.mapper.robot_valid_segment_mapper">data_juicer.ops.mapper.robot_valid_segment_mapper</a>
+</li>
         <li><a href="api/data_juicer.ops.mapper.s3_download_file_mapper.html#module-data_juicer.ops.mapper.s3_download_file_mapper">data_juicer.ops.mapper.s3_download_file_mapper</a>
 </li>
         <li><a href="api/data_juicer.ops.mapper.s3_upload_file_mapper.html#module-data_juicer.ops.mapper.s3_upload_file_mapper">data_juicer.ops.mapper.s3_upload_file_mapper</a>
@@ -11153,10 +11167,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveHeaderMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveHeaderMapper 方法）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveLongWordsMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveLongWordsMapper 方法）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveNonChineseCharacterlMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveNonChineseCharacterlMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveRepeatSentencesMapper.process_batched">process_batched() （data_juicer.ops.mapper.RemoveRepeatSentencesMapper 方法）</a>
@@ -11649,6 +11663,8 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.process_single">process_single() （data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper 方法）</a>
 </li>
+      <li><a href="api/data_juicer.ops.mapper.robot_valid_segment_mapper.html#data_juicer.ops.mapper.robot_valid_segment_mapper.RobotValidSegmentMapper.process_single">process_single() （data_juicer.ops.mapper.robot_valid_segment_mapper.RobotValidSegmentMapper 方法）</a>
+</li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDepthEstimationMapper.process_single">process_single() （data_juicer.ops.mapper.RobotDepthEstimationMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotDestinationGroundingMapper.process_single">process_single() （data_juicer.ops.mapper.RobotDestinationGroundingMapper 方法）</a>
@@ -11662,6 +11678,8 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotInteractionGeometryMapper.process_single">process_single() （data_juicer.ops.mapper.RobotInteractionGeometryMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper.process_single">process_single() （data_juicer.ops.mapper.RobotObjectTrackingMapper 方法）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotValidSegmentMapper.process_single">process_single() （data_juicer.ops.mapper.RobotValidSegmentMapper 方法）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.scaffold_question_mapper.html#data_juicer.ops.mapper.scaffold_question_mapper.ScaffoldQuestionMapper.process_single">process_single() （data_juicer.ops.mapper.scaffold_question_mapper.ScaffoldQuestionMapper 方法）</a>
 </li>
@@ -12235,10 +12253,10 @@
 </li>
       <li><a href="api/data_juicer.ops.mapper.remove_table_text_mapper.html#data_juicer.ops.mapper.remove_table_text_mapper.RemoveTableTextMapper">RemoveTableTextMapper（data_juicer.ops.mapper.remove_table_text_mapper 中的类）</a>
 </li>
-  </ul></td>
-  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RemoveWordsWithIncorrectSubstringsMapper">RemoveWordsWithIncorrectSubstringsMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
+  </ul></td>
+  <td style="width: 33%; vertical-align: top;"><ul>
       <li><a href="api/data_juicer.ops.mapper.remove_words_with_incorrect_substrings_mapper.html#data_juicer.ops.mapper.remove_words_with_incorrect_substrings_mapper.RemoveWordsWithIncorrectSubstringsMapper">RemoveWordsWithIncorrectSubstringsMapper（data_juicer.ops.mapper.remove_words_with_incorrect_substrings_mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.render_body_keypoints">render_body_keypoints()（在 data_juicer.ops.common.hawor_func 模块中）</a>
@@ -12362,6 +12380,10 @@
       <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotObjectTrackingMapper">RobotObjectTrackingMapper（data_juicer.ops.mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.ops.mapper.robot_object_tracking_mapper.html#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper">RobotObjectTrackingMapper（data_juicer.ops.mapper.robot_object_tracking_mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.RobotValidSegmentMapper">RobotValidSegmentMapper（data_juicer.ops.mapper 中的类）</a>
+</li>
+      <li><a href="api/data_juicer.ops.mapper.robot_valid_segment_mapper.html#data_juicer.ops.mapper.robot_valid_segment_mapper.RobotValidSegmentMapper">RobotValidSegmentMapper（data_juicer.ops.mapper.robot_valid_segment_mapper 中的类）</a>
 </li>
       <li><a href="api/data_juicer.utils.constant.html#data_juicer.utils.constant.MetaKeys.role_relation">role_relation（data_juicer.utils.constant.MetaKeys 属性）</a>
 </li>

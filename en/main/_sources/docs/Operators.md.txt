@@ -46,7 +46,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
-| [mapper](#mapper) | 157 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
+| [mapper](#mapper) | 158 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
 | [selector](#selector) | 6 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
@@ -283,6 +283,7 @@ All the specific operators are listed below, each featured with several capabili
 | robot_gripper_tracking_mapper | 🚀GPU 🔴Alpha | Segment the robot gripper and propagate its mask across all frames. 分割机器人抓手并在所有帧上传播其遮罩。 | [info](operators/mapper/robot_gripper_tracking_mapper.md) | - |
 | robot_interaction_geometry_mapper | 💻CPU 🔴Alpha | Compose tracked geometry, state anchors and synchronized views into episode IR. 将跟踪的几何图形，状态锚和同步视图组合到情节IR中。 | [info](operators/mapper/robot_interaction_geometry_mapper.md) | - |
 | robot_object_tracking_mapper | 🚀GPU 🔴Alpha | Localize the instructed object with VLM/SAM3 and track the full episode. 使用VLM/SAM3定位指示的对象，并跟踪整个事件。 | [info](operators/mapper/robot_object_tracking_mapper.md) | - |
+| robot_valid_segment_mapper | 💻CPU 🟡Beta | Find contiguous robot episode segments with valid observations. 查找具有有效观测的连续机器人 episode 片段。 | [info](operators/mapper/robot_valid_segment_mapper.md) | - |
 | s3_download_file_mapper | 💻CPU 🟡Beta | Mapper to download files from S3 to local files or load them into memory. Mapper将文件从S3下载到本地文件或将其加载到内存中。 | [info](operators/mapper/s3_download_file_mapper.md) | - |
 | s3_upload_file_mapper | 💻CPU 🟡Beta | Mapper to upload local files to S3 and update paths to S3 URLs. Mapper将本地文件上传到S3并更新S3 url的路径。 | [info](operators/mapper/s3_upload_file_mapper.md) | - |
 | scaffold_question_mapper | 💻CPU 🔗API 🟡Beta | Generate and verify progressively harder prerequisites for a single-answer choice question. 将单选题拆成由易到难的小题，并逐题核验。 | [info](operators/mapper/scaffold_question_mapper.md) | - |

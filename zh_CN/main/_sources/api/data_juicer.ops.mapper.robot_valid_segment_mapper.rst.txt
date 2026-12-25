@@ -1,0 +1,7 @@
+data\_juicer.ops.mapper.robot\_valid\_segment\_mapper module
+============================================================
+
+.. automodule:: data_juicer.ops.mapper.robot_valid_segment_mapper
+   :members:
+   :show-inheritance:
+   :undoc-members:

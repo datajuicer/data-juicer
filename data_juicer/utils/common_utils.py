@@ -10,13 +10,13 @@ from loguru import logger
 
 
 def stats_to_number(s, reverse=True):
-    """
-    convert a stats value which can be string
-    of list to a float.
-    """
+    """Convert a statistic to a ranking value, preserving exact integer strings."""
     try:
         if isinstance(s, str):
-            return float(s)
+            try:
+                return int(s)
+            except ValueError:
+                return float(s)
         if s is None or (isinstance(s, list) and len(s) == 0):
             raise ValueError("empty value")
         return float(np.asarray(s).mean())

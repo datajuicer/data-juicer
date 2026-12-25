@@ -1,4 +1,5 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timedelta, timezone
+from decimal import Decimal
 
 import json
 import os
@@ -9,8 +10,10 @@ import unittest
 import jsonlines as jl
 from unittest.mock import patch
 
+import fsspec
 import numpy as np
-from datasets import Dataset
+import pyarrow as pa
+from datasets import Dataset, Image
 from cryptography.fernet import Fernet
 
 from data_juicer.core import Exporter
@@ -640,6 +643,73 @@ class CoreExporterFileTest(DataJuicerTestCaseBase):
 
         shard_files = os.listdir(os.path.dirname(shard_path))
         self.assertTrue(any(name.endswith(".jsonl") for name in shard_files))
+
+    def _read_json_export(self, path):
+        with fsspec.open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+
+    def test_json_export_supports_more_rows_than_one_batch(self):
+        rows = [{"text": f"文本 {i}"} for i in range(2001)]
+        selected = Dataset.from_list(rows).select(range(2000, -1, -1))
+        path = os.path.join(self.tmp_dir, "large.json")
+
+        self.Exporter(path, export_stats=False).export(selected)
+
+        self.assertEqual(self._read_json_export(path), rows[::-1])
+
+    def test_json_exports_preserve_numbers_and_timestamps(self):
+        rows = [
+            {
+                "id": 2**53 + 1,
+                "score": 1.23456789012345e-11,
+                "token_ids": [2**53 + 1, None],
+                "created": datetime(2024, 1, 2, 3, 4, 5, 678901),
+            },
+            {"id": None, "score": 0.12345678901234567, "token_ids": None, "created": None},
+        ]
+        expected = [dict(rows[0], created="2024-01-02T03:04:05.678901"), rows[1]]
+        dataset = Dataset.from_list(rows)
+        remote = f"memory://{os.path.basename(self.tmp_dir)}"
+        exports = [
+            (os.path.join(self.tmp_dir, "values.json"), {}),
+            (f"{remote}/values.json", {"storage_options": {}}),
+        ]
+        for path, kwargs in exports:
+            with self.subTest(path=path):
+                self.Exporter.to_json(dataset, path, **kwargs)
+                exported = self._read_json_export(path)
+                self.assertEqual(exported, expected)
+                self.assertIsInstance(exported[0]["id"], int)
+
+    def test_json_export_keeps_stored_value_representations(self):
+        dataset = Dataset(pa.table({
+            "score": pa.array([float("nan"), float("inf")]),
+            "price": pa.array([Decimal("1.25"), None], pa.decimal128(10, 2)),
+            "payload": pa.array([b"abc", None], pa.binary()),
+            "start": pa.array([time(1, 2, 3, 4), None], pa.time64("us")),
+            "length": pa.array([timedelta(seconds=90), None], pa.duration("us")),
+            "image": pa.array(["/missing/a.jpg", None]),
+        })).cast_column("image", Image())
+        path = os.path.join(self.tmp_dir, "types.json")
+
+        self.Exporter.to_json(dataset, path)
+
+        self.assertEqual(self._read_json_export(path), [
+            {
+                "score": None,
+                "price": 1.25,
+                "payload": "abc",
+                "start": "01:02:03.000004",
+                "length": 90,
+                "image": {"bytes": None, "path": "/missing/a.jpg"},
+            },
+            dict.fromkeys(dataset.column_names),
+        ])
+
+    def test_empty_json_export(self):
+        path = os.path.join(self.tmp_dir, "empty.json")
+        self.Exporter.to_json(self.dataset.select([]), path)
+        self.assertEqual(self._read_json_export(path), [])
 
 
 class ExporterNoSuffixTest(DataJuicerTestCaseBase):

@@ -1,13 +1,16 @@
 import json
+import math
 import os
 from contextlib import ExitStack, contextmanager, nullcontext
 from copy import copy
-from datetime import date
+from datetime import date, time, timedelta
+from decimal import Decimal
 from functools import partial
 from multiprocessing import Pool, get_start_method
 from tempfile import TemporaryDirectory
 from urllib.parse import urlparse
 
+import fsspec
 import pyarrow as pa
 from datasets import Dataset as HFDataset
 from datasets.table import InMemoryTable, MemoryMappedTable
@@ -503,6 +506,25 @@ class Exporter:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     @staticmethod
+    def _stored_value_to_json(value):
+        """Convert a Python value read from Arrow storage to a JSON value."""
+        if isinstance(value, dict):
+            return {k: Exporter._stored_value_to_json(v) for k, v in value.items()}
+        if isinstance(value, (list, tuple)):
+            return [Exporter._stored_value_to_json(v) for v in value]
+        if isinstance(value, float):
+            return value if math.isfinite(value) else None
+        if isinstance(value, (date, time)):
+            return value.isoformat()
+        if isinstance(value, timedelta):
+            return value.total_seconds()
+        if isinstance(value, Decimal):
+            return float(value)
+        if isinstance(value, bytes):
+            return value.decode("utf-8")
+        return value
+
+    @staticmethod
     def to_jsonl(dataset, export_path, num_proc=1, **kwargs):
         """
         Export method for jsonl target files.
@@ -525,23 +547,21 @@ class Exporter:
 
     @staticmethod
     def to_json(dataset, export_path, num_proc=1, **kwargs):
-        """
-        Export method for json target files.
+        """Write one JSON array in dataset order, including for empty or multi-batch exports.
 
-        :param dataset: the dataset to export.
-        :param export_path: the path to store the exported dataset.
-        :param num_proc: the number of processes used to export the dataset.
-        :param kwargs: extra arguments.
-        :return:
+        The HF JSON array writer rejects multiple batches. Converting through
+        pandas also loses precision for nullable integers. Read Arrow batches
+        directly so that media stay in their stored representation.
         """
-        # Add storage_options if provided (for S3 export)
-        storage_options = kwargs.get("storage_options")
-        if storage_options is not None:
-            dataset.to_json(
-                export_path, force_ascii=False, num_proc=num_proc, lines=False, storage_options=storage_options
-            )
-        else:
-            dataset.to_json(export_path, force_ascii=False, num_proc=num_proc, lines=False)
+        storage_options = kwargs.get("storage_options") or {}
+        with fsspec.open(export_path, "wt", encoding="utf-8", compression="infer", **storage_options) as f:
+            f.write("[")
+            separator = ""
+            for batch in dataset.with_format("arrow").iter(batch_size=1000):
+                for row in batch.to_pylist():
+                    f.write(separator + json.dumps(Exporter._stored_value_to_json(row), ensure_ascii=False))
+                    separator = ",\n"
+            f.write("]\n")
 
     @staticmethod
     def to_parquet(dataset, export_path, **kwargs):

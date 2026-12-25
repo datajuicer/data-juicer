@@ -20,25 +20,32 @@ import argparse
 import os
 import sys
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 
 _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from dj_export_row import get_dj_meta, infer_stats_jsonl_path, iter_merged_export_rows
+from dj_export_row import _parse_if_string  # noqa: E402
+from dj_export_row import (  # noqa: E402
+    get_dj_meta,
+    infer_stats_jsonl_path,
+    iter_merged_export_rows_strict,
+)
 
 
-def _check_row(row: dict, line_no: int) -> List[str]:
+def _check_row(row: dict, line_no: int, meta: Optional[dict] = None) -> List[str]:
     errs: List[str] = []
-    meta = get_dj_meta(row)
+    if meta is None:
+        meta = get_dj_meta(row)
     if not meta:
         errs.append(
             f"line {line_no}: missing __dj__meta__/meta "
             "(use sibling *_stats.jsonl next to processed.jsonl, or set keep_stats_in_res_ds: true)"
         )
         return errs
-    if "agent_bad_case_tier" not in meta:
+    tier = meta.get("agent_bad_case_tier")
+    if not isinstance(tier, str) or not tier.strip():
         errs.append(f"line {line_no}: meta.agent_bad_case_tier missing")
     sigs = meta.get("agent_bad_case_signals")
     if not isinstance(sigs, list):
@@ -65,9 +72,13 @@ def main() -> int:
     ap.add_argument(
         "--require-insight",
         action="store_true",
-        help="Require meta.agent_insight_llm (full recipe with step 10)",
+        help="Require non-empty meta.agent_insight_llm (full recipe with step 10)",
     )
     args = ap.parse_args()
+
+    if args.min_rows < 0:
+        print("ERROR: --min-rows must be >= 0", file=sys.stderr)
+        return 2
 
     for inp in args.inputs:
         if not os.path.isfile(inp):
@@ -75,30 +86,37 @@ def main() -> int:
             return 2
 
     all_errs: List[str] = []
+    per_file_ok: List[str] = []
     n_json_total = 0
     for inp in args.inputs:
         n_json = 0
-        for line_no, row in iter_merged_export_rows(inp):
-            if not isinstance(row, dict):
-                all_errs.append(f"{inp}: line {line_no}: root must be object")
+        for line_no, row, parse_err in iter_merged_export_rows_strict(inp):
+            if parse_err is not None:
+                all_errs.append(f"{inp}: {parse_err}")
+                continue
+            if row is None:
                 continue
             n_json += 1
-            for msg in _check_row(row, line_no):
+            meta = get_dj_meta(row)
+            for msg in _check_row(row, line_no, meta):
                 all_errs.append(f"{inp}: {msg}")
             if args.require_insight:
-                meta = get_dj_meta(row)
-                if not isinstance(meta.get("agent_insight_llm"), dict):
-                    all_errs.append(
-                        f"{inp}: line {line_no}: agent_insight_llm missing (need full pipeline)"
-                    )
+                insight = _parse_if_string(meta.get("agent_insight_llm"))
+                if not isinstance(insight, dict) or not insight:
+                    all_errs.append(f"{inp}: line {line_no}: agent_insight_llm missing or empty (need full pipeline)")
         n_json_total += n_json
         stats_side = infer_stats_jsonl_path(inp)
         merged_note = ""
         if os.path.isfile(stats_side):
             merged_note = f" (merged with {os.path.basename(stats_side)} where needed)"
-        print(
-            f"OK: {inp} — checked {n_json} row(s), bad-case fields present.{merged_note}"
-        )
+        per_file_ok.append(f"OK: {inp} — checked {n_json} row(s), bad-case fields present.{merged_note}")
+
+    if all_errs:
+        for e in all_errs[:50]:
+            print(e, file=sys.stderr)
+        if len(all_errs) > 50:
+            print(f"... and {len(all_errs) - 50} more errors", file=sys.stderr)
+        return 4
 
     if n_json_total < args.min_rows:
         print(
@@ -107,12 +125,8 @@ def main() -> int:
         )
         return 3
 
-    if all_errs:
-        for e in all_errs[:50]:
-            print(e, file=sys.stderr)
-        if len(all_errs) > 50:
-            print(f"... and {len(all_errs) - 50} more errors", file=sys.stderr)
-        return 4
+    for line in per_file_ok:
+        print(line)
 
     return 0
 

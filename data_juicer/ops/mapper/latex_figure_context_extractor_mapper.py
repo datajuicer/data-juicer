@@ -463,13 +463,9 @@ class LatexFigureContextExtractorMapper(Mapper):
         pat = self._citation_pattern_cache.get(label)
         if pat is not None:
             return pat
-        # Match \cmd{...label...} where label appears as a
-        # complete entry in a comma-separated list.
-        # (?:[^},]*,\s*)*  — zero or more preceding entries
-        # LABEL             — the target label
-        # \s*(?:,[^}]*)?    — optional trailing entries
+        # Allow starred references and whitespace before the argument.
         pat = re.compile(
-            r"\\(?:" + self._cite_cmd_alt + r")\{" r"(?:[^},]*,\s*)*" + re.escape(label) + r"\s*(?:,[^}]*)?\}"
+            r"\\(?:" + self._cite_cmd_alt + r")\*?\s*\{(?:[^},]*,)*\s*" + re.escape(label) + r"\s*(?:,[^}]*)?\}"
         )
         self._citation_pattern_cache[label] = pat
         return pat

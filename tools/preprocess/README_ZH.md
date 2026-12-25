@@ -6,7 +6,7 @@
 
 ### 按语言将数据集拆分为子数据集
 
-该工具将根据语言信息将原始数据集拆分为不同的子数据集。
+该工具将根据语言信息将原始数据集拆分为不同的子数据集。每个子数据集保存为 `<lang>.jsonl`，保留输入数据的字段（若输入已包含 `__dj__stats__`，则以 JSON 对象形式保留并更新）。
 
 ```shell
 python tools/preprocess/dataset_split_by_language.py        \
@@ -23,7 +23,7 @@ python tools/preprocess/dataset_split_by_language.py --help
 - `src_dir`: 将此参数设置为存储数据集的路径即可。
 - `target_dir`: 用于存储转换后的 jsonl 文件的结果目录。
 - `text_key`: 存储示例文本的字段的 key，默认为 text。
-- `suffixes`: 待读取文件的后缀名，默认为 None。
+- `suffixes`: 待读取文件的后缀名（仅支持单一格式家族，如 `.jsonl` 或 `[".jsonl", ".json"]`；混用如 `.jsonl` 与 `.csv` 会报错）。默认为 None。
 - `num_proc` (可选): worker 进程数量，默认为 1。
 
 ### 将原始 arXiv 数据转换为 jsonl

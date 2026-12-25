@@ -146,6 +146,18 @@ class VideoResolutionFilterTest(DataJuicerTestCaseBase):
         op = VideoResolutionFilter(min_width=400, max_width=500)
         self._run_video_resolution_filter(dataset, tgt_list, op, np=2)
 
+    def test_rotated_video_uses_displayed_size(self):
+        # stored as 320x180 with a display matrix, shown as 180x320
+        rotated_vid_path = os.path.join(self.data_path, 'video16-rotated.mp4')
+        ds_list = [{'videos': [rotated_vid_path]}]
+        for kwargs, tgt_list in (
+            ({'max_width': 180, 'min_height': 320}, ds_list),
+            ({'min_width': 320}, []),
+        ):
+            with self.subTest(**kwargs):
+                op = VideoResolutionFilter(**kwargs)
+                self._run_video_resolution_filter(Dataset.from_list(ds_list), tgt_list, op)
+
 
 if __name__ == '__main__':
     unittest.main()

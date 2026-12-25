@@ -3,7 +3,12 @@ from fractions import Fraction
 import numpy as np
 
 from data_juicer.utils.constant import Fields, StatsKeys
-from data_juicer.utils.mm_utils import close_video, load_data_with_context, load_video
+from data_juicer.utils.mm_utils import (
+    close_video,
+    get_video_display_size,
+    load_data_with_context,
+    load_video,
+)
 
 from ..base_op import OPERATORS, Filter
 from ..op_fusion import LOADED_VIDEOS
@@ -16,7 +21,8 @@ class VideoAspectRatioFilter(Filter):
 
     This operator filters samples based on the aspect ratios of their videos. It keeps
     samples where the video aspect ratios fall within a specified range. The aspect ratio is
-    calculated as the width divided by the height (W / H). The operator supports two
+    calculated as the width divided by the height (W / H) of the video as it is displayed,
+    so rotation metadata written by phones is taken into account. The operator supports two
     strategies for keeping samples: 'any' and 'all'. In 'any' mode, a sample is kept if at
     least one video meets the aspect ratio condition. In 'all' mode, all videos in the
     sample must meet the condition for the sample to be kept. The aspect ratios are computed
@@ -61,8 +67,8 @@ class VideoAspectRatioFilter(Filter):
         # compute aspect ratios for each video with W/H
         video_aspect_ratios = {}
         for key, video in videos.items():
-            stream = video.streams.video[0]
-            video_aspect_ratios[key] = stream.codec_context.width / stream.codec_context.height
+            width, height = get_video_display_size(video.streams.video[0])
+            video_aspect_ratios[key] = width / height
             if not context:
                 close_video(video)
 

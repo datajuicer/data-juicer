@@ -1,4 +1,5 @@
 import os
+import struct
 import unittest
 import numpy as np
 import av
@@ -21,6 +22,7 @@ from data_juicer.utils.mm_utils import (
     extract_video_frames_uniformly_by_seconds, extract_video_frames_uniformly,
     extract_audio_from_video, size_to_bytes, insert_texts_after_placeholders,
     timecode_string_to_seconds, parse_string_to_roi, image_to_bytes,
+    get_video_display_size,
 )
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -188,6 +190,30 @@ class MMTest(DataJuicerTestCaseBase):
         # invalid input video
         with self.assertRaises(ValueError):
             get_video_duration(42)
+
+    def test_get_video_display_size(self):
+        with load_video(self.vid_path) as container:
+            self.assertEqual(get_video_display_size(container.streams.video[0]), (640, 360))
+
+        # stored as 320x180; replace the display matrix in the track header box
+        rotated_path = os.path.join(os.path.dirname(self.vid_path), 'video16-rotated.mp4')
+        with open(rotated_path, 'rb') as f:
+            data = bytearray(f.read())
+        matrix_pos = data.index(b'tkhd') + 44
+        for name, (a, b, c, d), size in (
+            ('identity', (1, 0, 0, 1), (320, 180)),
+            ('turn 90', (0, 1, -1, 0), (180, 320)),
+            ('turn 180', (-1, 0, 0, -1), (320, 180)),
+            ('turn 270', (0, -1, 1, 0), (180, 320)),
+            ('mirror', (-1, 0, 0, 1), (320, 180)),
+            ('mirror and turn', (0, 1, 1, 0), (180, 320)),
+            ('invalid', (0, 0, 0, 0), (320, 180)),
+        ):
+            with self.subTest(matrix=name):
+                data[matrix_pos:matrix_pos + 36] = struct.pack(
+                    '>9i', a << 16, b << 16, 0, c << 16, d << 16, 0, 0, 0, 1 << 30)
+                with av.open(io.BytesIO(data)) as container:
+                    self.assertEqual(get_video_display_size(container.streams.video[0]), size)
 
     def test_get_decoded_frames_from_video(self):
         # video path

@@ -16,6 +16,8 @@ class VideoAspectRatioFilterTest(DataJuicerTestCaseBase):
     vid1_path = os.path.join(data_path, 'video1.mp4')  # 640x360, 16:9
     vid2_path = os.path.join(data_path, 'video2.mp4')  # 480x640, 3:4
     vid3_path = os.path.join(data_path, 'video3.mp4')  # 362x640, 181:320
+    # stored as 320x180 with a display matrix, shown as 180x320, 9:16
+    rotated_vid_path = os.path.join(data_path, 'video16-rotated.mp4')
 
     def _run_op(self, dataset: Dataset, target_list, op, np=1):
         if Fields.stats not in dataset.features:
@@ -107,6 +109,13 @@ class VideoAspectRatioFilterTest(DataJuicerTestCaseBase):
             with self.subTest(bound=bound):
                 op = VideoAspectRatioFilter(min_ratio=bound, max_ratio=bound)
                 self._run_op(Dataset.from_list(rows), rows[:1], op)
+
+    def test_rotated_video_uses_displayed_ratio(self):
+        rows = [{'videos': [self.vid1_path]}, {'videos': [self.rotated_vid_path]}]
+        op = VideoAspectRatioFilter(min_ratio='9:16', max_ratio='9:16')
+        self._run_op(Dataset.from_list(rows), rows[1:], op)
+        op = VideoAspectRatioFilter(min_ratio='16:9', max_ratio='16:9')
+        self._run_op(Dataset.from_list(rows), rows[:1], op)
 
 
 if __name__ == '__main__':

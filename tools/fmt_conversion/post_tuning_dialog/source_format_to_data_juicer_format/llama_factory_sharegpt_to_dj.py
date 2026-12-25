@@ -100,9 +100,7 @@ def llama_factory_sharegpt_to_dj(
                 raise NotImplementedError("DO NOT support more than 1 instructions in the " "conversation for now.")
             instruction = conv[value_key]
             remove_idx.append(i)
-    if len(remove_idx) > 0:
-        for i in remove_idx:
-            conversations.pop(i)
+    conversations = [conv for i, conv in enumerate(conversations) if i not in remove_idx]
 
     # reconstruct conversations
     conv_num = len(conversations)

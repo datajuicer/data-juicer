@@ -24,14 +24,25 @@ def reference_minhash(op, text):
         text = op.ignore_pattern.sub("", text)
 
     window_size = op.window_size
+    # A document with at least one unit but fewer than window_size of them
+    # contributes one shingle over all of its units.
     if op.tokenization == "character":
-        tokens = {str.encode(text[i : i + window_size]) for i in range(len(text) - window_size + 1)}
+        minimum = 1 if text else 0
+        tokens = {str.encode(text[i : i + window_size]) for i in range(max(len(text) - window_size + 1, minimum))}
     elif op.tokenization == "punctuation":
         parts = op.punctuation_pattern.split(text)
-        tokens = {str.encode(" ".join(parts[i : i + window_size])) for i in range(len(parts) - window_size + 1)}
+        minimum = 1 if any(parts) else 0
+        tokens = {
+            str.encode(" ".join(parts[i : i + window_size]))
+            for i in range(max(len(parts) - window_size + 1, minimum))
+        }
     elif op.tokenization == "space":
         parts = split_on_whitespace(text)
-        tokens = {str.encode(" ".join(parts[i : i + window_size])) for i in range(len(parts) - window_size + 1)}
+        minimum = 1 if any(parts) else 0
+        tokens = {
+            str.encode(" ".join(parts[i : i + window_size]))
+            for i in range(max(len(parts) - window_size + 1, minimum))
+        }
     else:
         raise NotImplementedError(op.tokenization)
 
@@ -119,8 +130,10 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
                             parts = (
                                 op.punctuation_pattern.split(text) if mode == "punctuation" else split_on_whitespace(text)
                             )
+                            minimum = 1 if any(parts) else 0
                             expected = [
-                                " ".join(parts[i : i + window]).encode() for i in range(len(parts) - window + 1)
+                                " ".join(parts[i : i + window]).encode()
+                                for i in range(max(len(parts) - window + 1, minimum))
                             ]
                             self.assertEqual(list(op._iter_shingles(text)), expected)
                     self._assert_matches_reference(op, texts)
@@ -161,9 +174,12 @@ class DocumentMinhashStreamingShinglesTest(DataJuicerTestCaseBase):
 
     def test_empty_text_uses_max_hash(self):
         op = self._make_op("space")
-        result = op.compute_hash({"text": ""})
         expected = bytes(np.full(4, MAX_HASH, dtype=np.uint64).byteswap().data)
-        self.assertEqual(result[HashKeys.minhash][0], expected)
+        # A text with no token at all keeps the all-MAX_HASH signature; a text
+        # that is merely shorter than the window does not.
+        for text in ("", "   "):
+            self.assertEqual(op.compute_hash({"text": text})[HashKeys.minhash][0], expected)
+        self.assertNotEqual(op.compute_hash({"text": "alpha"})[HashKeys.minhash][0], expected)
 
     def test_existing_hash_is_not_recomputed(self):
         op = self._make_op("space")

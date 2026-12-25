@@ -53,6 +53,13 @@ def _iter_literal_space_tokens(text):
         start = end + 1
 
 
+def _shingle_starts(units, window_size):
+    """Use one partial window only when no full window fits the document."""
+    if len(units) < window_size:
+        return range(1) if any(units) else range(0)
+    return range(len(units) - window_size + 1)
+
+
 def _iter_word_shingles(tokens, window_size):
     """Emit shingles with the original overlap between consecutive token blocks."""
     tokens = iter(tokens)
@@ -60,7 +67,9 @@ def _iter_word_shingles(tokens, window_size):
     block_size = max(_WORD_SHINGLE_BLOCK_TOKENS, window_size)
     while block := list(islice(tokens, block_size)):
         words = carry + block
-        for start in range(len(words) - window_size + 1):
+        # A full block is at least one window wide, so only a short first block
+        # can have too few words once the overlap is included.
+        for start in _shingle_starts(words, window_size):
             yield str.encode(" ".join(words[start : start + window_size]))
         carry = words[-(window_size - 1) :] if window_size > 1 else []
 
@@ -223,7 +232,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
             to use 'character', and for multiple languages, we recommend
             to use 'sentencepiece'. If using 'sentencepiece', please
             provided the model path in the 'tokenizer_model' field.
-        :param window_size: window size of shingling
+        :param window_size: window size of shingling. Shorter nonempty
+            documents contribute one shingle over their available tokens.
         :param lowercase: whether to convert text to lower case first
         :param ignore_pattern: whether to ignore sub-strings with
             specific pattern when computing minhash
@@ -322,25 +332,25 @@ class DocumentMinhashDeduplicator(Deduplicator):
         """
         window_size = self.window_size
         if self.tokenization == "character":
-            for i in range(len(text) - window_size + 1):
+            for i in _shingle_starts(text, window_size):
                 yield str.encode(text[i : i + window_size])
         elif self.tokenization == "punctuation":
             if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
                 yield from _iter_word_shingles(self.punctuation_pattern.splititer(text), window_size)
             else:
                 tokens = self.punctuation_pattern.split(text)
-                for i in range(len(tokens) - window_size + 1):
+                for i in _shingle_starts(tokens, window_size):
                     yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "space":
             if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
                 yield from _iter_word_shingles(_iter_literal_space_tokens(text), window_size)
             else:
                 tokens = split_on_whitespace(text)
-                for i in range(len(tokens) - window_size + 1):
+                for i in _shingle_starts(tokens, window_size):
                     yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "sentencepiece":
             tokens = self.tokenizer.encode(text, out_type=str)
-            for i in range(len(tokens) - window_size + 1):
+            for i in _shingle_starts(tokens, window_size):
                 yield str.encode("".join(tokens[i : i + window_size]))
         else:
             raise NotImplementedError(f"Unimplemented tokenization method [{self.tokenization}]")

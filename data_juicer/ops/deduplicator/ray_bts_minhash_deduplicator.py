@@ -22,6 +22,7 @@ from .document_minhash_deduplicator import (
     MAX_HASH,
     MERSENNE_PRIME,
     _minhash_block_minima,
+    _shingle_starts,
     check_band_params,
     optimal_param,
     sha1_hash32,
@@ -879,7 +880,7 @@ class RayBTSMinhashDeduplicator(Deduplicator):
         if self.tokenization == "character":
 
             def tokenization_func(text):
-                return {str.encode(text[i : i + self.window_size]) for i in range(len(text) - self.window_size + 1)}
+                return {str.encode(text[i : i + self.window_size]) for i in _shingle_starts(text, self.window_size)}
 
         elif self.tokenization == "punctuation":
 
@@ -887,7 +888,7 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 tokens = self.punctuation_pattern.split(text)
                 return {
                     str.encode(" ".join(tokens[i : i + self.window_size]))
-                    for i in range(len(tokens) - self.window_size + 1)
+                    for i in _shingle_starts(tokens, self.window_size)
                 }
 
         elif self.tokenization == "space":
@@ -896,7 +897,7 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 tokens = split_on_whitespace(text)
                 return {
                     str.encode(" ".join(tokens[i : i + self.window_size]))
-                    for i in range(len(tokens) - self.window_size + 1)
+                    for i in _shingle_starts(tokens, self.window_size)
                 }
 
         elif self.tokenization == "sentencepiece":
@@ -905,7 +906,7 @@ class RayBTSMinhashDeduplicator(Deduplicator):
                 tokens = self.tokenizer.encode(text, out_type=str)
                 return {
                     str.encode("".join(tokens[i : i + self.window_size]))
-                    for i in range(len(tokens) - self.window_size + 1)
+                    for i in _shingle_starts(tokens, self.window_size)
                 }
 
         else:

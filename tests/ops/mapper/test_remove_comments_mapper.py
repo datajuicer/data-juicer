@@ -120,12 +120,46 @@ class RemoveCommentsMapperTest(DataJuicerTestCaseBase):
                       '\\end{lstlisting}\n',
         }, {
             'text': '\\begin{minted}{matlab}\n% normalize\ny = x / 100; % percent\n\\end{minted}\n'
-                    '\\begin{Verbatim}[frame=single]\n50% off\n\\end{Verbatim}\n'
-                    '\\begin{alltt}\n\\textbf{rate}: 5%\n\\end{alltt}\n',
+                    '\\begin{Verbatim}[frame=single]\n50% off\n\\end{Verbatim}\n',
             'target': '\\begin{minted}{matlab}\n% normalize\ny = x / 100; % percent\n\\end{minted}\n'
-                      '\\begin{Verbatim}[frame=single]\n50% off\n\\end{Verbatim}\n'
-                      '\\begin{alltt}\n\\textbf{rate}: 5%\n\\end{alltt}\n',
+                      '\\begin{Verbatim}[frame=single]\n50% off\n\\end{Verbatim}\n',
+        }, {
+            # verbatim prints the rest of its \begin line too
+            'text': '\\begin {verbatim} 50% of\nprintf("%d");\n\\end{verbatim}\n',
+            'target': '\\begin {verbatim} 50% of\nprintf("%d");\n\\end{verbatim}\n',
         }]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_comments_around_code_are_removed(self):
+        samples = [
+            # the \begin line of a listing holds options, so its comment
+            # is a TeX comment; the code below is kept
+            {'text': '\\begin{lstlisting}[language=Python] % Python example\nif n % 2 == 0:\n\\end{lstlisting}\n',
+             'target': '\\begin{lstlisting}[language=Python] \nif n % 2 == 0:\n\\end{lstlisting}\n'},
+            {'text': '\\begin{minted}{matlab} % MATLAB snippet\ny = mod(x, 2); % odd\n\\end{minted}\n',
+             'target': '\\begin{minted}{matlab} \ny = mod(x, 2); % odd\n\\end{minted}\n'},
+            # alltt keeps the TeX meaning of '%', '\\', '{' and '}'
+            {'text': '\\begin{alltt}\n\\textbf{rate}: 5\\% % real comment\n\\end{alltt}\n',
+             'target': '\\begin{alltt}\n\\textbf{rate}: 5\\% \n\\end{alltt}\n'},
+            # an environment that is not closed before the next one of its
+            # kind, e.g. in a merged file, does not protect the text between
+            {'text': '\\begin{verbatim}\nsnippet\nmain text % comment\n% full line\n'
+                     '\\begin{verbatim}\na%b\n\\end{verbatim}\n',
+             'target': '\\begin{verbatim}\nsnippet\nmain text \n\\begin{verbatim}\na%b\n\\end{verbatim}\n'},
+        ]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_nested_braces_and_spaces_in_code_arguments(self):
+        # balanced braces inside an argument and spaces after a command
+        # name do not end the code early
+        samples = [
+            {'text': "Use \\mintinline{python}{d = {'k': n % 2}} here. % c\n",
+             'target': "Use \\mintinline{python}{d = {'k': n % 2}} here. \n"},
+            {'text': 'Use \\lstinline[language=Python]{f"{n % 2}"} or \\lstinline [language=C]{n % 2}.%c\n',
+             'target': 'Use \\lstinline[language=Python]{f"{n % 2}"} or \\lstinline [language=C]{n % 2}.\n'},
+            {'text': 'See \\url {https://example.com/a{b}%20c} and \\href{https://a.example/{x}%20y}{a 5\\% link}.%c\n',
+             'target': 'See \\url {https://example.com/a{b}%20c} and \\href{https://a.example/{x}%20y}{a 5\\% link}.\n'},
+        ]
         self._run_remove_comments(samples, RemoveCommentsMapper())
 
     def test_percent_in_inline_verbatim_is_kept(self):

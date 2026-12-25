@@ -469,9 +469,9 @@
         <article class="article" role="main">
   <section id="text-formatter">
 <h1>text_formatter<a class="headerlink" href="#text-formatter" title="Link to this heading">¶</a></h1>
-<p>The class is used to load and format text-type files.</p>
+<p>The class is used to load and format text-type files. If a DOCX or PDF worker raises an extraction error, loading stops with a <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> naming the source file.</p>
 <p>e.g. <code class="docutils literal notranslate"><span class="pre">['.txt',</span> <span class="pre">'.pdf',</span> <span class="pre">'.cpp',</span> <span class="pre">'.docx']</span></code></p>
-<p>该类用于加载和格式化文本类型的文件。</p>
+<p>该类用于加载和格式化文本类型的文件。若 DOCX 或 PDF 解析进程抛出异常，加载会停止，抛出的 <code class="docutils literal notranslate"><span class="pre">RuntimeError</span></code> 会标明源文件路径。</p>
 <p>例如：<code class="docutils literal notranslate"><span class="pre">['.txt',</span> <span class="pre">'.pdf',</span> <span class="pre">'.cpp',</span> <span class="pre">'.docx']</span></code></p>
 <p>Type 算子类型: <strong>formatter</strong></p>
 <p>Tags 标签: cpu, text</p>

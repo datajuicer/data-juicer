@@ -1,12 +1,12 @@
 # text_formatter
 
 
-The class is used to load and format text-type files.
+The class is used to load and format text-type files. If a DOCX or PDF worker raises an extraction error, loading stops with a `RuntimeError` naming the source file.
 
 e.g. `['.txt', '.pdf', '.cpp', '.docx']`
 
 
-该类用于加载和格式化文本类型的文件。
+该类用于加载和格式化文本类型的文件。若 DOCX 或 PDF 解析进程抛出异常，加载会停止，抛出的 `RuntimeError` 会标明源文件路径。
 
 例如：`['.txt', '.pdf', '.cpp', '.docx']`
 

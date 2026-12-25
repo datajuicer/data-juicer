@@ -4,7 +4,7 @@ import pandas as pd
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.analysis.overall_analysis import OverallAnalysis, _single_column_analysis
-from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
+from data_juicer.utils.constant import DEFAULT_PREFIX, Fields, MetaKeys
 
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -155,6 +155,36 @@ class OverallAnalysisTest(DataJuicerTestCaseBase):
         overall_analysis = OverallAnalysis(self.all_null_dataset, self.temp_output_path)
         res = overall_analysis.analyze()
         self.assertNotIn('stats_str', res.columns)
+
+    def test_nested_list_column(self):
+        # e.g. image_detection_yolo_mapper stores the class labels and boxes of
+        # each image, so a sample holds a list of lists. Their inner lists are
+        # neither numbers nor strings, so these columns are skipped like other
+        # unsupported types
+        dataset = NestedDataset.from_list([
+            {
+                Fields.meta: {
+                    MetaKeys.class_label_tag: labels,
+                    MetaKeys.bbox_tag: boxes,
+                },
+                Fields.stats: {
+                    'stats_num': num,
+                    'ratios': [num] if num else [],
+                    'stats_dict_list': dicts,
+                }
+            }
+            for labels, boxes, num, dicts in [
+                ([], [], None, []),
+                ([[0.0, 2.0], [1.0]], [[[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]], [[1.0, 1.0, 2.0, 2.0]]],
+                 1.0, [{'lang': 'en'}]),
+                ([[2.0]], [[[0.0, 0.0, 4.0, 4.0]]], 2.0, [{'lang': 'zh'}, {'lang': 'fr'}]),
+            ]
+        ])
+        overall_analysis = OverallAnalysis(dataset, self.temp_output_path)
+        res = overall_analysis.analyze()
+        self.assertCountEqual(res.columns, ['stats_num', 'ratios'])
+        self.assertEqual(res.loc['count', 'ratios'], 2)
+        self.assertEqual(res.loc['count', 'stats_num'], 2)
 
 
 if __name__ == '__main__':

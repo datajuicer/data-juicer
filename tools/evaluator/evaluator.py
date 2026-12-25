@@ -199,9 +199,9 @@ class Evaluator:
             "--tokens-to-generate",
             str(self.max_tokens),
             "--input",
-            self.gpt_question_file,
+            os.path.abspath(self.gpt_question_file),
             "--output",
-            self.gpt_answer_file,
+            os.path.abspath(self.gpt_answer_file),
             "--load",
             self.megatron_checkpoint_path,
             "--load-iteration",
@@ -211,11 +211,14 @@ class Evaluator:
             "--tokenizer-type",
         ]
         self._set_megatron_tokenizer(args)
-        logfile = open(self.megatron_log_path, "w")
-        os.chdir(self.megatron_home)
-        subprocess.run(args)
-        os.chdir(self.cur_dir)
-        logfile.close()
+        # a failed run leaves the answers of the previous checkpoint in place, so it must not reach the evaluation
+        with open(self.megatron_log_path, "w") as logfile:
+            process = subprocess.run(args, cwd=self.megatron_home, stdout=logfile, stderr=logfile)
+        if process.returncode != 0:
+            raise RuntimeError(
+                f"Megatron inference for checkpoint iter_{iteration} failed with exit code {process.returncode}, "
+                f"see {self.megatron_log_path}"
+            )
         return {}
 
     def megatron_checkpoint_exists(self, iteration):
@@ -281,6 +284,10 @@ class Evaluator:
 
     def run_gpt_eval(self, iteration):
         GPTEvaluator(self.config["gpt_evaluation"]).run()
+        # the next checkpoint overwrites both files
+        for path in (self.gpt_answer_file, self.config["gpt_evaluation"]["result_file"]):
+            stem, ext = os.path.splitext(path)
+            shutil.copyfile(path, f"{stem}_iter_{iteration:07d}{ext}")
 
     def write_wandb(self):
         if self.eval_type == "helm":
@@ -299,9 +306,12 @@ class Evaluator:
         cur_iter = self.begin_iteration
         while cur_iter <= self.end_iteration:
             states = start_gen_func(cur_iter)
-            start_eval_func(cur_iter)
-            stop_eval_func()
-            stop_gen_func(**states)
+            try:
+                start_eval_func(cur_iter)
+                stop_eval_func()
+            finally:
+                # a server left running would answer for this checkpoint in later evaluations
+                stop_gen_func(**states)
             cur_iter += self.iteration_interval
 
     def dummy_stop(self, args=None):

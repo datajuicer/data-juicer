@@ -67,7 +67,7 @@ class LLMConditionFilter(Filter):
         self.condition = condition
         self.knowledge_grounding_key = knowledge_grounding_key
         self.knowledge_grounding_fixed = knowledge_grounding_fixed
-        self.strategy = strategy
+        self.strategy = InferenceStrategy(strategy) if strategy else None
         self.examples = examples
         self.try_num = try_num
         self.is_hf_model = is_hf_model

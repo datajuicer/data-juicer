@@ -23,6 +23,22 @@ class SpecifiedNumericFieldFilterTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_null_parent_behaves_like_a_null_leaf(self):
+        rows = [
+            {"text": "first", "meta": None},
+            {"text": "second", "meta": {"quality": {"score": 3}}},
+            {"text": "third", "meta": {"quality": None}},
+            {"text": "last", "meta": {"quality": {"score": None}}},
+        ]
+        op = SpecifiedNumericFieldFilter(field_key="meta.quality.score", num_proc=1, min_value=2)
+        self._run_specified_numeric_field_filter(Dataset.from_list(rows), [rows[1]], op)
+        existing = Dataset.from_list([dict(row, **{Fields.stats: {"length": i}}) for i, row in enumerate(rows)])
+        result = op.run(existing)
+        self.assertEqual(list(result[Fields.stats]), [{"length": 1, "meta.quality.score": 3}])
+        self.assertNotIn("meta.quality.score", existing.features[Fields.stats])
+        with self.assertRaises(AssertionError):
+            op.compute_stats_single({"meta": {"typo": 3}, Fields.stats: {}})
+
     def test_case(self):
 
         ds_list = [{

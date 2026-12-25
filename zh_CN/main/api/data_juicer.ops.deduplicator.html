@@ -312,7 +312,8 @@ to use 'space', for Chinese-like languages, we recommend
 to use 'character', and for multiple languages, we recommend
 to use 'sentencepiece'. If using 'sentencepiece', please
 provided the model path in the 'tokenizer_model' field.</p></li>
-<li><p><strong>window_size</strong> -- window size of shingling</p></li>
+<li><p><strong>window_size</strong> -- window size of shingling. Shorter nonempty
+documents contribute one shingle over their available tokens.</p></li>
 <li><p><strong>lowercase</strong> -- whether to convert text to lower case first</p></li>
 <li><p><strong>ignore_pattern</strong> -- whether to ignore sub-strings with
 specific pattern when computing minhash</p></li>

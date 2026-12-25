@@ -23,6 +23,12 @@ class SpecifiedNumericFieldFilterTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_all_null_first_batch_preserves_the_numeric_leaf_type(self):
+        rows = [{"meta": value, Fields.stats: {"index": i}} for i, value in enumerate([None, None, {"score": 4}])]
+        op = SpecifiedNumericFieldFilter(field_key="meta.score", min_value=1, batch_mode=True, batch_size=2, num_proc=1)
+        result = op.run(Dataset.from_list(rows))
+        self.assertEqual(list(result[Fields.stats]), [{"index": 2, "meta.score": 4}])
+
     def test_null_parent_behaves_like_a_null_leaf(self):
         rows = [
             {"text": "first", "meta": None},

@@ -1,12 +1,14 @@
+from functools import partial
 from multiprocessing import Pool
 
-import fire
 import jsonlines as jl
 from loguru import logger
 from tqdm import tqdm
 from transformers import AutoTokenizer
 
 TOKENIZER = None
+# Number of samples sent to a worker in one task.
+CHUNK_SIZE = 16
 
 
 def count_token_single(sample, text_keys):
@@ -38,24 +40,16 @@ def main(data_path, text_keys="text", tokenizer_method="EleutherAI/pythia-6.9b-d
         text_keys = [text_keys]
 
     with jl.open(data_path) as reader:
-        token_count = 0
-        result_list = []
         with Pool(num_proc, initializer=prepare_tokenizer, initargs=(tokenizer_method,)) as p:
-            for sample in tqdm(reader):
-                result_list.append(
-                    p.apply_async(
-                        count_token_single,
-                        args=(
-                            sample,
-                            text_keys,
-                        ),
-                    )
-                )
-            for res in tqdm(result_list):
-                token_count += res.get()
+            # The pool reads the next samples only when its task pipe has room,
+            # so the input is streamed instead of being queued in memory.
+            counts = p.imap_unordered(partial(count_token_single, text_keys=text_keys), reader, CHUNK_SIZE)
+            token_count = sum(tqdm(counts))
 
         logger.info(f"Total num of tokens: {token_count}")
 
 
 if __name__ == "__main__":
+    import fire
+
     fire.Fire(main)

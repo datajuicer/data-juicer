@@ -4,20 +4,21 @@ import argparse
 import gzip
 import json
 import sqlite3
+import zlib
 from contextlib import closing
 from itertools import combinations
 from pathlib import Path
 
 
 def _rows(path, key, normalize_whitespace):
-    opener = gzip.open if path.suffix == ".gz" else open
+    opener = gzip.open if path.suffix.lower() == ".gz" else open
     with opener(path, "rt", encoding="utf-8") as stream:
         for number, line in enumerate(stream, 1):
             if not line.strip():
                 continue
             try:
                 row = json.loads(line)
-            except ValueError as exc:
+            except (ValueError, RecursionError) as exc:
                 raise ValueError(f"{path}:{number}: invalid JSON") from exc
             value = row.get(key) if isinstance(row, dict) else None
             if type(value) not in (str, int) or not str(value).strip():
@@ -53,6 +54,8 @@ def audit(splits, key, max_examples=5, normalize_whitespace=False):
     names = dict.fromkeys(name for name, _ in splits)
     if len(names) < 2 or any(not name.strip() for name in names):
         raise ValueError("Supply at least two distinct non-empty split names")
+    if not isinstance(key, str) or not key.strip():
+        raise ValueError("Supply a non-empty key")
     if max_examples < 0:
         raise ValueError("max_examples must be non-negative")
 
@@ -96,7 +99,7 @@ def main():
     args = parser.parse_args()
     try:
         report = audit(args.split, args.key, args.max_examples, args.normalize_whitespace)
-    except (OSError, ValueError, sqlite3.Error) as exc:
+    except (OSError, EOFError, ValueError, OverflowError, sqlite3.Error, zlib.error) as exc:
         parser.error(str(exc))
     print(json.dumps(report, ensure_ascii=False, indent=2))
     return int(args.fail_on_overlap and any(pair["shared"] for pair in report["pairs"]))

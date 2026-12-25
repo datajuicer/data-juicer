@@ -17,7 +17,7 @@ class SplitOverlapTest(unittest.TestCase):
 
     def shard(self, name, *ids):
         path = self.root / name
-        opener = gzip.open if name.endswith(".gz") else open
+        opener = gzip.open if name.lower().endswith(".gz") else open
         with opener(path, "wt", encoding="utf-8") as stream:
             stream.write("\n")
             for value in ids:
@@ -27,7 +27,7 @@ class SplitOverlapTest(unittest.TestCase):
     def test_multiple_shards_and_duplicate_counts(self):
         train = self.shard("a", "x", "x", "y", 3)
         more = self.shard("b", "y", "z")
-        dev = self.shard("dev.gz", "y", "x", "y", "3")
+        dev = self.shard("dev.GZ", "y", "x", "y", "3")
         test = self.shard("test", "q")
         splits = [("train", train), ("dev", dev), ("train", more), ("test", test)]
         report = audit(splits, "source", max_examples=1)
@@ -57,6 +57,8 @@ class SplitOverlapTest(unittest.TestCase):
                 audit([("a", empty), ("b", self.shard("invalid", value))], "source")
         with self.assertRaisesRegex(ValueError, "missing:2"):
             audit([("a", empty), ("b", self.shard("missing", 1))], "id")
+        with self.assertRaises(ValueError):
+            audit([("a", empty), ("b", empty)], " ")
         malformed = self.root / "bad"
         malformed.write_text("\n{", encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "bad:2"):
@@ -74,3 +76,18 @@ class SplitOverlapTest(unittest.TestCase):
             )
             self.assertEqual(run.returncode, expected, run.stderr)
             self.assertEqual(json.loads(run.stdout)["pairs"][0]["shared"], expected)
+
+    def test_damaged_gzip_is_an_input_error_even_with_the_guard(self):
+        script = Path(__file__).resolve().parents[2] / "tools" / "audit_split_overlap.py"
+        data = gzip.compress(b'{"source":1}\n')
+        target = self.root / "damaged.gz"
+        reference = self.shard("good", 1)
+        for damaged in [data[:-4], data[:10] + b"\xff" + data[11:]]:
+            target.write_bytes(damaged)
+            run = subprocess.run([
+                sys.executable, str(script), "--key", "source", "--split", "a", str(reference),
+                "--split", "b", str(target), "--fail-on-overlap",
+            ], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 2, run.stderr)
+            self.assertEqual(run.stdout, "")
+            self.assertNotIn("Traceback", run.stderr)

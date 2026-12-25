@@ -24,6 +24,11 @@ vllm = LazyLoader("vllm")
 OP_NAME = "llm_extract_mapper"
 
 
+def _validate_output_schema(output_schema):
+    if not output_schema:
+        raise ValueError("`output_schema` of llm_extract_mapper must not be empty.")
+
+
 @TAGGING_OPS.register_module(OP_NAME)
 @OPERATORS.register_module(OP_NAME)
 class LLMExtractMapper(Mapper):
@@ -36,6 +41,8 @@ class LLMExtractMapper(Mapper):
     """
 
     _accelerator = "cuda"
+    _required_params = {"output_schema"}
+    _parameter_validators = {"output_schema": _validate_output_schema}
 
     def __init__(
         self,
@@ -70,8 +77,7 @@ class LLMExtractMapper(Mapper):
         try_num: Retries on parse/API failure.
         """
         super().__init__(**kwargs)
-        if not output_schema:
-            raise ValueError("`output_schema` of llm_extract_mapper must not be empty.")
+        _validate_output_schema(output_schema)
         self.input_keys = input_keys
         self.output_schema = output_schema
         self.meta_output_key = meta_output_key

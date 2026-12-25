@@ -290,6 +290,7 @@ class Exporter:
         :param export_stats: whether to export stats of dataset.
         :return:
         """
+        self.artifacts = []
         if export_stats:
             # export stats of datasets into a single file.
             logger.info("Exporting computed stats into a single file...")
@@ -314,6 +315,7 @@ class Exporter:
                     export_kwargs["storage_options"] = self.storage_options
                 Exporter.to_jsonl(ds_stats, stats_file, **export_kwargs)
                 self._encrypt_local_file(stats_file)
+                self.artifacts.append({"kind": "statistics", "path": stats_file})
 
         if self.export_ds:
             # fetch the corresponding export method according to the suffix
@@ -343,6 +345,7 @@ class Exporter:
                     export_kwargs["storage_options"] = self.storage_options
                 export_method(dataset, export_path, **export_kwargs)
                 self._encrypt_local_file(export_path)
+                self.artifacts.append({"kind": "output", "path": str(export_path)})
             else:
                 # compute the dataset size and number of shards to split
                 if dataset._indices is not None:
@@ -435,6 +438,7 @@ class Exporter:
                 # Encrypt each local shard after all shards are written.
                 for fname in filenames:
                     self._encrypt_local_file(fname)
+                    self.artifacts.append({"kind": "output", "path": fname})
 
     def export(self, dataset):
         """

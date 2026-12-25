@@ -2,8 +2,9 @@ import argparse
 import os
 from typing import Dict, List, Optional
 
+from data_juicer import config
+from data_juicer.ops._discovery import _search_records
 from data_juicer.tools.mcp_tool import execute_analyze, execute_op
-from data_juicer.tools.op_search import OPSearcher
 from data_juicer.utils.lazy_loader import LazyLoader
 
 fastmcp = LazyLoader("mcp.server.fastmcp", "mcp[cli]")
@@ -15,7 +16,6 @@ if ops_list_path:
         ops_list = [line.strip() for line in file if line.strip()]
 else:
     ops_list = None
-searcher = OPSearcher(ops_list)
 
 
 def get_global_config_schema() -> dict:
@@ -36,61 +36,18 @@ def get_global_config_schema() -> dict:
 
     :returns: A dict mapping config parameter names to their schema info
     """
-    from data_juicer.config.config import build_base_parser
-
-    parser = build_base_parser()
-
-    if parser is None:
-        return {"error": "Failed to initialize config parser"}
-
-    # Internal parameters that should not be exposed to users
-    excluded_params = {
-        "config",
-        "auto",
-        "help",
-        "print_config",
-    }
-
     schema = {}
-    for action in parser._actions:
-        # Skip suppressed or internal actions
-        if not action.option_strings:
-            continue
-
-        # Use the longest option string as the parameter name
-        param_name = max(action.option_strings, key=len).lstrip("-")
-        dest = action.dest
-
-        if dest in excluded_params or param_name in excluded_params:
-            continue
-
-        # Determine type name
-        type_name = "str"
-        if action.type is not None:
-            if hasattr(action.type, "__name__"):
-                type_name = action.type.__name__
-            elif hasattr(action.type, "__class__"):
-                type_name = str(action.type)
-            else:
-                type_name = str(action.type)
-        elif isinstance(action.const, bool):
-            type_name = "bool"
-
-        # Handle choices
-        choices = None
-        if action.choices:
-            choices = list(action.choices)
-
-        entry = {
-            "type": type_name,
-            "default": action.default,
-            "description": action.help or "",
-        }
-        if choices:
-            entry["choices"] = choices
-
-        schema[param_name] = entry
-
+    for key in config.list():
+        field = config.describe(key)
+        if "options" in field:
+            field["choices"] = field["options"]
+        for option_key in field.get("option_keys", ()):
+            field["details"] = config.describe(option_key)["options"]
+        schema[key] = field
+        # Older MCP clients address the longest CLI flag, including list-append aliases.
+        legacy = max(field["cli_flags"], key=len).lstrip("-")
+        if legacy != key:
+            schema[legacy] = field
     return schema
 
 
@@ -106,7 +63,7 @@ def get_dataset_load_strategies() -> dict:
 
     The 'dataset' parameter in run_data_recipe accepts a dict with:
     - configs: a list of dataset config dicts, each containing a 'type'
-      field that maps to a data source strategy (e.g., 'local', 'huggingface')
+      field (e.g., 'local' or 'remote') and an optional 'source' such as 'huggingface'
     - max_sample_num: optional max number of samples to load
 
     Each dataset config dict should follow the required/optional fields
@@ -114,40 +71,15 @@ def get_dataset_load_strategies() -> dict:
 
     :returns: A dict mapping strategy identifiers to their configuration info
     """
-    from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry
-
-    strategies_info = {}
-
-    for strategy_key, strategy_class in DataLoadStrategyRegistry._strategies.items():
-        identifier = f"{strategy_key.executor_type}/" f"{strategy_key.data_type}/" f"{strategy_key.data_source}"
-
-        # Extract CONFIG_VALIDATION_RULES if available
-        validation_rules = getattr(strategy_class, "CONFIG_VALIDATION_RULES", {})
-
-        # Extract class docstring
-        description = strategy_class.__doc__ or ""
-        description = description.strip()
-
-        entry = {
-            "executor_type": strategy_key.executor_type,
-            "data_type": strategy_key.data_type,
-            "data_source": strategy_key.data_source,
-            "description": description,
-            "class_name": strategy_class.__name__,
-        }
-
-        if validation_rules:
-            entry["required_fields"] = validation_rules.get("required_fields", [])
-            entry["optional_fields"] = validation_rules.get("optional_fields", [])
-            # Convert field_types to string representation for serialization
-            field_types = validation_rules.get("field_types", {})
-            entry["field_types"] = {
-                key: (val.__name__ if hasattr(val, "__name__") else str(val)) for key, val in field_types.items()
-            }
-
-        strategies_info[identifier] = entry
-
-    return strategies_info
+    strategies = {}
+    for kind, rows in config.describe("dataset.configs[].type")["options"].items():
+        for row in rows:
+            entry = row.copy()
+            executor = entry.pop("executor")
+            source = entry.pop("source")
+            entry.update(executor_type=executor, data_type=kind, data_source=source)
+            strategies[f"{executor}/{kind}/{source}"] = entry
+    return strategies
 
 
 def search_ops(
@@ -157,6 +89,7 @@ def search_ops(
     match_all: bool = True,
     search_mode: str = "tags",
     top_k: int = 10,
+    include_details: bool = False,
 ) -> dict:
     """
     Search for available data processing operators.
@@ -165,7 +98,7 @@ def search_ops(
     modification, cleaning, filtering, deduplication, etc.
 
     Supports multiple search modes:
-    - "basic": filter by op_type and/or tags (default, original behavior).
+    - "tags": filter by op_type and/or tags (default).
       If both tags and op_type are None, returns all operators.
     - "regex": Python regex pattern matching against OP names,
       descriptions, and parameters. Requires the query parameter.
@@ -218,37 +151,24 @@ def search_ops(
         "regex", or "bm25". Defaults to "tags".
     :param top_k: Maximum number of results to return for "bm25" mode.
         Defaults to 10. Ignored for other modes.
+    :param include_details: Return structured parameters and capabilities instead of legacy help strings.
     :returns: A dict containing detailed information about the matched
         operators, keyed by operator name.
     """
-    if search_mode == "regex":
-        if not query:
-            return {"error": "query is required for regex search mode"}
-        op_results = searcher.search_by_regex(
-            query=query,
-            tags=tags,
-            op_type=op_type,
-            match_all=match_all,
-        )
-    elif search_mode == "bm25":
-        if not query:
-            return {"error": "query is required for bm25 search mode"}
-        op_results = searcher.search_by_bm25(
-            query=query,
-            top_k=top_k,
-            tags=tags,
-            op_type=op_type,
-            match_all=match_all,
-        )
-    else:
-        # Default "tags" mode: filter by op_type and tags
-        op_results = searcher.search(tags=tags, op_type=op_type, match_all=match_all)
-
-    ops_dict = {}
-    for op in op_results:
-        ops_dict[op["name"]] = "\n".join([op["desc"], op["param_desc"], "Parameters: ", str(op["sig"])])
-
-    return ops_dict
+    if search_mode in ("regex", "bm25") and not query:
+        return {"error": f"query is required for {search_mode} search mode"}
+    op_results = _search_records(
+        query if search_mode in ("regex", "bm25") else None,
+        mode="regex" if search_mode == "regex" else "bm25",
+        tags=tags,
+        op_type=op_type,
+        match_all=match_all,
+        top_k=top_k if search_mode == "bm25" else None,
+        names=ops_list,
+    )
+    if include_details:
+        return {op.name: op.describe(include_common=True) for op in op_results}
+    return {op.name: "\n".join([op.desc, op.param_desc, "Parameters: ", str(op.sig)]) for op in op_results}
 
 
 def run_data_recipe(
@@ -287,7 +207,7 @@ def run_data_recipe(
          "max_sample_num": 10000}
         Use `get_dataset_load_strategies` to discover available options.
         When provided alongside dataset_path, both are passed to
-        Data-Juicer (dataset_path serves as a fallback).
+        Data-Juicer. A non-empty dataset_path takes precedence.
     :param export_path: Path to export the processed dataset. Defaults to
         None, which exports to './outputs' directory.
     :param np: Number of processes to use. Defaults to 1.
@@ -299,8 +219,8 @@ def run_data_recipe(
     Example:
         # Basic usage: filter text samples
         >>> run_data_recipe(
-        ...     "/path/to/dataset.jsonl",
-        ...     [{"text_length_filter": {"min_len": 10, "max_len": 50}}]
+        ...     dataset_path="/path/to/dataset.jsonl",
+        ...     process=[{"text_length_filter": {"min_len": 10, "max_len": 50}}]
         ... )
 
         # Advanced usage with tracing and HuggingFace dataset
@@ -309,7 +229,7 @@ def run_data_recipe(
         ...     process=[{"language_id_score_filter": {"lang": "en"}}],
         ...     dataset={
         ...         "configs": [{
-        ...             "type": "huggingface",
+        ...             "type": "remote", "source": "huggingface",
         ...             "path": "tatsu-lab/alpaca",
         ...             "split": "train"
         ...         }]
@@ -322,7 +242,7 @@ def run_data_recipe(
         ... )
     """
     dj_cfg = {
-        "dataset_path": dataset_path,
+        "dataset_path": dataset_path or "",
         "process": process,
         "export_path": export_path,
         "np": np,
@@ -332,8 +252,7 @@ def run_data_recipe(
         dj_cfg["dataset"] = dataset
 
     if extra_config is not None:
-        for key, value in extra_config.items():
-            dj_cfg[key] = value
+        dj_cfg.update(extra_config)
 
     return execute_op(dj_cfg)
 
@@ -402,7 +321,7 @@ def analyze_dataset(
         stats tables and distribution figures.
     """
     dj_cfg = {
-        "dataset_path": dataset_path,
+        "dataset_path": dataset_path or "",
         "process": process,
         "export_path": export_path,
         "np": np,
@@ -415,8 +334,7 @@ def analyze_dataset(
         dj_cfg["dataset"] = dataset
 
     if extra_config is not None:
-        for key, value in extra_config.items():
-            dj_cfg[key] = value
+        dj_cfg.update(extra_config)
 
     return execute_analyze(dj_cfg)
 

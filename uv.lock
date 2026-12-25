@@ -3408,6 +3408,23 @@ wheels = [
 ]
 
 [[package]]
+name = "hatchling"
+version = "1.33.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "packaging" },
+    { name = "pathspec" },
+    { name = "pluggy" },
+    { name = "tomli", marker = "python_full_version < '3.11'" },
+    { name = "tomlkit" },
+    { name = "trove-classifiers" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/7a/f1/e47b937226ae3b093bbd0132eb0b7ee5bfad12c2b5324afd10ae49946b05/hatchling-1.33.0.tar.gz", hash = "sha256:4c422bd4d554fcff5de5b73e9596f85e41e9f97f7e553d8f7595ecb31a627bef", size = 58079, upload-time = "2026-10-28T02:27:30.694Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/32/64/4afe5dd77b2939a93e8c9513f8082dbd049ecba9c1484a379a0f6ae29d6b/hatchling-1.33.0-py3-none-any.whl", hash = "sha256:415290b84f464d2884303fca8974d38e7b85579069fab02a15db0828fbb1446d", size = 78750, upload-time = "2026-10-28T02:27:29.033Z" },
+]
+
+[[package]]
 name = "hf-xet"
 version = "1.1.5"
 source = { registry = "https://pypi.org/simple" }
@@ -7363,6 +7380,7 @@ dependencies = [
     { name = "pillow" },
     { name = "psutil" },
     { name = "pydantic" },
+    { name = "rank-bm25" },
     { name = "regex" },
     { name = "requests" },
     { name = "streamlit" },
@@ -7408,6 +7426,7 @@ all = [
     { name = "ftfy" },
     { name = "funasr" },
     { name = "furo" },
+    { name = "hatchling" },
     { name = "imagededup" },
     { name = "imageio" },
     { name = "imageio-ffmpeg" },
@@ -7437,7 +7456,6 @@ all = [
     { name = "pytest-cov" },
     { name = "python-docx" },
     { name = "qwen-vl-utils" },
-    { name = "rank-bm25" },
     { name = "ray", extra = ["default"] },
     { name = "recommonmark" },
     { name = "rembg" },
@@ -7493,6 +7511,7 @@ dev = [
     { name = "fire" },
     { name = "flake8-black" },
     { name = "furo" },
+    { name = "hatchling" },
     { name = "linkify-it-py" },
     { name = "myst-parser" },
     { name = "pre-commit" },
@@ -7550,7 +7569,6 @@ tools = [
     { name = "fastapi" },
     { name = "matplotlib" },
     { name = "mcp", extra = ["cli"] },
-    { name = "rank-bm25" },
     { name = "wordcloud" },
 ]
 vision = [
@@ -7634,6 +7652,8 @@ requires-dist = [
     { name = "furo", marker = "extra == 'all'" },
     { name = "furo", marker = "extra == 'dev'" },
     { name = "gitpython" },
+    { name = "hatchling", marker = "extra == 'all'" },
+    { name = "hatchling", marker = "extra == 'dev'" },
     { name = "httpx" },
     { name = "imagededup", marker = "extra == 'all'" },
     { name = "imagededup", marker = "extra == 'vision'" },
@@ -7657,8 +7677,8 @@ requires-dist = [
     { name = "lz4" },
     { name = "matplotlib", marker = "extra == 'all'" },
     { name = "matplotlib", marker = "extra == 'tools'" },
-    { name = "mcp", extras = ["cli"], marker = "extra == 'all'", specifier = ">=1.7.0" },
-    { name = "mcp", extras = ["cli"], marker = "extra == 'tools'", specifier = ">=1.7.0" },
+    { name = "mcp", extras = ["cli"], marker = "extra == 'all'", specifier = ">=1.7.0,<2" },
+    { name = "mcp", extras = ["cli"], marker = "extra == 'tools'", specifier = ">=1.7.0,<2" },
     { name = "multiprocess", specifier = "==0.70.16" },
     { name = "mwparserfromhell" },
     { name = "myst-parser", marker = "extra == 'all'" },
@@ -7704,8 +7724,7 @@ requires-dist = [
     { name = "python-docx", marker = "extra == 'nlp'" },
     { name = "qwen-vl-utils", marker = "extra == 'all'", specifier = "==0.0.14" },
     { name = "qwen-vl-utils", marker = "extra == 'vision'", specifier = "==0.0.14" },
-    { name = "rank-bm25", marker = "extra == 'all'", specifier = ">=0.2.2" },
-    { name = "rank-bm25", marker = "extra == 'tools'", specifier = ">=0.2.2" },
+    { name = "rank-bm25", specifier = ">=0.2.2" },
     { name = "ray", extras = ["default"], marker = "extra == 'all'", specifier = ">=2.51.0" },
     { name = "ray", extras = ["default"], marker = "extra == 'distributed'", specifier = ">=2.51.0" },
     { name = "recommonmark", marker = "extra == 'all'" },
@@ -10894,6 +10913,15 @@ wheels = [
 ]
 
 [[package]]
+name = "tomlkit"
+version = "0.15.3"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/c9/85/4a7c68111c057a6498f5bc721ef93b388b420bb31d7020759f18a5f0c2ec/tomlkit-0.15.3.tar.gz", hash = "sha256:b3c3020ec1a4bd469d12e31fb4da938e7f6ba758cdbec3fd9047db63120eaf81", size = 204435, upload-time = "2026-11-24T07:21:10.422Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/c3/49/6b0a22e69c844c0b18cb66c206bdd791693d0cf845badc5f84e6448f2192/tomlkit-0.15.3-py3-none-any.whl", hash = "sha256:a83ce6de3b648e68dd9b50aabadad749ba823eb58b1d026f3c0a283c4767a9c1", size = 55467, upload-time = "2026-11-24T07:21:11.239Z" },
+]
+
+[[package]]
 name = "torch"
 version = "2.8.0"
 source = { registry = "https://pypi.org/simple" }
@@ -11101,6 +11129,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/d0/66/b1eb52839f563623d185f0927eb3530ee4d5ffe9d377cdaf5346b306689e/triton-3.4.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:31c1d84a5c0ec2c0f8e8a072d7fd150cab84a9c239eaddc6706c081bfae4eb04", size = 155560068, upload-time = "2025-07-30T19:58:37.081Z" },
     { url = "https://files.pythonhosted.org/packages/30/7b/0a685684ed5322d2af0bddefed7906674f67974aa88b0fae6e82e3b766f6/triton-3.4.0-cp313-cp313-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:00be2964616f4c619193cb0d1b29a99bd4b001d7dc333816073f92cf2a8ccdeb", size = 155569223, upload-time = "2025-07-30T19:58:44.017Z" },
     { url = "https://files.pythonhosted.org/packages/20/63/8cb444ad5cdb25d999b7d647abac25af0ee37d292afc009940c05b82dda0/triton-3.4.0-cp313-cp313t-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:7936b18a3499ed62059414d7df563e6c163c5e16c3773678a3ee3d417865035d", size = 155659780, upload-time = "2025-07-30T19:58:51.171Z" },
+]
+
+[[package]]
+name = "trove-classifiers"
+version = "2026.9.21.13"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/bf/93/af436dfaa845cab5d96f0adbc1e4f3730532d37fa249e4eb796fb1d7fc82/trove_classifiers-2026.9.21.13.tar.gz", hash = "sha256:0a9ebc8d4e2f3e8a22848c5258033035bec17a3012ac3fea16dbaa764489eb71", size = 17085, upload-time = "2026-09-21T13:29:07.301Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/30/81/0da8afb52a71d0a4f2bd3152357b1a441e393b286374802b9d3addab4ab5/trove_classifiers-2026.9.21.13-py3-none-any.whl", hash = "sha256:8b1ff4f9c191b1040b71c37f1e445ab99732911e3cd91de52838453a854d7a17", size = 14232, upload-time = "2026-09-21T13:29:06.123Z" },
 ]
 
 [[package]]

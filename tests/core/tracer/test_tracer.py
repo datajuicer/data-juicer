@@ -645,7 +645,7 @@ class TracerTest(DataJuicerTestCaseBase):
             self.assertEqual(list(reader), [{'text': '0'}, {'text': '1'}, {'text': '2'}])
 
     def test_show_num_limit_with_multiple_processes(self):
-        from multiprocessing import Manager
+        from multiprocess import Manager
 
         from data_juicer.core.data import NestedDataset
         from data_juicer.ops.filter.text_length_filter import TextLengthFilter

@@ -127,7 +127,8 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         self.open_tracer = self.cfg.open_tracer
         if self.open_tracer:
             logger.info("Preparing tracer...")
-            from multiprocessing import Manager
+            # Use the same process backend as datasets so spawned workers can share the lock.
+            from multiprocess import Manager
 
             self.tracer = Tracer(
                 self.work_dir,

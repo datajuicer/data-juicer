@@ -132,7 +132,7 @@ class NlpcdaZhMapper(Mapper):
         if not self.aug_pipeline:
             return samples if self.keep_original_sample else {key: [] for key in samples}
 
-        output = deepcopy(samples) if self.keep_original_sample else {key: [] for key in samples}
+        output = deepcopy(dict(samples)) if self.keep_original_sample else {key: [] for key in samples}
         for row_index, text in enumerate(samples[self.text_key]):
             variants = self._augment_text(text)
             if not variants:

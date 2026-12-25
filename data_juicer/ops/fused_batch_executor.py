@@ -35,10 +35,7 @@ GENERAL_FUSED_EXECUTION_POLICY = SequentialBatchExecutionPolicy(
 def get_batch_size(samples: Any) -> int:
     if not samples:
         return 0
-    if isinstance(samples, LazyBatch):
-        for key, value in samples.data.items():
-            if key not in samples.keys_to_format and value is not None:
-                return len(value)
+    if isinstance(samples, LazyBatch) and samples.keys_to_format:
         return samples.pa_table.num_rows
     return len(next(iter(samples.values())))
 
@@ -123,8 +120,6 @@ def _run_filter(op, batch, rank, policy, owner_name):
             f"Filter sub-op [{op._name}] returned keep mask length "
             f"[{len(keep_mask)}], expected [{num_samples}] inside [{owner_name}]."
         )
-    if isinstance(result, LazyBatch) and len(keep_mask) == num_samples and all(keep_mask):
-        return result
     if policy.validate:
         kept_indices = [idx for idx, keep in enumerate(keep_mask) if keep]
         return {key: [values[idx] for idx in kept_indices] for key, values in result.items()}

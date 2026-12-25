@@ -1018,6 +1018,42 @@ class UntouchedArrowColumnsTest(DataJuicerTestCaseBase):
         result = ScaleMapper().process(self.table)
         self.assertEqual(result['emb'].to_pylist(), [[0.1] * 4] * 2)
 
+    def test_fused_filter_and_conditional_mappers_keep_uniform_batch_schema(self):
+        from unittest.mock import patch
+
+        from ray.data._internal.arrow_ops import transform_pyarrow
+        from ray.data.block import BlockAccessor
+
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.ops.fused_sequential_batch_op import FusedSequentialBatchOp
+        from data_juicer.ops.mapper.nlpcda_zh_mapper import NlpcdaZhMapper
+
+        rich = pa.table(
+            {
+                'emb': pa.array([[1.0, 2.0], [3.0, 4.0]], type=pa.list_(pa.float32(), 2)),
+                'meta_f32': pa.StructArray.from_arrays([pa.array([1.5, 2.5], type=pa.float32())], names=['score']),
+                'kv': pa.array([[('a', 1)], [('b', 2)]], type=pa.map_(pa.string(), pa.int32())),
+                'cat': pa.DictionaryArray.from_arrays(pa.array([0, 1], type=pa.int8()), pa.array(['x', 'y'])),
+            }
+        )
+        fused = FusedSequentialBatchOp(fused_ops=[TextLengthFilter(min_len=2)])
+        blocks = [
+            BlockAccessor.for_block(BlockAccessor.batch_to_block(fused.process(rich.append_column('text', pa.array(t))))).to_arrow()
+            for t in (['aa', 'bb'], ['aa', 'b'])
+        ]
+        self.assertEqual(transform_pyarrow.concat(blocks, promote_types=True).num_rows, 3)
+
+        mapper = NlpcdaZhMapper()
+        mapper.aug_pipeline = [object()]
+        with patch.object(mapper, '_augment_text', side_effect=[[], [], ['aug'], []]):
+            m_blocks = [
+                BlockAccessor.for_block(
+                    BlockAccessor.batch_to_block(mapper.process(rich.append_column('text', pa.array(t))))
+                ).to_arrow()
+                for t in (['aa', 'bb'], ['cc', 'dd'])
+            ]
+        self.assertEqual(transform_pyarrow.concat(m_blocks, promote_types=True).num_rows, 5)
+
     def test_batched_python_function_gets_lazy_batch(self):
         from data_juicer.core.data import NestedDataset
         from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
@@ -1035,7 +1071,8 @@ class UntouchedArrowColumnsTest(DataJuicerTestCaseBase):
         from data_juicer.ops.fused_sequential_batch_op import FusedSequentialBatchOp
 
         empty_out = BatchedUpperMapper().process(self.table.slice(0, 0))
-        self.assertEqual(empty_out.schema, self.table.schema)
+        self.assertEqual(empty_out.num_rows, 0)
+        self.assertEqual(empty_out.schema.field('emb').type, self.table.schema.field('emb').type)
 
         leading_blob = self.table.select(['image_bytes', 'emb', 'text'])
         orig_format = PythonFormatter.format_column

@@ -3,7 +3,12 @@ import sys
 import numpy as np
 
 from data_juicer.utils.constant import Fields, StatsKeys
-from data_juicer.utils.mm_utils import close_video, load_data_with_context, load_video
+from data_juicer.utils.mm_utils import (
+    close_video,
+    get_video_display_size,
+    load_data_with_context,
+    load_video,
+)
 
 from ..base_op import OPERATORS, Filter
 from ..op_fusion import LOADED_VIDEOS
@@ -23,8 +28,10 @@ class VideoResolutionFilter(Filter):
     - 'all': Keeps the sample only if all videos meet the resolution criteria.
 
     The operator computes and caches the 'video_width' and 'video_height' for each video in
-    the sample. If no videos are present, it sets these fields to empty arrays. These cached
-    values are used to determine whether to keep or filter out the sample."""
+    the sample. They describe the video as it is displayed, so rotation metadata written by
+    phones is taken into account. If no videos are present, it sets these fields to empty
+    arrays. These cached values are used to determine whether to keep or filter out the
+    sample."""
 
     def __init__(
         self,
@@ -83,8 +90,7 @@ class VideoResolutionFilter(Filter):
             if video_stream is None:
                 return sample
 
-            video_width[video_key] = video_stream.codec_context.width
-            video_height[video_key] = video_stream.codec_context.height
+            video_width[video_key], video_height[video_key] = get_video_display_size(video_stream)
 
         # get video resolutions
         sample[Fields.stats][StatsKeys.video_width] = [video_width[video_key] for video_key in sample[self.video_key]]

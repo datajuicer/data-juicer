@@ -47,6 +47,14 @@ class TestDialogQualityLlmUtils(DataJuicerTestCaseBase):
         out = normalize_score_1_5({"score": 10, "reason": "x"})
         self.assertEqual(out["score"], 5.0)
 
+    def test_nonfinite_scores_are_not_clamped_to_valid_ratings(self):
+        for score in ("NaN", "Infinity", "-Infinity", "1e999"):
+            with self.subTest(score=score):
+                result = normalize_score_1_5({"score": score, "reason": "unavailable"})
+                self.assertIsNone(result["score"])
+                self.assertEqual(result["error"], "bad_score")
+                self.assertEqual(result["reason"], "unavailable")
+
     def test_build_dialog_turn_eval_user_content(self):
         sample = {
             "dialog_history": [("a", "b")],

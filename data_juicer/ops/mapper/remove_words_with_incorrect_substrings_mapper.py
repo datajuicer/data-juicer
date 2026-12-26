@@ -29,7 +29,9 @@ class RemoveWordsWithIncorrectSubstringsMapper(Mapper):
     - If `tokenization` is True, the text is tokenized using a Hugging Face
     tokenizer, and words are filtered based on the specified substrings.
     - If `tokenization` is False, the text is split into sentences and words,
-    and words are filtered based on the specified substrings.
+    and words are filtered based on the specified substrings. Unicode spaces such as
+    non-breaking spaces also separate words around a match. The remaining words in
+    that span are joined with a single space.
     - The filtered text is then merged back into a single string.
 
     The operator processes samples in batches and updates the text in place."""
@@ -62,6 +64,31 @@ class RemoveWordsWithIncorrectSubstringsMapper(Mapper):
         should_keep = all([(i_substr not in word) for i_substr in substrings])
         return should_keep
 
+    def _filter_words(self, words, candidates):
+        kept = []
+        for word in words:
+            if not candidates(word):
+                kept.append(word)
+                continue
+            stripped = strip(word, SPECIAL_CHARACTERS)
+            if not candidates(stripped):
+                kept.append(word)
+                continue
+
+            # The shared splitter only separates ASCII spaces, tabs and newlines.
+            # Check Unicode word boundaries before discarding the whole span.
+            if word.isascii():
+                continue
+            parts = word.split()
+            if len(parts) < 2:
+                continue
+            # Preserve explicit matches spanning a separator.
+            if any(value in stripped and any(c.isspace() for c in value) for value in self.substrings):
+                continue
+            remaining = [part for part in parts if not candidates(strip(part, SPECIAL_CHARACTERS))]
+            kept.extend(remaining if len(remaining) < len(parts) else [word])
+        return kept
+
     def process_batched(self, samples):
         candidates = None
         if not self.tokenization and self.substrings:
@@ -81,18 +108,9 @@ class RemoveWordsWithIncorrectSubstringsMapper(Mapper):
                     text = " ".join(text.replace("▁", " ").split())
             else:
                 sentences = split_on_newline_tab_whitespace(text)
-                # Stripping the ends of a word cannot introduce a substring.
-                # Only possible matches need the original stripping check.
                 if candidates is not None and candidates(text):
                     sentences = [
-                        [
-                            [
-                                word
-                                for word in subsentence
-                                if not candidates(word) or not candidates(strip(word, SPECIAL_CHARACTERS))
-                            ]
-                            for subsentence in sentence
-                        ]
+                        [self._filter_words(subsentence, candidates) for subsentence in sentence]
                         for sentence in sentences
                     ]
                 text = merge_on_whitespace_tab_newline(sentences)

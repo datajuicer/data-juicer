@@ -33,6 +33,14 @@ class TopkSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 op = TopkSpecifiedFieldSelector(field_key='score', topk=1, reverse=reverse)
                 self._run_topk_selector(dataset, [{'score': expected}], op)
 
+    def test_integer_strings_do_not_tie_at_float_precision_limit(self):
+        t = 1_700_000_000_000_000_000
+        for reverse, scores in ((False, [t + 1, t]), (True, [t, t + 1])):
+            with self.subTest(reverse=reverse):
+                dataset = Dataset.from_dict({'score': [str(x) for x in scores]})
+                op = TopkSpecifiedFieldSelector(field_key='score', topk=1, reverse=reverse)
+                self._run_topk_selector(dataset, [{'score': str(scores[1])}], op)
+
     def test_topratio_select(self):
         ds_list = [{
             'text': 'Today is Sun',

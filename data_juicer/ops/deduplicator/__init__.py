@@ -18,7 +18,9 @@ from .ray_bts_minhash_deduplicator import (
 )
 from .ray_document_deduplicator import RayDocumentDeduplicator
 from .ray_image_deduplicator import RayImageDeduplicator
+from .ray_semantic_deduplicator import RaySemanticDeduplicator
 from .ray_video_deduplicator import RayVideoDeduplicator
+from .semantic_deduplicator import SemanticDeduplicator
 from .video_deduplicator import VideoDeduplicator
 
 __all__ = [
@@ -31,7 +33,9 @@ __all__ = [
     "RayBasicDeduplicator",
     "RayDocumentDeduplicator",
     "RayImageDeduplicator",
+    "RaySemanticDeduplicator",
     "RayVideoDeduplicator",
+    "SemanticDeduplicator",
     "RayBTSMinhashDeduplicator",
     "RayBTSMinhashDeduplicatorWithUid",
     "RayBTSMinhashCppDeduplicator",

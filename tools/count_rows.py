@@ -11,24 +11,48 @@ import pyarrow as pa
 import pyarrow.parquet as pq
 
 
+def _open_parquet_source(source):
+    """Open paths once and leave caller-owned streams open."""
+    import os
+    from contextlib import nullcontext
+
+    from pyarrow.fs import FileSystem, LocalFileSystem
+
+    if not isinstance(source, (str, os.PathLike)):
+        if isinstance(source, pa.Buffer):
+            return pa.BufferReader(source)
+        if not isinstance(source, pa.NativeFile) and hasattr(source, "read"):
+            source = pa.PythonFile(source, mode="r")
+        return nullcontext(source)
+
+    path = os.path.expanduser(os.fspath(source))
+    try:
+        return LocalFileSystem().open_input_file(path)
+    except pa.ArrowInvalid:  # Arrow rejects URIs as local paths.
+        filesystem, path = FileSystem.from_uri(path)
+        return filesystem.open_input_file(path)
+
+
 def get_parquet_info(file_path):
     """Get detailed information about the parquet file"""
     print(f"\nParquet file information for: {file_path}")
     print("-" * 50)
 
-    parquet_file = pq.ParquetFile(file_path)
-    metadata = parquet_file.metadata
+    with _open_parquet_source(file_path) as source:
+        metadata = pq.read_metadata(source)
+        size = source.size()
 
     print(f"Total rows: {metadata.num_rows:,}")
     print(f"Total columns: {metadata.num_columns}")
     print(f"Number of row groups: {metadata.num_row_groups}")
-    print(f"File size: {metadata.serialized_size / 1024 / 1024:.2f} MB")
+    print(f"File size: {size / 1024 / 1024:.2f} MB")
 
     # Show column information
     print("\nColumns:")
+    schema = metadata.schema
     for i in range(metadata.num_columns):
-        col_meta = metadata.row_group(0).column(i)
-        print(f"  {col_meta.path_in_schema}: {col_meta.physical_type}")
+        column = schema.column(i)
+        print(f"  {column.path}: {column.physical_type}")
 
 
 def count_rows_auto(file_path):

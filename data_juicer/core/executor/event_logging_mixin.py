@@ -32,6 +32,7 @@ from uuid import uuid4
 from loguru import logger
 
 from data_juicer.utils.config_utils import redact_sensitive_config
+from data_juicer.utils.job.manifest import redact_config
 
 
 class EventType(Enum):
@@ -129,7 +130,13 @@ class EventLogger:
         with self.event_lock:
             event.job_id = self.job_id
             # Events are diagnostics; execution and resume configuration retain their original values.
-            event = replace(event, **redact_sensitive_config(vars(event)))
+            fields = redact_sensitive_config(vars(event))
+            if event.event_type is EventType.OP_START:
+                # Preserve NLP tokens and the stable manifest mask in both copies of the arguments.
+                fields["op_args"] = redact_config(event.op_args)
+                if event.metadata and "operation_args" in event.metadata:
+                    fields["metadata"]["operation_args"] = redact_config(event.metadata["operation_args"])
+            event = replace(event, **fields)
             self.events.append(event)
             # Log to file (loguru)
             log_message = self._format_event_for_logging(event)

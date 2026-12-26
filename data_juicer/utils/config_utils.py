@@ -10,12 +10,15 @@ from urllib.parse import unquote_plus
 from jsonargparse import Namespace
 
 _REDACTED = "***"
+_NLP_SPECIAL_TOKEN_PREFIXES = frozenset(
+    {"bos", "eos", "pad", "sep", "unk", "cls", "mask", "stop", "special", "newline"}
+)
 _URI_PATTERN = re.compile(r"[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>'\"]+")
 _USERINFO_PATTERN = re.compile(r"(?<=://)[^/?#\s]+@")
 _QUERY_PARAMETER_PATTERN = re.compile(r"([?&])([^=&#]+)=([^&#]*)")
 
 
-def _credential_key(key):
+def _credential_key(key, *, for_manifest=False):
     """Recognize common credential names, including dotted and camelCase options."""
     name = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", str(key))
     name = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
@@ -24,9 +27,15 @@ def _credential_key(key):
         return False
     if any(word in {"password", "passwd", "secret", "credential", "credentials", "authorization"} for word in words):
         return True
-    if words[-1] in {"token", "sas"}:
-        return True
     credential_pairs = (["access", "key"], ["account", "key"], ["api", "key"], ["private", "key"], ["sas", "key"])
+    if for_manifest:
+        if any(word in {"pwd", "passphrase", "auth", "cookie", "bearer"} for word in words):
+            return True
+        credential_pairs += (["encryption", "key"], ["signing", "key"], ["wandb", "key"])
+    if words[-1] == "sas":
+        return True
+    if words[-1] == "token" and not (for_manifest and len(words) >= 2 and words[-2] in _NLP_SPECIAL_TOKEN_PREFIXES):
+        return True
     return (
         any(words[i : i + 2] in credential_pairs for i in range(len(words) - 1))
         or words[-2:] in (["connection", "string"], ["master", "key"], ["customer", "key"])
@@ -50,14 +59,14 @@ def _credential_key(key):
     )
 
 
-def _redact_uri(match):
-    uri = _USERINFO_PATTERN.sub(_REDACTED + "@", match.group())
+def _redact_uri(match, *, mask=_REDACTED, credential_key=_credential_key):
+    uri = _USERINFO_PATTERN.sub(mask + "@", match.group())
 
     def redact_parameter(parameter):
         separator, key, value = parameter.groups()
         decoded = unquote_plus(key)
-        if _credential_key(decoded) or decoded.lower() in {"sig", "signature", "x-amz-signature", "x-goog-signature"}:
-            value = _REDACTED
+        if credential_key(decoded) or decoded.lower() in {"sig", "signature", "x-amz-signature", "x-goog-signature"}:
+            value = mask
         return f"{separator}{key}={value}"
 
     # Only redact parameters in the URI query, preserving its path and fragment.

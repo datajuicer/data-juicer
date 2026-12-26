@@ -1,7 +1,9 @@
+import os
 import unittest
 from unittest.mock import MagicMock, patch
 from typing import Dict, List, Optional
 
+from data_juicer.core.data import NestedDataset
 from data_juicer.ops.mapper.annotation.annotation_mapper import BaseAnnotationMapper
 from data_juicer.ops.mapper.annotation.human_preference_annotation_mapper import HumanPreferenceAnnotationMapper
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
@@ -314,6 +316,85 @@ class HumanPreferenceAnnotationMapperTest(DataJuicerTestCaseBase):
 
         # Verify the original IDs were preserved in the result
         self.assertEqual(result["id"], samples_with_ids["id"])
+
+    @patch("label_studio_sdk.Client")
+    def test_label_config_is_used_to_create_the_project(self, MockLabelStudioClient):
+        """Test that the project is created with the labeling interface"""
+        create_project = MagicMock(return_value=MagicMock(id=999))
+        MockLabelStudioClient.return_value.create_project = create_project
+        custom_config = '<View><Pairwise name="pw" toName="a,b"/></View>'
+
+        with tempfile.TemporaryDirectory() as directory:
+            config_file = os.path.join(directory, "config.xml")
+            with open(config_file, "w") as f:
+                f.write(custom_config)
+            cases = [
+                ({}, HumanPreferenceAnnotationMapper.DEFAULT_LABEL_CONFIG.strip()),
+                ({"label_config_file": config_file}, custom_config),
+                ({"label_config": custom_config}, custom_config),
+            ]
+            for kwargs, expected in cases:
+                with self.subTest(kwargs=kwargs):
+                    mapper = HumanPreferenceAnnotationMapper(**kwargs)
+                    self.assertEqual(create_project.call_args.kwargs["label_config"], expected)
+                    self.assertEqual(mapper.label_config, expected)
+
+    @patch("label_studio_sdk.Client")
+    def test_selection_with_custom_keys(self, MockLabelStudioClient):
+        """Test that the selection is mapped to the answer keys, even if one key contains the other"""
+        MockLabelStudioClient.return_value = MockLabelStudioClientClass()
+
+        for answer1_key, answer2_key in [("response_a", "response_b"), ("answer", "answer_new"), ("new_answer", "answer")]:
+            mapper = HumanPreferenceAnnotationMapper(answer1_key=answer1_key, answer2_key=answer2_key)
+            for selected, expected in [
+                ("left", ("A", "B")),
+                ("answer1", ("A", "B")),
+                (answer1_key, ("A", "B")),
+                ("right", ("B", "A")),
+                ("answer2", ("B", "A")),
+                (answer2_key, ("B", "A")),
+            ]:
+                with self.subTest(answer1_key=answer1_key, answer2_key=answer2_key, selected=selected):
+                    annotation = {"id": 1, "result": [{"type": "pairwise", "value": {"selected": selected}}]}
+                    sample = mapper._process_annotation_result(annotation, {answer1_key: "A", answer2_key: "B"})
+                    self.assertEqual((sample["chosen"], sample["rejected"]), expected)
+
+    @patch("label_studio_sdk.Client")
+    def test_samples_without_preference_are_kept(self, MockLabelStudioClient):
+        """Test that skipped, empty and missing annotations don't affect the other samples"""
+        rows = [{"prompt": f"Q{i}", "answer1": f"A{i}", "answer2": f"B{i}", "id": f"task{i}"} for i in range(4)]
+        task_ids = [row["id"] for row in rows]
+        annotations = {
+            "task0": [{"id": 0, "was_cancelled": True, "result": []}],
+            "task1": [{"id": 1, "result": [{"type": "choices", "value": {"choices": ["unclear"]}}]}],
+            "task2": [],  # not annotated before the timeout
+            "task3": [{"id": 3, "result": [{"type": "pairwise", "value": {"selected": "right"}}]}],
+        }
+
+        for order in (task_ids, task_ids[::-1]):
+            for batch_size in (1, 4):
+                with self.subTest(order=order, batch_size=batch_size):
+                    mock_client = MockLabelStudioClientClass()
+                    mock_client.tasks = [{"id": key, "annotations": value} for key, value in annotations.items()]
+                    project = mock_client._create_mock_project()
+                    project.import_tasks.side_effect = lambda tasks: [task["data"]["meta:id"] for task in tasks]
+                    project.get_tasks.side_effect = lambda **_: [t for t in mock_client.tasks if t["annotations"]]
+                    mock_client.create_project = lambda **_: project
+                    MockLabelStudioClient.return_value = mock_client
+
+                    mapper = HumanPreferenceAnnotationMapper(
+                        wait_for_annotations=True, timeout=0.05, poll_interval=0.01, batch_size=batch_size, num_proc=1
+                    )
+                    by_id = {row["id"]: row for row in rows}
+                    dataset = mapper.run(NestedDataset.from_list([by_id[key] for key in order]))
+                    expected = {"task3": ("B3", "A3")}
+                    self.assertEqual(
+                        dataset.to_list(),
+                        [
+                            {**by_id[key], "chosen": expected.get(key, (None,))[0], "rejected": expected.get(key, (None,))[-1]}
+                            for key in order
+                        ],
+                    )
 
 
 if __name__ == "__main__":

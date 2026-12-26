@@ -1238,9 +1238,16 @@ class Grouper(OP):
     def run(self, dataset, *, exporter=None, tracer=None):
         dataset = super(Grouper, self).run(dataset)
         batched_samples = self.process(dataset)
+        from datasets import Dataset
+
         from data_juicer.core.data import NestedDataset
 
-        new_dataset = NestedDataset.from_list(batched_samples)
+        # A non-empty Dataset keeps its Arrow columns. Lists of samples, and an
+        # empty input returned as it is, are rebuilt from Python rows as before.
+        if isinstance(batched_samples, Dataset) and len(batched_samples) > 0:
+            new_dataset = NestedDataset(batched_samples)
+        else:
+            new_dataset = NestedDataset.from_list(batched_samples)
         if tracer:
             from loguru import logger
 

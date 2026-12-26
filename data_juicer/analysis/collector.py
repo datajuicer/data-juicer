@@ -1,5 +1,7 @@
 from itertools import chain
 
+from datasets import Features, List, Value
+
 from data_juicer.config.config import get_default_cfg
 from data_juicer.core.data.dataset_builder import DatasetBuilder
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -50,13 +52,20 @@ class TextTokenDistCollector(object):
             def _tokenize_fn(
                 example,
             ):
-                example = tokenizer(example[text_key], add_special_tokens=False)
-                return example
+                tokens = tokenizer(example[text_key], add_special_tokens=False)
+                return {"input_ids": tokens["input_ids"]}
 
             return _tokenize_fn
 
         tokenize_proc = prepare_tokenizer(self.tokenizer, text_key)
-        dataset = dataset.map(tokenize_proc, num_proc=num_proc, desc=f'tokenize {data_path.split("/")[-1]}')
+        # Empty token lists in the first writer batch cannot establish the ID type.
+        dataset = dataset.map(
+            tokenize_proc,
+            num_proc=num_proc,
+            desc=f'tokenize {data_path.split("/")[-1]}',
+            remove_columns=dataset.column_names,
+            features=Features({"input_ids": List(Value("int64"))}),
+        )
 
         token_count = torch.zeros(self.vocab_size, dtype=torch.int64)
         token_ids = torch.tensor(list(chain.from_iterable(dataset["input_ids"])))

@@ -1,6 +1,5 @@
 import heapq
 import numbers
-from itertools import islice
 from typing import Optional
 
 from pydantic import Field, PositiveInt
@@ -114,10 +113,13 @@ class FrequencySpecifiedFieldSelector(Selector):
         # reverse=True  → most frequent first
         # reverse=False → least frequent first
         count = min(int(select_num), len(value_counts))
+        if count == 0:
+            return dataset.select([])
         if len(value_counts) == len(dataset):
-            # Every frequency is one, so stable ranking is encounter order.
-            sorted_values = list(islice(value_counts.items(), count))
-        elif count * 10 >= len(value_counts):
+            # Every group is a single row, so stable ranking is already in row order.
+            return dataset.select(range(count))
+
+        if count * 10 >= len(value_counts):
             # Full sorting avoids heap overhead when selecting a large fraction.
             sorted_values = sorted(value_counts.items(), key=lambda x: x[1], reverse=self.reverse)[:count]
         else:

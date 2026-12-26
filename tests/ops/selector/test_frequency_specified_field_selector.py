@@ -18,6 +18,19 @@ class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 op = FrequencySpecifiedFieldSelector(field_key="group", topk=sys.maxsize + 1, reverse=reverse)
                 self.assertEqual(op.process(dataset).to_list(), dataset.to_list())
 
+    def test_unique_groups_do_not_need_a_second_column_scan(self):
+        from unittest.mock import patch
+
+        from data_juicer.utils.common_utils import iter_column
+
+        dataset = Dataset.from_list([{"group": key} for key in ("z", None, "a", "b")])
+        target = "data_juicer.ops.selector.frequency_specified_field_selector.iter_column"
+        for reverse in (True, False):
+            with self.subTest(reverse=reverse), patch(target, wraps=iter_column) as read:
+                op = FrequencySpecifiedFieldSelector(field_key="group", top_ratio=0.5, reverse=reverse)
+                self.assertEqual(op.process(dataset).to_list(), dataset.select([0, 1]).to_list())
+                self.assertEqual(read.call_count, 1)
+
     def test_stable_topk_matches_frequency_group_reference(self):
         import math
         from collections import Counter

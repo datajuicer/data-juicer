@@ -25,8 +25,9 @@ class AudioAddGaussianNoiseMapper(Mapper):
     amplitude of the noise is randomly chosen between `min_amplitude` and `max_amplitude`.
     If `save_dir` is provided, the modified audio files are saved in that directory;
     otherwise, they are saved in the same directory as the input files. The `p` parameter
-    controls the probability of applying this transformation to each sample. If no audio is
-    present in the sample, it is returned unchanged."""
+    controls the probability of applying this transformation to each sample. Source paths
+    refer to the inputs to this step. Rows with empty audio lists keep existing source paths
+    or receive an empty list."""
 
     def __init__(
         self,
@@ -68,13 +69,22 @@ class AudioAddGaussianNoiseMapper(Mapper):
         )
         self.save_dir = save_dir
 
-    def process_single(self, sample, context=False):
-        # there is no audio in this sample
-        if self.audio_key not in sample or not sample[self.audio_key]:
-            return sample
+    def _get_output_features(self, input_features):
+        from datasets import List as FeatureList
+        from datasets import Value
 
-        if Fields.source_file not in sample or not sample[Fields.source_file]:
-            sample[Fields.source_file] = sample[self.audio_key]
+        # An initial batch without audio would otherwise infer a list of nulls.
+        if input_features is None or self.audio_key not in input_features:
+            return {}
+        return {Fields.source_file: FeatureList(Value("string"))}
+
+    def process_single(self, sample, context=False):
+        if self.audio_key not in sample:
+            return sample
+        if not sample[self.audio_key]:
+            if sample.get(Fields.source_file) is None:
+                sample[Fields.source_file] = []
+            return sample
 
         # load audio
         loaded_audio_keys = sample[self.audio_key]
@@ -99,8 +109,6 @@ class AudioAddGaussianNoiseMapper(Mapper):
             processed[audio_key] = new_audio_key
 
         # when the file is modified, its source file needs to be updated.
-        for i, value in enumerate(loaded_audio_keys):
-            if sample[Fields.source_file][i] != value and processed[value] != value:
-                sample[Fields.source_file][i] = processed[value]
+        sample[Fields.source_file] = list(loaded_audio_keys)
         sample[self.audio_key] = [processed[key] for key in loaded_audio_keys]
         return sample

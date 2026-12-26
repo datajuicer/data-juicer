@@ -23,6 +23,11 @@ from data_juicer.utils.mm_utils import (
     timecode_string_to_seconds, parse_string_to_roi, image_to_bytes,
 )
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
+import shutil
+import subprocess
+from itertools import islice
+from unittest.mock import patch
+import psutil
 
 class MMTest(DataJuicerTestCaseBase):
 
@@ -410,6 +415,206 @@ class MMTest(DataJuicerTestCaseBase):
         # float pixels is invalid
         with self.assertRaises(ValueError):
             parse_string_to_roi('[0.1, 0, 1.3, 1]', 'pixel')
+
+    def test_uniform_windows_use_source_frames(self):
+        with av.open(self.vid_path) as container:
+            source = list(islice(container.decode(video=0), 49))
+            with patch("data_juicer.utils.mm_utils.cut_video_by_seconds", side_effect=AssertionError):
+                frames = extract_video_frames_uniformly_by_seconds(container, 3, 1)
+                middle = extract_video_frames_uniformly_by_seconds(container, 1, 1)
+                pairs = extract_video_frames_uniformly_by_seconds(container, 2, 1)
+                short = extract_video_frames_uniformly_by_seconds(container, 5, 0.125)
+                self.assertEqual(extract_video_frames_uniformly_by_seconds(container, 3, 12), [])
+            # Each 24 fps interval includes both endpoints, giving a 25-frame clip.
+            for frame, index in zip(frames[:6], [0, 13, 24, 24, 37, 48]):
+                self.assertEqual(frame.pts, source[index].pts)
+                np.testing.assert_array_equal(frame.to_ndarray(), source[index].to_ndarray())
+            self.assertEqual([f.pts for f in middle], [f.pts for f in frames[1::3]])
+            self.assertEqual([f.pts for f in pairs], [f.pts for i, f in enumerate(frames) if i % 3 != 1])
+            self.assertEqual(len(short), 93 * 4)
+            container.seek(0)
+
+    def test_video_path_descriptors(self):
+        path = os.path.realpath(os.path.join(self.temp_output_path, "input.mp4"))
+        shutil.copyfile(self.vid_path, path)
+        # Keep references alive so garbage collection cannot hide a missing close.
+        opened = []
+
+        def track_open(*args, **kwargs):
+            container = load_video(*args, **kwargs)
+            opened.append(container)
+            return container
+
+        with patch("data_juicer.utils.mm_utils.load_video", side_effect=track_open):
+            for _ in range(3):
+                get_video_duration(path)
+                extract_key_frames_by_seconds(path, 12)
+                extract_key_frames(path)
+                extract_video_frames_uniformly(path, 1)
+                extract_video_frames_uniformly_by_seconds(path, 1, 10)
+                extract_audio_from_video(path)
+                with self.assertRaises(ValueError):
+                    extract_audio_from_video(path, "invalid.wav")
+                self.assertNotIn(path, [file.path for file in psutil.Process().open_files()])
+
+    def test_extract_audio_multiple_streams(self):
+        path = os.path.join(self.temp_output_path, "two_tracks.mp4")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-i",
+                self.vid_path,
+                "-t",
+                "1",
+                "-map",
+                "0:v:0",
+                "-map",
+                "0:a:0",
+                "-map",
+                "0:a:0",
+                "-c",
+                "copy",
+                path,
+            ],
+            check=True,
+        )
+        for indexes in (None, [0, 1]):
+            with self.subTest(indexes=indexes):
+                data, rates, valid = extract_audio_from_video(path, stream_indexes=indexes)
+                self.assertEqual(valid, [0, 1])
+                self.assertEqual(rates, [44100, 44100])
+                self.assertGreater(data[0].size, 0)
+                np.testing.assert_array_equal(data[0], data[1])
+
+    def test_extract_audio_empty(self):
+        silent = os.path.join(os.path.dirname(self.vid_path), "video3-no-audio.mp4")
+        self.assertEqual(extract_audio_from_video(silent), ([], [], []))
+        with av.open(self.vid_path) as container:
+            for start, end in [(0, 0), (20, 21)]:
+                data, rates, valid = extract_audio_from_video(container, start_seconds=start, end_seconds=end)
+                self.assertEqual(valid, [0])
+                self.assertEqual(rates, [44100])
+                self.assertEqual(data[0].shape, (0,))
+                self.assertEqual(data[0].dtype, np.float32)
+            container.seek(0)
+
+    def test_audio_window_excludes_frame_at_end(self):
+        # AAC frames span 1024 samples. At 16 kHz only 8 s is aligned,
+        # while at 32 kHz both 4 s and 8 s are frame boundaries.
+        for rate in (16000, 32000):
+            with self.subTest(rate=rate):
+                path = os.path.join(self.temp_output_path, f"boundary-{rate}.mp4")
+                subprocess.run(
+                    [
+                        "ffmpeg", "-v", "error", "-i", self.vid_path, "-t", "9",
+                        "-c:v", "copy", "-c:a", "aac", "-ar", str(rate), "-y", path,
+                    ],
+                    check=True,
+                )
+                with av.open(path) as container:
+                    starts = [frame.time for frame in container.decode(audio=0)]
+                self.assertIn(8.0, starts)
+                if rate == 32000:
+                    self.assertIn(4.0, starts)
+
+                whole, _, _ = extract_audio_from_video(path, end_seconds=8)
+                first, _, _ = extract_audio_from_video(path, end_seconds=4)
+                second, _, _ = extract_audio_from_video(path, start_seconds=4, end_seconds=8)
+                self.assertEqual(whole[0].size, 8 * rate)
+                np.testing.assert_array_equal(np.concatenate([first[0], second[0]]), whole[0])
+
+    def test_audio_zero_end_vs_end_of_stream(self):
+        with av.open(self.vid_path) as container:
+            samples = sum(frame.samples for frame in container.decode(audio=0))
+        self.assertGreater(samples, 0)
+        for end, expected in [(0, 0), (None, samples)]:
+            with self.subTest(end=end):
+                data, _, _ = extract_audio_from_video(self.vid_path, start_seconds=0, end_seconds=end)
+                self.assertEqual(data[0].size, expected)
+
+    def test_audio_window_with_delayed_track(self):
+        for extension in ("mp4", "mkv"):
+            with self.subTest(extension=extension):
+                path = os.path.join(self.temp_output_path, f"delayed.{extension}")
+                subprocess.run(
+                    [
+                        "ffmpeg", "-v", "error",
+                        "-f", "lavfi", "-i", "color=s=64x64:r=10:d=6",
+                        "-itsoffset", "1.5",
+                        "-f", "lavfi", "-i", "anoisesrc=seed=42:sample_rate=48000:duration=4.5",
+                        "-c:v", "libx264", "-c:a", "aac", "-y", path,
+                    ],
+                    check=True,
+                )
+                with av.open(path) as container:
+                    audio = container.streams.audio[0]
+                    self.assertEqual(container.start_time, 0)
+                    # AAC priming can move the first packet back by one frame.
+                    self.assertAlmostEqual(float(audio.start_time * audio.time_base), 1.5, delta=0.03)
+                    expected = np.concatenate(
+                        [frame.to_ndarray()[0] for frame in container.decode(audio) if 3 <= frame.time < 4]
+                    )
+
+                data, _, _ = extract_audio_from_video(path, start_seconds=3, end_seconds=4)
+                np.testing.assert_array_equal(data[0], expected)
+
+    def test_nonzero_start_time_uniform_and_audio_sampling(self):
+        offset_path = os.path.join(self.temp_output_path, "offset.mp4")
+        zero_path = os.path.join(self.temp_output_path, "zero.mp4")
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=s=320x180:r=12:d=5",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:sample_rate=44100:duration=5",
+                "-c:v",
+                "libx264",
+                "-bf",
+                "3",
+                "-g",
+                "12",
+                "-c:a",
+                "aac",
+                "-output_ts_offset",
+                "7",
+                "-y",
+                offset_path,
+            ],
+            check=True,
+        )
+        subprocess.run(
+            ["ffmpeg", "-v", "error", "-i", offset_path, "-c", "copy", "-y", zero_path],
+            check=True,
+        )
+
+        win_zero = extract_video_frames_uniformly_by_seconds(zero_path, 3, 1)
+        win_off = extract_video_frames_uniformly_by_seconds(offset_path, 3, 1)
+        self.assertEqual(len(win_zero), 12)
+        self.assertEqual(len(win_off), 12)
+        for f0, f1 in zip(win_zero, win_off):
+            np.testing.assert_array_equal(f0.to_ndarray(format="rgb24"), f1.to_ndarray(format="rgb24"))
+
+        whole_zero = extract_video_frames_uniformly(zero_path, 3)
+        whole_off = extract_video_frames_uniformly(offset_path, 3)
+        self.assertEqual(len(whole_zero), 3)
+        self.assertEqual(len(whole_off), 3)
+        self.assertEqual(len({f.pts for f in whole_off}), 3)
+        for f0, f1 in zip(whole_zero, whole_off):
+            np.testing.assert_array_equal(f0.to_ndarray(format="rgb24"), f1.to_ndarray(format="rgb24"))
+
+        aud_zero, _, _ = extract_audio_from_video(zero_path, start_seconds=1, end_seconds=2)
+        aud_off, _, _ = extract_audio_from_video(offset_path, start_seconds=1, end_seconds=2)
+        self.assertGreater(aud_off[0].size, 0)
+        np.testing.assert_array_equal(aud_zero[0], aud_off[0])
 
 
 if __name__ == '__main__':

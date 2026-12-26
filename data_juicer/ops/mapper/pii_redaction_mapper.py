@@ -168,7 +168,12 @@ class PiiRedactionMapper(Mapper):
     Optional: PEM blocks, JWT-shaped tokens, http(s) URLs, IPv4, bracketed
     IPv6, MAC addresses (see ``mask_extended_pii`` or individual flags).
     Use redact_keys to apply to text, query, response, and/or messages (recursive).
+    By default the model reply in ``choices`` / ``response_choices`` is
+    redacted too, like the messages.
     """
+
+    # Fields that hold the model's reply as OpenAI-style choices
+    CHOICES_KEYS = ("choices", "response_choices")
 
     def __init__(
         self,
@@ -243,6 +248,7 @@ class PiiRedactionMapper(Mapper):
                 "response",
                 "dialog_history",
                 "messages",
+                *self.CHOICES_KEYS,
             ]
             # the messages are read from messages_key, so redact that field
             # too; "messages" stays in the list for records that carry both
@@ -504,6 +510,20 @@ class PiiRedactionMapper(Mapper):
                     elif isinstance(args, dict):
                         self._redact_value(args, redact_strings=True)
 
+    def _redact_choices(self, choices: list) -> None:
+        """In-place redact the reply in OpenAI-style choices.
+
+        Each choice holds its message under ``message`` (or ``delta`` when
+        streamed), or is the message itself; legacy completions use ``text``.
+        """
+        for choice in choices:
+            if not isinstance(choice, dict):
+                continue
+            parts = [choice[k] for k in ("message", "delta") if isinstance(choice.get(k), dict)]
+            self._redact_messages(parts or [choice])
+            if isinstance(choice.get("text"), str):
+                choice["text"] = self._redact_text(choice["text"])
+
     def process_single(self, sample: dict) -> dict:
         for key in self.redact_keys:
             if key not in sample:
@@ -511,6 +531,9 @@ class PiiRedactionMapper(Mapper):
             val = sample[key]
             if key == self.messages_key and isinstance(val, list):
                 self._redact_messages(val)
+                continue
+            if key in self.CHOICES_KEYS and isinstance(val, list):
+                self._redact_choices(val)
                 continue
             if isinstance(val, str):
                 sample[key] = self._redact_text(val)

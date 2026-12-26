@@ -63,6 +63,8 @@ class GPTEvaluator:
         openai.organization = config["openai_organization"]
         openai.api_key = config["openai_api_key"]
         self.questions = _read_records(config["question_file"])
+        if not self.questions:
+            raise ValueError("question_file: expected at least one question")
         self.answers = _read_records(config["answer_file"])
         self.baseline = _read_records(config["baseline_file"])
         question_ids = [_question_id(q, "question_file") for q in self.questions]
@@ -128,7 +130,6 @@ class GPTEvaluator:
                     "model2": self.baseline[i]["model_id"],
                 }
             )
-            pool = Pool(processes=self.worker_num)
             requests.append(
                 {
                     "sys_prompt": sys_prompt,
@@ -151,7 +152,8 @@ class GPTEvaluator:
                     "retry": self.max_retry,
                 }
             )
-        reviews = pool.map(eval, requests)
+        with Pool(processes=self.worker_num) as pool:
+            reviews = pool.map(eval, requests)
         target_score = 0.0
         baseline_score = 0.0
         cnt = 0

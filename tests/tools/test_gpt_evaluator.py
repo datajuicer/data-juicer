@@ -2,6 +2,7 @@ import contextlib
 import importlib.util
 import io
 import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -40,12 +41,14 @@ class GPTEvaluatorTest(DataJuicerTestCaseBase):
         except ImportError as e:
             self.skipTest(f"gpt_evaluator dependencies are not installed: {e}")
 
-    def make_evaluator(self, answer_ids, baseline_ids, questions=(9, 3)):
-        import tempfile
-
+    def make_evaluator(self, answer_ids, baseline_ids, questions=(9, 3), result_file=None):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        config = {"openai_organization": None, "openai_api_key": "unused", "result_file": str(Path(tmp.name) / "out")}
+        config = {
+            "openai_organization": None,
+            "openai_api_key": "unused",
+            "result_file": str(result_file or Path(tmp.name) / "out"),
+        }
 
         def answers(ids):
             return [dict(text=str(qid), **({"question_id": qid} if qid is not None else {})) for qid in ids]
@@ -76,6 +79,14 @@ class GPTEvaluatorTest(DataJuicerTestCaseBase):
         ev = self.make_evaluator([None, None], [3, 9])
         self.assertEqual([a["text"] for a in ev.baseline], ["9", "3"])
 
+    def test_empty_questions_fail_before_opening_the_writer(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = Path(tmp) / "scores.jsonl"
+            result.write_bytes(b'{"score": 8}\n')
+            with self.assertRaisesRegex(ValueError, "question_file"):
+                self.make_evaluator([], [], questions=[], result_file=result)
+            self.assertEqual(result.read_bytes(), b'{"score": 8}\n')
+
     def test_ambiguous_ids_fail_before_opening_the_writer(self):
         for ids in [[9, 9], [9], [9, 2], [9, None], [None], [9, 3, 4]]:
             with self.subTest(ids=ids), self.assertRaises(ValueError):
@@ -101,17 +112,13 @@ class GPTEvaluatorTest(DataJuicerTestCaseBase):
         evaluator.debug = False
         evaluator.result_writer = FakeWriter()
 
-        class FakePool:
-            def __init__(self, processes):
-                pass
-
-            def map(self, func, requests):
-                assert len(requests) == len(reviews)
-                return list(reviews)
-
         out = io.StringIO()
-        with patch.object(self.module, "Pool", FakePool), contextlib.redirect_stdout(out):
+        with patch.object(self.module, "Pool") as pool, contextlib.redirect_stdout(out):
+            worker = pool.return_value.__enter__.return_value
+            worker.map.return_value = list(reviews)
             evaluator.run()
+        pool.assert_called_once_with(processes=1)
+        self.assertEqual(len(worker.map.call_args.args[1]), len(reviews))
         rows = evaluator.result_writer.rows
         per_question = [r for r in rows if "question_id" in r]
         summary = [r for r in rows if "question_id" not in r]

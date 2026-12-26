@@ -362,6 +362,55 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         self.assertEqual(tool_use["id"], "toolu_01")
         self.assertEqual(messages[1]["content"][0]["content"][0]["text"], "sent from [PHONE_REDACTED]")
 
+    def test_json_tool_results_redacted_after_escapes(self):
+        # Tool output is often json.dumps text, where \n and 手 sit right before the next token.
+        record = {"note": "我的手机13800138000", "address": "Line 1\ndev@example.com\n110101199003071234"}
+        expected = {"note": "我的手机[PHONE_REDACTED]", "address": "Line 1\n[EMAIL_REDACTED]\n[ID_CARD_REDACTED]"}
+        for ensure_ascii in (True, False):
+            result = json.dumps(record, ensure_ascii=ensure_ascii)
+            messages = [
+                {"role": "tool", "tool_call_id": "call_1", "content": result},
+                {"role": "tool", "tool_call_id": "call_2", "content": [{"type": "text", "text": result}]},
+                {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": result}]},
+                {
+                    "role": "user",
+                    "content": [{"type": "tool_result", "content": [{"type": "text", "text": result}]}],
+                },
+            ]
+            out = self._m().process_single({"messages": messages})["messages"]
+            for redacted in (
+                out[0]["content"],
+                out[1]["content"][0]["text"],
+                out[2]["content"][0]["content"],
+                out[3]["content"][0]["content"][0]["text"],
+            ):
+                self.assertEqual(json.loads(redacted), expected)
+                self.assertEqual(redacted.isascii(), ensure_ascii)
+        # tool output that is not JSON is redacted as plain text
+        out = self._m().process_single({"messages": [{"role": "tool", "content": "sent to dev@example.com"}]})
+        self.assertEqual(out["messages"][0]["content"], "sent to [EMAIL_REDACTED]")
+
+    def test_json_object_keys_redacted(self):
+        m = self._m()
+        arguments = json.dumps({"scores": {"dev@example.com": 3, "ops@example.com": 4, "手机13800138000": 1}})
+        out = m.process_single({"tool": {"arguments": arguments}})
+        # keys that end up equal stay separate entries
+        self.assertEqual(
+            out["tool"]["arguments"],
+            '{"scores": {"[EMAIL_REDACTED]": 3, "[EMAIL_REDACTED]": 4, "\\u624b\\u673a[PHONE_REDACTED]": 1}}',
+        )
+        result = json.dumps({"dev@example.com": {"plan": "pro"}}, ensure_ascii=False)
+        out = m.process_single({"messages": [{"role": "tool", "content": result}]})
+        self.assertEqual(out["messages"][0]["content"], '{"[EMAIL_REDACTED]": {"plan": "pro"}}')
+
+    def test_json_tool_result_keeps_layout(self):
+        record = {"user": {"email": "dev@example.com", "plan": "专业版"}, "count": 2}
+        expected = {"user": {"email": "[EMAIL_REDACTED]", "plan": "专业版"}, "count": 2}
+        for indent in (2, 4):
+            result = json.dumps(record, indent=indent, ensure_ascii=False) + "\n"
+            out = self._m().process_single({"messages": [{"role": "tool", "content": result}]})
+            self.assertEqual(out["messages"][0]["content"], json.dumps(expected, indent=indent, ensure_ascii=False) + "\n")
+
     def test_process_single_redacts_dict_values_in_redact_keys_only(self):
         out = self._m().process_single(
             {
@@ -526,7 +575,48 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         )
         self.assertEqual(m._redact_text("user_id:\n  u-42"), "user_id:\n  [ID_REDACTED]")
 
-    def test_bank_card_numbers(self):
+    def test_json_text_with_duplicate_keys_is_still_redacted(self):
+        # Duplicate keys are kept as ordered pairs: decoded keys and values are
+        # redacted, so an escape cannot hide a token or break the JSON. The raw
+        # output and the decoded pairs are both checked, since decoding into a
+        # dict would hide a dropped entry.
+        cases = {
+            r'{"x":"dev\u0040example.com","x":"safe"}': (
+                '{"x": "[EMAIL_REDACTED]", "x": "safe"}',
+                [("x", "[EMAIL_REDACTED]"), ("x", "safe")],
+            ),
+            r'{"x":"\nbob@x.com","x":"safe"}': (
+                r'{"x":"\n[EMAIL_REDACTED]","x":"safe"}',
+                [("x", "\n[EMAIL_REDACTED]"), ("x", "safe")],
+            ),
+            '[{"a":1,"a":"dev@example.com"},{"b":{"c":"\\nbob@x.com","c":2}}]': (
+                '[{"a":1,"a":"[EMAIL_REDACTED]"},{"b":{"c":"\\n[EMAIL_REDACTED]","c":2}}]',
+                [[("a", 1), ("a", "[EMAIL_REDACTED]")], [("b", [("c", "\n[EMAIL_REDACTED]"), ("c", 2)])]],
+            ),
+            '{"dev@example.com":1,"dev@example.com":2}': (
+                '{"[EMAIL_REDACTED]":1,"[EMAIL_REDACTED]":2}',
+                [("[EMAIL_REDACTED]", 1), ("[EMAIL_REDACTED]", 2)],
+            ),
+            '{"password":"hunter2","password":"safe"}': (
+                '{"password":"[REDACTED]","password":"[REDACTED]"}',
+                [("password", "[REDACTED]"), ("password", "[REDACTED]")],
+            ),
+            '{\n  "x": "dev@example.com",\n  "x": "safe"\n}': (
+                '{\n  "x": "[EMAIL_REDACTED]",\n  "x": "safe"\n}',
+                [("x", "[EMAIL_REDACTED]"), ("x", "safe")],
+            ),
+        }
+        for content, (expected, pairs) in cases.items():
+            out = self._m().process_single({"messages": [{"role": "tool", "content": content}]})
+            redacted = out["messages"][0]["content"]
+            self.assertEqual(redacted, expected)
+            self.assertEqual(json.loads(redacted, object_pairs_hook=lambda p: p), pairs)
+        # nothing to redact: the original text, escapes included, is kept
+        content = r'{"x":"A","x":"safe"}'
+        out = self._m().process_single({"messages": [{"role": "tool", "content": content}]})
+        self.assertEqual(out["messages"][0]["content"], content)
+    
+        def test_bank_card_numbers(self):
         m = self._m()
         cases = {
             "我的卡号是6222021234567890128，请退款": f"我的卡号是{PLACEHOLDER_BANK_CARD}，请退款",

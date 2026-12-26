@@ -13,6 +13,12 @@ from data_juicer.ops.base_op import OPERATORS, Mapper
 
 OP_NAME = "pii_redaction_mapper"
 
+# Roles of messages that hold a tool's output, which is often JSON text
+TOOL_ROLES = ("tool", "function")
+
+# A string in JSON text, and the colon after it when the string is an object key
+_JSON_STRING = re.compile(r'("(?:[^"\\]|\\.)*")(\s*:)?')
+
 PLACEHOLDER_PATH = "[PATH_REDACTED]"
 PLACEHOLDER_EMAIL = "[EMAIL_REDACTED]"
 PLACEHOLDER_SECRET = "[REDACTED]"
@@ -45,6 +51,10 @@ def _is_bank_card(number: str) -> bool:
             d = d * 2 - 9 if d > 4 else d * 2
         total += d
     return total % 10 == 0
+
+
+class _JsonObject(list):
+    """A JSON object as ordered (key, value) pairs, keeping duplicate keys."""
 
 
 def _compile_patterns() -> dict:
@@ -397,29 +407,115 @@ class PiiRedactionMapper(Mapper):
         return number if redacted == text else redacted
 
     def _redact_json_text(self, text: str) -> str:
-        r"""Redact a string that may hold JSON, such as tool call arguments.
+        r"""Redact a string that may hold JSON, such as tool call arguments or tool output.
 
         In JSON text an escape such as ``\n`` or ``\u624b`` sits right before
         the next token, so a pattern misses the token (``\n13800138000``) or
         matches from inside the escape and breaks the JSON (``\nbob@x.com``
         becomes ``\[EMAIL_REDACTED]``). A JSON object or array is decoded,
-        redacted like dict arguments and encoded again if anything changed.
-        Numbers are redacted too, since the result is text again. Other strings
-        are redacted as plain text.
+        redacted like dict arguments and encoded again if anything changed,
+        keeping a compact or 2/4-space indented layout. Numbers are redacted
+        too, since the result is text again. Object keys are redacted in the
+        JSON text, so keys that end up equal stay separate. An object with
+        duplicate keys is decoded as ordered pairs and its decoded keys and
+        values are redacted, so no entry is dropped and escapes such as
+        ``\\u0040`` cannot hide a token or break the JSON. Other strings are
+        redacted as plain text.
         """
-        if text.lstrip()[:1] not in ("{", "["):
+        body = text.strip(" \t\n\r")
+        if body[:1] not in ("{", "["):
             return self._redact_text(text)
+        keys = set()
+        duplicates = []
+
+        def collect_keys(pairs):
+            names = [key for key, _ in pairs]
+            if len(set(names)) != len(names):
+                duplicates.append(True)
+            keys.update(names)
+            return dict(pairs)
+
         try:
-            data = json.loads(text)
+            data = json.loads(body, object_pairs_hook=collect_keys)
         except ValueError:
             return self._redact_text(text)
-        options = {"ensure_ascii": text.isascii()}
-        if json.dumps(data, separators=(",", ":"), **options) == text:
-            options["separators"] = (",", ":")
+        if duplicates:
+            # A dict would drop the repeated keys' values, so decode again as
+            # ordered pairs, redact the decoded keys and values, and encode
+            # the pairs back, keeping every entry in order.
+            data = json.loads(body, object_pairs_hook=_JsonObject)
+            options = {"ensure_ascii": body.isascii()}
+            for layout in ({"separators": (",", ":")}, {"indent": 2}, {"indent": 4}):
+                if self._dumps_json(data, **layout, **options) == body:
+                    options.update(layout)
+                    break
+            before = self._dumps_json(data, **options)
+            self._redact_value(data, redact_strings=True, redact_numbers=True)
+            after = self._dumps_json(data, **options)
+            if after == before:
+                return text
+            start = len(text) - len(text.lstrip(" \t\n\r"))
+            return text[:start] + after + text[start + len(body) :]
+        options = {"ensure_ascii": body.isascii()}
+        for layout in ({"separators": (",", ":")}, {"indent": 2}, {"indent": 4}):
+            if json.dumps(data, **layout, **options) == body:
+                options.update(layout)
+                break
         before = json.dumps(data, **options)
         self._redact_value(data, redact_strings=True, redact_numbers=True)
         after = json.dumps(data, **options)
-        return text if after == before else after
+        if after != before:
+            start = len(text) - len(text.lstrip(" \t\n\r"))
+            text = text[:start] + after + text[start + len(body) :]
+        renamed = {}
+        for key in keys:
+            redacted = self._redact_text(key)
+            if redacted != key:
+                renamed[key] = redacted
+        return self._rename_json_keys(text, renamed) if renamed else text
+
+    @staticmethod
+    def _rename_json_keys(text: str, renamed: dict) -> str:
+        """Replace object keys in JSON text, e.g. ``{"dev@example.com": 3}``."""
+
+        def rename(match):
+            if match.group(2) is not None:
+                token = match.group(1)
+                key = json.loads(token)
+                if key in renamed:
+                    return json.dumps(renamed[key], ensure_ascii=token.isascii()) + match.group(2)
+            return match.group(0)
+
+        return _JSON_STRING.sub(rename, text)
+
+    @staticmethod
+    def _dumps_json(value: Any, ensure_ascii: bool = True, indent: int = None, separators: tuple = None) -> str:
+        """Encode decoded JSON like ``json.dumps``, keeping _JsonObject pairs.
+
+        ``json.dumps`` cannot write an object with duplicate keys, so objects
+        and arrays are encoded here and scalars/strings by ``json.dumps``.
+        """
+
+        def encode(val: Any, level: int) -> str:
+            if isinstance(val, _JsonObject):
+                items = [encode(key, level + 1) + key_sep + encode(item, level + 1) for key, item in val]
+                opening, closing = "{", "}"
+            elif isinstance(val, list):
+                items = [encode(item, level + 1) for item in val]
+                opening, closing = "[", "]"
+            else:
+                return json.dumps(val, ensure_ascii=ensure_ascii)
+            if not items:
+                return opening + closing
+            if indent is None:
+                return opening + item_sep.join(items) + closing
+            pad = " " * indent * (level + 1)
+            return opening + "\n" + pad + (",\n" + pad).join(items) + "\n" + " " * indent * level + closing
+
+        item_sep, key_sep = separators if separators is not None else (", ", ": ")
+        if indent is not None:
+            key_sep = ": "
+        return encode(value, 0)
 
     def _redact_value(self, val: Any, redact_strings: bool = False, redact_numbers: bool = False) -> None:
         """Recursively redact PII in dict/list; in-place. For str, use _redact_text.
@@ -429,7 +525,17 @@ class PiiRedactionMapper(Mapper):
         is set. Other strings, such as media paths in ``images``, are left alone.
         ``redact_numbers`` also replaces numbers, e.g. ``{"user_id": 42}``.
         """
-        if isinstance(val, dict):
+        if isinstance(val, _JsonObject):
+            for i, (k, v) in enumerate(val):
+                if isinstance(v, str):
+                    if redact_strings or k in PII_VALUE_KEYS:
+                        v = self._redact_entry(k, v)
+                elif redact_numbers and type(v) in (int, float):
+                    v = self._redact_number(k, v)
+                else:
+                    self._redact_value(v, redact_strings or k in PII_VALUE_KEYS, redact_numbers)
+                val[i] = (self._redact_text(k) if redact_strings else k, v)
+        elif isinstance(val, dict):
             for k, v in list(val.items()):
                 if isinstance(v, str):
                     if redact_strings or k in PII_VALUE_KEYS:
@@ -448,26 +554,30 @@ class PiiRedactionMapper(Mapper):
                 else:
                     self._redact_value(item, redact_strings, redact_numbers)
 
-    def _redact_content_blocks(self, blocks: list) -> None:
+    def _redact_content_blocks(self, blocks: list, tool_output: bool = False) -> None:
         """In-place redact a list of content blocks.
 
         Covers text blocks, the ``input`` of tool_use blocks and the nested
-        ``content`` list of tool_result blocks.
+        ``content`` list of tool_result blocks. Text in tool output (a tool
+        message or a tool_result block) may be JSON, so it is redacted with
+        ``_redact_json_text``.
         """
         for i, block in enumerate(blocks):
             if isinstance(block, dict):
+                in_tool_output = tool_output or block.get("type") == "tool_result"
+                redact = self._redact_json_text if in_tool_output else self._redact_text
                 for k in ("text", "content"):
                     if k in block and isinstance(block[k], str):
-                        block[k] = self._redact_text(block[k])
+                        block[k] = redact(block[k])
                 if isinstance(block.get("content"), list):
-                    self._redact_content_blocks(block["content"])
+                    self._redact_content_blocks(block["content"], in_tool_output)
                 tool_input = block.get("input")
                 if isinstance(tool_input, str):
                     block["input"] = self._redact_json_text(tool_input)
                 elif isinstance(tool_input, (dict, list)):
                     self._redact_value(tool_input, redact_strings=True)
             elif isinstance(block, str):
-                blocks[i] = self._redact_text(block)
+                blocks[i] = self._redact_json_text(block) if tool_output else self._redact_text(block)
 
     def _redact_messages(self, messages: Any) -> None:
         """In-place redact all string content inside messages (list of msg)."""
@@ -477,11 +587,12 @@ class PiiRedactionMapper(Mapper):
             if not isinstance(msg, dict):
                 continue
             content = msg.get("content")
+            tool_output = msg.get("role") in TOOL_ROLES
             if content is not None:
                 if isinstance(content, str):
-                    msg["content"] = self._redact_text(content)
+                    msg["content"] = self._redact_json_text(content) if tool_output else self._redact_text(content)
                 elif isinstance(content, list):
-                    self._redact_content_blocks(content)
+                    self._redact_content_blocks(content, tool_output)
             # Redact tool_calls / tool_use (e.g. function.arguments with path/email)
             for key in ("tool_calls", "tool_use"):
                 calls = msg.get(key)

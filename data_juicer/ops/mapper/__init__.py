@@ -162,6 +162,7 @@ from .video_prediction_window_mapper import VideoPredictionWindowMapper
 from .video_remove_watermark_mapper import VideoRemoveWatermarkMapper
 from .video_resize_aspect_ratio_mapper import VideoResizeAspectRatioMapper
 from .video_resize_resolution_mapper import VideoResizeResolutionMapper
+from .video_speech_activity_mapper import VideoSpeechActivityMapper
 from .video_speech_grounding_mapper import VideoSpeechGroundingMapper
 from .video_split_by_duration_mapper import VideoSplitByDurationMapper
 from .video_split_by_key_frame_mapper import VideoSplitByKeyFrameMapper
@@ -331,4 +332,5 @@ __all__ = [
     "VideoHumantrackFaceDemographicMapper",
     "AgentToolLatencyMapper",
     "RobotValidSegmentMapper",
+    "VideoSpeechActivityMapper",
 ]

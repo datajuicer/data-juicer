@@ -91,21 +91,21 @@ class LLMPerplexityFilter(Filter):
             )
             input_ids = full_tokenized["input_ids"]
             labels = input_ids.clone()
+            response_start = len(full_text) - len(response_text)
             if tokenizer.is_fast:
                 # The response alone may be split into a different number of tokens than inside the full text.
-                response_start = len(full_text) - len(response_text)
                 # Mask only the prefix. A trailing EOS can have the same (0, 0) offset as a BOS.
                 response_tokens = full_tokenized["offset_mapping"][0, :, 1] > response_start
                 labels[0, response_tokens.cumsum(0) == 0] = -100
             else:
                 # Slow tokenizers lack offsets. Keep the separator when encoding the response,
                 # since it may merge with the first word. Ignore a standalone separator token.
-                separator = " " if len(full_text) > len(response_text) else ""
+                separator = full_text[response_start - 1] if response_start else ""
                 response_ids = tokenizer(separator + response_text, add_special_tokens=False)["input_ids"]
                 if separator:
-                    spaces = tokenizer(separator, add_special_tokens=False)["input_ids"]
-                    if response_ids[: len(spaces)] == spaces:
-                        response_ids = response_ids[len(spaces) :]
+                    separator_ids = tokenizer(separator, add_special_tokens=False)["input_ids"]
+                    if response_ids[: len(separator_ids)] == separator_ids:
+                        response_ids = response_ids[len(separator_ids) :]
 
                 # Compare from the right after left truncation, leaving a trailing EOS scored.
                 ids = input_ids[0].tolist()

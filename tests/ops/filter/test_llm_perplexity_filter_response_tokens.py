@@ -97,10 +97,20 @@ def test_blank_response_has_no_loss():
     model.assert_not_called()
 
 
-@pytest.mark.parametrize("response, expected", [("ok", ["Ġok"]), ("694", ["Ġ6", "94"]), ("猫", ["ç", "Į", "«"])])
+@pytest.mark.parametrize(
+    "response, expected",
+    [
+        ("ok", ["Ġok"]),
+        ("694", ["Ġ6", "94"]),
+        ("猫", ["ç", "Į", "«"]),
+        ("\nok", ["o", "k"]),
+        ("\t694", ["694"]),
+        ("\r\nok 694", ["o", "k", "Ġ6", "94"]),
+    ],
+)
 def test_slow_dialog_response_split_in_context(tmp_path, response, expected):
     # BPE can both merge and split an answer differently after the message separator.
-    tokens = "? Ġ o k 6 9 4 Ġo Ġok Ġ6 94 694 ç Į «".split()
+    tokens = "? Ġ o k 6 9 4 Ġo Ġok Ġ6 94 694 ç Į « Ċ ĉ č".split()
     vocab, merges = tmp_path / "vocab.json", tmp_path / "merges.txt"
     vocab.write_text(json.dumps({t: i for i, t in enumerate(tokens)}), encoding="utf-8")
     merges.write_text("#version: 0.2\nĠ o\nĠo k\nĠ 6\n9 4\n6 94\n", encoding="utf-8")

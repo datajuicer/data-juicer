@@ -253,6 +253,21 @@ class VideoTrajectoryOverlayMapperTest(DataJuicerTestCaseBase):
             sampled = seg.get("sampled_frame_indices", [])
             self.assertEqual(len(sampled), len(overlay_paths))
 
+    def test_same_video_name_in_different_folders(self):
+        op = VideoTrajectoryOverlayMapper(save_dir=self.overlay_dir)
+        samples = []
+        for folder in ("a", "b"):
+            sample = self._make_sample(n_frames=10, n_segments=1)
+            sample["videos"] = [os.path.join(self.tmp_dir, folder, "clip.mp4")]
+            samples.append(op.process_single(sample))
+
+        first, second = [
+            s[Fields.meta]["atomic_action_segments"][0]["overlay_frames"]
+            for s in samples
+        ]
+        self.assertTrue(first)
+        self.assertFalse(set(first) & set(second))
+
     def test_reported_frame_indices_match_written_overlays(self):
         sample = self._make_sample(n_frames=4, n_segments=1)
         sample["video_frames"][1] = None

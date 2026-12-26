@@ -3,6 +3,7 @@ import os
 import numpy as np
 from loguru import logger
 
+from data_juicer.utils.common_utils import dict_to_hash
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.lazy_loader import LazyLoader
 
@@ -393,7 +394,9 @@ class VideoTrajectoryOverlayMapper(Mapper):
         videos = sample.get(self.video_key, [])
         if videos:
             v = videos[0] if isinstance(videos, list) else videos
-            return os.path.splitext(os.path.basename(v))[0]
+            stem = os.path.splitext(os.path.basename(v))[0]
+            # videos in different folders may have the same file name
+            return f"{stem}_{dict_to_hash({'video': v}, hash_length=8)}"
 
         return "unknown"
 

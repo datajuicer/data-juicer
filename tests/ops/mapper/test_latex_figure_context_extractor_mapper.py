@@ -21,6 +21,19 @@ class LatexFigureContextExtractorMapperTest(DataJuicerTestCaseBase):
         )
         return dataset.to_list()
 
+    def test_starred_and_spaced_references(self):
+        citations = [
+            r'See \ref*{fig:a}.',
+            r'Compare \ref {fig:a}.',
+            r'Both \cref{ fig:a, fig:b } are shown.',
+        ]
+        latex = '\n\n'.join(citations + [
+            r'Other figure \ref*{fig:ab}.',
+            r'\begin{figure}\includegraphics{a.pdf}\label{fig:a}\end{figure}',
+        ])
+        result = self._run_mapper([{'text': latex}])
+        self.assertEqual(result[0]['citing_paragraphs'], citations)
+
     # ------------------------------------------------------------------
     # 1. Single figure with caption, label, and \includegraphics
     # ------------------------------------------------------------------

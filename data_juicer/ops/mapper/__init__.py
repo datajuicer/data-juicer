@@ -146,6 +146,7 @@ from .video_extract_frames_mapper import VideoExtractFramesMapper
 from .video_face_blur_mapper import VideoFaceBlurMapper
 from .video_face_keypoints_mapper import VideoFaceKeypointsMapper
 from .video_ffmpeg_wrapped_mapper import VideoFFmpegWrappedMapper
+from .video_frame_timestamp_mapper import VideoFrameTimestampMapper
 from .video_hand_action_compute_mapper import VideoHandActionComputeMapper
 from .video_hand_motion_smooth_mapper import VideoHandMotionSmoothMapper
 from .video_hand_reconstruction_hawor_mapper import VideoHandReconstructionHaworMapper
@@ -331,4 +332,5 @@ __all__ = [
     "VideoHumantrackFaceDemographicMapper",
     "AgentToolLatencyMapper",
     "RobotValidSegmentMapper",
+    "VideoFrameTimestampMapper",
 ]

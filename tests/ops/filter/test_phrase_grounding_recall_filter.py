@@ -2,13 +2,17 @@
 
 import os
 import unittest
+from unittest.mock import Mock, patch
+
+import torch
+from PIL import Image
 
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.filter.phrase_grounding_recall_filter import \
     PhraseGroundingRecallFilter
-from data_juicer.utils.constant import Fields
-from data_juicer.utils.mm_utils import SpecialTokens
+from data_juicer.utils.constant import Fields, StatsKeys
+from data_juicer.utils.mm_utils import SpecialTokens, image_to_bytes
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class PhraseGroundingRecallFilterTest(DataJuicerTestCaseBase):
@@ -429,6 +433,59 @@ class PhraseGroundingRecallFilterTest(DataJuicerTestCaseBase):
             max_recall=1.0,
         )
         self._run_filter(dataset, tgt_list, op, num_proc=2)
+
+
+class PhraseGroundingChunkAlignmentTest(unittest.TestCase):
+    def setUp(self):
+        # A 4x4 box covers the entire small image and only part of the large one.
+        self.processor = Mock()
+        self.processor.return_value.to.return_value = {}
+        self.processor.post_process_object_detection.return_value = [{
+            'scores': torch.tensor([0.9]),
+            'labels': torch.tensor([0]),
+            'boxes': torch.tensor([[0, 0, 4, 4]]),
+        }]
+        model = Mock(device='cpu')
+        patches = patch.multiple(
+            'data_juicer.ops.filter.phrase_grounding_recall_filter',
+            prepare_model=Mock(side_effect=['detector', 'tagger']),
+            get_model=Mock(side_effect=[(model, self.processor), None]),
+            run_ner=lambda text, tagger: ['square'] if text == 'square' else [],
+        )
+        patches.start()
+        self.addCleanup(patches.stop)
+        with patch('nltk.download'), patch('data_juicer.utils.nltk_utils.patch_nltk_pickle_security'):
+            self.op = PhraseGroundingRecallFilter(any_or_all='all', min_recall=0.5)
+
+    def _score(self, chunks, sizes):
+        sample = {
+            'text': SpecialTokens.eoc.join(chunks),
+            'images': [f'{i}.png' for i in range(len(sizes))],
+            'image_bytes': [image_to_bytes(Image.new('RGB', size)) for size in sizes],
+            Fields.stats: {},
+        }
+        result = self.op.compute_stats(sample)
+        return result[Fields.stats][StatsKeys.phrase_grounding_recall], self.op.process(result)
+
+    def test_no_phrases_still_consumes_all_images(self):
+        token = SpecialTokens.image
+        recalls, keep = self._score([token * 2 + '...', 'then', token + 'square'],
+                                    [(4, 4), (4, 4), (8, 8)])
+        self.assertEqual(recalls, [1.0, 1.0])
+        self.assertTrue(keep)
+        self.processor.assert_called_once()
+        self.assertEqual(self.processor.call_args.kwargs['images'][0].size, (8, 8))
+
+    def test_no_phrases_cannot_mask_a_missed_detection(self):
+        token = SpecialTokens.image
+        recalls, keep = self._score([token + '...', token + 'square'], [(8, 8), (4, 4)])
+        self.assertEqual(recalls, [1.0, 0.0])
+        self.assertFalse(keep)
+
+    def test_chunks_with_phrases_use_successive_images(self):
+        recalls, keep = self._score([SpecialTokens.image + 'square'] * 2, [(4, 4), (8, 8)])
+        self.assertEqual(recalls, [0.0, 1.0])
+        self.assertFalse(keep)
 
 
 if __name__ == '__main__':

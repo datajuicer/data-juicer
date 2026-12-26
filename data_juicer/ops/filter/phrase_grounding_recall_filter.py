@@ -231,6 +231,9 @@ class PhraseGroundingRecallFilter(Filter):
             if count == 0 or len(chunk) == 0:
                 continue
             else:
+                # Consume the image slots even when this chunk has no noun phrases.
+                chunk_image_keys = loaded_image_keys[offset : offset + count]
+                offset += count
                 text_this_chunk = remove_special_tokens(chunk)
                 ners_this_chunk = run_ner(text_this_chunk, pos_tagger)
                 num_ners = len(ners_this_chunk)
@@ -239,7 +242,7 @@ class PhraseGroundingRecallFilter(Filter):
                     recalls.append(1.0)
                     continue
                 images_this_chunk = []
-                for image_key in loaded_image_keys[offset : offset + count]:
+                for image_key in chunk_image_keys:
                     image = images[image_key]
                     if self.horizontal_flip:
                         image = ImageOps.mirror(image)
@@ -306,7 +309,6 @@ class PhraseGroundingRecallFilter(Filter):
                     image_recall = min(image_recalls)
 
                 recalls.append(image_recall)
-            offset += count
         sample[Fields.stats][StatsKeys.phrase_grounding_recall] = recalls
 
         return sample

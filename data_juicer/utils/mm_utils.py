@@ -333,10 +333,16 @@ def load_audios(paths):
     return [load_audio(path) for path in paths]
 
 
-def load_audio(path, sampling_rate=None):
+def load_audio(path, sampling_rate=None, *, mono=True):
+    """Load mono audio by default. Set mono=False to keep native channels in channels-first order."""
     aud_feature = Audio(sampling_rate)
     aud = aud_feature.decode_example(aud_feature.encode_example(path))
-    return aud["array"], aud["sampling_rate"]
+    if mono:
+        return aud["array"], aud["sampling_rate"]
+
+    samples = aud.get_all_samples()
+    channels = samples.data.cpu().numpy()
+    return (channels[0] if channels.shape[0] == 1 else channels), samples.sample_rate
 
 
 # Videos

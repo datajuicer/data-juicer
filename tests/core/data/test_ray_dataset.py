@@ -702,7 +702,26 @@ class RayFilterBatchTest(DataJuicerTestCaseBase):
         call = data.map_batches.call_args
         self.assertEqual(call.kwargs["batch_format"], "pyarrow")
         self.assertTrue(call.kwargs["zero_copy_batch"])
+        self.assertIsNone(call.kwargs["batch_size"])
         return call.args[0]
+
+    @TEST_TAG("ray")
+    def test_non_batched_filter_preserves_small_blocks(self):
+        import ray
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+        from data_juicer.ops.filter.suffix_filter import SuffixFilter
+        from data_juicer.utils.constant import Fields
+
+        for batch in (self.batch, self.batch.drop([Fields.stats])):
+            with self.subTest(has_stats=Fields.stats in batch.column_names):
+                blocks = [batch] * 4
+                dataset = RayDataset(ray.data.from_arrow(blocks), auto_op_parallelism=False)
+                op = SuffixFilter("txt", num_proc=2, auto_op_parallelism=False)
+                self.assertFalse(op.is_batched_op())
+                result = dataset.process(op).data.materialize()
+                self.assertEqual(result.num_blocks(), len(blocks))
+                self.assertEqual([row["text"] for row in result.take_all()], ["keep"] * len(blocks))
 
     @TEST_TAG("ray")
     def test_projects_decision_column_and_filters_original_table(self):
@@ -717,6 +736,7 @@ class RayFilterBatchTest(DataJuicerTestCaseBase):
         from data_juicer.utils.constant import Fields, HashKeys, StatsKeys
 
         dedup = RayDocumentDeduplicator(num_proc=1)
+        self.assertEqual(dedup.batch_size, 1000)
         dedup.backend = DedupSet()
         for op, column in [
             (TextLengthFilter(min_len=2, num_proc=1), Fields.stats),

@@ -29,6 +29,8 @@ class RayVideoDeduplicator(RayBasicDeduplicator):
         :param args: extra args
         :param kwargs: extra args
         """
+        # Keep batched backend calls without bundling 1,000 rows of inline media.
+        kwargs.setdefault("batch_size", 64)
         super().__init__(backend=backend, redis_address=redis_address, *args, **kwargs)
         self.video_bytes_key = kwargs.get("video_bytes_key", "video_bytes")
 

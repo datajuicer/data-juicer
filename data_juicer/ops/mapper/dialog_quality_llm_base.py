@@ -101,8 +101,10 @@ class _DialogQualityLLMMapperBase(Mapper):
 
     def process_single(self, sample, rank=None):
         mk = self.META_KEY
-        meta = sample.setdefault(Fields.meta, {})
-        if not self.overwrite and mk in meta:
+        meta = sample.get(Fields.meta)
+        if meta is None:
+            meta = sample[Fields.meta] = {}
+        if not self.overwrite and meta.get(mk) is not None:
             return sample
 
         user_block = self._build_user_content(sample)

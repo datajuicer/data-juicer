@@ -22,8 +22,9 @@ class TextPairSimilarityFilter(Filter):
     """Filter to keep text pairs with similarities within a specific range.
 
     This operator computes the similarity between two texts in a pair using a Hugging Face
-    CLIP model. It keeps samples where the similarity score falls within the specified min
-    and max thresholds. The key metric, 'text_pair_similarity', is computed as the cosine
+    CLIP model. Each text is truncated to the text encoder's position limit, including
+    special tokens. It keeps samples where the similarity score falls within the specified
+    min and max thresholds. The key metric, 'text_pair_similarity', is computed as the cosine
     similarity between the text embeddings. The operator supports two strategies for keeping
     samples: 'any' (keep if any pair meets the condition) and 'all' (keep only if all pairs
     meet the condition). If the second text key is not provided, the operator will raise an
@@ -102,7 +103,10 @@ class TextPairSimilarityFilter(Filter):
         text1 = sample[self.text_key]
         text2 = sample[self.text_key_second]
 
-        text_tensors = processor(text=[text1, text2], padding=True, return_tensors="pt").to(model.device)
+        text_config = getattr(getattr(model, "config", None), "text_config", None)
+        max_length = getattr(text_config, "max_position_embeddings", None)
+        length_args = {"truncation": True, "max_length": max_length} if max_length else {}
+        text_tensors = processor(text=[text1, text2], padding=True, return_tensors="pt", **length_args).to(model.device)
         with torch.no_grad():
             text_features = model.get_text_features(**text_tensors)
             similarity = torch.cosine_similarity(text_features[0], text_features[1], dim=0)

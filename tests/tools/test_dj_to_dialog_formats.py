@@ -152,6 +152,16 @@ class DialogExportTest(DataJuicerTestCaseBase):
         exported = self.convert(FROM_DJ / "dj_to_alpaca.py", self.dj_path, self.tmp / "exported.json")
         self.assertEqual(exported, expected)
 
+    def test_large_integer_metadata_stays_distinct(self):
+        ids = [2**64, 2**64 + 1]
+        rows = [{"id": key, "query": "Q", "response": "A", "meta": {"source_id": key}} for key in ids]
+        self.dj_path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
+        for target in ("alpaca", "llama_factory_sharegpt", "ms_swift_sharegpt"):
+            with self.subTest(target=target):
+                result = self.convert(FROM_DJ / f"dj_to_{target}.py", self.dj_path, self.tmp / f"{target}.json")
+                self.assertEqual([row["id"] for row in result], ids)
+                self.assertEqual([row["meta"]["source_id"] for row in result], ids)
+
     def test_no_fabricated_turns(self):
         rows = [
             {"id": 0},

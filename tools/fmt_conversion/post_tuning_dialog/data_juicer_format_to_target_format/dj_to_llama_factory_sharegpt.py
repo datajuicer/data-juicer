@@ -169,7 +169,7 @@ def main(
         os.makedirs(os.path.dirname(tgt_ds_path))
 
     samples = []
-    with jl.open(src_ds_path, "r") as reader:
+    with jl.open(src_ds_path, "r", loads=json.loads) as reader:
         for sample in tqdm(reader):
             converted_sample = dj_to_llama_factory_sharegpt(
                 sample,

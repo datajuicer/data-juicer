@@ -124,7 +124,7 @@ def main(
 
     # load dataset
     samples = []
-    with jl.open(src_ds_path, "r") as reader:
+    with jl.open(src_ds_path, "r", loads=json.loads) as reader:
         for sample in tqdm(reader):
             converted_sample = dj_to_ms_swift_sharegpt(
                 sample,

@@ -159,7 +159,9 @@ class ColumnWiseAnalysis:
             # a non-NaN `top` in overall_result but must be treated as numeric
             # for histogram/boxplot — numpy.histogram does not support boolean
             # subtraction, and wordcloud requires string keys.
-            is_bool = pd.api.types.is_bool_dtype(data)
+            is_bool = pd.api.types.is_bool_dtype(data) or (
+                data.dtype == object and pd.api.types.infer_dtype(data, skipna=False) == "boolean"
+            )
             sampled_top = self.overall_result[column_name].get("top")
             if pd.isna(sampled_top) or is_bool:
                 if is_bool:

@@ -1371,6 +1371,23 @@ process:
   - image_deduplicator:                                     # deduplicator to deduplicate samples at document-level using exact matching of images between documents.
       method: phash                                           # hash method for image. One of [phash, dhash, whash, ahash]
       consider_text: false                                    # whether to consider text hash together with image hash when applying deduplication.
+  - semantic_deduplicator:                                  # remove near-duplicates by cosine distance within spherical clusters
+      block_size: 2048                                        # maximum rows and columns per similarity tile
+      embedding_key: null                                     # optional dotted path to precomputed vectors
+      eps: 0.05                                               # maximum cosine distance for duplicates
+      frame_num: 3                                            # frames per video for uniform sampling
+      frame_sampling_method: all_keyframes                    # all_keyframes or uniform
+      keep_method: farthest                                   # farthest, centroid, quality_score or first
+      kmeans_max_iter: 20                                     # maximum spherical k-means iterations
+      max_length: 512                                         # maximum text tokens
+      modality: text                                          # text, image or video
+      model_name_or_path: null                                # default to MiniLM for text and CLIP for vision
+      model_params: null                                      # additional encoder loading options
+      num_clusters: 1                                         # one compares all valid samples
+      pooling_method: mean                                    # mean or cls for text hidden states
+      quality_score_key: null                                 # dotted score path for quality_score
+      seed: 42                                                # local centroid initialization seed
+      trust_remote_code: false                                # allow custom model code
   - video_deduplicator:                                     # deduplicator to deduplicate samples at document-level using exact matching of videos between documents.
       consider_text: false                                    # whether to consider text hash together with video hash when applying deduplication.
   - ray_video_deduplicator:                                 # the simple video deduplicator that can run on multi-nodes using md5 hashing exact matching method

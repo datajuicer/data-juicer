@@ -1,6 +1,7 @@
 import os
 import shutil
 import time
+from collections.abc import Mapping
 from contextlib import contextmanager
 from typing import Optional
 from urllib.parse import urlparse
@@ -20,9 +21,50 @@ from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, OPEnvManager, load_ops
 from data_juicer.ops.op_fusion import fuse_operators
+from data_juicer.utils.config_utils import ConfigAccessor
 from data_juicer.utils.lazy_loader import LazyLoader
 
 ray = LazyLoader("ray")
+
+_EXPORT_AWS_CREDENTIAL_FIELDS = (
+    "aws_access_key_id",
+    "aws_secret_access_key",
+    "aws_session_token",
+    "aws_region",
+    "endpoint_url",
+)
+
+
+def _prepare_ray_export_extra_args(cfg) -> dict:
+    """Build a fresh export_extra_args dict, merging S3 credentials when needed."""
+    raw_extra_args = ConfigAccessor.get(cfg, "export_extra_args", None)
+    if raw_extra_args is None:
+        export_extra_args = {}
+    elif isinstance(raw_extra_args, Mapping):
+        export_extra_args = dict(raw_extra_args)
+    elif hasattr(raw_extra_args, "as_dict") and callable(raw_extra_args.as_dict):
+        export_extra_args = dict(raw_extra_args.as_dict())
+    elif hasattr(raw_extra_args, "__dict__"):
+        export_extra_args = dict(vars(raw_extra_args))
+    else:
+        export_extra_args = dict(raw_extra_args)
+
+    # If export_path is S3, extract AWS credentials with priority:
+    # 1. export_aws_credentials (export-specific)
+    # 2. dataset config (for backward compatibility)
+    # 3. environment variables (handled by exporter)
+    export_path = ConfigAccessor.get(cfg, "export_path", None)
+    if isinstance(export_path, str) and urlparse(export_path).scheme.lower() == "s3":
+        # Pass export-specific credentials if provided.
+        # The RayExporter will handle falling back to environment variables or other credential mechanisms.
+        export_aws_creds = ConfigAccessor.get(cfg, "export_aws_credentials", None)
+        if export_aws_creds is not None:
+            for field in _EXPORT_AWS_CREDENTIAL_FIELDS:
+                value = ConfigAccessor.get(export_aws_creds, field, None)
+                if value is not None:
+                    export_extra_args[field] = value
+
+    return export_extra_args
 
 
 class TempDirManager:
@@ -91,27 +133,7 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
 
         logger.info("Preparing exporter...")
         # Prepare export extra args, including S3 credentials if export_path is S3
-        export_extra_args = dict(self.cfg.export_extra_args) if hasattr(self.cfg, "export_extra_args") else {}
-
-        # If export_path is S3, extract AWS credentials with priority:
-        # 1. export_aws_credentials (export-specific)
-        # 2. dataset config (for backward compatibility)
-        # 3. environment variables (handled by exporter)
-        if urlparse(self.cfg.export_path).scheme.lower() == "s3":
-            # Pass export-specific credentials if provided.
-            # The RayExporter will handle falling back to environment variables or other credential mechanisms.
-            if hasattr(self.cfg, "export_aws_credentials") and self.cfg.export_aws_credentials:
-                export_aws_creds = self.cfg.export_aws_credentials
-                # Iterate through the required fields directly, and copy them to export_extra_args if they exist.
-                credential_fields = {
-                    "aws_access_key_id",
-                    "aws_secret_access_key",
-                    "aws_session_token",
-                    "aws_region",
-                    "endpoint_url",
-                }
-                for field in credential_fields.intersection(export_aws_creds):
-                    export_extra_args[field] = export_aws_creds[field]
+        export_extra_args = _prepare_ray_export_extra_args(self.cfg)
 
         self.exporter = RayExporter(
             self.cfg.export_path,

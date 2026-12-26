@@ -188,6 +188,58 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
         self.assertNotEqual(result, non_tgt_path)
 
     @TEST_TAG("ray")
+    def test_media_paths_keep_the_arrow_schema_across_batches(self):
+        import pyarrow as pa
+
+        for dtype in (pa.list_(pa.string()), pa.large_list(pa.large_string()), pa.list_(pa.string(), 2)):
+            with self.subTest(dtype=dtype):
+                field = pa.field("images", dtype, metadata={b"source": b"paired"})
+                schema = pa.schema([field, pa.field("audio", pa.large_string()), pa.field("data", pa.binary())])
+                empty = [] if not pa.types.is_fixed_size_list(dtype) else [None, None]
+                rows = [
+                    {"images": empty, "audio": None, "data": b"raw"},
+                    {"images": None, "audio": "", "data": None},
+                    {"images": ["a.png", None], "audio": "a.wav", "data": b"x"},
+                    {"images": ["", "s3://other/b.png"], "audio": None, "data": b"y"},
+                ]
+                table = pa.Table.from_pylist(rows, schema=schema)
+                batches = [table.slice(0, 0), table.slice(0, 2), table.slice(2)]
+                out = [
+                    self.convert_to_absolute_paths(batch, "s3://bucket/shard", ["images", "audio", "missing", "data"])
+                    for batch in batches
+                ]
+                for batch in out:
+                    self.assertTrue(batch.schema.equals(schema, check_metadata=True))
+                rows[2].update(images=["s3://bucket/shard/a.png", None], audio="s3://bucket/shard/a.wav")
+                self.assertEqual(pa.concat_tables(out).to_pylist(), rows)
+
+    @TEST_TAG("ray")
+    def test_multimodal_parquet_directory_round_trip(self):
+        import tempfile
+        from pathlib import Path
+
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from jsonargparse import Namespace
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "shards"
+            root.mkdir()
+            schema = pa.schema([("id", pa.int64()), ("images", pa.list_(pa.string()))])
+            for i, images in enumerate([[], None, ["img.jpg", None, ""]]):
+                table = pa.Table.from_pylist([{"id": i, "images": images}], schema=schema)
+                pq.write_table(table, root / f"part-{i}.parquet")
+            ds = RayDataset(RayDataset.read("parquet", str(root)), dataset_path=str(root), cfg=Namespace())
+            out = str(Path(tmp) / "output")
+            ds.data.write_parquet(out)
+            exported = pq.read_table(out)
+            self.assertEqual(exported.schema.field("images").type, pa.list_(pa.string()))
+            rows = sorted(exported.to_pylist(), key=lambda row: row["id"])
+            self.assertEqual([r["images"] for r in rows], [[], None, [str(root / "img.jpg"), None, ""]])
+
+    @TEST_TAG("ray")
     def test_read_json_stream(self):
         """Test reading JSON stream with RayDataset"""
         import pyarrow.json as js

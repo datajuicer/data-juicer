@@ -9,7 +9,7 @@ from pathlib import Path
 import yaml
 from dep_logic.specifiers import parse_version_specifier
 from jsonargparse import Namespace
-from packaging.requirements import Requirement
+from packaging.requirements import InvalidRequirement, Requirement
 from packaging.utils import canonicalize_name
 
 from data_juicer.ops import OPERATORS
@@ -23,12 +23,28 @@ def _operator_names(source):
         source = source.as_dict()
     if not isinstance(source, dict):
         raise TypeError("Expected a recipe mapping, YAML path or initialized configuration.")
-    if not isinstance(source.get("process", []), list):
+    process = source.get("process")
+    if process is None:
+        return
+    if not isinstance(process, list):
         raise TypeError("Expected a list of process steps.")
-    for index, step in enumerate(source.get("process", [])):
+    for index, step in enumerate(process):
         if not isinstance(step, dict) or len(step) != 1 or not isinstance(next(iter(step)), str):
             raise ValueError(f"Expected one operator at process[{index}].")
         yield next(iter(step))
+
+
+def _parse_requirements(items):
+    parsed, invalid = [], []
+    for item in items:
+        if not isinstance(item, str):
+            raise TypeError(f"Expected a requirement string, got {type(item).__name__}.")
+        text = item.strip()
+        try:
+            parsed.append(Requirement(text))
+        except InvalidRequirement:
+            invalid.append(text or item)
+    return parsed, invalid
 
 
 def _requirements(cls):
@@ -36,11 +52,12 @@ def _requirements(cls):
     if isinstance(declared, str):
         lines = Path(declared).read_text(encoding="utf-8").splitlines()
         declared = [line.strip() for line in lines if line.strip() and not line.lstrip().startswith("#")]
-    explicit = [Requirement(item) for item in declared]
+    explicit, invalid = _parse_requirements(declared)
     names = {canonicalize_name(req.name) for req in explicit}
     # Match get_env_spec: explicit declarations take precedence over inference.
-    inferred = [Requirement(item) for item in cls._infer_requirements()]
-    return explicit + [req for req in inferred if canonicalize_name(req.name) not in names]
+    inferred, inferred_invalid = _parse_requirements(cls._infer_requirements())
+    specs = explicit + [req for req in inferred if canonicalize_name(req.name) not in names]
+    return specs, invalid + inferred_invalid
 
 
 def dependencies(source: dict | str | Path | Namespace) -> dict[str, object]:
@@ -58,14 +75,16 @@ def dependencies(source: dict | str | Path | Namespace) -> dict[str, object]:
             unresolved[name] = "Unknown operator. Register trusted plugins before inspecting their requirements."
             continue
         try:
-            specs = _requirements(cls)
+            specs, invalid = _requirements(cls)
         except (OSError, TypeError, ValueError, SyntaxError, KeyError, AttributeError) as exc:
             unresolved[name] = f"Cannot infer operator requirements ({type(exc).__name__})."
             continue
         active = {req for req in specs if req.marker is None or req.marker.evaluate()}
-        operators[name] = sorted(map(str, active))
+        operators[name] = sorted({*map(str, active), *invalid})
         for req in active:
             grouped[canonicalize_name(req.name)].add(req)
+        for item in invalid:
+            unresolved[item] = "Non-PEP 508 requirement requires manual verification."
 
     installed, conflicts = {}, {}
     missing = []

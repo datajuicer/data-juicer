@@ -426,10 +426,14 @@ def merge_and_add_meta(filename, target_dir):
         )
         return
 
-    meta = None
-    for key in meta_dict.keys():
-        if key in filename:
-            meta = meta_dict[key]
+    # A subset directory takes precedence over substrings like "instruct" in "instructions.json".
+    relative = filename.partition("Alpaca-CoT")[2]
+    directories = pathlib.Path(os.path.normpath(relative)).parent.parts
+    meta = next((meta_dict[part] for part in directories if part in meta_dict), None)
+    if meta is None:
+        for key, value in meta_dict.items():
+            if key in filename:
+                meta = value
 
     if meta is None:
         logger.warning(f"Can not find meta in {filename}, do nothing.")

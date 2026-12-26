@@ -7,6 +7,8 @@ import pandas as pd
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.lazy_loader import LazyLoader
 
+from .overall_analysis import _records_to_frame
+
 plt = LazyLoader("matplotlib.pyplot")
 
 
@@ -155,7 +157,7 @@ class CorrelationAnalysis:
         :param dataset: the dataset to be analyzed
         :param output_path: path to store the analysis results
         """
-        self.stats = pd.DataFrame(dataset[Fields.stats])
+        self.stats = _records_to_frame(dataset[Fields.stats])
         # only keep the numeric columns
         for col_name in self.stats.columns:
             if pd.api.types.is_numeric_dtype(self.stats[col_name]):

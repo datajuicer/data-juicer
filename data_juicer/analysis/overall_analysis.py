@@ -1,4 +1,5 @@
 import os
+from collections.abc import Sequence
 from multiprocessing import Pool
 
 import pandas as pd
@@ -6,6 +7,13 @@ from loguru import logger
 from tqdm import tqdm
 
 from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
+
+
+def _records_to_frame(records):
+    """Keep missing stats or meta records in place without inventing a column."""
+    if isinstance(records, Sequence):
+        records = [{} if row is None else row for row in records]
+    return pd.DataFrame(records)
 
 
 def _single_column_analysis(col, *args, **kwargs):
@@ -24,8 +32,8 @@ class OverallAnalysis:
         :param dataset: the dataset to be analyzed
         :param output_path: path to store the analysis results.
         """
-        self.stats = pd.DataFrame(dataset[Fields.stats])
-        self.meta = pd.DataFrame(dataset[Fields.meta])
+        self.stats = _records_to_frame(dataset[Fields.stats])
+        self.meta = _records_to_frame(dataset[Fields.meta])
         # remove non-tag columns
         meta_columns = self.meta.columns
         for col_name in meta_columns:

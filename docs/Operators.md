@@ -46,7 +46,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
-| [mapper](#mapper) | 158 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
+| [mapper](#mapper) | 159 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
 | [selector](#selector) | 6 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
@@ -279,6 +279,7 @@ All the specific operators are listed below, each featured with several capabili
 | robot_depth_estimation_mapper | 🚀GPU 🔴Alpha | Estimate every camera frame and persist aligned depth IR outside Arrow metadata. 估计每个相机帧，并在箭头元数据外保持对齐的深度IR。 | [info](operators/mapper/robot_depth_estimation_mapper.md) | - |
 | robot_destination_grounding_mapper | 💻CPU 🔴Alpha | Select a visible final view and ground the demonstrated target location. 选择可见的最终视图，并将演示的目标位置接地。 | [info](operators/mapper/robot_destination_grounding_mapper.md) | - |
 | robot_episode_alignment_mapper | 💻CPU 🟡Beta | Align timestamped robot observations to the actions of an episode. 将带时间戳的机器人观测与同一轨迹中的动作对齐。 | [info](operators/mapper/robot_episode_alignment_mapper.md) | - |
+| robot_episode_quality_mapper | 💻CPU 🟡Beta | Summarize observation coverage and alignment delays in robot episodes. 汇总机器人 episode 的观测覆盖率和对齐延迟。 | [info](operators/mapper/robot_episode_quality_mapper.md) | - |
 | robot_gripper_anchor_mapper | 💻CPU 🔴Alpha | Extract an anchor on the gripper-state timeline. 在夹持器状态时间线上提取锚点。 | [info](operators/mapper/robot_gripper_anchor_mapper.md) | - |
 | robot_gripper_tracking_mapper | 🚀GPU 🔴Alpha | Segment the robot gripper and propagate its mask across all frames. 分割机器人抓手并在所有帧上传播其遮罩。 | [info](operators/mapper/robot_gripper_tracking_mapper.md) | - |
 | robot_interaction_geometry_mapper | 💻CPU 🔴Alpha | Compose tracked geometry, state anchors and synchronized views into episode IR. 将跟踪的几何图形，状态锚和同步视图组合到情节IR中。 | [info](operators/mapper/robot_interaction_geometry_mapper.md) | - |

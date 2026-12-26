@@ -1,3 +1,4 @@
+import json
 import math
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -5,7 +6,7 @@ from unittest.mock import Mock, patch
 import pytest
 import torch
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers, processors
-from transformers import PreTrainedTokenizerFast
+from transformers import GPT2Tokenizer, PreTrainedTokenizerFast
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.filter.llm_perplexity_filter import LLMPerplexityFilter
@@ -72,9 +73,7 @@ def test_dialog_perplexity_only_scores_the_last_response(bos, response):
 @pytest.mark.parametrize("fast", [True, False])
 def test_truncated_dialog_keeps_response_and_trailing_special_token(fast):
     tokenizer = build_tokenizer("defined")
-    tokenizer.backend_tokenizer.post_processor = processors.TemplateProcessing(
-        single="$A ?", special_tokens=[("?", 5)]
-    )
+    tokenizer.backend_tokenizer.post_processor = processors.TemplateProcessing(single="$A ?", special_tokens=[("?", 5)])
     model = Mock(device="cpu")
     model.return_value.loss.item.return_value = 1.0
     messages = [{"role": "user", "content": "g k g k?"}, {"role": "assistant", "content": "go"}]
@@ -96,3 +95,21 @@ def test_blank_response_has_no_loss():
         loss = LLMPerplexityFilter()._loss({"messages": messages})
     assert math.isnan(loss)
     model.assert_not_called()
+
+
+@pytest.mark.parametrize("response, expected", [("ok", ["Ġok"]), ("694", ["Ġ6", "94"]), ("猫", ["ç", "Į", "«"])])
+def test_slow_dialog_response_split_in_context(tmp_path, response, expected):
+    # BPE can both merge and split an answer differently after the message separator.
+    tokens = "? Ġ o k 6 9 4 Ġo Ġok Ġ6 94 694 ç Į «".split()
+    vocab, merges = tmp_path / "vocab.json", tmp_path / "merges.txt"
+    vocab.write_text(json.dumps({t: i for i, t in enumerate(tokens)}), encoding="utf-8")
+    merges.write_text("#version: 0.2\nĠ o\nĠo k\nĠ 6\n9 4\n6 94\n", encoding="utf-8")
+    tokenizer = GPT2Tokenizer(vocab_file=str(vocab), merges_file=str(merges))
+    model = Mock(device="cpu")
+    model.return_value.loss.item.return_value = 1.0
+    messages = [{"role": "user", "content": "??"}, {"role": "assistant", "content": response}]
+    with patch(f"{MODULE}.prepare_model"), patch(f"{MODULE}.get_model", return_value=(model, tokenizer)):
+        LLMPerplexityFilter()._loss({"messages": messages})
+
+    labels = model.call_args.kwargs["labels"][0]
+    assert tokenizer.convert_ids_to_tokens(labels[labels != -100].tolist()) == expected

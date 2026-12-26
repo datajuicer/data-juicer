@@ -86,6 +86,7 @@ class LLMPerplexityFilter(Filter):
                 max_length=max_length,
                 truncation=True,
                 return_offsets_mapping=tokenizer.is_fast,
+                return_special_tokens_mask=not tokenizer.is_fast,
                 return_tensors="pt",
             )
             input_ids = full_tokenized["input_ids"]
@@ -97,10 +98,31 @@ class LLMPerplexityFilter(Filter):
                 response_tokens = full_tokenized["offset_mapping"][0, :, 1] > response_start
                 labels[0, response_tokens.cumsum(0) == 0] = -100
             else:
-                response_ids = tokenizer(response_text, max_length=max_length, truncation=True)["input_ids"]
-                # Some tokenizers define a BOS token without adding it.
-                response_len = len(response_ids) - int(response_ids[:1] == [tokenizer.bos_token_id])
-                labels[0, : max(input_ids.shape[1] - response_len, 0)] = -100
+                # Slow tokenizers lack offsets. Keep the separator when encoding the response,
+                # since it may merge with the first word. Ignore a standalone separator token.
+                separator = " " if len(full_text) > len(response_text) else ""
+                response_ids = tokenizer(separator + response_text, add_special_tokens=False)["input_ids"]
+                if separator:
+                    spaces = tokenizer(separator, add_special_tokens=False)["input_ids"]
+                    if response_ids[: len(spaces)] == spaces:
+                        response_ids = response_ids[len(spaces) :]
+
+                # Compare from the right after left truncation, leaving a trailing EOS scored.
+                ids = input_ids[0].tolist()
+                special = full_tokenized["special_tokens_mask"][0].tolist()
+                if len(special) == len(ids):
+                    positions = [pos for pos, flag in enumerate(special) if not flag]
+                else:
+                    # Some slow tokenizers add BOS/EOS without updating the special-token mask.
+                    layout = tokenizer.build_inputs_with_special_tokens([-1])
+                    first = layout.index(-1)
+                    positions = range(first, len(ids) - (len(layout) - first - 1))
+                start = len(ids)
+                for pos, token in zip(reversed(positions), reversed(response_ids)):
+                    if ids[pos] != token:
+                        break
+                    start = pos
+                labels[0, :start] = -100
 
             input_ids = input_ids.to(model.device)
             labels = labels.to(model.device)

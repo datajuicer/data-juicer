@@ -97,7 +97,7 @@ from data_juicer.core.executor.partition_size_optimizer import ResourceDetector
 
 local = ResourceDetector.detect_local_resources()
 cluster = ResourceDetector.detect_ray_cluster()
-workers = ResourceDetector.calculate_optimal_worker_count()
+workers = ResourceDetector.calculate_optimal_worker_count(local, cluster)
 ```
 
 ### PartitionSizeOptimizer

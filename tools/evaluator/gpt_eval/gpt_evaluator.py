@@ -4,6 +4,7 @@
 
 import argparse
 import logging
+import math
 import os
 import time
 from multiprocessing import Pool
@@ -61,19 +62,16 @@ class GPTEvaluator:
         return sys_prompt, prompt1, prompt2, reviewer
 
     def parse_score(self, review):
-        review = review.strip("\n")
-        score_pair = review.split("\n")[-1]
-        score_pair.strip()
-        sp = score_pair.split(",")
-        try:
-            if len(sp) == 2:
-                return [float(sp[0]), float(sp[1])]
-            else:
-                logger.error("Invalid score pair.")
-                return None
-        except Exception:
-            logger.error("Invalid answer")
-            return None
+        if isinstance(review, str):
+            try:
+                first, second = review.rstrip().rsplit("\n", 1)[-1].split(",")
+                scores = [float(first), float(second)]
+                if all(math.isfinite(score) for score in scores):
+                    return scores
+            except ValueError:
+                pass
+        logger.error("Expected two finite numbers on the last line of the review.")
+        return None
 
     def run(self):
         results = []

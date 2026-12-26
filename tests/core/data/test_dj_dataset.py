@@ -38,6 +38,235 @@ class TestNestedDataset(DataJuicerTestCaseBase):
             _, options = self.dataset.update_args([], {"num_proc": count, "with_rank": ranked})
             self.assertEqual(options["num_proc"], expected)
 
+    def test_from_list_keeps_late_columns_in_first_seen_order(self):
+        rows = [
+            {"text": "first"},
+            {"text": "second", "score": 0, "meta": {"lang": "zh"}},
+            {"text": "third", "labels": [], "score": 2},
+        ]
+
+        dataset = NestedDataset.from_list(mapping=rows, split="train")
+
+        self.assertIsInstance(dataset, NestedDataset)
+        self.assertEqual(dataset.split, "train")
+        self.assertEqual(dataset.column_names, ["text", "score", "meta", "labels"])
+        self.assertEqual(dataset.to_list(), [
+            {"text": "first", "score": None, "meta": None, "labels": None},
+            {"text": "second", "score": 0, "meta": {"lang": "zh"}, "labels": None},
+            {"text": "third", "score": 2, "meta": None, "labels": []},
+        ])
+        self.assertEqual(rows[0], {"text": "first"})
+
+    def test_from_list_empty_first_row_preserves_alignment(self):
+        dataset = NestedDataset.from_list([{}, {"id": 2**53 + 1}, {}, {"id": 0}])
+        self.assertEqual(len(dataset), 4)
+        self.assertEqual(list(dataset["id"]), [None, 2**53 + 1, None, 0])
+
+    def test_from_list_consumes_one_shot_rows_once(self):
+        rows = iter([{"item": "A"}, {"item": "B", "score": 0}])
+        self.assertEqual(
+            NestedDataset.from_list(rows).to_list(),
+            [{"item": "A", "score": None}, {"item": "B", "score": 0}],
+        )
+
+    def test_from_list_missing_dotted_value_does_not_read_the_suffix(self):
+        rows = [
+            {"id": "unscored", "score": 0.98},
+            {"id": "judged", "score": 0.1, "judge.score": 0.75},
+            {"id": "empty", "score": 0.6, "judge.score": None},
+        ]
+        dataset = NestedDataset.from_list(rows)
+        self.assertEqual(list(dataset["judge.score"]), [None, 0.75, None])
+        scores = [dataset[i]["judge.score"] for i in range(len(dataset))]
+        self.assertEqual(scores, [None, 0.75, None])
+        selected = [i for i, score in enumerate(scores) if score is not None and score >= 0.5]
+        self.assertEqual(list(dataset.select(selected)["id"]), ["judged"])
+        nested = NestedDataset.from_list([{"judge": {"score": 0.2}, "score": 0.98}])
+        self.assertEqual(nested[0]["judge.score"], 0.2)
+        collision = NestedDataset.from_list([
+            {"judge": {"score": 0.4}, "score": 0.98},
+            {"judge": {"score": 0.5}, "judge.score": 0.8},
+        ])
+        self.assertIsNone(collision[0]["judge.score"])
+        self.assertEqual(collision[0]["judge"]["score"], 0.4)
+        self.assertEqual(list(collision["judge.score"]), [None, 0.8])
+
+    def test_from_list_dense_rows_and_explicit_types(self):
+        from datasets import Features, Value
+
+        features = Features({"score": Value("int32")})
+        rows = [{"score": 0}, {"score": 2}]
+        dataset = NestedDataset.from_list(rows, features)
+        self.assertEqual(dataset.features, features)
+        self.assertEqual(dataset.to_list(), rows)
+        self.assertEqual(NestedDataset.from_list(self.data).to_list(), self.data)
+        self.assertEqual(NestedDataset.from_list([]).to_list(), [])
+
+    def test_from_list_mix_fresh_and_cached_samples(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import SpecifiedNumericFieldFilter
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.utils.constant import Fields, StatsKeys
+
+        fresh = {"text": "fresh", "score": 0.8}
+        second = {"text": "cached", "score": 0.9}
+        for cls, options, key, expected in [
+            (SpecifiedNumericFieldFilter, {"field_key": "score", "min_value": 0.5}, "score", [0.8, 0.9]),
+            (TextLengthFilter, {"min_len": 4}, StatsKeys.text_len, [5, 6]),
+        ]:
+            cached = cls(num_proc=1, **options).run(NestedDataset.from_list([second]))[0]
+            for skip in (False, True):
+                with self.subTest(op=cls.__name__, skip=skip):
+                    dataset = NestedDataset.from_list([fresh, cached])
+                    op = cls(num_proc=1, skip_op_error=skip, **options)
+                    result = op.run(dataset)
+                    self.assertEqual(list(result["text"]), ["fresh", "cached"])
+                    self.assertEqual([s[key] for s in result[Fields.stats]], expected)
+                    self.assertEqual(dataset[1][Fields.stats], cached[Fields.stats])
+        self.assertNotIn(Fields.stats, fresh)
+
+    def test_from_list_preserves_sparse_stats_across_batches(self):
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.utils.constant import Fields, StatsKeys
+
+        rows = [
+            {"text": "cached", Fields.stats: {StatsKeys.text_len: 6, "rank": 0}},
+            {"text": "fresh"},
+            {"text": "x", Fields.stats: None},
+            {"text": "partial", Fields.stats: {"other": False}},
+            {"text": "last", Fields.stats: {}},
+        ]
+        for ordered in (rows, rows[::-1]):
+            with self.subTest(first=ordered[0]["text"]):
+                dataset = NestedDataset.from_list(iter(ordered))
+                result = TextLengthFilter(min_len=4, num_proc=1, batch_size=2).run(dataset)
+                kept = [r for r in ordered if r["text"] != "x"]
+                self.assertEqual(list(result["text"]), [r["text"] for r in kept])
+                self.assertEqual(
+                    list(result[Fields.stats]),
+                    [{**(r.get(Fields.stats) or {}), StatsKeys.text_len: len(r["text"])} for r in kept],
+                )
+
+    def test_from_list_missing_stats_are_not_cached_nulls(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import SpecifiedNumericFieldFilter
+        from data_juicer.utils.constant import Fields
+
+        op = SpecifiedNumericFieldFilter(field_key="score", min_value=0.5, num_proc=1)
+        for absent in ({}, {Fields.stats: None}):
+            with self.subTest(absent=absent):
+                rows = [
+                    {"score": 0.8, **absent},
+                    {"score": 0.9, Fields.stats: {"score": None, "rank": 0}},
+                    {"score": 0.1, Fields.stats: {"score": 0.1}},
+                ]
+                result = op.run(NestedDataset.from_list(rows))
+                self.assertEqual(list(result["score"]), [0.8, 0.9])
+                self.assertEqual(list(result[Fields.stats]), [{"score": 0.8}, {"score": 0.9, "rank": 0}])
+                self.assertIsNone(rows[1][Fields.stats]["score"])
+
+    def test_from_list_mixed_stats_keep_numeric_boundaries(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import SpecifiedNumericFieldFilter
+        from data_juicer.utils.constant import Fields
+
+        def numeric(low, high, skip=False):
+            return SpecifiedNumericFieldFilter(
+                field_key="score", min_value=low, max_value=high, num_proc=1, skip_op_error=skip
+            )
+
+        for value, low, high, expected in [
+            (0.7, 0.0, 0.7, [1]),
+            (0.500000000001, 0.500000000001, 0.8, [1]),
+            (0.499999999999, 0.5, 0.8, []),
+        ]:
+            seed = NestedDataset.from_list([{"id": 1, "score": value, Fields.stats: {}}])
+            cached = numeric(0, 1).run(seed)[0]
+            fresh = {"id": 2, "score": 0.9}
+            for rows in ([cached, fresh], [fresh, cached]):
+                with self.subTest(value=value, first=rows[0]["id"]):
+                    dataset = NestedDataset.from_list(rows)
+                    selected = dataset.select([rows.index(cached)])
+                    self.assertEqual(list(numeric(low, high).run(selected)["id"]), expected)
+                    self.assertEqual(list(numeric(low, high, skip=True).run(dataset)["id"]), expected)
+                    self.assertEqual(list(numeric(low, high).run(dataset)["id"]), expected)
+                    self.assertEqual(selected[0][Fields.stats], {"score": value})
+                    self.assertEqual(dataset.features[Fields.stats], Dataset.from_list([cached]).features[Fields.stats])
+
+    def test_from_list_sparse_stats_preserve_typed_siblings_and_missing_scores(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import SpecifiedNumericFieldFilter
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.utils.constant import Fields, StatsKeys
+
+        stats = {"rank": 2**53 + 1, "flags": [False, True], StatsKeys.text_len: 5}
+        rows = [{"id": 1, "text": "first"}, {"id": 2, "text": "x", "score": 0.7, Fields.stats: stats}]
+        dataset = NestedDataset.from_list(rows)
+        self.assertEqual(list(dataset[Fields.stats]), [{}, stats])
+        self.assertEqual(next(dataset.iter(batch_size=2))[Fields.stats], [{}, stats])
+
+        # A cache hit keeps the short second text. The missing score on the first row still fails the numeric filter.
+        lengths = TextLengthFilter(min_len=4, batch_size=1, num_proc=1).run(dataset)
+        self.assertEqual(list(lengths["id"]), [1, 2])
+        result = SpecifiedNumericFieldFilter(field_key="score", max_value=0.7, num_proc=1).run(lengths)
+        self.assertEqual(list(result["id"]), [2])
+        self.assertEqual(result[0][Fields.stats], {**stats, "score": 0.7})
+        self.assertNotIn("score", stats)
+
+    def test_from_list_integer_cache_and_fresh_float_score(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import SpecifiedNumericFieldFilter
+        from data_juicer.utils.constant import Fields
+
+        rows = [{"score": 1, Fields.stats: {"score": 1}}, {"score": 0.7}]
+        dataset = NestedDataset.from_list(rows)
+        self.assertEqual(dataset.features, Dataset.from_list(rows).features)
+        self.assertEqual(dataset.to_list(), Dataset.from_list(rows).to_list())
+        result = SpecifiedNumericFieldFilter(field_key="score", max_value=0.7, num_proc=1).run(dataset)
+        self.assertEqual(list(result["score"]), [0.7])
+        self.assertEqual(list(result[Fields.stats]), [{"score": 0.7}])
+
+    def test_from_list_mixed_sibling_does_not_reencode_typed_score(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import SpecifiedNumericFieldFilter
+        from data_juicer.utils.constant import Fields
+
+        rows = [
+            {"id": 1, "score": 0.7, Fields.stats: {"score": 0.7, "tag": True}},
+            {"id": 2, "score": 0.9},
+            {"id": 3, "score": 0.5, Fields.stats: {"score": 0.5, "tag": 2}},
+        ]
+        dataset = NestedDataset.from_list(rows, on_mixed_types="use_json")
+        self.assertEqual(dataset.features, Dataset.from_list(rows, on_mixed_types="use_json").features)
+        result = SpecifiedNumericFieldFilter(field_key="score", max_value=0.7, num_proc=1).run(dataset)
+        self.assertEqual(list(result["id"]), [1, 3])
+        self.assertEqual(result[0][Fields.stats]["score"], 0.7)
+
+    def test_from_list_keeps_dense_stats_and_explicit_schema(self):
+        from datasets import DatasetInfo, Features, Value
+        from data_juicer.ops.filter.specified_numeric_field_filter import SpecifiedNumericFieldFilter
+        from data_juicer.utils.constant import Fields
+
+        rows = [
+            {"text": "a", Fields.stats: {"score": 0.499999999999}},
+            {"text": "b", Fields.stats: {"score": 0.500000000001}},
+        ]
+        dataset = NestedDataset.from_list(rows)
+        self.assertEqual(dataset.to_list(), rows)
+        self.assertEqual(dataset.features, Dataset.from_list(rows).features)
+
+        # An empty object is still an explicitly supplied stats mapping. Keep
+        # Arrow's typed struct even when some of its children are sparse.
+        sparse = [
+            {"score": 0.499999999999, Fields.stats: {"aux": 0.499999999999}},
+            {"score": 0.500000000001, Fields.stats: {}},
+        ]
+        original = NestedDataset.from_list(sparse)
+        self.assertEqual(original.to_list(), Dataset.from_list(sparse).to_list())
+        op = SpecifiedNumericFieldFilter(field_key="score", min_value=0.5, num_proc=1)
+        self.assertEqual(list(op.run(original)["score"]), [0.500000000001])
+
+        features = Features({"text": Value("string"), Fields.stats: {"score": Value("float64")}})
+        rows[1].pop(Fields.stats)
+        for kwargs in ({"features": features}, {"info": DatasetInfo(features=features)}):
+            typed = NestedDataset.from_list(rows, **kwargs)
+            self.assertEqual(typed.features, features)
+            self.assertEqual(typed.to_list(), Dataset.from_list(rows, features=features).to_list())
+
     def test_get_column_basic(self):
         """Test basic column retrieval"""
         # Test string column

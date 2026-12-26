@@ -21,5 +21,7 @@ process:
       mask_ids: true
       redact_keys: ["text", "query", "response", "dialog_history", "messages"]
       messages_key: "messages"
-  - clean_html_mapper: {}
-  - clean_copyright_mapper: {}
+  - clean_html_mapper:
+      text_key: "text"
+  - clean_copyright_mapper:
+      text_key: "text"

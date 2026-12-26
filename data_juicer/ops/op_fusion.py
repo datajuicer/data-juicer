@@ -1,4 +1,5 @@
-from typing import List, Optional
+import sys
+from typing import Any, List, Optional
 
 import numpy as np
 from loguru import logger
@@ -10,7 +11,6 @@ from data_juicer.ops.fused_batch_executor import (
 )
 from data_juicer.ops.load import load_ops
 from data_juicer.utils.constant import Fields, InterVars
-from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.mm_utils import close_video
 from data_juicer.utils.registry import Registry
 
@@ -35,6 +35,12 @@ ALL_INTER_VARS = [INTER_LINES, INTER_WORDS, LOADED_AUDIOS, LOADED_IMAGES, LOADED
 # supported fusion strategies
 FUSION_STRATEGIES = {"greedy", "probe"}
 MAPPER_FUSION_SAFE_ATTR = "_fused_sequential_batch_op_safe"
+
+
+def _minimum_runtime_concurrency(ops):
+    # None leaves concurrency to the executor and places no cap on the group.
+    counts = (op.runtime_np() for op in ops)
+    return min((count for count in counts if count is not None), default=None)
 
 
 def fuse_operators(ops, probe_res=None, mapper_fusion=True, mapper_fusion_vram_limit=0.9):
@@ -76,6 +82,14 @@ def fuse_operators(ops, probe_res=None, mapper_fusion=True, mapper_fusion_vram_l
     return fused_ops
 
 
+def _filter_fusion_group(op):
+    """The first matching registry selects a filter's shared intermediate data."""
+    cls = op if isinstance(op, type) else type(op)
+    if not issubclass(cls, Filter):
+        return None
+    return next((group for group in ALL_INTER_VARS if op._name in group.modules), None)
+
+
 def fuse_filter_group(original_filter_group):
     """
     Fuse single filter group and return the fused filter group.
@@ -90,11 +104,9 @@ def fuse_filter_group(original_filter_group):
     all_fused_filters = {inter_vars: [] for inter_vars in all_intermediate_vars}
     # group these filters by their intermediate vars
     for op, probe_res in original_filter_group:
-        op_name = op._name
-        for inter_vars in all_intermediate_vars:
-            if op_name in inter_vars.modules:
-                all_fused_filters[inter_vars].append((op, probe_res))
-                break
+        group = _filter_fusion_group(op)
+        if group is not None:
+            all_fused_filters[group].append((op, probe_res))
         else:
             # first apply other filters to decrease the number of samples, so
             # we add them into the fused_group list directly
@@ -160,13 +172,11 @@ class FusedFilter(Filter):
             self.accelerator = "cuda"
 
         # update num_proc with the min num_proc of all fusible filters
-        self.num_proc = min([op.runtime_np() for op in self.fused_filters])
+        self.num_proc = _minimum_runtime_concurrency(self.fused_filters)
+        if self.num_proc is None:
+            self.auto_op_parallelism = False
 
     def compute_stats_batched(self, samples, rank=None):
-        from data_juicer.utils.video_utils import setup_av
-
-        av = LazyLoader("av", post_import=setup_av)
-
         # context for the intermediate vars
         num_samples = len(samples[Fields.stats])
         samples[Fields.context] = [{} for _ in range(num_samples)]
@@ -176,13 +186,16 @@ class FusedFilter(Filter):
                 samples = op.compute_stats_batched(samples, rank=rank, context=True)
             else:
                 samples = op.compute_stats_batched(samples, context=True)
-        # clean up the contexts after processing
-        # check if there are containers that need to be closed
-        for ctx in samples[Fields.context]:
-            for context_key in ctx:
-                if isinstance(ctx[context_key], av.container.InputContainer):
-                    close_video(ctx[context_key])
-        _ = samples.pop(Fields.context)
+        contexts = samples.pop(Fields.context)
+        # A filter must already have loaded PyAV to leave an input container.
+        # Text intermediates must not trigger an import or package installation.
+        av_container = sys.modules.get("av.container")
+        input_container = getattr(av_container, "InputContainer", None)
+        if input_container is not None:
+            for ctx in contexts:
+                for value in ctx.values():
+                    if isinstance(value, input_container):
+                        close_video(value)
         return samples
 
     def process_batched(self, samples):
@@ -214,7 +227,7 @@ class GeneralFusedOP(Mapper):
 
     _batched_op = True
 
-    def __init__(self, batch_size: int = 1, fused_op_list: Optional[List] = None, *args, **kwargs):
+    def __init__(self, batch_size: int = 1, fused_op_list: Optional[List[Any]] = None, *args, **kwargs):
         """
         Initialization.
 
@@ -234,7 +247,9 @@ class GeneralFusedOP(Mapper):
             self.accelerator = "cuda"
 
         # update num_proc with the min num_proc of all fusible filters
-        self.num_proc = min([op.runtime_np() for op in self.fused_ops]) if self.fused_ops else 1
+        self.num_proc = _minimum_runtime_concurrency(self.fused_ops) if self.fused_ops else 1
+        if self.num_proc is None:
+            self.auto_op_parallelism = False
 
     def process_batched(self, samples, rank=None):
         return execute_sequential_batch(
@@ -369,7 +384,7 @@ def fuse_mapper_group(mapper_group: list, vram_limit: float = 0.9) -> list:
         return list(mapper_group)
 
     group_name = "fused:" + ",".join(op._name for op in mapper_group)
-    num_proc = min(op.runtime_np() for op in mapper_group)
+    num_proc = _minimum_runtime_concurrency(mapper_group)
     batch_size = min(getattr(op, "batch_size", 1) or 1 for op in mapper_group)
     num_cpus_values = [getattr(op, "num_cpus", None) for op in mapper_group]
     num_cpus_values = [value for value in num_cpus_values if value is not None]

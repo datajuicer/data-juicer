@@ -342,7 +342,8 @@ class AgentBadCaseSignalMapper(Mapper):
         score = stats.get(score_key)
         record = stats.get(record_key)
         rec_norm = _normalize_recommendation(record)
-        if score is None:
+        # 0 means that the evaluation failed or returned no dimension scores
+        if score is None or float(score) <= 0:
             return
         if float(score) > score_max:
             return
@@ -413,7 +414,7 @@ class AgentBadCaseSignalMapper(Mapper):
 
         eff_max_lat = self._effective_max_latency_ms(meta)
         latency = meta.get(MetaKeys.agent_total_cost_time_ms)
-        if eff_max_lat is not None and latency is not None and int(latency) > eff_max_lat:
+        if eff_max_lat is not None and latency is not None and float(latency) > eff_max_lat:
             self._append(
                 signals,
                 "high_latency_ms",
@@ -475,7 +476,8 @@ class AgentBadCaseSignalMapper(Mapper):
                 d is not None
                 and qs is not None
                 and float(d) >= self.hard_query_difficulty_min
-                and float(qs) <= self.poor_reply_quality_max
+                # 0 means that the quality evaluation failed
+                and 0 < float(qs) <= self.poor_reply_quality_max
             ):
                 self._append(
                     signals,
@@ -528,10 +530,10 @@ class AgentBadCaseSignalMapper(Mapper):
         )
 
         tier = "none"
-        if tool_fail_high:
-            tier = "high_precision" if self.high_precision_on_tool_fail_alone else "watchlist"
-        elif llm_high:
+        if llm_high:
             tier = "high_precision"
+        elif tool_fail_high:
+            tier = "high_precision" if self.high_precision_on_tool_fail_alone else "watchlist"
         elif len(mediums) >= self.min_medium_signals_for_watchlist:
             tier = "watchlist"
         elif len(signals) == 1 and signals[0].get("weight") == "medium":

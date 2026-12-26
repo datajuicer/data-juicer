@@ -43,6 +43,17 @@ class KeyValueGrouper(Grouper):
     def _group_key(self, sample):
         return dict_to_hash({key: nested_access(sample, key) for key in self.group_by_keys})
 
+    def _group_key_columns(self, column_names):
+        available = set(column_names)
+        selected = []
+        seen = set()
+        for key in self.group_by_keys:
+            for col in (key.split(".", 1)[0], key):
+                if col in available and col not in seen:
+                    seen.add(col)
+                    selected.append(col)
+        return selected
+
     def process(self, dataset):
         if len(dataset) == 0:
             return dataset
@@ -63,7 +74,13 @@ class KeyValueGrouper(Grouper):
         """Group across Ray blocks. Each group must fit in memory on one worker."""
 
         def add_group_keys(batch):
-            keys = pyarrow.array([self._group_key(sample) for sample in batch.to_pylist()], type=pyarrow.string())
+            key_columns = self._group_key_columns(batch.column_names)
+            if key_columns:
+                key_samples = batch.select(key_columns).to_pylist()
+            else:
+                # A zero-column projection may lose the row count on older PyArrow versions.
+                key_samples = ({} for _ in range(len(batch)))
+            keys = pyarrow.array([self._group_key(sample) for sample in key_samples], type=pyarrow.string())
             return pyarrow.Table.from_arrays([keys, batch.to_struct_array()], names=["group_key", "sample"])
 
         def pack_group(batch):

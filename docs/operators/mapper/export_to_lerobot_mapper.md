@@ -21,7 +21,7 @@ After finalize_dataset() (single-threaded):
       ├── info.json
       ├── tasks.jsonl
       ├── episodes.jsonl
-      └── modality.json
+      └── modality.json (only for the LIBERO layout with 8 state and 7 action dimensions)
 
 将处理后的视频数据导出为 LeRobot v2.0 数据集格式（LIBERO 风格）。
 
@@ -41,7 +41,7 @@ After finalize_dataset() (single-threaded):
       ├── info.json
       ├── tasks.jsonl
       ├── episodes.jsonl
-      └── modality.json
+      └── modality.json（仅适用于状态为 8 维、动作为 7 维的 LIBERO 布局）
 
 Type 算子类型: **mapper**
 

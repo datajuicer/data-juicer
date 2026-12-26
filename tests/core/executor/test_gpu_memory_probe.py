@@ -762,7 +762,7 @@ def test_ordered_replay_uses_front_sample_and_refills_after_filter(tmp_path):
     assert first_gpu._op_cfg["first_gpu"]["memory"] == 111 / 1024
 
     report = json.loads((tmp_path / "gpu_probe_results.json").read_text())
-    assert report["version"] == 7
+    assert report["version"] == 8
     assert report["observability_version"] == 5
     assert report["memory_headroom"] == 1.1
     assert report["max_gpu_workers_per_device"] == 5
@@ -986,7 +986,7 @@ def test_matching_report_is_reused_without_replaying_samples(tmp_path):
     )
 
     fresh_op = FakeOp("gpu", accelerator="cuda", batch_size=2)
-    fresh_dataset = FakeDataset([{"id": 99}])
+    fresh_dataset = FakeDataset([{"id": 1}, {"id": 2}])
 
     def must_not_run(*args):
         raise AssertionError("cached probe should not replay the recipe")
@@ -1002,6 +1002,38 @@ def test_matching_report_is_reused_without_replaying_samples(tmp_path):
     assert fresh_op.num_gpus == 0.2
     assert fresh_op._gpu_memory_fraction == 0.12
     assert fresh_op.memory == 111 / 1024
+
+
+def test_resident_admission_can_require_a_fresh_probe(tmp_path):
+    def probe(op, rows, measure):
+        return {"rows": rows, "metrics": metrics(measured=rows[0]["id"])}
+
+    GPUMemoryProbe(str(tmp_path), stage_runner=probe).resolve(
+        FakeDataset([{"id": 100}]), [FakeOp("gpu", accelerator="cuda")]
+    )
+    dataset = FakeDataset([{"id": 300}])
+    op = FakeOp("gpu", accelerator="cuda")
+    GPUMemoryProbe(str(tmp_path), stage_runner=probe, reuse_report=False).resolve(dataset, [op])
+    assert dataset.requested
+    assert op._gpu_memory_fraction > 0.3
+
+
+def test_ordered_probe_deadline_cancels_disposable_task():
+    from ray import exceptions
+
+    from data_juicer.core.executor import gpu_memory_probe
+
+    future = object()
+    fake_ray = Mock(exceptions=exceptions)
+    fake_ray.get.side_effect = exceptions.GetTimeoutError("task is still waiting")
+    with (
+        patch.object(gpu_memory_probe, "ray", fake_ray),
+        patch.object(gpu_memory_probe.time, "monotonic", side_effect=[0, 0, 5, 5]),
+        pytest.raises(TimeoutError, match="ordered.*5s timeout"),
+    ):
+        GPUMemoryProbe("unused", probe_timeout_seconds=5)._get_probe_result(future, "ordered")
+    fake_ray.get.assert_called_once_with(future, timeout=5)
+    fake_ray.cancel.assert_called_once_with(future, force=True)
 
 
 def test_hardware_mismatch_reprobes(tmp_path):
@@ -1042,7 +1074,7 @@ def test_old_profile_schema_is_reprobed(tmp_path):
     dataset = FakeDataset([{"id": 2}])
     GPUMemoryProbe(str(tmp_path), stage_runner=runner).resolve(dataset, [FakeOp("gpu", accelerator="cuda")])
     assert dataset.requested == [1]
-    assert json.loads(path.read_text())["version"] == 7
+    assert json.loads(path.read_text())["version"] == 8
 
 
 def test_worker_cap_change_invalidates_cached_plan(tmp_path):
@@ -1161,7 +1193,7 @@ def test_cached_record_below_measured_memory_share_is_reconciled_on_reuse(tmp_pa
         str(tmp_path),
         stage_runner=must_not_run,
         hardware_reader=lambda: {"gpu_name": "Fake GPU", "total_mb": 1000},
-    ).resolve(FakeDataset([{"id": 99}]), [fresh_op])
+    ).resolve(FakeDataset([{"id": 1}]), [fresh_op])
 
     assert fresh_op.num_gpus == 0.12
     assert fresh_op._gpu_memory_fraction == 0.12
@@ -1492,7 +1524,7 @@ class GPUMemoryProbeTest(DataJuicerTestCaseBase):
         decorator.assert_called_once_with(_run_probe_stage)
         remote.options.assert_called_once_with(num_cpus=1, num_gpus=0)
         remote.remote.assert_called_once_with(type(op), (), op._init_kwargs, rows, False, 0, 1, "cpu")
-        fake_ray.get.assert_called_once_with("future")
+        fake_ray.get.assert_called_once_with("future", timeout=30)
 
     @TEST_TAG("standalone")
     def test_ray_hardware_reader_reserves_one_gpu(self):
@@ -1505,13 +1537,13 @@ class GPUMemoryProbeTest(DataJuicerTestCaseBase):
         fake_ray.remote.return_value = decorator
         fake_ray.get.return_value = expected
         with patch.object(gpu_probe, "ray", fake_ray):
-            result = GPUMemoryProbe._read_hardware_with_ray()
+            result = GPUMemoryProbe("unused")._read_hardware_with_ray()
         self.assertIs(result, expected)
         fake_ray.remote.assert_called_once_with(max_calls=1)
         decorator.assert_called_once_with(gpu_probe._read_gpu_hardware)
         remote.options.assert_called_once_with(num_cpus=0, num_gpus=1)
         remote.remote.assert_called_once_with()
-        fake_ray.get.assert_called_once_with("future")
+        fake_ray.get.assert_called_once_with("future", timeout=30)
 
     @TEST_TAG("standalone")
     def test_target_selection_and_maximum_batch_size(self):

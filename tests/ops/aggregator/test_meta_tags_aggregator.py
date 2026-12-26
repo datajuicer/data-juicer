@@ -1,15 +1,75 @@
 import unittest
+from unittest.mock import MagicMock, patch
 
 from loguru import logger
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.aggregator import MetaTagsAggregator
+from data_juicer.ops.grouper import NaiveGrouper
 from data_juicer.utils.constant import DEFAULT_API_MODEL, Fields, MetaKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, skip_if_from_fork
 
 
 class MetaTagsAggregatorUnitTest(DataJuicerTestCaseBase):
     """Pure logic tests that do not require an external API."""
+
+    def test_parse_output_tags_with_spaces_or_punctuation(self):
+        op = MetaTagsAggregator(api_model="any-model")
+        response = (
+            "## 分析：**压力**和**挫败**都是负面情绪。\n"
+            "## 标签合并：\n"
+            "** 医疗归类为健康 **\n"
+            "** 压力、疲惫、无助、焦虑归类为负面 **\n"
+            "** mildly anxious 归类为 negative **\n"
+            "** well-being归类为mental health **\n"
+        )
+        self.assertEqual(
+            op.parse_output(response),
+            {
+                "医疗": "健康",
+                "压力、疲惫、无助、焦虑": "负面",
+                "mildly anxious": "negative",
+                "well-being": "mental health",
+            },
+        )
+
+    def test_ignores_malformed_mappings(self):
+        op = MetaTagsAggregator(api_model="any-model")
+        for response in [
+            "** “医疗”归类为“健康” **",
+            "** 医疗归类为健康（二者相关） **",
+            "** 1. 医疗归类为健康 **",
+            "**X**等标签归类为负面，**Y**",
+        ]:
+            with self.subTest(response=response):
+                self.assertEqual(op.parse_output(response), {})
+
+    def test_custom_tag_pattern_is_preserved(self):
+        op = MetaTagsAggregator(api_model="any-model", output_pattern=r"(\w+):(\w+)")
+        self.assertEqual(op.parse_output("foo:bar"), {"foo": "bar"})
+
+    def test_maps_dialog_sentiment_labels(self):
+        # dialog_sentiment_detection_mapper keeps one label string per dialog turn
+        sample = {
+            Fields.meta: [
+                {MetaKeys.dialog_sentiment_labels: ["压力、疲惫、无助、焦虑", "认同、感激"]},
+                {MetaKeys.dialog_sentiment_labels: ["无力、挫败"]},
+            ]
+        }
+        response = (
+            "** 压力、疲惫、无助、焦虑归类为消极 **\n"
+            "** 认同、感激归类为积极 **\n"
+            "** 无力、挫败归类为消极 **\n"
+        )
+        op = MetaTagsAggregator(api_model="any-model")
+        op.meta_map = lambda meta_cnts, rank=None: op.parse_output(response)
+
+        result = op.process_single(sample)
+
+        self.assertEqual(
+            [meta[MetaKeys.dialog_sentiment_labels] for meta in result[Fields.meta]],
+            [["消极", "积极"], ["消极"]],
+        )
 
     def test_keeps_invalid_samples_unchanged(self):
         op = MetaTagsAggregator(
@@ -25,6 +85,41 @@ class MetaTagsAggregatorUnitTest(DataJuicerTestCaseBase):
 
         invalid_tag = {Fields.meta: [{MetaKeys.dialog_sentiment_labels: 7}]}
         self.assertIs(op.process_single(invalid_tag), invalid_tag)
+
+    def test_skips_missing_metadata_without_writing_new_tags(self):
+        key = MetaKeys.query_sentiment_label
+        op = MetaTagsAggregator(api_model="any-model", meta_tag_key=key)
+        with patch.object(op, "meta_map", return_value={"开心": "积极"}) as merge:
+            missing = [None, {}, {key: None}]
+            op.process_single({Fields.meta: missing})
+            merge.assert_not_called()
+            sample = {Fields.meta: missing + [{key: "开心"}]}
+            op.process_single(sample)
+            merge.assert_called_once_with({"开心": 1}, rank=None)
+            self.assertEqual(sample[Fields.meta], [None, {}, {key: None}, {key: "积极"}])
+
+    def test_skips_grouped_samples_without_tag(self):
+        samples = [
+            {"text": "a", Fields.meta: {MetaKeys.query_sentiment_label: "开心"}},
+            {"text": "b", Fields.meta: {"chunk_id": 1}},
+            {"text": "c", Fields.meta: {MetaKeys.query_sentiment_label: "难过"}},
+        ]
+        grouped = NaiveGrouper().run(Dataset.from_list(samples))
+        model = MagicMock(return_value="** 开心归类为积极 **\n** 难过归类为消极 **")
+        op = MetaTagsAggregator(
+            api_model="any-model",
+            meta_tag_key=MetaKeys.query_sentiment_label,
+        )
+        with patch(
+            "data_juicer.ops.aggregator.meta_tags_aggregator.get_model",
+            return_value=(model, None),
+        ):
+            result = op.process_single(grouped[0])
+
+        tags = [meta[MetaKeys.query_sentiment_label] for meta in result[Fields.meta]]
+        self.assertEqual(tags, ["积极", None, "消极"])
+        prompt = model.call_args.args[0][1]["content"]
+        self.assertNotIn("None", prompt)
 
 @skip_if_from_fork("Skipping API-based test because running from a fork repo")
 class MetaTagsAggregatorTest(DataJuicerTestCaseBase):

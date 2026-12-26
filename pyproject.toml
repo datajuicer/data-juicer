@@ -23,6 +23,7 @@ dependencies = [
     "numpy>=1.26.4", # numerical operations
     "loguru", # logging
     "tqdm", # progress bars
+    "rank-bm25>=0.2.2", # operator search
     "jsonargparse[signatures]", # configuration
     "jsonlines", # JSONL handling
     "zstandard", # compression
@@ -154,6 +155,7 @@ dev = [
     "pytest-cov",  # coverage reporting
     "yacs>=0.1.8",  # configuration nodes used by HaWoR CPU tests
     "build",  # package building
+    "hatchling",
     "black>=25.1.0",
     "flake8-black",
     "docstring-parser>=0.16",
@@ -171,8 +173,7 @@ ai_services = [
 tools = [
     "matplotlib",  # For drawing analysis results
     "wordcloud==1.9.4",  # For drawing word clouds
-    "mcp[cli]>=1.7.0",  # For mcp service
-    "rank-bm25>=0.2.2",  # For OP search
+    "mcp[cli]>=1.7.0,<2",  # FastMCP is imported from mcp.server.fastmcp in SDK 1.x
     "fastapi>=0.110",  # For using data-juicer in a service way
 ]
 
@@ -193,6 +194,7 @@ all = [
 dj-process = "data_juicer.tools.process_data:main"
 dj-analyze = "data_juicer.tools.analyze_data:main"
 dj-install = "data_juicer.tools.dj_install:main"
+dj-skill = "data_juicer.tools.skill:main"
 dj-mcp = "data_juicer.tools.mcp_server:main"
 
 [build-system]
@@ -211,12 +213,19 @@ path = "data_juicer/__init__.py"
 [tool.hatch.build.targets.wheel]
 packages = ["data_juicer", "tools"]
 include = ["uv.lock", "pyproject.toml"]
+exclude = ["**/*.so", "**/*.pyd"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"uv.lock" = "data_juicer/uv.lock"
+"pyproject.toml" = "data_juicer/pyproject.toml"
+".agents/skills/data-juicer/SKILL.md" = "data_juicer/skills/data-juicer/SKILL.md"
 
 [tool.hatch.build.targets.wheel.hooks.custom]
 path = "hatch_build.py"
 
 [tool.hatch.build.targets.sdist]
 include = [
+    "/.agents/skills/data-juicer/SKILL.md",
     "/data_juicer",
     "/tools",
     "/hatch_build.py",
@@ -227,12 +236,18 @@ include = [
     "/LICENSE",
 ]
 
+[tool.cibuildwheel]
+build = "cp310-manylinux_x86_64 cp311-manylinux_x86_64 cp312-manylinux_x86_64 cp313-manylinux_x86_64"
+archs = ["x86_64"]
+build-frontend = "build"
+environment = { CC = "gcc", CXX = "g++" }
+
+[tool.cibuildwheel.linux]
+manylinux-x86_64-image = "manylinux_2_28"
+environment-pass = ["RELEASE_TAG"]
+
 [tool.hatch.build]
 include = ["uv.lock", "pyproject.toml"]
-
-[tool.hatch.build.targets.wheel.shared-data]
-"uv.lock" = "uv.lock"
-"pyproject.toml" = "pyproject.toml"
 
 [tool.flake8]
 per-file-ignores = [

@@ -6,11 +6,15 @@ This operator selects the top samples from a dataset based on the values of a sp
 
 In both sorting directions, `NaN` scores rank after other numeric scores. Tied scores retain their input order.
 
+With a configured field, a selection that covers no row returns zero rows while preserving the schema. A single-row dataset follows the same count, so a ratio below one drops its row.
+
 根据指定字段的排序值选择顶部样本。
 
 该算子根据指定字段的值从数据集中选择顶部样本。字段可以是多级的，键之间用点分隔。选择基于数据集的指定比例或固定数量的顶部样本。如果同时提供了 `top_ratio` 和 `topk`，则使用导致样本数量较少的那个。排序顺序可以是升序或降序，由 `reverse` 参数控制。关键指标是指定字段的值，该算子使用此值来确定保留哪些样本。
 
 升序和降序都把 `NaN` 排在其他数值之后。分数相同的样本保留输入顺序。
+
+指定字段后，若选择数量为零，则返回零行并保留原有字段结构。单行数据集同样按该数量计算，因此小于一的比例会丢弃这一行。
 
 Type 算子类型: **selector**
 

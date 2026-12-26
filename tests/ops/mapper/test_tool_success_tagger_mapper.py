@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from data_juicer.ops.mapper.tool_success_tagger_mapper import (
     ToolSuccessTaggerMapper,
@@ -159,6 +160,25 @@ class ToolSuccessTaggerMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(meta[MetaKeys.tool_unknown_count], 0)
         self.assertEqual(meta[MetaKeys.tool_success_ratio], 0.5)
         self.assertNotIn(MetaKeys.tool_results, meta)
+
+    def test_counts_only_reads_content_when_needed_for_classification(self):
+        messages = [
+            {"role": "tool", "isError": False, "content": {"log": "Error: handled"}},
+            {"role": "tool", "isError": True, "content": [{"type": "text", "text": "ok"}]},
+            {"role": "tool", "isError": "unknown", "content": "error: failed"},
+        ]
+        detailed = ToolSuccessTaggerMapper(tool_error_flag_key="isError")
+        expected = detailed.process_single({"messages": messages})[Fields.meta]
+        del expected[MetaKeys.tool_results]
+
+        counts = ToolSuccessTaggerMapper(tool_error_flag_key="isError", store_per_tool_results=False)
+        with patch(
+            "data_juicer.ops.mapper.tool_success_tagger_mapper._content_to_str", wraps=_content_to_str
+        ) as normalize:
+            meta = counts.process_single({"messages": messages})[Fields.meta]
+
+        self.assertEqual(meta, expected)
+        normalize.assert_called_once_with("error: failed")
 
     def test_process_single_non_list_messages_yields_zero_counts(self):
         out = ToolSuccessTaggerMapper().process_single({"messages": "bad"})

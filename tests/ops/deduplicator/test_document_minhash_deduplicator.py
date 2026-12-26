@@ -1,10 +1,10 @@
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
-
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
+    optimal_param,
 )
 from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
@@ -1068,12 +1068,19 @@ class DocumentMinhashDeduplicatorRepeatedCallTest(DataJuicerTestCaseBase):
 
 
 class DocumentMinhashDeduplicatorEmptyInputTest(DataJuicerTestCaseBase):
-    """Tests for samples whose text produces zero tokens.
+    """Empty inputs and nonempty inputs shorter than the configured window."""
 
-    An empty string, or text shorter than window_size, yields no shingles.
-    compute_hash must still produce a well-formed minhash signature for such
-    samples instead of failing on the empty token array.
-    """
+    def test_short_documents_only_deduplicate_matching_content(self):
+        for mode, texts in [
+            ('space', ['hello world', 'goodbye moon', '今天天气很好', '明天下雨']),
+            ('character', ['ab', 'cd']),
+            ('punctuation', ['a,b', 'c,d']),
+        ]:
+            with self.subTest(tokenization=mode):
+                op = DocumentMinhashDeduplicator(tokenization=mode, window_size=5)
+                dataset = Dataset.from_list([{'text': t} for t in texts + [texts[0]]])
+                result, _ = op.process(dataset.map(op.compute_hash))
+                self.assertEqual(result['text'][:], texts)
 
     def test_empty_text_no_crash(self):
         ds_list = [
@@ -1122,6 +1129,25 @@ class DocumentMinhashDeduplicatorEmptyInputTest(DataJuicerTestCaseBase):
 
 
 class DocumentMinhashDeduplicatorBandParamTest(DataJuicerTestCaseBase):
+    def test_automatic_layout_matches_reference(self):
+        for permutations, threshold, layout in (
+            (16, 0.2, (7, 1)),
+            (128, 0.7, (14, 9)),
+            (256, 0.95, (5, 51)),
+            (1024, 0.7, (73, 14)),
+        ):
+            with self.subTest(permutations=permutations, threshold=threshold):
+                self.assertEqual(optimal_param(threshold, permutations), layout)
+
+    def test_automatic_layout_preserves_tie_order(self):
+        for threshold, layout in (
+            (0.5 - 1e-10, (2, 1)),
+            (0.5, (1, 1)),
+            (0.5 + 1e-10, (1, 2)),
+        ):
+            with self.subTest(threshold=threshold):
+                self.assertEqual(optimal_param(threshold, 2), layout)
+
 
     def test_bands_exceeding_permutations_rejected(self):
         # 30 bands x 10 rows needs 300 permutations: the bands past 256 are

@@ -2,8 +2,11 @@
 # https://github.com/bigscience-workshop/data-preparation
 # --------------------------------------------------------
 
-from collections import defaultdict, deque
-from typing import Dict, Optional, Set
+from collections import deque
+from hashlib import md5
+from itertools import islice
+from struct import Struct
+from typing import Dict, Optional
 
 import numpy as np
 import regex
@@ -19,6 +22,25 @@ from ..common.helper_func import split_on_whitespace
 simhash = LazyLoader("simhash", "simhash-pybind")
 
 OP_NAME = "document_simhash_deduplicator"
+
+_HASH_BATCH_SIZE = 8192
+_HASH_PREFIX = Struct(">Q")
+
+
+def _stream_simhash(shingles):
+    # simhash.compute materializes both a Python list and a C++ vector.
+    # Read the same first eight MD5 bytes as simhash.unsigned_hash, in
+    # big-endian order, without creating a Python integer per shingle.
+    digests = (md5(shingle).digest() for shingle in shingles)
+    ones = np.zeros(64, dtype=np.uint64)
+    count = 0
+    while (batch := np.fromiter(islice(digests, _HASH_BATCH_SIZE), dtype="V8")).size:
+        bits = np.unpackbits(batch.view(np.uint8)).reshape(-1, 64)
+        ones += bits.sum(axis=0)
+        count += batch.size
+
+    # Only a strict majority sets a bit, including across batch boundaries.
+    return int.from_bytes(np.packbits(ones > count // 2).tobytes(), "big")
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -119,28 +141,42 @@ class DocumentSimhashDeduplicator(Deduplicator):
         if self.ignore_pattern:
             text = self.ignore_pattern.sub("", text)
 
-        # get tokens for different tokenization method
-        tokens = []
+        shingles = self._shingles(text)
+        if len(text) <= _HASH_BATCH_SIZE:
+            # For small documents the native reduction avoids NumPy setup.
+            unpack = _HASH_PREFIX.unpack_from
+            value = simhash.compute([unpack(md5(shingle).digest())[0] for shingle in shingles])
+        else:
+            value = _stream_simhash(shingles)
+        sample[HashKeys.simhash] = str(np.uint64(value))
+        return sample
+
+    def _shingles(self, text):
+        # Always emit one shingle for a short document, even when it is empty.
+        size = self.window_size
         if self.tokenization == "character":
-            tokens = [str.encode(text[i : i + self.window_size]) for i in range(len(text) - self.window_size + 1)]
-        elif self.tokenization == "punctuation":
-            tokens = self.punctuation_pattern.split(text)
-            tokens = [
-                str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
-            ]
+            for start in range(max(len(text) - size + 1, 1)):
+                end = start + size
+                yield text[start:end].encode()
+            return
+
+        if self.tokenization == "punctuation":
+            # Keep empty fields at the edges and between adjacent marks.
+            tokens = self.punctuation_pattern.splititer(text, concurrent=False)
         elif self.tokenization == "space":
-            tokens = split_on_whitespace(text)
-            tokens = [
-                str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
-            ]
+            # split_on_whitespace only splits on ASCII spaces by default.
+            if len(text) <= _HASH_BATCH_SIZE:
+                tokens = iter(split_on_whitespace(text))
+            else:
+                tokens = filter(None, regex.splititer(" ", text, concurrent=False))
         else:
             raise NotImplementedError(f"Unimplemented tokenization method [{self.tokenization}]")
 
-        # compute simhash
-        sample[HashKeys.simhash] = str(np.uint64(simhash.compute(map(simhash.unsigned_hash, tokens))))
-        return sample
+        window = deque(islice(tokens, size), maxlen=size)
+        yield " ".join(window).encode()
+        for token in tokens:
+            window.append(token)
+            yield " ".join(window).encode()
 
     def process(self, dataset, show_num=0):
         """
@@ -170,50 +206,57 @@ class DocumentSimhashDeduplicator(Deduplicator):
         )
         logger.info(f"Querying done, found {len(matches)} matches.")
 
-        # compute hash diff distribution. Use dict adjacency (not sets): a
-        # dict with only atomic keys/values is not tracked by the cyclic GC,
-        # whereas a per-node set is, which shows up as GC overhead on large
-        # match graphs.
-        graph = defaultdict(dict)
-        for x, y in matches:
-            graph[x][y] = graph[y][x] = True
+        # Merge matches directly instead of storing both directions of every
+        # edge in an adjacency graph. Dense duplicate clusters need O(V) extra
+        # clustering state rather than O(V + E), excluding find_all's output.
+        parent = {}
+        sizes = {}
 
-        # clustering with the integer hash values directly
+        def find_root(value):
+            while parent[value] != value:
+                parent[value] = parent[parent[value]]
+                value = parent[value]
+            return value
+
+        for x, y in matches:
+            px = parent.setdefault(x, x)
+            py = parent.setdefault(y, y)
+            # Most edges in a dense cluster join already merged nodes.
+            if px == py:
+                continue
+            if parent[px] != px:
+                px = find_root(px)
+            if parent[py] != py:
+                py = find_root(py)
+            if px == py:
+                continue
+            sx, sy = sizes.get(px, 1), sizes.get(py, 1)
+            if sx < sy:
+                px, py = py, px
+            parent[py] = px
+            sizes[px] = sx + sy
+        del matches, sizes
+
+        # Keep the previous set-pop traversal order for cluster numbering and
+        # show_num sampling; union roots must not determine which traces win.
         unique_hashes = set(simhashes.tolist())
         hash2cluster: Dict[int, int] = {}
-        visited: Set[int] = set()
-        cluster_id: int = 0
-
-        # clustering
-        dup_pairs = {}  # store duplicate pairs when show_num > 0
+        root2cluster = {}
+        dup_pairs = {}
         while unique_hashes:
             hash_val = unique_hashes.pop()
-            if hash_val in visited:
+            if hash_val not in parent:
                 continue
-
-            # if this hash value is not in the matches list, it's regarded as a
-            # single cluster
-            if hash_val not in graph:
-                continue
-
-            # Otherwise, BFS to find the cluster
-            q = deque([hash_val])
-            visited.add(hash_val)
-            hash2cluster[hash_val] = cluster_id
-            if show_num > 0 and len(dup_pairs) < show_num:
-                dup_pairs[cluster_id] = []
-
-            while q:
-                curr = q.popleft()
-                for neighbor in graph[curr]:
-                    if neighbor in visited:
-                        continue
-                    visited.add(neighbor)
-                    q.append(neighbor)
-                    hash2cluster[neighbor] = cluster_id
-
-            cluster_id += 1
-        logger.info(f"Found {cluster_id} clusters and {len(graph)} hashes.")
+            root = parent[hash_val]
+            if parent[root] != root:
+                root = find_root(root)
+            if root not in root2cluster:
+                cluster_id = len(root2cluster)
+                root2cluster[root] = cluster_id
+                if show_num > 0 and len(dup_pairs) < show_num:
+                    dup_pairs[cluster_id] = []
+            hash2cluster[hash_val] = root2cluster[root]
+        logger.info(f"Found {len(root2cluster)} clusters and {len(parent)} hashes.")
 
         # filter duplicated samples
         # NOTICE: For now, we only keep the first sample in a cluster. Maybe

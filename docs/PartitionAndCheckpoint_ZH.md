@@ -166,6 +166,14 @@ dj-process --config config.yaml --resume 20260805_115141_81270d
 dj-process --config config.yaml --resume my_experiment_001
 ```
 
+通过 Python 的 `recipe.run(mapping)` 启动作业时，可以在原字典上加入日志中打印的作业 ID 来恢复：
+
+```python
+recipe.run({**mapping, "resume": job_id})
+```
+
+作业将原始配方保存在 `metadata/recipe.json`。恢复时会比对配方字段和步骤顺序，忽略用于定位作业的顶层 `job_id` 和 `resume`。
+
 `--resume` 仅支持 `ray_partitioned` 执行器。它会依次执行严格续跑流程：
 
 1. 定位原任务的工作目录和检查点目录；
@@ -178,6 +186,19 @@ dj-process --config config.yaml --resume my_experiment_001
 如果 metadata 缺失、行号边界非法、输入内容发生变化或内容 hash 不一致，显式续跑会报错停止，并保留已有 checkpoint，不会将其删除。
 
 `--job_id` 用于指定作业名称。恢复作业时，在原命令上添加 `--resume`，并使用首次运行的作业 ID。
+
+通过 Python 恢复时，将原来的配置文件和参数传给 `init_configs`，再运行
+`PartitionedRayExecutor`：
+
+```python
+from data_juicer.config import init_configs
+from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
+
+args = ["--config", "config.yaml", "--resume", "my_experiment_001"]
+PartitionedRayExecutor(init_configs(args)).run()
+```
+
+首次运行使用相同的 `ray_partitioned` 配方，省略 `--resume`。
 
 如果同时提供两个参数，它们的值必须相同：
 

@@ -1,6 +1,7 @@
 import io
 import os
 import shutil
+import tempfile
 import unittest
 
 import numpy as np
@@ -146,6 +147,15 @@ class ImageFaceBlurMapperTest(DataJuicerTestCaseBase):
         })['image_bytes'][0] for b in (rotated, upright))
         self.assertFalse((np.array(load_image(expected)) == np.array(shown)).all())
         np.testing.assert_array_equal(np.array(load_image(res)), np.array(load_image(expected)))
+
+    def test_null_image_bytes(self):
+        # the image_bytes column can exist while a single row carries no bytes
+        with tempfile.TemporaryDirectory() as save_dir:
+            op = ImageFaceBlurMapper(save_dir=save_dir)
+            res = op.process_single({'images': [self.img2_path], 'image_bytes': None})
+            self.assertIsNone(res['image_bytes'])
+            self.assertEqual(len(res['images']), 1)
+            self.assertNotEqual(res['images'][0], self.img2_path)
 
 if __name__ == '__main__':
     unittest.main()

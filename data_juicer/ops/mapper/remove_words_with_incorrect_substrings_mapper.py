@@ -70,13 +70,15 @@ class RemoveWordsWithIncorrectSubstringsMapper(Mapper):
             if self.tokenization:
                 tokenizer = get_model(self.model_key)
                 sentences = get_words_from_document(text, token_func=tokenizer.encode_as_pieces if tokenizer else None)
-                words = [
-                    word.replace("▁", "")
+                keep = [
+                    self.should_keep_word_with_incorrect_substrings(word.replace("▁", ""), self.substrings)
                     for word in sentences
-                    if self.should_keep_word_with_incorrect_substrings(word.replace("▁", ""), self.substrings)
                 ]
-                if len(words) != len(sentences):
-                    text = "".join(words)
+                if not all(keep):
+                    # "▁" marks the space before a token. A removed token leaves its space behind, so that the
+                    # words around it are not joined.
+                    text = "".join(word if kept else "▁" * word.startswith("▁") for word, kept in zip(sentences, keep))
+                    text = " ".join(text.replace("▁", " ").split())
             else:
                 sentences = split_on_newline_tab_whitespace(text)
                 # Stripping the ends of a word cannot introduce a substring.

@@ -125,7 +125,7 @@ class VideoWatermarkFilter(Filter):
         loaded_video_keys = sample[self.video_key]
         sample, videos = load_data_with_context(sample, context, loaded_video_keys, load_video)
 
-        watermark_probs = []
+        key_to_prob = {}
         model, processor = get_model(self.model_key, rank, self.use_cuda())
 
         for video_key, video in videos.items():
@@ -151,22 +151,24 @@ class VideoWatermarkFilter(Filter):
             if len(frame_images) > 0:
                 inputs = processor(images=frame_images, return_tensors="pt")
                 inputs = inputs.to(model.device)
-                outputs = model(**inputs)
-                logits = outputs.logits
-                cur_probs = [probs[1] for probs in torch.softmax(logits, dim=-1)]
-                cur_probs = torch.Tensor(cur_probs)
+                with torch.no_grad():
+                    outputs = model(**inputs)
+                    logits = outputs.logits
+                    cur_probs = [probs[1] for probs in torch.softmax(logits, dim=-1)]
+                    cur_probs = torch.Tensor(cur_probs)
 
-                if self.reduce_mode == "avg":
-                    cur_prob = cur_probs.mean()
-                elif self.reduce_mode == "max":
-                    cur_prob = cur_probs.max()
-                else:
-                    cur_prob = cur_probs.min()
+                    if self.reduce_mode == "avg":
+                        cur_prob = cur_probs.mean()
+                    elif self.reduce_mode == "max":
+                        cur_prob = cur_probs.max()
+                    else:
+                        cur_prob = cur_probs.min()
             else:
                 cur_prob = 0.0
-            watermark_probs.append(float(cur_prob))
+            key_to_prob[video_key] = float(cur_prob)
 
-        sample[Fields.stats][StatsKeys.video_watermark_prob] = watermark_probs
+        # map probabilities back to the original video order, including repeated paths
+        sample[Fields.stats][StatsKeys.video_watermark_prob] = [key_to_prob[key] for key in loaded_video_keys]
 
         if not context:
             for vid_key in videos:

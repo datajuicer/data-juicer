@@ -36,7 +36,8 @@ class FrequencySpecifiedFieldSelector(Selector):
     top ratio or a fixed number (topk) of the most frequent values. If both top_ratio and
     topk are provided, the one resulting in fewer samples is used. The sorting order can be
     controlled with the reverse parameter. The operator processes the dataset and returns a
-    new dataset containing only the selected samples."""
+    new dataset containing only the selected samples. Empty datasets are returned unchanged.
+    For a single row, a top_ratio below 1 selects zero values."""
 
     def __init__(
         self,
@@ -77,6 +78,8 @@ class FrequencySpecifiedFieldSelector(Selector):
 
     def process(self, dataset):
         if len(dataset) <= 1 or not self.field_key:
+            if self.field_key and self.top_ratio is not None and self.top_ratio < 1:
+                return dataset.select([])
             return dataset
 
         field_keys = self.field_key.split(".")

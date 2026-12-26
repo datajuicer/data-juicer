@@ -119,7 +119,7 @@ class VideoResizeAspectRatioMapper(Mapper):
         if Fields.source_file not in sample or not sample[Fields.source_file]:
             sample[Fields.source_file] = sample[self.video_key]
 
-        loaded_video_keys = sample[self.video_key]
+        loaded_video_keys = list(sample[self.video_key])
         for index, video_key in enumerate(loaded_video_keys):
             container = load_video(video_key)
             video = container.streams.video[0]

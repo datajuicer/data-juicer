@@ -1,6 +1,7 @@
 import copy
 from abc import ABCMeta
-from functools import wraps
+from collections.abc import Mapping
+from functools import cache, wraps
 
 import numpy as np
 import pyarrow as pa
@@ -25,6 +26,20 @@ NON_STATS_FILTERS = Registry("Non-stats Filters")
 TAGGING_OPS = Registry("Tagging Operators")
 ATTRIBUTION_FILTERS = Registry("Attribution Filters")
 DEFAULT_BATCH_SIZE = 1000
+
+
+@cache
+def _empty_stats_scalar():
+    from datasets.arrow_writer import ArrowWriter
+
+    # Let the same writer as Dataset.map infer the empty dictionary type.
+    # Datasets versions differ in whether they use an empty struct or JSON.
+    sink = pa.BufferOutputStream()
+    with ArrowWriter(stream=sink) as writer:
+        writer.write({Fields.stats: {}})
+        writer.finalize()
+    with pa.ipc.open_stream(sink.getvalue()) as reader:
+        return reader.read_next_batch().column(0)[0]
 
 
 def convert_list_dict_to_dict_list(samples):
@@ -408,11 +423,25 @@ class OP(metaclass=OPMetaClass):
                 return type(v)(converted)
             return v
 
+        def _sanitize_recipe(recipe):
+            # Loaded operators retain {name: arguments} for checkpoints.
+            # A fused operator retains a sequence of those recipe entries.
+            if not isinstance(recipe, Mapping):
+                return recipe
+            sanitized = {}
+            for name, arguments in recipe.items():
+                if isinstance(arguments, Mapping):
+                    arguments = {key: value for key, value in arguments.items() if key != "work_dir"}
+                elif isinstance(arguments, (list, tuple)):
+                    arguments = type(arguments)(_sanitize_recipe(child) for child in arguments)
+                sanitized[name] = arguments
+            return sanitized
+
         state = {}
         for k, v in self.__dict__.items():
             if k in self._NON_FINGERPRINT_ATTRS or callable(v):
                 continue
-            state[k] = _sanitize(v)
+            state[k] = _sanitize_recipe(v) if k == "_op_cfg" else _sanitize(v)
         return dill.dumps(state)
 
     def __init__(self, *args, **kwargs):
@@ -433,7 +462,7 @@ class OP(metaclass=OPMetaClass):
         :param response_key: the key name of field that stores responses
         :param history_key: the key name of field that stores history of
             queries and responses
-        :param index_key: index the samples before process if not None
+        :param prompt_key: the key name of the field that stores prompts
         :param system_key: the key name of field that stores system prompts
         :param instruction_key: the key name of field that stores instruction
         :param index_key: the key name of field that stores index
@@ -443,7 +472,15 @@ class OP(metaclass=OPMetaClass):
         :param output_columns: optional output-column contract for dependency-aware planning
         :param skip_op_error: whether to skip the error when processing samples
 
-        # Ray related parameters
+        :param adaptive_batching: override adaptive batching for this operator
+        :param auto_op_parallelism: enable automatic operator parallelism
+        :param batch_mode: override whether the operator processes samples in batches
+        :param accelerator: override the operator's preferred accelerator
+        :param num_proc: number of worker processes for this operator
+        :param turbo: enable the operator's turbo processing mode
+        :param cpu_required: CPU resource requirement per worker
+        :param gpu_required: GPU resource requirement per worker
+        :param mem_required: memory requirement per worker
         :param num_cpus: number of CPUs required for this operator, only used when
             running in Ray mode
         :param num_gpus: number of GPUs required for this operator, only used when
@@ -567,11 +604,14 @@ class OP(metaclass=OPMetaClass):
                 method = wrap_func_with_nested_access(method)
                 setattr(self, name, method)
 
-    def get_env_spec(self) -> OPEnvSpec:
+    @classmethod
+    def _infer_requirements(cls):
         import inspect
 
-        auto_analyzed_requirements = analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(self.__class__))
-        return op_requirements_to_op_env_spec(self._name, self._requirements, auto_analyzed_requirements)
+        return analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(cls), include_optional_imports=True)
+
+    def get_env_spec(self) -> OPEnvSpec:
+        return op_requirements_to_op_env_spec(self._name, self._requirements, self._infer_requirements())
 
     def use_auto_proc(self):
         if is_ray_mode() and not self.use_ray_actor():  # ray task
@@ -659,13 +699,22 @@ class OP(metaclass=OPMetaClass):
             and self._name not in NON_STATS_FILTERS.modules
             and Fields.stats not in dataset.features
         ):
-            dataset = dataset.map(
-                add_same_content_to_new_column,
-                fn_kwargs={"new_column_name": Fields.stats, "initial_value": {}},
-                num_proc=self.runtime_np(),
-                batch_size=self.batch_size,
-                desc="Adding new column for stats",
-            )
+            dataset_format = dataset.format
+            if (
+                dataset.num_rows
+                and dataset._indices is None
+                and dataset_format["type"] is None
+                and dataset_format["columns"] == dataset.column_names
+            ):
+                dataset = dataset.add_column(Fields.stats, pa.repeat(_empty_stats_scalar(), dataset.num_rows))
+            else:
+                dataset = dataset.map(
+                    add_same_content_to_new_column,
+                    fn_kwargs={"new_column_name": Fields.stats, "initial_value": {}},
+                    num_proc=self.runtime_np(),
+                    batch_size=self.batch_size,
+                    desc="Adding new column for stats",
+                )
         if self.index_key is not None and self.index_key not in dataset.features:
 
             def add_index(sample, idx):
@@ -686,6 +735,8 @@ class OP(metaclass=OPMetaClass):
 class Mapper(OP):
     # Opt-in contract: row/order preserving, slice independent and retry safe.
     _supports_adaptive_batching = False
+    # Output features may depend on types that are absent from individual Ray blocks.
+    _requires_shared_arrow_schema = False
 
     _supported_exec_modes = ("default", "ray", "ray_partitioned")
 
@@ -719,33 +770,44 @@ class Mapper(OP):
             self.process = catch_map_single_exception(
                 self.process_single, skip_op_error=self.skip_op_error, op_name=self._name
             )
-        if type(self)._get_output_features is not Mapper._get_output_features:
+        if self._declares_output_features():
             self.process = self._preserve_arrow_schema(self.process)
 
     def _preserve_arrow_schema(self, process):
         @wraps(process)
-        def wrapped(sample, *args, **kwargs):
+        def wrapped(sample, *args, _output_schema=None, **kwargs):
             if not isinstance(sample, pa.Table):
                 return process(sample, *args, **kwargs)
 
-            from datasets import Features
-
-            # Ray feeds Arrow tables directly to the mapper. Keep their input
-            # types and declare output types even for all-null worker batches.
-            output_features = self._get_output_features(Features.from_arrow_schema(sample.schema))
-            if not output_features:
+            schema = _output_schema if _output_schema is not None else self._get_arrow_output_schema(sample.schema)
+            if schema is None:
                 return process(sample, *args, **kwargs)
-            fields = {field.name: field for field in sample.schema}
-            fields.update({field.name: field for field in Features(output_features).arrow_schema})
-            schema = pa.schema(fields.values())
             if sample.num_rows == 0:
                 return schema.empty_table()
-            result = process(sample, *args, **kwargs)
-            if not len(next(iter(result.values()), [])):
-                return schema.empty_table()
-            return pa.Table.from_pydict(result, schema=schema)
+            return self._arrow_result(process(sample, *args, **kwargs), schema)
 
         return wrapped
+
+    @staticmethod
+    def _arrow_result(result, schema):
+        num_rows = len(next(iter(result.values()), []))
+        if num_rows == 0:
+            return schema.empty_table()
+        columns = {name: result[name] if name in result else pa.nulls(num_rows) for name in schema.names}
+        return pa.Table.from_pydict(columns, schema=schema)
+
+    def _declares_output_features(self):
+        return type(self)._get_output_features is not Mapper._get_output_features
+
+    def _get_arrow_output_schema(self, input_schema):
+        from datasets import Features
+
+        output_features = self._get_output_features(Features.from_arrow_schema(input_schema))
+        if not output_features:
+            return None
+        fields = {field.name: field for field in input_schema}
+        fields.update({field.name: field for field in Features(output_features).arrow_schema})
+        return pa.schema(fields.values())
 
     # set the process method is not allowed to be overridden
     @classmethod
@@ -813,7 +875,7 @@ class Mapper(OP):
         dataset = super(Mapper, self).run(dataset)
         source_features = dataset.features if getattr(self, "drop_text", False) else None
         map_kwargs = {}
-        if type(self)._get_output_features is not Mapper._get_output_features:
+        if self._declares_output_features():
             features = dataset.features
             output_features = self._get_output_features(features)
             if output_features:
@@ -1013,6 +1075,17 @@ class Filter(OP):
 
         free_models()
         return new_dataset
+
+
+def produces_stats(op):
+    """Apply the same filter selection to registered classes and runtime instances."""
+    cls = op if isinstance(op, type) else type(op)
+    return issubclass(cls, Filter) and op._name not in NON_STATS_FILTERS.modules
+
+
+def produces_meta(op):
+    """Fused instances can contain tagging operators even when the wrapper is unregistered."""
+    return op._name in TAGGING_OPS.modules or getattr(op, "_contains_tagging_ops", False)
 
 
 class Deduplicator(OP):

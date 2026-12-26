@@ -24,6 +24,11 @@ vllm = LazyLoader("vllm")
 OP_NAME = "llm_extract_mapper"
 
 
+def _validate_output_schema(output_schema):
+    if not output_schema:
+        raise ValueError("`output_schema` of llm_extract_mapper must not be empty.")
+
+
 @TAGGING_OPS.register_module(OP_NAME)
 @OPERATORS.register_module(OP_NAME)
 class LLMExtractMapper(Mapper):
@@ -36,11 +41,13 @@ class LLMExtractMapper(Mapper):
     """
 
     _accelerator = "cuda"
+    _required_params = {"output_schema"}
+    _parameter_validators = {"output_schema": _validate_output_schema}
 
     def __init__(
         self,
-        input_keys: List[str],
-        output_schema: Dict[str, str],
+        input_keys: List[str] = ["text"],
+        output_schema: Optional[Dict[str, str]] = None,
         api_or_hf_model: str = "gpt-4o",
         *,
         meta_output_key: Optional[str] = MetaKeys.llm_extract,
@@ -60,7 +67,7 @@ class LLMExtractMapper(Mapper):
     ):
         """Args:
         input_keys: Sample keys to build input text (e.g. ["text"] or ["query","response"]).
-        output_schema: {output_key: "extraction instruction"}.
+        output_schema: {output_key: "extraction instruction"}. Must not be empty.
         api_or_hf_model: Model name for API or HuggingFace.
         meta_output_key: If set, write full result to meta[meta_output_key].
         knowledge_grounding_key: Optional sample key for per-sample grounding.
@@ -70,13 +77,14 @@ class LLMExtractMapper(Mapper):
         try_num: Retries on parse/API failure.
         """
         super().__init__(**kwargs)
+        _validate_output_schema(output_schema)
         self.input_keys = input_keys
         self.output_schema = output_schema
         self.meta_output_key = meta_output_key
         self.knowledge_grounding_key = knowledge_grounding_key
         self.knowledge_grounding_fixed = knowledge_grounding_fixed
         self.system_prompt = system_prompt
-        self.strategy = strategy
+        self.strategy = InferenceStrategy(strategy) if strategy else None
         self.examples = examples
         self.try_num = try_num
         self.is_hf_model = is_hf_model

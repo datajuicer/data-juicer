@@ -51,17 +51,17 @@ class ReplaceContentMapper(Mapper):
         if self.pattern is None:
             return samples
 
-        for idx, text in enumerate(samples[self.text_key]):
-            for i, pattern in enumerate(self.compiled_patterns):
-                if isinstance(self.repl, list) and i < len(self.repl):
-                    replacement = self.repl[i]
-                elif isinstance(self.repl, list) and i >= len(self.repl):
-                    raise ValueError(
-                        f"pattern length: {len(self.pattern)} '" f"must be equal to " f"repl length: {len(self.repl)}"
-                    )
-                else:
-                    replacement = self.repl
+        if isinstance(self.repl, list):
+            if len(self.compiled_patterns) != len(self.repl):
+                raise ValueError(
+                    f"pattern length: {len(self.compiled_patterns)} must be equal to repl length: {len(self.repl)}"
+                )
+            pattern_repl_pairs = list(zip(self.compiled_patterns, self.repl))
+        else:
+            pattern_repl_pairs = [(pattern, self.repl) for pattern in self.compiled_patterns]
 
+        for idx, text in enumerate(samples[self.text_key]):
+            for pattern, replacement in pattern_repl_pairs:
                 text = pattern.sub(replacement, text)
 
             samples[self.text_key][idx] = text

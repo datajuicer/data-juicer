@@ -2,11 +2,11 @@
 
 Selects a range of samples based on the sorted values of a specified field.
 
-This operator ranks samples by the values of a specified field in ascending order and selects samples within a given rank or percentile range. Either bound may be omitted: an omitted lower bound defaults to 0, and an omitted upper bound defaults to the dataset size. When both percentile and rank constraints are provided, the larger lower bound and the smaller upper bound are used. If no bounds are provided, the original dataset and its order are preserved. Datasets with zero or one sample are returned unchanged. The operator ensures that the specified field exists in the dataset and supports nested fields with keys separated by dots.
+This operator ranks samples by the values of a specified field in ascending order and selects samples within a given rank or percentile range. Either bound may be omitted: an omitted lower bound defaults to 0, and an omitted upper bound defaults to the dataset size. When both percentile and rank constraints are provided, the larger lower bound and the smaller upper bound are used. If no bounds are provided, the original dataset and its order are preserved. Empty datasets are returned unchanged, and a single sample is kept only when the requested range covers its rank. The operator ensures that the specified field exists in the dataset and supports nested fields with keys separated by dots.
 
 根据指定字段的排序值选择一个范围内的样本。
 
-该算子按指定字段的值升序确定样本排名，再根据给定的排名或百分位范围选择样本。可以只设置一侧边界：未设置下界时默认为 0，未设置上界时默认为数据集的样本总数。同时提供百分位和排名约束时，下界取较大值，上界取较小值。未设置任何边界时，保留原始数据集及其顺序。对于零条或一条样本的数据集，直接原样返回。该算子会检查指定字段是否存在，并支持通过点号分隔键名来访问嵌套字段。
+该算子按指定字段的值升序确定样本排名，再根据给定的排名或百分位范围选择样本。可以只设置一侧边界：未设置下界时默认为 0，未设置上界时默认为数据集的样本总数。同时提供百分位和排名约束时，下界取较大值，上界取较小值。未设置任何边界时，保留原始数据集及其顺序。空数据集原样返回；只有一条样本时，仅当请求的范围覆盖它的排名才保留该样本。该算子会检查指定字段是否存在，并支持通过点号分隔键名来访问嵌套字段。
 
 Type 算子类型: **selector**
 

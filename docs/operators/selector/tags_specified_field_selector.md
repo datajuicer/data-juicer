@@ -6,7 +6,7 @@ This operator selects samples where the value of the specified field matches one
 
 - The `field_key` parameter specifies the field to check.
 - The `target_tags` parameter is a list of tags to match against the field value.
-- If the dataset has fewer than two samples or if `field_key` is empty, the dataset is returned unchanged.
+- If the dataset is empty or if `field_key` is empty, the dataset is returned unchanged. A single sample is matched against the target tags like any other sample.
 
 根据指定字段的标签筛选样本的选择器。
 
@@ -14,7 +14,7 @@ This operator selects samples where the value of the specified field matches one
 
 - `field_key` 参数指定要检查的字段。
 - `target_tags` 参数是要与字段值匹配的标签列表。
-- 如果数据集中的样本少于两个或 `field_key` 为空，则返回不变的数据集。
+- 如果数据集为空或 `field_key` 为空，则返回不变的数据集。只有一条样本时，同样按目标标签进行匹配。
 
 Type 算子类型: **selector**
 

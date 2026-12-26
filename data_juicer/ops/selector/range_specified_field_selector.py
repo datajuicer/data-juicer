@@ -20,9 +20,9 @@ class RangeSpecifiedFieldSelector(Selector):
     upper bound defaults to the dataset size. When both percentile and rank constraints
     are provided, the larger lower bound and the smaller upper bound are used.
     If no bounds are provided, the original dataset and its order are preserved.
-    Datasets with zero or one sample are returned unchanged. The operator ensures that
-    the specified field exists in the dataset and supports nested fields with keys
-    separated by dots."""
+    Empty datasets are returned unchanged, and a single sample is kept only when the
+    requested range covers its rank. The operator checks that the field exists and
+    supports nested fields with keys separated by dots."""
 
     def __init__(
         self,
@@ -90,7 +90,7 @@ class RangeSpecifiedFieldSelector(Selector):
         self.upper_rank = int(upper_rank) if upper_rank is not None else None
 
     def process(self, dataset):
-        if len(dataset) <= 1 or not self.field_key:
+        if len(dataset) == 0 or not self.field_key:
             return dataset
 
         if (
@@ -113,6 +113,8 @@ class RangeSpecifiedFieldSelector(Selector):
         upper_bound = max(lower_bound, upper_bound)
         if upper_bound <= 0:
             return dataset.select([])
+        if len(dataset) == 1:
+            return dataset if lower_bound == 0 else dataset.select([])
 
         field_keys = self.field_key.split(".")
         assert field_keys[0] in dataset.features.keys(), "'{}' not in {}".format(field_keys[0], dataset.features.keys())

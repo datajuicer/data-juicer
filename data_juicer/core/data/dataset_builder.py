@@ -2,10 +2,13 @@ import inspect
 import os
 import shlex
 from dataclasses import dataclass, field
-from typing import List, Tuple
+from typing import Any, List, Tuple
 
+import datasets as hf_datasets
 import numpy as np
-from datasets import concatenate_datasets
+import pyarrow as pa
+from datasets import Dataset, Features, concatenate_datasets
+from datasets.table import InMemoryTable
 from jsonargparse import Namespace
 from loguru import logger
 
@@ -284,7 +287,7 @@ class DatasetBuilder(object):
 
         # handle data mixture
         if self.executor_type == "default":
-            return NestedDataset(concatenate_datasets(_datasets))
+            return NestedDataset(_concatenate_datasets_with_alignment(_datasets))
         elif self.executor_type == "ray":
             assert len(_datasets) == 1, "Ray setup only supports one dataset now"
             return _datasets[0]
@@ -391,3 +394,145 @@ def get_sample_numbers(weights, max_sample_num):
         acc_sample_numbers += sample_numbers[i]
 
     return sample_numbers
+
+
+def _pick_attrs(obj: Any, names: tuple[str, ...]) -> tuple[Any, ...]:
+    return tuple(attr for n in names if (attr := getattr(obj, n, None)) is not None)
+
+
+_PLAIN_HF = _pick_attrs(hf_datasets, ("Value", "List", "LargeList", "Sequence"))
+_STR_P = _pick_attrs(pa.types, ("is_string", "is_large_string", "is_string_view"))
+_BIN_P = _pick_attrs(pa.types, ("is_binary", "is_large_binary", "is_fixed_size_binary", "is_binary_view"))
+_LIST_P = (pa.types.is_list, pa.types.is_large_list, pa.types.is_fixed_size_list)
+
+
+def _is_scalar_type(dtype: pa.DataType) -> bool:
+    return not isinstance(dtype, pa.BaseExtensionType) and not pa.types.is_nested(dtype)
+
+
+def _has_special_hf_feature(feature: Any) -> bool:
+    if isinstance(feature, dict):
+        return any(_has_special_hf_feature(v) for v in feature.values())
+    if isinstance(feature, _PLAIN_HF):
+        inner = getattr(feature, "feature", None)
+        return inner is not None and _has_special_hf_feature(inner)
+    return True
+
+
+def _has_string_binary_coercion(src: pa.DataType, dst: pa.DataType) -> bool:
+    s1, b1 = any(p(src) for p in _STR_P), any(p(src) for p in _BIN_P)
+    s2, b2 = any(p(dst) for p in _STR_P), any(p(dst) for p in _BIN_P)
+    if (s1 and b2) or (b1 and s2):
+        return True
+    fn = _has_string_binary_coercion
+    if pa.types.is_struct(src) and pa.types.is_struct(dst):
+        return any(fn(src.field(n).type, dst.field(n).type) for n in src.names if n in dst.names)
+    if pa.types.is_dictionary(src) and pa.types.is_dictionary(dst):
+        return fn(src.value_type, dst.value_type)
+    return any(p(src) for p in _LIST_P) and any(p(dst) for p in _LIST_P) and fn(src.value_type, dst.value_type)
+
+
+def _normalize_null_scalars(array: pa.ChunkedArray) -> pa.ChunkedArray:
+    dtype = array.type
+    if not len(array):
+        return array
+    if _is_scalar_type(dtype) and array.null_count == len(array):
+        return pa.chunked_array([pa.nulls(len(c)) for c in array.chunks], type=pa.null())
+    if pa.types.is_struct(dtype) and dtype.num_fields > 0:
+        # Infer nullability across the column, not independently in each chunk.
+        # flatten() propagates the parent null mask to the child arrays.
+        children = [_normalize_null_scalars(child) for child in array.flatten()]
+        fields = [field.with_type(child.type) for field, child in zip(dtype, children)]
+        if pa.struct(fields) != dtype:
+            return pa.chunked_array(
+                [
+                    pa.StructArray.from_arrays(
+                        [child.chunk(i) for child in children], fields=fields, mask=chunk.is_null()
+                    )
+                    for i, chunk in enumerate(array.chunks)
+                ]
+            )
+    return array
+
+
+def _concatenate_datasets_with_alignment(datasets_list: list[Dataset]) -> Dataset:
+    """Concatenate local datasets, aligning compatible cross-source schema differences."""
+    if len(datasets_list) <= 1 or not all(isinstance(ds, Dataset) for ds in datasets_list):
+        return concatenate_datasets(datasets_list)
+    try:
+        return concatenate_datasets(datasets_list)
+    except (ValueError, AttributeError, pa.ArrowInvalid, pa.ArrowTypeError) as exc:
+        tokens = ("can't be aligned", "'Value' object has no attribute 'items'")
+        if not (isinstance(exc, (pa.ArrowInvalid, pa.ArrowTypeError)) or any(t in str(exc) for t in tokens)):
+            raise
+
+    non_empty = [ds for ds in datasets_list if ds.num_rows > 0]
+    if len(non_empty) <= 1:
+        return non_empty[0] if non_empty else datasets_list[0]
+
+    col_order = list(dict.fromkeys(n for ds in non_empty for n in ds._data.column_names))
+    raw_tables = [ds._data.table for ds in non_empty]
+    norm_tables = []
+    for t in raw_tables:
+        cols = [_normalize_null_scalars(t[f.name]) for f in t.schema]
+        same = all(c.type == t.schema[i].type for i, c in enumerate(cols))
+        norm_tables.append(t if same else pa.table(cols, names=t.column_names))
+
+    def is_untyped(feat: Any, col: pa.ChunkedArray) -> bool:
+        if isinstance(feat, _PLAIN_HF) and (getattr(feat, "dtype", None) == "null" or getattr(feat, "feature", None)):
+            return getattr(feat, "dtype", None) == "null" or is_untyped(feat.feature, col)
+        return not _has_special_hf_feature(feat) and _is_scalar_type(col.type) and col.null_count == len(col)
+
+    preserved: dict[str, Any] = {}
+    locked: dict[str, pa.DataType] = {}
+    for name in col_order:
+        pairs = [
+            (ds.features[name], t[name])
+            for ds, t in zip(non_empty, norm_tables)
+            if name in t.column_names and name in ds.features
+        ]
+        if not any(_has_special_hf_feature(f) for f, _ in pairs):
+            continue
+        concrete = [f for f, c in pairs if not is_untyped(f, c)]
+        if not concrete or not all(f == concrete[0] for f in concrete):
+            raise ValueError(f"Cannot align column {name!r} with conflicting feature definitions.")
+        preserved[name] = concrete[0]
+        locked[name] = Features({name: concrete[0]}).arrow_schema.field(name).type
+
+    schemas = []
+    for t in norm_tables:
+        dtypes = [locked.get(n, t.schema.field(n).type if n in t.column_names else pa.null()) for n in col_order]
+        schemas.append(pa.schema([pa.field(n, dt) for n, dt in zip(col_order, dtypes)]))
+    try:
+        unified_schema = pa.unify_schemas(schemas, promote_options="permissive")
+    except (pa.ArrowTypeError, pa.ArrowInvalid) as exc:
+        raise ValueError(f"Cannot align incompatible schemas across dataset sources: {exc}") from exc
+
+    fn_sb = _has_string_binary_coercion
+    if any(fn_sb(f.type, unified_schema.field(f.name).type) for t in norm_tables for f in t.schema):
+        raise ValueError("Cannot align incompatible string and binary types without conversion.")
+
+    unified_features = Features.from_arrow_schema(unified_schema)
+    unified_features.update(preserved)
+
+    aligned_datasets = []
+    for ds, raw_tbl, tbl in zip(non_empty, raw_tables, norm_tables):
+        aligned_tbl = tbl
+        if not tbl.schema.remove_metadata().equals(unified_schema):
+            pfields = [f for f in unified_schema if f.name in tbl.column_names]
+            try:
+                aligned_tbl = tbl.select([f.name for f in pfields]).cast(pa.schema(pfields))
+            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError) as exc:
+                raise ValueError(f"Cannot align column types across dataset sources: {exc}") from exc
+            for f in unified_schema:
+                if f.name not in tbl.column_names:
+                    aligned_tbl = aligned_tbl.append_column(f.name, pa.nulls(len(aligned_tbl), type=f.type))
+            aligned_tbl = aligned_tbl.select(unified_schema.names)
+        if aligned_tbl is raw_tbl and ds.features == unified_features:
+            aligned_datasets.append(ds)
+            continue
+        info = ds.info.copy()
+        info.features = unified_features
+        stripped = aligned_tbl.replace_schema_metadata(None)
+        aligned_datasets.append(Dataset(InMemoryTable(stripped), info=info, split=ds.split, indices_table=ds._indices))
+    return concatenate_datasets(aligned_datasets)

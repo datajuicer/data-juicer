@@ -10,6 +10,7 @@ import uuid
 from typing import Optional
 
 import numpy as np
+from datasets import Value
 
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.mm_utils import load_image, load_mm_bytes_from_sample
@@ -200,10 +201,17 @@ class ImageOHEMSelector(Selector):
             losses = [loss for loss, idx in heap_entries]
 
         def attach_loss(sample, index):
-            stats = dict(sample.get(Fields.stats, {}))
+            existing = sample.get(Fields.stats)
+            stats = {} if existing is None else dict(existing)
             stats[self.loss_field] = float(losses[index])
             sample[Fields.stats] = stats
             return sample
 
-        dataset = dataset.map(attach_loss, with_indices=True)
+        # A first writer batch of null stats cannot infer fields populated by later rows.
+        features = dataset.features
+        if isinstance(features.get(Fields.stats), dict):
+            features[Fields.stats] = {**features[Fields.stats], self.loss_field: Value("float64")}
+        else:
+            features = None
+        dataset = dataset.map(attach_loss, with_indices=True, features=features)
         return dataset.select(indices) if annotate_first else dataset

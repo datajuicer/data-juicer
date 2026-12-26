@@ -148,6 +148,13 @@ class RelatedTTestMeasureTest(DataJuicerTestCaseBase):
         self.assertEqual(res.pvalue, 1.0)
         self.assertEqual(res.df, 9)
 
+    def test_stats_to_hist_constant_values(self):
+        # all values equal: np.histogram widens the range, so min/max no
+        # longer fall into the first/last bins
+        hist_p, hist_q, _ = RelatedTTestMeasure.stats_to_hist([1, 1, 1], [1, 1, 1])
+        self.assertEqual(hist_p.tolist(), hist_q.tolist())
+        self.assertEqual(hist_p.sum(), 3)
+
 
 if __name__ == '__main__':
     unittest.main()

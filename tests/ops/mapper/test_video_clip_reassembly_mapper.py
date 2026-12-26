@@ -173,6 +173,47 @@ class VideoClipReassemblyMapperTest(DataJuicerTestCaseBase):
             [moge_a, moge_b], [0, 3])
         self.assertEqual(len(merged["depth"]), 6)
 
+    def test_reassemble_moge_points_and_masks_without_depth(self):
+        clips, _ = self._create_overlapping_clips(total_frames=5, clip_len=3, overlap=1)
+        tags = [
+            {"points": ["p0.npy", "p1.npy", "p2.npy"], "mask": ["m0.npy", "m1.npy", "m2.npy"]},
+            {"points": ["dup.npy", "p3.npy", "p4.npy"], "mask": ["dup.npy", "m3.npy", "m4.npy"]},
+        ]
+        sample = {"video_frames": clips, Fields.meta: {MetaKeys.camera_calibration_moge_tags: tags}}
+
+        result = VideoClipReassemblyMapper().process_single(sample)
+
+        [merged] = result[Fields.meta][MetaKeys.camera_calibration_moge_tags]
+        self.assertEqual(len(result["video_frames"][0]), 5)
+        self.assertEqual(merged["points"], [f"p{i}.npy" for i in range(5)])
+        self.assertEqual(merged["mask"], [f"m{i}.npy" for i in range(5)])
+
+    def test_merge_moge_preserves_custom_metadata(self):
+        for field in ("points", "mask", "depth"):
+            with self.subTest(field=field):
+                metadata = {"image_size": [8, 6], "source": ["camera"], "channels": ["r", "g", "b"], "quality": 2}
+                tags = [
+                    {field: ["a", "b", "c"], **metadata},
+                    {field: ["dup", "d", "e"], **metadata},
+                ]
+                merged = VideoClipReassemblyMapper._merge_moge(tags, [0, 2])
+                self.assertEqual(merged, {field: ["a", "b", "c", "d", "e"], **metadata})
+
+    def test_reassemble_moge_single_frame_clips(self):
+        frames = self._create_frames(2)
+        tags = [{"hfov": [0.8], "source": ["camera"]}, {"hfov": [0.9], "source": ["camera"]}]
+        sample = {
+            "video_frames": [[path] for path in frames],
+            Fields.meta: {MetaKeys.camera_calibration_moge_tags: tags},
+        }
+
+        result = VideoClipReassemblyMapper().process_single(sample)
+
+        [merged] = result[Fields.meta][MetaKeys.camera_calibration_moge_tags]
+        self.assertEqual(result["video_frames"], [frames])
+        self.assertEqual(merged["hfov"], [0.8, 0.9])
+        self.assertEqual(merged["source"], ["camera"])
+
     # ------------------------------------------------------------------
     # end-to-end with single clip → passthrough
     # ------------------------------------------------------------------

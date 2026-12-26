@@ -290,7 +290,7 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
                     session.fallback("compute_flow requires a linear Mapper/Filter pipeline")
                     dataset = dataset.process(ops, tracer=self.tracer)
                 else:
-                    dataset = session.process(dataset, ops, preflight_manual=True)
+                    dataset = session.process(dataset, ops, preflight_manual=True, tracer=self.tracer)
 
             # Force materialization to get real execution
             logger.info("Materializing dataset to collect real metrics...")

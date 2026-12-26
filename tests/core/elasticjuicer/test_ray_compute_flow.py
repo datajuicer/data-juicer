@@ -1,22 +1,35 @@
 """Top-level Compute Flow through both public Ray executors."""
 
+import json
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
 import pytest
 import ray
 import yaml
 
 from data_juicer.config.config import build_base_parser
+from data_juicer.core.elasticjuicer import ray_compute_flow as compute_flow_runtime
 from data_juicer.core.elasticjuicer.compute_flow import (
     ComputeFlowError,
+    ComputeFlowOptions,
     compute_flow_config,
 )
+from data_juicer.core.elasticjuicer.ray_compute_flow import (
+    RayComputeFlowSession,
+    _PoolUnavailable,
+)
+from data_juicer.core.elasticjuicer.stage_identity import assign_stage_identities
 from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
 from data_juicer.core.executor.ray_executor import RayExecutor
 from data_juicer.core.executor.ray_executor_partitioned import PartitionedRayExecutor
 from data_juicer.core.executor.ray_gpu_resources import make_gpu_probe
+from data_juicer.ops import Mapper
 
 from .test_partitioned_ray_compute_flow import (
     assert_rows,
     init_cli,
+    operator,
     recipe,
     wait_for_gpus,
 )
@@ -233,3 +246,282 @@ def test_disabled_ray_skips_resident_setup_and_probe(cluster, tmp_path, monkeypa
     result = RayExecutor(cfg).run(skip_export=True)
     assert result.data.count() == 36
     assert not hasattr(cfg, "_resolved_compute_flow_summary")
+
+
+def _fake_actor_ray(nodes, available_fn):
+    class FakeActor:
+        def __init__(self):
+            self.ready = SimpleNamespace(remote=lambda initial_stage=None: {"resident_stage": initial_stage})
+
+    class FakeRemoteClass:
+        @staticmethod
+        def options(**_kwargs):
+            return SimpleNamespace(remote=lambda *_args, **_kw: FakeActor())
+
+    def fake_get(refs, timeout=None):
+        return [{**ref, "initial_load_seconds": 0.01} for ref in refs]
+
+    return SimpleNamespace(
+        nodes=lambda: nodes,
+        available_resources=available_fn,
+        remote=lambda **_kwargs: lambda _cls: FakeRemoteClass,
+        get=fake_get,
+        kill=lambda *_args, **_kwargs: None,
+        exceptions=ray.exceptions,
+    )
+
+
+@pytest.mark.parametrize(
+    "rps,expected_cost",
+    [
+        (None, None),
+        (0, None),
+        (-1.0, None),
+        (float("nan"), None),
+        (float("inf"), None),
+        (float("-inf"), None),
+        (True, None),
+        (25.0, 1 / 25.0),
+    ],
+)
+def test_ensure_pool_guards_invalid_rows_per_second(tmp_path, monkeypatch, rps, expected_cost):
+    op = operator()
+    op._ej_resident_profile = {"input_share": 1.0, "cold": 0.05, "reload": 0.01, "release": 0.01}
+    op._gpu_rows_per_second = rps
+    ops = [op]
+    assign_stage_identities(ops)
+
+    nodes = [{"Alive": True, "Resources": {"CPU": 8, "GPU": 1}}]
+    monkeypatch.setattr(
+        compute_flow_runtime,
+        "ray",
+        _fake_actor_ray(nodes, lambda: {"CPU": 8, "GPU": 1}),
+    )
+    options = ComputeFlowOptions.parse({"auto_plan": True, "workers": 1})
+    session = RayComputeFlowSession(options, tmp_path)
+    try:
+        stages = session._ensure_pool(ops)
+        assert session.flow.residency.setup_priors[stages[0]] == op._ej_resident_profile
+        if expected_cost is None:
+            assert stages[0] not in session.flow.cost
+        else:
+            assert session.flow.cost[stages[0]] == pytest.approx(expected_cost)
+        raw_lines = (session.root / "events.jsonl").read_text().splitlines()
+
+        def reject_constant(token):
+            raise ValueError(f"non-standard JSON constant: {token}")
+
+        events = [json.loads(line, parse_constant=reject_constant) for line in raw_lines]
+        auto_plan_event = next(event for event in events if event["kind"] == "auto_plan")
+        expected_rps = rps if expected_cost is not None else None
+        assert auto_plan_event["stages"][0]["rows_per_second"] == expected_rps
+    finally:
+        session.finish()
+
+
+@pytest.mark.parametrize(
+    "actors_per_gpu,workers,available_seq,expect_timeout,expected_sleeps",
+    [
+        (3, 3, [{"GPU": 0.9999}], False, 0),
+        (3, 2, [{"GPU": 0.6666}], False, 0),
+        (3, 3, [{"GPU": 0.6666}, {"GPU": 0.9999}], False, 1),
+        (3, 3, [{"GPU": 0.6666}], True, None),
+        (3, 3, [{"GPU": 0.99}], True, None),
+        (1, 1, [{"GPU": 0.9999}], True, None),
+    ],
+)
+def test_release_before_replan_tolerates_ray_fractional_gpu_rounding(
+    tmp_path, monkeypatch, actors_per_gpu, workers, available_seq, expect_timeout, expected_sleeps
+):
+    clock = [0.0]
+    sleeps = []
+    calls = [0]
+
+    def available():
+        idx = min(calls[0], len(available_seq) - 1)
+        calls[0] += 1
+        return available_seq[idx]
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    monkeypatch.setattr(compute_flow_runtime, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+    monkeypatch.setattr(
+        compute_flow_runtime,
+        "ray",
+        SimpleNamespace(
+            available_resources=available,
+            kill=lambda *_args, **_kwargs: None,
+            exceptions=ray.exceptions,
+        ),
+    )
+    timeout = 0.2
+    options = ComputeFlowOptions.parse(
+        {"enabled": True, "actors_per_gpu": actors_per_gpu, "workers": workers, "startup_timeout_seconds": timeout}
+    )
+    session = RayComputeFlowSession(options, tmp_path)
+    try:
+        session.pools.append({"gpu_per_worker": 1.0 / actors_per_gpu})
+        session.actors = {("gpu", slot): object() for slot in range(workers)}
+        session.release(before_replan=True)
+        if expect_timeout:
+            assert clock[0] >= timeout
+            assert len(sleeps) > 0
+        else:
+            assert clock[0] < timeout
+            assert len(sleeps) == expected_sleeps
+    finally:
+        session.finish()
+
+
+def test_plan_pool_and_ensure_pool_fractional_gpu_admission(tmp_path, monkeypatch):
+    clock = [0.0]
+    sleeps = []
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        clock[0] += seconds
+
+    nodes = [{"Alive": True, "Resources": {"CPU": 8, "GPU": 1}}]
+    monkeypatch.setattr(compute_flow_runtime, "time", SimpleNamespace(monotonic=lambda: clock[0], sleep=sleep))
+
+    ops = [operator()]
+    assign_stage_identities(ops)
+    options = ComputeFlowOptions.parse(
+        {"auto_plan": True, "actors_per_gpu": 3, "workers": 3, "startup_timeout_seconds": 0.2}
+    )
+
+    monkeypatch.setattr(
+        compute_flow_runtime,
+        "ray",
+        _fake_actor_ray(nodes, lambda: {"GPU": 0.9999, "CPU": 8}),
+    )
+    session = RayComputeFlowSession(options, tmp_path)
+    try:
+        session.plan_pool(ops, rows=10)
+        assert session.options.workers == 3
+        assert sleeps == []
+        session._ensure_pool(ops)
+        assert sleeps == []
+    finally:
+        session.finish()
+
+    clock[0] = 0.0
+    sleeps.clear()
+    monkeypatch.setattr(
+        compute_flow_runtime,
+        "ray",
+        _fake_actor_ray(nodes, lambda: {"GPU": 0.99, "CPU": 8}),
+    )
+    short_plan = RayComputeFlowSession(options, tmp_path)
+    try:
+        with pytest.raises(ComputeFlowError, match="Insufficient free resources"):
+            short_plan.plan_pool(ops, rows=10)
+        assert clock[0] >= 0.2
+    finally:
+        short_plan.finish()
+
+    clock[0] = 0.0
+    sleeps.clear()
+    monkeypatch.setattr(
+        compute_flow_runtime,
+        "ray",
+        _fake_actor_ray(nodes, lambda: {"GPU": 0.6666, "CPU": 8}),
+    )
+    short_ensure = RayComputeFlowSession(options, tmp_path)
+    try:
+        with pytest.raises(_PoolUnavailable, match="insufficient free resources"):
+            short_ensure._ensure_pool(ops)
+        assert clock[0] >= 0.2
+    finally:
+        short_ensure.finish()
+
+
+def test_session_process_and_auto_interval_forward_tracer_compatibly(tmp_path, monkeypatch):
+    class StrictDataset:
+        def __init__(self):
+            self.data = None
+            self.calls = []
+
+        def process(self, ops):
+            self.calls.append(ops)
+            return self
+
+    class RecordingDataset:
+        def __init__(self):
+            self.data = None
+            self.calls = []
+
+        def process(self, ops, *, tracer=None):
+            self.calls.append((ops, tracer))
+            return self
+
+    sentinel = object()
+    monkeypatch.setattr(compute_flow_runtime, "validate_ray_fallback", lambda *_args, **_kwargs: None)
+
+    manual_ops = [operator()]
+    manual_session = RayComputeFlowSession(ComputeFlowOptions.parse({"enabled": True, "workers": 1}), tmp_path)
+    monkeypatch.setattr(manual_session, "execute", lambda *_args, **_kwargs: None)
+    try:
+        strict_ds = StrictDataset()
+        assert manual_session.process(strict_ds, manual_ops) is strict_ds
+        assert strict_ds.calls == [manual_ops]
+
+        recording_ds = RecordingDataset()
+        assert manual_session.process(recording_ds, manual_ops, tracer=sentinel) is recording_ds
+        assert recording_ds.calls == [(manual_ops, sentinel)]
+    finally:
+        manual_session.finish()
+
+    cpu_ops = [SimpleNamespace(accelerator="cpu")]
+    auto_session = RayComputeFlowSession(ComputeFlowOptions.parse({"auto_plan": True}), tmp_path)
+    try:
+        strict_auto_ds = StrictDataset()
+        assert auto_session.process(strict_auto_ds, cpu_ops) is strict_auto_ds
+        assert strict_auto_ds.calls == [cpu_ops]
+
+        recording_auto_ds = RecordingDataset()
+        assert auto_session.process(recording_auto_ds, cpu_ops, tracer=sentinel) is recording_auto_ds
+        assert recording_auto_ds.calls == [(cpu_ops, sentinel)]
+    finally:
+        auto_session.finish()
+
+
+def test_ray_executor_forwards_tracer_to_compute_flow_session(tmp_path):
+    executor = RayExecutor.__new__(RayExecutor)
+    executor.work_dir = str(tmp_path)
+    executor.tmp_dir = str(tmp_path / "tmp")
+    executor.executor_type = "ray"
+    executor.pipeline_dag = None
+    executor.op_env_manager = None
+    executor.tracer = MagicMock()
+    executor.cfg = SimpleNamespace(
+        process=[],
+        strict_preflight=False,
+        op_fusion=False,
+        elastic_juicer_adaptive_batching=False,
+    )
+    dataset = MagicMock()
+    dataset.data.materialize.return_value = dataset.data
+    dataset.data.count.return_value = 1
+    executor.datasetbuilder = MagicMock()
+    executor.datasetbuilder.load_dataset.return_value = dataset
+    executor.exporter = MagicMock()
+
+    linear_op = MagicMock(spec=Mapper)
+    linear_op._requires_shared_arrow_schema = False
+    ops = [linear_op]
+    session = MagicMock()
+    session.process.return_value = dataset
+
+    with (
+        patch("data_juicer.core.executor.ray_executor.load_ops", return_value=ops),
+        patch("data_juicer.core.executor.ray_executor.ray"),
+        patch.object(executor, "_initialize_dag_execution"),
+        patch.object(executor, "log_job_start"),
+        patch.object(executor, "_detect_convergence_points", return_value=False),
+    ):
+        executor._run_pipeline(None, True, True, session=session)
+
+    session.process.assert_called_once_with(dataset, ops, preflight_manual=True, tracer=executor.tracer)

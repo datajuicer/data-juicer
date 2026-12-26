@@ -170,3 +170,58 @@ def test_short_transports_can_amortize_switches_without_raising_model_batch():
     result = resolve_pool(options, ops, [node(8, 1)], 1, 192)
     assert result.batch_size == 32
     assert [s.batch_size for s in ops] == [1, 1, 1]
+
+
+@pytest.mark.parametrize(
+    "rate",
+    [None, 0, -1.0, float("nan"), float("inf"), float("-inf"), True, False],
+)
+def test_resolve_pool_guards_invalid_throughput(rate):
+    options = ComputeFlowOptions.parse({"auto_plan": True})
+    missing_rate = SimpleNamespace(num_cpus=1, _ej_resident_profile={"input_share": 1.0})
+    result = resolve_pool(options, [op(rate), missing_rate], [node(8, 4)], 1)
+    assert result.stage_slots == (2, 2)
+
+
+@pytest.mark.parametrize(
+    "profile",
+    [
+        {},
+        {"cold": 0.1},
+        {"input_share": None},
+        {"input_share": 0},
+        {"input_share": -1.0},
+        {"input_share": float("nan")},
+        {"input_share": float("inf")},
+        {"input_share": True},
+        123,
+    ],
+)
+def test_resolve_pool_guards_invalid_profile(profile):
+    options = ComputeFlowOptions.parse({"auto_plan": True})
+    bad = SimpleNamespace(num_cpus=1, _ej_resident_profile=profile, _gpu_rows_per_second=10.0)
+    result = resolve_pool(options, [bad, op(1.0)], [node(8, 4)], 1)
+    assert result.stage_slots == (2, 2)
+
+
+def test_resolve_pool_tolerates_ray_fractional_gpu_rounding():
+    options = ComputeFlowOptions.parse({"auto_plan": True, "actors_per_gpu": 3})
+    assert resolve_pool(options, [op(10)], [node(8, 1)], 1, free={"GPU": 0.9999, "CPU": 8}).workers == 3
+    assert resolve_pool(options, [op(10)], [node(8, 1)], 1, free={"GPU": 0.6666, "CPU": 8}).workers == 2
+    assert resolve_pool(options, [op(10)], [node(8, 1)], 1, free={"GPU": 0.3333, "CPU": 8}).workers == 1
+    assert resolve_pool(options, [op(10)], [node(16, 2)], 1, free={"GPU": 1.9998, "CPU": 16}).workers == 6
+
+    assert resolve_pool(options, [op(10)], [node(8, 1)], 1, free={"GPU": 0.99, "CPU": 8}).workers == 2
+    assert resolve_pool(options, [op(10)], [node(8, 1)], 1, free={"GPU": 0.9998, "CPU": 8}).workers == 2
+
+    fixed_three = ComputeFlowOptions.parse({"auto_plan": True, "actors_per_gpu": 3, "workers": 3})
+    with pytest.raises(ComputeFlowError):
+        resolve_pool(fixed_three, [op(10)], [node(8, 1)], 1, free={"GPU": 0.99, "CPU": 8})
+    with pytest.raises(ComputeFlowError):
+        resolve_pool(fixed_three, [op(10)], [node(8, 1)], 1, free={"GPU": 0.9998, "CPU": 8})
+    with pytest.raises(ComputeFlowError):
+        resolve_pool(options, [op(10)], [node(8, 1)], 1, free={"GPU": 0.3332, "CPU": 8})
+
+    whole_gpu = ComputeFlowOptions.parse({"auto_plan": True, "actors_per_gpu": 1})
+    with pytest.raises(ComputeFlowError):
+        resolve_pool(whole_gpu, [op(10)], [node(8, 1)], 1, free={"GPU": 0.9999, "CPU": 8})

@@ -28,12 +28,18 @@ from data_juicer.ops.base_op import TAGGING_OPS
 from data_juicer.utils.config_utils import ConfigAccessor
 from data_juicer.utils.constant import Fields
 
+from .auto_plan import is_positive_finite, ray_gpu_slots, ray_gpu_units
 from .compute_flow import ComputeFlowController, ComputeFlowError, ReadyWork
 from .ray_adaptive_mapper import RayAdaptiveMapperActor, adaptive_batching_enabled
 from .stage_identity import operator_fingerprint, stamped_stage_identity
 
 _ROW_COLUMN = "__data_juicer_compute_flow_row_id__"
 _PARTITION_COLUMN = "__data_juicer_logical_partition_id__"
+
+
+def _positive_throughput(op):
+    rps = getattr(op, "_gpu_rows_per_second", None)
+    return rps if is_positive_finite(rps) else None
 
 
 class _PoolUnavailable(ComputeFlowError):
@@ -308,7 +314,10 @@ class RayComputeFlowSession:
         cpus = max(float(op.num_cpus or 1) for op in ops)
         while True:
             free = ray.available_resources()
-            if free.get("GPU", 0) * options.actors_per_gpu >= minimum and free.get("CPU", 0) >= 1 + cpus * minimum:
+            if (
+                ray_gpu_slots(free.get("GPU", 0), options.actors_per_gpu) >= minimum
+                and free.get("CPU", 0) >= 1 + cpus * minimum
+            ):
                 break
             if time.monotonic() >= deadline:
                 raise ComputeFlowError("Insufficient free resources for the automatic resident pool")
@@ -345,7 +354,9 @@ class RayComputeFlowSession:
         next_collection = time.monotonic() + 1
         while True:
             available = ray.available_resources()
-            if required["GPU"] <= available.get("GPU", 0) and required["CPU"] + 1 <= available.get("CPU", 0):
+            if ray_gpu_slots(available.get("GPU", 0), self.options.actors_per_gpu) >= self.options.workers and required[
+                "CPU"
+            ] + 1 <= available.get("CPU", 0):
                 break
             now = time.monotonic()
             if now >= deadline:
@@ -385,7 +396,11 @@ class RayComputeFlowSession:
                 profile = getattr(op, "_ej_resident_profile", None)
                 if not profile:
                     continue
-                self.flow.cost[stage] = 1 / op._gpu_rows_per_second
+                rps = _positive_throughput(op)
+                if rps is not None:
+                    cost = 1 / rps
+                    if math.isfinite(cost) and cost > 0:
+                        self.flow.cost[stage] = cost
                 if self.flow.residency:
                     self.flow.residency.setup_priors[stage] = profile
             self._event(
@@ -399,7 +414,7 @@ class RayComputeFlowSession:
                     dict(
                         stage=stage,
                         batch=op.batch_size,
-                        rows_per_second=getattr(op, "_gpu_rows_per_second", None) or None,
+                        rows_per_second=_positive_throughput(op),
                         **(getattr(op, "_ej_resident_profile", None) or {}),
                     )
                     for stage, op in zip(stages, ops)
@@ -460,10 +475,10 @@ class RayComputeFlowSession:
         self.signature = signature
         return stages
 
-    def process(self, dataset, ops, *, required=False, preflight_manual=False):
+    def process(self, dataset, ops, *, required=False, preflight_manual=False, tracer=None):
         """Execute one interval while retaining the caller's RayDataset settings."""
         if self.requested_options.auto_plan:
-            return self._process_auto_interval(dataset, ops)
+            return self._process_auto_interval(dataset, ops, tracer=tracer)
         # Partitioned jobs have already planned their manual resources before
         # splitting. A plain Ray job enters through this method only once.
         if preflight_manual and ConfigAccessor.get(self.settings, "gpu_preflight_enabled", True):
@@ -473,11 +488,11 @@ class RayComputeFlowSession:
         result = self.execute(dataset.data, ops, required=required)
         if result is None:
             validate_ray_fallback(ops, self.settings)
-            return dataset.process(ops)
+            return dataset.process(ops, tracer=tracer) if tracer is not None else dataset.process(ops)
         dataset.data = result
         return dataset
 
-    def _process_auto_interval(self, dataset, ops):
+    def _process_auto_interval(self, dataset, ops, *, tracer=None):
         """Plan each contiguous CUDA chain on its materialized input, never across a barrier."""
         from itertools import groupby
 
@@ -491,7 +506,7 @@ class RayComputeFlowSession:
             stages = list(group)
             if not gpu:
                 self.release(before_replan=True)
-                dataset = dataset.process(stages)
+                dataset = dataset.process(stages, tracer=tracer) if tracer is not None else dataset.process(stages)
                 continue
             dataset.data = dataset.data.materialize()
             rows = dataset.data.count()
@@ -678,14 +693,25 @@ class RayComputeFlowSession:
 
     def release(self, *, before_replan=False):
         """Drain has finished; release reservations before another GPU path."""
-        returning_gpus = len(self.actors) * self.pools[-1]["gpu_per_worker"] if before_replan and self.actors else 0
+        returning_workers = len(self.actors) if before_replan and self.actors else 0
+        gpu_per_worker = self.pools[-1]["gpu_per_worker"] if returning_workers else 0
         self._close_pool()
-        if before_replan and returning_gpus:
+        if returning_workers and gpu_per_worker:
             # Actor termination and the Ray resource heartbeat are asynchronous.
             # Replanning against the stale snapshot can spuriously admit zero
             # workers, even when the preceding interval owned the whole pool.
+            # Compare in Ray's 1e-4 fixed-point GPU units so non-terminating
+            # fractions (e.g. 3 * 0.3333 = 0.9999 for actors_per_gpu=3) do not
+            # spin until startup_timeout_seconds expires.
+            per_worker_units = ray_gpu_units(gpu_per_worker)
+            returning_units = returning_workers * per_worker_units
+            returning_gpus = returning_workers * gpu_per_worker
             deadline = time.monotonic() + self.options.startup_timeout_seconds
-            while ray.available_resources().get("GPU", 0) < returning_gpus and time.monotonic() < deadline:
+            while (
+                ray_gpu_units(ray.available_resources().get("GPU", 0)) < returning_units
+                if per_worker_units > 0
+                else ray.available_resources().get("GPU", 0) < returning_gpus
+            ) and time.monotonic() < deadline:
                 time.sleep(0.05)
 
     def finish(self):

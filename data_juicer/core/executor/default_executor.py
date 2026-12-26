@@ -19,9 +19,9 @@ from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventType
 from data_juicer.core.executor.local_observation import LocalObservationMixin
 from data_juicer.core.exporter import Exporter
+from data_juicer.core.optimizer import PlanOptimizationContext, resolve_plan_optimizer
 from data_juicer.core.tracer import Tracer
 from data_juicer.ops import load_ops
-from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.ops.selector import (
     FrequencySpecifiedFieldSelector,
     TopkSpecifiedFieldSelector,
@@ -225,31 +225,15 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         }
         self.log_job_start(job_config, total_partitions=1)
 
-        # OP fusion
-        if self.cfg.op_fusion:
-            probe_res = None
-            if self.cfg.fusion_strategy == "probe":
-                logger.info("Probe the OP speed for OP reordering...")
-                probe_res, _ = self.adapter.probe_small_batch(dataset, ops)
-
-            logger.info(f"Start OP fusion and reordering with strategy " f"[{self.cfg.fusion_strategy}]...")
-            ops = fuse_operators(
-                ops,
-                probe_res,
-                mapper_fusion=getattr(self.cfg, "mapper_fusion", True),
-                mapper_fusion_vram_limit=getattr(self.cfg, "mapper_fusion_vram_limit", 0.9),
-            )
-
-        # adaptive batch size
-        if self.cfg.adaptive_batch_size:
-            # calculate the adaptive batch size
-            bs_per_op = self.adapter.adapt_workloads(dataset, ops)
-            assert len(bs_per_op) == len(ops)
-            # update the adaptive batch size
-            logger.info(f"Adapt batch sizes for each OP to {bs_per_op}")
-            for i, op in enumerate(ops):
-                if op.is_batched_op():
-                    op.batch_size = bs_per_op[i]
+        # Plan optimization (defaults to built-in op_fusion + adaptive_batch_size)
+        optimizer = resolve_plan_optimizer(self.cfg)
+        opt_context = PlanOptimizationContext(
+            cfg=self.cfg,
+            executor_type=self.executor_type,
+            tracer=self.tracer if self.cfg.open_tracer else None,
+            adapter=self.adapter,
+        )
+        ops = optimizer.optimize(dataset, ops, opt_context)
 
         # 3. data process with DAG monitoring
         # - If tracer is open, trace each op after it's processed

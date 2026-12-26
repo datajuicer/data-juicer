@@ -78,6 +78,72 @@ class JsonlLenientLoaderTest(DataJuicerTestCaseBase):
         self.assertEqual(len(ds), 2)
         self.assertEqual(list(ds["a"]), [1, 2])
 
+    def test_schema_retry_does_not_repeat_warnings(self):
+        path = os.path.join(self.tmp_dir, "sparse.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('bad\n{"a": 1}\n[]\n{"a": 2, "b": 3}\nnull\n')
+        with self.assertLogs("data_juicer.utils.jsonl_lenient_loader", level="WARNING") as logs:
+            ds = dataset_from_lenient_jsonl_files([(path, ".jsonl")], add_suffix_column=False)
+        self.assertEqual(list(ds["b"]), [None, 3])
+        self.assertEqual(len(logs.output), 3)
+        for line, number in zip(logs.output, (1, 3, 5)):
+            self.assertIn(f"{path}:{number}:", line)
+
+    def test_schema_retry_after_arrow_finalize_error(self):
+        # Closing an unfinished Arrow writer can mask the change of columns.
+        nested = 0
+        for _ in range(64):
+            nested = {"child": nested}
+        path = os.path.join(self.tmp_dir, "deep.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(json.dumps({"a": nested}) + "\n")
+            f.write('{"a": 1, "extra": 2}\n')
+
+        ds = dataset_from_lenient_jsonl_files([(path, ".jsonl")], add_suffix_column=False)
+        self.assertEqual(ds[0]["a"], nested)
+        self.assertEqual(ds[1], {"a": 1, "extra": 2})
+
+    def test_windows_writer_cleanup_only_retries_masked_column_changes(self):
+        from unittest.mock import patch, sentinel
+
+        from data_juicer.utils import jsonl_lenient_loader as loader
+
+        changed = loader._VaryingColumns(2)
+        masked = loader.pa.ArrowInvalid("invalid schema")
+        masked.__context__ = changed
+        unrelated = loader.pa.ArrowInvalid("unrelated error")
+        for code, cause in [(5, masked), (32, changed), (32, unrelated), (32, masked)]:
+            with self.subTest(code=code, cause=cause):
+                generation = loader.DatasetGenerationError("generation failed")
+                generation.__cause__ = cause
+                denied = PermissionError("cache file in use")
+                denied.winerror = code
+                denied.__context__ = generation
+                with patch.object(loader.Dataset, "from_generator", side_effect=[denied, sentinel.dataset]) as build:
+                    if code == 32 and cause is masked:
+                        result = dataset_from_lenient_jsonl_files([], add_suffix_column=False)
+                        self.assertIs(result, sentinel.dataset)
+                        self.assertEqual(build.call_args.kwargs["gen_kwargs"]["replay"], 2)
+                    else:
+                        with self.assertRaises(PermissionError) as raised:
+                            dataset_from_lenient_jsonl_files([], add_suffix_column=False)
+                        self.assertIs(raised.exception, denied)
+                        build.assert_called_once()
+
+    def test_cached_sparse_file_does_not_read_or_warn_about_a_prefix(self):
+        from unittest.mock import patch
+
+        path = os.path.join(self.tmp_dir, "cached.jsonl")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write('{"a": 1}\nbad\n{"a": 2, "b": 3}\nnull\n')
+        pairs = [(path, ".jsonl")]
+        first = dataset_from_lenient_jsonl_files(pairs, add_suffix_column=False)
+        with patch("data_juicer.utils.jsonl_lenient_loader._iter_text_lines") as read:
+            cached = dataset_from_lenient_jsonl_files(pairs, add_suffix_column=False)
+            read.assert_not_called()
+        self.assertEqual(cached.to_list(), first.to_list())
+        self.assertEqual(list(cached["b"]), [None, 3])
+
     def test_dataset_from_lenient_jsonl_files_reloads_edited_file(self):
         """An edited file should not be served from the stale HF cache."""
         jsonl_path = os.path.join(self.tmp_dir, "test.jsonl")

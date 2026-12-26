@@ -12,10 +12,16 @@ import gzip
 import io
 import json
 import os
+import traceback
+from itertools import islice
 from typing import Any, Dict, Iterator, List, Tuple
 
+import pyarrow as pa
 import zstandard as zstd
-from datasets import Dataset
+from datasets import Dataset, Features
+from datasets.exceptions import DatasetGenerationError
+from datasets.features import Json
+from datasets.fingerprint import Hasher
 
 from data_juicer.utils.constant import Fields
 
@@ -47,6 +53,7 @@ def iter_lenient_jsonl_records(
     file_ext_pairs: List[Tuple[str, str]],
     *,
     add_suffix_column: bool,
+    log_after: int | None = 0,
 ) -> Iterator[Dict[str, Any]]:
     """
     Yield one dict per valid JSON object line.
@@ -55,6 +62,8 @@ def iter_lenient_jsonl_records(
         suffix key from ``find_files_with_suffix`` (e.g. ``\".jsonl\"``).
     :param add_suffix_column: if True, set ``Fields.suffix`` to match the
         default HF loader (``\".\" + ext_key.strip(\".\")``).
+    :param log_after: omit duplicate warnings when replaying this many valid
+        records, or use None for a silent schema scan.
     """
     # Use stdlib logging inside generator for pickle compatibility with dill.
     # loguru Logger contains multiprocessing.Condition which cannot be pickled.
@@ -65,7 +74,8 @@ def iter_lenient_jsonl_records(
     skipped = 0
     for path, ext_key in file_ext_pairs:
         if not os.path.isfile(path):
-            _logger.warning(f"[lenient jsonl] missing file, skip: {path}")
+            if log_after == 0:
+                _logger.warning(f"[lenient jsonl] missing file, skip: {path}")
             continue
         suffix_val = ("." + ext_key.strip(".")) if add_suffix_column else None
         try:
@@ -81,13 +91,17 @@ def iter_lenient_jsonl_records(
                 obj = json.loads(chunk)
             except (json.JSONDecodeError, ValueError) as exc:
                 skipped += 1
-                _logger.warning(f"[lenient jsonl] skip {path}:{lineno}: {exc}")
+                if log_after == 0:
+                    _logger.warning(f"[lenient jsonl] skip {path}:{lineno}: {exc}")
                 continue
             if not isinstance(obj, dict):
                 skipped += 1
                 typ = type(obj).__name__
-                _logger.warning(f"[lenient jsonl] skip {path}:{lineno}: " f"expected JSON object, got {typ}")
+                if log_after == 0:
+                    _logger.warning(f"[lenient jsonl] skip {path}:{lineno}: " f"expected JSON object, got {typ}")
                 continue
+            if log_after:
+                log_after -= 1
             if suffix_val is not None:
                 row = dict(obj)
                 row[Fields.suffix] = suffix_val
@@ -95,8 +109,61 @@ def iter_lenient_jsonl_records(
             else:
                 yield obj
 
-    if skipped:
+    if skipped and log_after == 0:
         _logger.info(f"[lenient jsonl] finished with {skipped} skipped line(s) " "(see warnings above)")
+
+
+class _VaryingColumns(Exception):
+    pass
+
+
+def _infer_features(pairs, add_suffix) -> Features | None:
+    """Infer every shard's optional columns in bounded blocks."""
+    records = iter_lenient_jsonl_records(pairs, add_suffix_column=add_suffix, log_after=None)
+    fields = {}
+    mixed = set()
+    while block := list(islice(records, 1000)):
+        # Arrow and datasets both use the first mapping to choose columns.
+        columns = {}
+        for row in block:
+            for key, value in row.items():
+                columns.setdefault(key, []).append(value)
+        for key, values in columns.items():
+            if key in mixed:
+                continue
+            previous = fields.setdefault(key, pa.field(key, pa.null()))
+            try:
+                current = pa.field(key, pa.array(values).type)
+                fields[key] = pa.unify_schemas(
+                    [pa.schema([previous]), pa.schema([current])], promote_options="permissive"
+                ).field(key)
+            except (pa.ArrowInvalid, pa.ArrowTypeError, pa.ArrowNotImplementedError, OverflowError):
+                # A heterogeneous column must not hide unrelated optional fields.
+                mixed.add(key)
+    features = Features.from_arrow_schema(pa.schema(fields.values()))
+    for key in mixed:
+        features[key] = Json()
+    return features or None
+
+
+def _gen(pairs, add_suffix, replay=0):
+    records = iter_lenient_jsonl_records(pairs, add_suffix_column=add_suffix, log_after=replay)
+    if replay:
+        yield from records
+        return
+
+    # Fast path for fixed-column files. Datasets silently drops any key
+    # missing from the first record, so restart with an explicit schema
+    # before accepting a differing row.
+    first = next(records, None)
+    if first is None:
+        return
+    columns = first.keys()
+    yield first
+    for count, row in enumerate(records, 2):
+        if row.keys() != columns:
+            raise _VaryingColumns(count)
+        yield row
 
 
 def dataset_from_lenient_jsonl_files(
@@ -113,22 +180,37 @@ def dataset_from_lenient_jsonl_files(
             return None
         return (st.st_mtime_ns, st.st_size)
 
-    # ``stats`` is unused by the generator; it is part of ``gen_kwargs`` so the
-    # HF cache fingerprint changes when a file is modified. It must stay
-    # index-aligned with ``pairs`` (HF shards list-valued kwargs together). The
-    # (mtime_ns, size) key is a heuristic: a same-size rewrite that preserves
-    # the mtime is not detected.
-    def _gen(pairs, add_suffix, stats):
-        yield from iter_lenient_jsonl_records(
-            pairs,
-            add_suffix_column=add_suffix,
-        )
+    # Tuples keep datasets from splitting the inputs into independent shards.
+    # Share one cache key across both attempts so later processes can use the
+    # finished dataset without rescanning the input to discover its schema.
+    pairs = tuple(file_ext_pairs)
+    stats = tuple((os.path.abspath(path), _file_stat(path)) for path, _ in pairs)
+    kwargs = {"pairs": pairs, "add_suffix": add_suffix_column}
+    # As before, same-size rewrites preserving mtime are not detected.
+    fingerprint = Hasher.hash(("data-juicer-lenient-jsonl-v1", kwargs, stats))
+    try:
+        return Dataset.from_generator(_gen, gen_kwargs=kwargs, fingerprint=fingerprint)
+    except (DatasetGenerationError, PermissionError) as exc:
+        # Windows can report a sharing violation while removing the unfinished Arrow file.
+        error = exc
+        if isinstance(exc, PermissionError):
+            error = exc.__context__
+            if (
+                getattr(exc, "winerror", None) != 32
+                or not isinstance(error, DatasetGenerationError)
+                or not isinstance(error.__cause__, pa.ArrowInvalid)
+            ):
+                raise
+        cause = error.__cause__
+        # Finalizing the partial Arrow writer can mask the generator exception.
+        if isinstance(cause, pa.ArrowInvalid):
+            cause = cause.__context__
+        if not isinstance(cause, _VaryingColumns):
+            raise
+        if isinstance(exc, PermissionError):
+            # Release the writer retained by the traceback before reusing the cache path.
+            traceback.clear_frames(error.__cause__.__traceback__)
+        kwargs["replay"] = cause.args[0]
 
-    return Dataset.from_generator(
-        _gen,
-        gen_kwargs={
-            "pairs": file_ext_pairs,
-            "add_suffix": add_suffix_column,
-            "stats": [_file_stat(path) for path, _ in file_ext_pairs],
-        },
-    )
+    features = _infer_features(pairs, add_suffix_column)
+    return Dataset.from_generator(_gen, features=features, gen_kwargs=kwargs, fingerprint=fingerprint)

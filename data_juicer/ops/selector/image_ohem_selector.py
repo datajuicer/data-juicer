@@ -13,6 +13,7 @@ import numpy as np
 
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.mm_utils import load_image, load_mm_bytes_from_sample
+from data_juicer.utils.sample import ratio_to_count
 
 from ..base_op import OPERATORS, Selector
 
@@ -150,7 +151,7 @@ class ImageOHEMSelector(Selector):
         heap = []
         select_num = len(dataset)
         if self.top_ratio is not None:
-            select_num = int(self.top_ratio * len(dataset))
+            select_num = ratio_to_count(self.top_ratio, len(dataset))
         if self.topk is not None:
             select_num = min(select_num, self.topk)
         if select_num <= 0:

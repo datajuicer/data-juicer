@@ -58,6 +58,11 @@ class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_decimal_ratio_counts_distinct_values_before_selecting_rows(self):
+        dataset = Dataset.from_dict({"group": [0] + list(range(100))})
+        op = FrequencySpecifiedFieldSelector(field_key="group", top_ratio=0.29, reverse=True)
+        self.assertEqual(list(op.process(dataset)["group"]), [0] + list(range(29)))
+
     def test_topratio_select(self):
         ds_list = [{
             'text': 'Today is Sun',

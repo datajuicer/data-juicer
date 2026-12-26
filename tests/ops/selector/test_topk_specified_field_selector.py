@@ -14,6 +14,13 @@ class TopkSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_decimal_ratio_keeps_all_expected_top_rows(self):
+        dataset = Dataset.from_dict({"score": list(range(100))})
+        for cap, expected in [(None, 29), (20, 20)]:
+            with self.subTest(topk=cap):
+                op = TopkSpecifiedFieldSelector(field_key="score", top_ratio=0.29, topk=cap, reverse=True)
+                self.assertEqual(list(op.process(dataset)["score"]), list(range(99, 99 - expected, -1)))
+
     def test_nan_scores_follow_ordered_scores_in_both_directions(self):
         dataset = Dataset.from_dict({
             'id': ['nan-first', 'low', 'nan-second', 'high'],

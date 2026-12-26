@@ -2,7 +2,7 @@ import unittest
 
 from datasets import Dataset
 
-from data_juicer.utils.sample import random_sample
+from data_juicer.utils.sample import random_sample, ratio_to_count
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -74,6 +74,33 @@ class RandomSampleTest(DataJuicerTestCaseBase):
         result = random_sample(ds, weight=0.15)
         # ceil(10 * 0.15) = ceil(1.5) = 2
         self.assertEqual(len(result), 2)
+
+    def test_ratio_to_count_ignores_float_representation_error(self):
+        cases = (
+            (0.29, 100, False, 29),  # 0.29 * 100 == 28.999999999999996
+            (0.57, 100, False, 57),
+            (0.07, 100, True, 7),  # 0.07 * 100 == 7.000000000000001
+            (0.55, 100, True, 55),
+            (0.15, 10, True, 2),
+            (0.15, 10, False, 1),
+            (1 / 3, 3, False, 1),
+            (1 / 3, 10, True, 4),
+            (0.0, 10, True, 0),
+            (1.0, 7, False, 7),
+            (2.5, 4, False, 10),
+            (1e-9, 10, True, 1),
+            (1e-9, 10, False, 0),
+        )
+        for ratio, total, round_up, expected in cases:
+            with self.subTest(ratio=ratio, total=total, round_up=round_up):
+                self.assertEqual(ratio_to_count(ratio, total, round_up=round_up), expected)
+
+    def test_weight_float_error_does_not_add_a_row(self):
+        ds = self._make_dataset(100)
+        for weight, expected in ((0.07, 7), (0.14, 14), (0.28, 28), (0.55, 55)):
+            with self.subTest(weight=weight):
+                result = random_sample(ds, weight=weight)
+                self.assertEqual(result["text"], ds.shuffle(seed=42).select(range(expected))["text"])
 
     def test_matches_shuffle_selection_for_same_seed(self):
         """The fast path must keep the rows `shuffle(seed).select()` returns."""

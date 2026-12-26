@@ -50,6 +50,22 @@ class AgentTraceToTrajectoryMapperTest(unittest.TestCase):
         self.assertEqual(second["tool_calls"][0]["result_message_index"], 10)
         self.assertEqual(len(self.sample["messages"]), 12)
 
+    def test_blank_final_response_is_not_a_completed_turn(self):
+        op = AgentTraceToTrajectoryMapper()
+        for content in ("   \t\n", "\u3000", "", None):
+            with self.subTest(content=content):
+                self.sample["messages"][-1]["content"] = content
+                trajectory = op.process_single(self.sample)["trajectory"]
+                self.assertFalse(trajectory["complete"])
+                self.assertFalse(trajectory["turns"][-1]["complete"])
+                self.assertIsNone(trajectory["turns"][-1]["response_message_index"])
+                self.assertEqual(trajectory["pairing_rate"], 1.0)
+
+    def test_structured_response_is_preserved(self):
+        self.sample["messages"][-1]["content"] = [{"type": "text", "text": "Confirmed"}]
+        trajectory = AgentTraceToTrajectoryMapper().process_single(self.sample)["trajectory"]
+        self.assertTrue(trajectory["complete"])
+
     def test_early_duplicate_and_cross_turn_results_stay_unpaired(self):
         user = {"role": "user", "content": "Try a lookup"}
         messages = [

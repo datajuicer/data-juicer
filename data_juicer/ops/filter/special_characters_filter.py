@@ -8,10 +8,13 @@ from ..base_op import OPERATORS, Filter
 from ..common import SPECIAL_CHARACTERS
 
 _CHUNK_CHARS = 64 * 1024
+_ASCII_TRANSLATE_MIN = 256
 _ASCII_DELETE = {ord(c): None for c in SPECIAL_CHARACTERS if len(c) == 1 and c.isascii()}
 
 
 def _count_special_characters(text):
+    if type(text) is str and _ASCII_TRANSLATE_MIN <= len(text) <= _CHUNK_CHARS and text.isascii():
+        return len(text) - len(text.translate(_ASCII_DELETE))
     if type(text) is not str or len(text) <= _CHUNK_CHARS:
         return len([c for c in text if c in SPECIAL_CHARACTERS])
 

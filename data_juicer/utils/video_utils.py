@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import threading
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 from queue import Empty, Queue
 from typing import IO, Iterator, List, Optional, Union
@@ -287,10 +288,11 @@ class AVReader(VideoReader):
         duration_tag = stream.metadata.get("DURATION", "").strip()
         if re.fullmatch(r"\d+:[0-5]\d:[0-5]\d(?:\.\d+)?", duration_tag):
             hours, minutes, seconds = duration_tag.split(":")
-            end = int(hours) * 3600 + int(minutes) * 60 + float(seconds)
-            start = float(stream.start_time * time_base) if stream.start_time is not None and time_base else 0.0
+            # Subtract the stream origin before rounding the elapsed time to float.
+            end = int(hours) * 3600 + int(minutes) * 60 + Fraction(seconds)
+            start = stream.start_time * time_base if stream.start_time is not None and time_base else 0
             if end > start:
-                return end - start
+                return float(end - start)
 
         if len(self.container.streams) == 1 and self.container.duration is not None:
             return self.container.duration / av.time_base

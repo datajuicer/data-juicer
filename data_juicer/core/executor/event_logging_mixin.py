@@ -1031,7 +1031,13 @@ class EventLoggingMixin:
         partition_failures = [e for e in events if e.get("event_type") == "partition_failed"]
         op_starts = [e for e in events if e.get("event_type") == "op_start"]
         op_completes = [e for e in events if e.get("event_type") == "op_complete"]
-        checkpoints = [e for e in events if e.get("event_type") == "checkpoint_saved"]
+        checkpoints = []
+        for event in events:
+            kind = event.get("event_type")
+            if kind in (EventType.PROCESSING_START.value, EventType.JOB_RESTART.value, EventType.JOB_START.value):
+                checkpoints.clear()
+            elif kind in (EventType.CHECKPOINT_SAVE.value, "checkpoint_saved"):
+                checkpoints.append(event)
 
         # Determine job status
         job_status = self._determine_job_status(events, partition_completes, partition_failures)
@@ -1188,8 +1194,13 @@ class EventLoggingMixin:
             elif state["status"] == "completed":
                 partitions_to_skip.append(partition_id)
 
-        # Find the latest checkpoint
-        latest_checkpoint = max(checkpoints, key=lambda x: x.get("timestamp", 0)) if checkpoints else None
+        from data_juicer.utils.job.common import _checkpoint_path
+
+        latest_checkpoint = max(
+            (event for event in checkpoints if _checkpoint_path(event)),
+            key=lambda event: event.get("timestamp", 0),
+            default=None,
+        )
 
         # Determine if we can resume based on job status and partition states
         if job_status == "completed":
@@ -1211,9 +1222,7 @@ class EventLoggingMixin:
         return {
             "can_resume": can_resume,
             "reason": reason,
-            "resume_from_checkpoint": (
-                latest_checkpoint.get("metadata", {}).get("checkpoint_path") if latest_checkpoint else None
-            ),
+            "resume_from_checkpoint": _checkpoint_path(latest_checkpoint) if latest_checkpoint else None,
             "partitions_to_retry": partitions_to_retry,
             "partitions_to_skip": partitions_to_skip,
             "total_partitions_to_process": len(partitions_to_retry),

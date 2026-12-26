@@ -9,7 +9,7 @@ import uuid
 from argparse import ArgumentError
 from contextlib import contextmanager
 from copy import deepcopy
-from datetime import datetime
+from datetime import datetime, timezone
 from difflib import get_close_matches
 from functools import partial
 from importlib.machinery import PathFinder
@@ -2110,7 +2110,7 @@ def resolve_job_id(cfg):
     else:
         # No job_id provided by user
         setattr(cfg, "_user_provided_job_id", False)
-        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         short_hash = uuid.uuid4().hex[:6]
         job_id = f"{timestamp}_{short_hash}"
         setattr(cfg, "job_id", job_id)

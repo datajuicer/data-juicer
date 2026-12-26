@@ -6,6 +6,9 @@ import importlib
 import unittest
 import subprocess
 import tempfile
+from types import ModuleType, SimpleNamespace
+from unittest.mock import patch
+
 import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -173,6 +176,74 @@ class ImageMMPoseMapperTest(DataJuicerTestCaseBase):
             self.assertEqual(np.array(pose_info['keypoint_names']).shape, (17, ))
             self.assertEqual(np.array(pose_info['keypoint_scores'][0]).shape, (17, ))
             self.assertEqual(np.array(pose_info['keypoints'][0]).shape, (17, 2))
+
+
+class ImageMMPoseMapperVisualizationTest(DataJuicerTestCaseBase):
+    """Check visualization outputs with mocked inference and real file writes."""
+
+    def _run_op(self, images, visualization_dir):
+        """Process one sample. Each visualization contains its source path."""
+        inference = ModuleType('mmpose.apis.inference')
+        inference.dataset_meta_from_config = lambda *args, **kwargs: {
+            'num_keypoints': 1,
+            'keypoint_id2name': {0: 'nose'},
+        }
+        modules = {
+            'mmpose': ModuleType('mmpose'),
+            'mmpose.apis': ModuleType('mmpose.apis'),
+            'mmpose.apis.inference': inference,
+        }
+
+        def visualize(image, output_file, **kwargs):
+            with open(output_file, 'w') as f:
+                f.write(image)
+
+        class FakeModel:
+            task_processor = SimpleNamespace(model_cfg=None, visualize=visualize)
+
+            def __call__(self, image):
+                return [image]
+
+        module = 'data_juicer.ops.mapper.image_mmpose_mapper'
+        with patch.dict(sys.modules, modules), \
+                patch(f'{module}.prepare_model', return_value='fake_model'), \
+                patch(f'{module}.get_model', return_value=FakeModel()), \
+                patch.object(ImageMMPoseMapper, '_install_required_packages'), \
+                patch.object(ImageMMPoseMapper, 'parse_and_filter', side_effect=lambda _: {}):
+            op = ImageMMPoseMapper(visualization_dir=visualization_dir)
+            return op.process_single({'images': images, Fields.meta: {}})
+
+    def _read_outputs(self, visualization_dir):
+        outputs = {}
+        for name in os.listdir(visualization_dir):
+            with open(os.path.join(visualization_dir, name)) as f:
+                outputs[name] = f.read()
+        return outputs
+
+    def test_same_filename_in_different_directories(self):
+        images = ['camera_a/frame001.png', 'camera_b/frame001.png', 'camera_b/frame001.jpg']
+        with tempfile.TemporaryDirectory() as vis_dir:
+            sample = self._run_op(images, vis_dir)
+            outputs = self._read_outputs(vis_dir)
+
+        self.assertEqual(len(sample[Fields.meta][MetaKeys.pose_info]), len(images))
+        self.assertCountEqual(outputs.values(), images)
+        for name in outputs:
+            self.assertRegex(name, r'^frame001_[0-9a-f]+\.png$')
+
+    def test_same_filename_across_samples(self):
+        images = ['camera_a/frame001.png', 'camera_b/frame001.png']
+        with tempfile.TemporaryDirectory() as vis_dir:
+            for image in images:
+                self._run_op([image], vis_dir)
+            first_run = self._read_outputs(vis_dir)
+            # names only depend on the source path, so a rerun adds no files
+            for image in images:
+                self._run_op([image], vis_dir)
+            second_run = self._read_outputs(vis_dir)
+
+        self.assertCountEqual(first_run.values(), images)
+        self.assertEqual(first_run, second_run)
 
 
 if __name__ == '__main__':

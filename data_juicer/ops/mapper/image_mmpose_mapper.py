@@ -2,6 +2,7 @@ import importlib
 import os
 import subprocess
 import sys
+from hashlib import sha256
 from typing import Dict, Optional, Sequence, Union
 
 from loguru import logger
@@ -45,7 +46,8 @@ class ImageMMPoseMapper(Mapper):
         :param model_cfg: MMPose model config file.
         :param model_files: Path to the model weight files.
         :param pose_key: Key to store pose information.
-        :param visualization_dir: Directory to save visualization results.
+        :param visualization_dir: Directory to save visualization results. Each file is
+            named `<image-name>_<image-path-hash>.png`.
         :param args: extra args
         :param kwargs: extra args
         """
@@ -174,7 +176,9 @@ class ImageMMPoseMapper(Mapper):
             os.makedirs(self.visualization_dir, exist_ok=True)
             for i, img in enumerate(images):
                 img_name = os.path.splitext(os.path.basename(img))[0]
-                output_file = f"{self.visualization_dir}/{img_name}.png"
+                # images in different directories can share the same filename
+                digest = sha256(img.encode()).hexdigest()[:16]
+                output_file = os.path.join(self.visualization_dir, f"{img_name}_{digest}.png")
                 self.visualize_results(img, model, results[i], output_file)
 
         return sample

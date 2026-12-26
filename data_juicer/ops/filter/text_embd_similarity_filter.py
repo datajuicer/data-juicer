@@ -73,7 +73,10 @@ class TextEmbdSimilarityFilter(Filter):
             "mean": uniform mean of hidden states.
             "weighted_mean": weighted mean of hidden states. https://arxiv.org/abs/2202.08904
             HF_MODEL specific parameter, i.e., if is_hf_model=False, this parameter will not take effect.
-        :param input_template: Template for building the model input.
+        :param input_template: Template for building the model input, e.g. ``Query: {text}.``.
+            If a column is missing, use one message per distinct field in order of
+            first appearance. When all columns exist, only null values fall back
+            to their corresponding messages, if available.
         """
 
         if model_params is None:
@@ -133,18 +136,21 @@ class TextEmbdSimilarityFilter(Filter):
 
     def _sample_to_text(self, sample):
         formatter = string.Formatter()
-        keys = [field_name for _, field_name, _, _ in formatter.parse(self.input_template)]
-        valid_sample = True
-        for k in keys:
-            if k not in sample:
-                valid_sample = False
-                break
-        if valid_sample:
-            return self.input_template.format(**sample)
-        assert "messages" in sample
-        msgs = sample["messages"]
-        contents = [msg["content"] for msg in msgs]
-        return self.input_template.format(**dict(zip(keys, contents[: len(keys)])))
+        # Literal fragments have no field name. Repeated names share one message.
+        keys = dict.fromkeys(name for _, name, _, _ in formatter.parse(self.input_template) if name is not None)
+        if any(key not in sample for key in keys):
+            assert "messages" in sample
+            contents = (msg["content"] for msg in sample["messages"])
+            return self.input_template.format(**dict(zip(keys, contents)))
+
+        # Arrow fills missing fields in sparse rows with None.
+        messages = sample.get("messages")
+        if isinstance(messages, (list, tuple)) and any(sample[key] is None for key in keys):
+            sample = dict(sample)
+            for key, message in zip(keys, messages):
+                if sample[key] is None and isinstance(message, dict):
+                    sample[key] = message.get("content")
+        return self.input_template.format(**sample)
 
     def _get_embd_single(self, sample, rank=None):
         model = get_model(self.model_key, rank, self.use_cuda())

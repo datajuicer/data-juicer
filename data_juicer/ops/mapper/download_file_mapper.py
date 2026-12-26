@@ -2,6 +2,9 @@ import asyncio
 import copy
 import os
 import os.path as osp
+from contextlib import ExitStack
+from functools import cache
+from tempfile import TemporaryDirectory
 from typing import List, Union
 from urllib.parse import urlparse
 
@@ -73,6 +76,11 @@ class DownloadFileMapper(Mapper):
 
     def download_files_async(self, urls, return_contents, save_dir=None, **kwargs):
 
+        @cache
+        def staging_dir():
+            # Share one directory per batch without requiring write access on cache hits.
+            return cleanup.enter_context(TemporaryDirectory(dir=save_dir))
+
         async def _download_file(
             session: aiohttp.ClientSession,
             semaphore: asyncio.Semaphore,
@@ -108,9 +116,15 @@ class DownloadFileMapper(Mapper):
                         return idx, save_path, status, response, content
 
                 async with semaphore:
-                    response, content = await download_file(
-                        session, url, save_path, return_content=True, timeout=self.timeout, **kwargs
-                    )
+                    if return_content:
+                        response, content = await download_file(
+                            session, url, save_path, return_content=True, timeout=self.timeout, **kwargs
+                        )
+                    else:
+                        # A partial file at the final path would be mistaken for a cache hit on retry.
+                        staged = osp.join(staging_dir(), str(idx))
+                        response = await download_file(session, url, staged, timeout=self.timeout, **kwargs)
+                        os.replace(staged, save_path)
             except Exception as e:
                 status = "failed"
                 response = str(e)
@@ -128,7 +142,8 @@ class DownloadFileMapper(Mapper):
                 ]
                 return await asyncio.gather(*tasks)
 
-        results = asyncio.run(run_downloads(urls, return_contents, save_dir, **kwargs))
+        with ExitStack() as cleanup:
+            results = asyncio.run(run_downloads(urls, return_contents, save_dir, **kwargs))
         results.sort(key=lambda x: x[0])
 
         return results

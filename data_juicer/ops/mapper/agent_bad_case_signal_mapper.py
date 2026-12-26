@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -33,6 +34,15 @@ _DIALOG_QUALITY_SCORE_META_KEYS = (
 )
 
 _calibration_missing_path_warned: Optional[str] = None
+
+
+def _finite_float(value: Any) -> Optional[float]:
+    """Convert a value to float, or return None if it is missing, not numeric or not finite."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return number if math.isfinite(number) else None
 
 
 def _load_calibration_json(path: str) -> Optional[Dict[str, Any]]:
@@ -121,6 +131,9 @@ class AgentBadCaseSignalMapper(Mapper):
     ``meta.agent_request_model``. When ``calibration_manual_overrides_auto`` is
     true (default), explicit ``max_total_tokens`` / ``max_latency_ms`` / perplexity
     settings in YAML override the file; set it false to prefer calibration.
+
+    Missing, non-numeric and non-finite scores, measurements and calibration
+    thresholds are ignored. A model without a usable threshold uses ``default``.
     """
 
     def __init__(
@@ -239,16 +252,15 @@ class AgentBadCaseSignalMapper(Mapper):
     def _resolve_calibration_row(self, meta: dict) -> Dict[str, Any]:
         if not self.auto_calibrate_thresholds or not self._calibration:
             return {}
-        default = self._calibration.get("default")
-        if not isinstance(default, dict):
-            default = {}
-        bym = self._calibration.get("by_request_model")
-        if not isinstance(bym, dict):
-            bym = {}
+        sources = [self._calibration.get("default")]
+        by_model = self._calibration.get("by_request_model")
         model = str(meta.get(MetaKeys.agent_request_model) or "").strip()
-        row = dict(default)
-        if model and model in bym and isinstance(bym[model], dict):
-            row.update(bym[model])
+        if model and isinstance(by_model, dict):
+            sources.append(by_model.get(model))
+        row = {}
+        for source in sources:
+            if isinstance(source, dict):
+                row.update({key: number for key, raw in source.items() if (number := _finite_float(raw)) is not None})
         return row
 
     def _effective_max_total_tokens(self, meta: dict) -> Optional[int]:
@@ -339,18 +351,18 @@ class AgentBadCaseSignalMapper(Mapper):
         high_thresh: float,
         code: str,
     ) -> None:
-        score = stats.get(score_key)
+        score = _finite_float(stats.get(score_key))
         record = stats.get(record_key)
         rec_norm = _normalize_recommendation(record)
         # 0 means that the evaluation failed or returned no dimension scores
-        if score is None or float(score) <= 0:
+        if score is None or score <= 0:
             return
-        if float(score) > score_max:
+        if score > score_max:
             return
         strict = (not discard_strict) or (rec_norm == "discard")
         if not strict:
             return
-        w = "high" if float(score) <= high_thresh and rec_norm == "discard" else "medium"
+        w = "high" if score <= high_thresh and rec_norm == "discard" else "medium"
         self._append(
             signals,
             code,
@@ -363,7 +375,7 @@ class AgentBadCaseSignalMapper(Mapper):
         stats = sample.get(Fields.stats) or {}
         signals: List[dict] = []
 
-        fail_count = int(meta.get(MetaKeys.tool_fail_count) or 0)
+        fail_count = int(_finite_float(meta.get(MetaKeys.tool_fail_count)) or 0)
         if self.signal_on_tool_fail and fail_count >= self.min_tool_fail_count_for_signal:
             self._append(
                 signals,
@@ -372,14 +384,14 @@ class AgentBadCaseSignalMapper(Mapper):
                 "high",
             )
 
-        succ = int(meta.get(MetaKeys.tool_success_count) or 0)
+        succ = int(_finite_float(meta.get(MetaKeys.tool_success_count)) or 0)
         rounds = succ + fail_count
-        ratio = meta.get(MetaKeys.tool_success_ratio)
+        ratio = _finite_float(meta.get(MetaKeys.tool_success_ratio))
         if (
             self.signal_on_low_tool_success_ratio
             and rounds >= self.min_tool_rounds_for_ratio_signal
             and ratio is not None
-            and float(ratio) <= self.tool_success_ratio_max_for_signal
+            and ratio <= self.tool_success_ratio_max_for_signal
         ):
             self._append(
                 signals,
@@ -404,7 +416,8 @@ class AgentBadCaseSignalMapper(Mapper):
 
         eff_max_tok = self._effective_max_total_tokens(meta)
         total_tokens = meta.get(MetaKeys.total_tokens)
-        if eff_max_tok is not None and total_tokens is not None and int(total_tokens) > eff_max_tok:
+        token_count = _finite_float(total_tokens)
+        if eff_max_tok is not None and token_count is not None and int(token_count) > eff_max_tok:
             self._append(
                 signals,
                 "high_token_usage",
@@ -414,7 +427,8 @@ class AgentBadCaseSignalMapper(Mapper):
 
         eff_max_lat = self._effective_max_latency_ms(meta)
         latency = meta.get(MetaKeys.agent_total_cost_time_ms)
-        if eff_max_lat is not None and latency is not None and float(latency) > eff_max_lat:
+        latency_ms = _finite_float(latency)
+        if eff_max_lat is not None and latency_ms is not None and latency_ms > eff_max_lat:
             self._append(
                 signals,
                 "high_latency_ms",
@@ -460,8 +474,8 @@ class AgentBadCaseSignalMapper(Mapper):
 
         ppl_on, ppl_th = self._effective_perplexity(meta)
         if ppl_on:
-            ppl = stats.get(StatsKeys.perplexity)
-            if ppl is not None and float(ppl) >= ppl_th:
+            ppl = _finite_float(stats.get(StatsKeys.perplexity))
+            if ppl is not None and ppl >= ppl_th:
                 self._append(
                     signals,
                     "high_perplexity",
@@ -470,14 +484,14 @@ class AgentBadCaseSignalMapper(Mapper):
                 )
 
         if self.signal_hard_query_poor_reply:
-            d = stats.get(StatsKeys.llm_difficulty_score)
-            qs = stats.get(StatsKeys.llm_quality_score)
+            d = _finite_float(stats.get(StatsKeys.llm_difficulty_score))
+            qs = _finite_float(stats.get(StatsKeys.llm_quality_score))
             if (
                 d is not None
                 and qs is not None
-                and float(d) >= self.hard_query_difficulty_min
+                and d >= self.hard_query_difficulty_min
                 # 0 means that the quality evaluation failed
-                and 0 < float(qs) <= self.poor_reply_quality_max
+                and 0 < qs <= self.poor_reply_quality_max
             ):
                 self._append(
                     signals,

@@ -182,7 +182,7 @@ class CorrelationAnalysis:
         im, cbar = draw_heatmap(corr, columns, columns, ax=ax, cmap="YlGn", cbarlabel="correlation coefficient")
         annotate_heatmap(im, valfmt="{x:.2f}")
         if not skip_export:
-            plt.savefig(
+            fig.savefig(
                 os.path.join(self.output_path, f"stats-corr-{method}.png"),
                 bbox_inches="tight",
                 dpi=fig.dpi,
@@ -190,7 +190,8 @@ class CorrelationAnalysis:
             )
             if show:
                 plt.show()
-            else:
-                ax.clear()
+        # close it, otherwise pyplot keeps it as the current figure and later
+        # plots would be drawn on it with this colorbar
+        plt.close(fig)
 
         return corr

@@ -2,6 +2,7 @@ import logging
 import math
 import os
 
+import numpy as np
 import pandas as pd
 from loguru import logger
 from tqdm import tqdm
@@ -205,15 +206,35 @@ class ColumnWiseAnalysis:
                 subfig.suptitle(f"{data.name}", fontsize="x-large", fontweight="bold")
 
         if self.save_stats_in_one_file:
-            fig = plt.gcf()
             if not skip_export:
                 fig.savefig(os.path.join(self.output_path, "all-stats.png"))
             if show:
                 plt.show()
-            else:
-                pass
-                # TODO: (fixme) the saved png sometime are blank
-                plt.clf()
+            # TODO: (fixme) the saved png sometime are blank
+            plt.close(fig)
+
+    @staticmethod
+    def _release_figure(ax, own_fig, show):
+        """
+        Release the figure of a plot after it is saved to its own file.
+
+        :param ax: the axes that was drawn
+        :param own_fig: the figure created for this plot, or None if the axes
+            was given by the caller
+        :param show: whether to show in a single window before releasing
+        """
+        if show:
+            plt.show()
+        if own_fig is not None:
+            # close it, otherwise pyplot keeps it as the current figure and
+            # later plots, e.g. of the next analysis in this process, would be
+            # drawn on it
+            plt.close(own_fig)
+        elif not show:
+            # if no showing, we need to clear this axes to avoid
+            # accumulated overlapped figures in different draw_xxx function
+            # calling
+            ax.clear()
 
     def draw_hist(self, ax, data, save_path, percentiles=None, show=False):
         """
@@ -227,13 +248,21 @@ class ColumnWiseAnalysis:
         :param show: whether to show in a single window after drawing
         :return:
         """
-        # recommended number of bins
-        data_num = len(data)
-        rec_bins = max(int(math.sqrt(data_num)), 10)
+        if pd.api.types.is_numeric_dtype(data):
+            # recommended number of bins
+            data_num = len(data)
+            rec_bins = max(int(math.sqrt(data_num)), 10)
+        else:
+            # matplotlib places the categories at 0, 1, 2, ... on the x axis.
+            # Give each one its own bin, otherwise a bar would sum up the counts
+            # of several categories but show only one label
+            rec_bins = np.arange(max(data.nunique(), 1) + 1) - 0.5
 
-        # if ax is None, using plot method in pandas
+        # if ax is None, draw on a new figure using plot method in pandas
+        own_fig = None
         if ax is None:
-            ax = data.hist(bins=rec_bins, figsize=(20, 16))
+            own_fig, ax = plt.subplots(figsize=(20, 16))
+            data.hist(bins=rec_bins, ax=ax)
         else:
             ax.hist(data, bins=rec_bins)
 
@@ -256,15 +285,8 @@ class ColumnWiseAnalysis:
 
         if not self.save_stats_in_one_file:
             # save into file
-            plt.savefig(save_path)
-
-            if show:
-                plt.show()
-            else:
-                # if no showing, we need to clear this axes to avoid
-                # accumulated overlapped figures in different draw_xxx function
-                # calling
-                ax.clear()
+            ax.figure.savefig(save_path)
+            self._release_figure(ax, own_fig, show)
         else:
             # add a little rotation on labels of x axis to avoid overlapping
             ax.tick_params(axis="x", rotation=25)
@@ -281,9 +303,11 @@ class ColumnWiseAnalysis:
         :param show: whether to show in a single window after drawing
         :return:
         """
-        # if ax is None, using plot method in pandas
+        # if ax is None, draw on a new figure using plot method in pandas
+        own_fig = None
         if ax is None:
-            ax = data.plot.box(figsize=(20, 16))
+            own_fig, ax = plt.subplots(figsize=(20, 16))
+            data.plot.box(ax=ax)
         else:
             ax.boxplot(data)
 
@@ -304,15 +328,8 @@ class ColumnWiseAnalysis:
 
         if not self.save_stats_in_one_file:
             # save into file
-            plt.savefig(save_path)
-
-            if show:
-                plt.show()
-            else:
-                # if no showing, we need to clear this axes to avoid
-                # accumulated overlapped figures in different draw_xxx function
-                # calling
-                ax.clear()
+            ax.figure.savefig(save_path)
+            self._release_figure(ax, own_fig, show)
 
     def draw_wordcloud(self, ax, data, save_path, show=False):
         word_list = data.tolist()
@@ -329,20 +346,13 @@ class ColumnWiseAnalysis:
         wc = wordcloud.WordCloud(font_path=fm.findfont(self.font), width=400, height=320)
         wc.generate_from_frequencies(word_nums)
 
+        own_fig = None
         if ax is None:
-            ax = plt.figure(figsize=(20, 16))
-        else:
-            ax.imshow(wc, interpolation="bilinear")
-            ax.axis("off")
+            own_fig, ax = plt.subplots(figsize=(20, 16))
+        ax.imshow(wc, interpolation="bilinear")
+        ax.axis("off")
 
         if not self.save_stats_in_one_file:
             # save into file
             wc.to_file(save_path)
-
-            if show:
-                plt.show()
-            else:
-                # if no showing, we need to clear this axes to avoid
-                # accumulated overlapped figures in different draw_xxx function
-                # calling
-                ax.clear()
+            self._release_figure(ax, own_fig, show)

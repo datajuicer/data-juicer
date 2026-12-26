@@ -1,15 +1,19 @@
 import os
 import unittest
+from collections import Counter
 from unittest.mock import patch
 
+import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from matplotlib.axes import Axes
+from matplotlib.figure import Figure
 from wordcloud import WordCloud
 
 from data_juicer.core.data import NestedDataset
+from data_juicer.analysis import CorrelationAnalysis, OverallAnalysis
 from data_juicer.analysis.column_wise_analysis import get_row_col, ColumnWiseAnalysis
-from data_juicer.utils.constant import DEFAULT_PREFIX, Fields, MetaKeys
+from data_juicer.utils.constant import DEFAULT_PREFIX, Fields, MetaKeys, StatsKeys
 
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -256,6 +260,69 @@ class ColumnWiseAnalysisTest(DataJuicerTestCaseBase):
                     self.assertTrue(os.path.exists(os.path.join(self.temp_output_path, 'num-hist.png')))
                     self.assertFalse(os.path.exists(
                         os.path.join(self.temp_output_path, f'{MetaKeys.class_label_tag}-hist.png')))
+
+    def test_repeated_analysis_draws_on_new_figures(self):
+        # insight mining runs the analyzer after every OP in the same process,
+        # and a notebook may already have a figure open
+        plt.close('all')
+        user_fig, user_ax = plt.subplots()
+        self.addCleanup(plt.close, user_fig)
+        user_ax.plot([0, 1], [1, 0])
+        overall = OverallAnalysis(self.dataset_3_sample, self.temp_output_path).analyze()
+
+        saved = []
+        save_figure = Figure.savefig
+
+        def record_savefig(fig, fname, *args, **kwargs):
+            saved.append((os.path.basename(fname), fig is user_fig, len(fig.axes)))
+            return save_figure(fig, fname, *args, **kwargs)
+
+        with patch.object(Figure, 'savefig', record_savefig):
+            for _ in range(2):
+                for save_stats_in_one_file in [False, True]:
+                    ColumnWiseAnalysis(
+                        self.dataset_3_sample, self.temp_output_path, overall_result=overall,
+                        save_stats_in_one_file=save_stats_in_one_file).analyze()
+                CorrelationAnalysis(self.dataset_3_sample, self.temp_output_path).analyze()
+
+        column_plots = [s for s in saved if s[0].endswith(('-hist.png', '-box.png'))]
+        # 5 histograms and 2 box plots in each round
+        self.assertEqual(len(column_plots), 14)
+        for name, on_user_fig, num_axes in column_plots:
+            with self.subTest(name=name):
+                self.assertFalse(on_user_fig)
+                self.assertEqual(num_axes, 1)
+        # the figure of the user is untouched and no figure is left open
+        self.assertEqual(len(user_ax.lines), 1)
+        self.assertEqual(plt.get_fignums(), [user_fig.number])
+
+    def test_string_histogram_counts_each_category(self):
+        # language_id_score_filter on a multilingual corpus: there are more
+        # languages than the 10 recommended bins of 100 samples
+        langs = ['en'] * 60 + ['zh'] * 15 + [f'l{i:02d}' for i in range(23)] + ['fr'] * 2
+        dataset = NestedDataset.from_list([
+            {Fields.stats: {StatsKeys.lang: lang, StatsKeys.lang_score: 0.9}} for lang in langs
+        ])
+        # matplotlib orders the categories by their first appearance
+        expected = list(Counter(langs).values())
+        for save_stats_in_one_file in [True, False]:
+            with self.subTest(save_stats_in_one_file=save_stats_in_one_file):
+                counts = []
+                draw_hist = Axes.hist
+
+                def record_hist(ax, x, *args, **kwargs):
+                    result = draw_hist(ax, x, *args, **kwargs)
+                    if not pd.api.types.is_numeric_dtype(pd.Series(x)):
+                        counts.append(result[0].tolist())
+                    return result
+
+                analysis = ColumnWiseAnalysis(
+                    dataset, self.temp_output_path,
+                    save_stats_in_one_file=save_stats_in_one_file)
+                with patch.object(Axes, 'hist', record_hist):
+                    analysis.analyze()
+
+                self.assertEqual(counts, [expected])
 
     def test_no_sample_has_values(self):
         # e.g. an image OP on a text-only dataset

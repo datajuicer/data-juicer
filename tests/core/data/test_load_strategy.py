@@ -1,3 +1,4 @@
+import gzip
 import json
 import os
 import os.path as osp
@@ -5,7 +6,10 @@ import shutil
 import tempfile
 import unittest
 import uuid
-from unittest.mock import patch, MagicMock
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import zstandard as zstd
 
 from jsonargparse import Namespace
 
@@ -1081,6 +1085,160 @@ class TabSeparatedLoadTest(DataJuicerTestCaseBase):
                 table = read_csv(self.tsv_path, parse_options=options)
                 self.assertEqual(table.column_names, ["text", "label"])
                 self.assertEqual(table["text"].to_pylist(), ["hello, world", "bye, now"])
+
+
+class CompressedDatasetRoutingTest(DataJuicerTestCaseBase):
+    """Compressed .gz/.zst routing across Ray local, S3, and HDFS load strategies."""
+
+    CSV_TEXT = 'text,label\n"hello, world",1\n"second, row",2\n'
+    TSV_TEXT = 'text\tlabel\n"hello, world"\t1\n"second, row"\t2\n'
+    EXPECTED = [{"text": "hello, world", "label": 1}, {"text": "second, row", "label": 2}]
+
+    def setUp(self):
+        super().setUp()
+        self.cfg, self.tmp_dir = Namespace(text_keys=["text"], process=[]), tempfile.mkdtemp()
+        self.root = Path(self.tmp_dir)
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        super().tearDown()
+
+    def _write(self, rel: str, text: str, kind: str = "") -> Path:
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        raw = text.encode("utf-8")
+        if kind == "gz":
+            with gzip.open(path, "wb") as fh:
+                fh.write(raw)
+        else:
+            path.write_bytes(zstd.ZstdCompressor().compress(raw) if kind == "zst" else raw)
+        return path
+
+    def _fake_ray_ds(self):
+        m = MagicMock()
+        m.columns.return_value, m.map_batches.return_value = ["text", "label"], m
+        return m
+
+    @TEST_TAG("ray")
+    def test_ray_local_compressed_files_dirs_source_and_failures(self):
+        import ray
+        from ray.data import DataContext
+
+        ctx = DataContext.get_current()
+        self.addCleanup(setattr, ctx, "enable_rich_progress_bars", ctx.enable_rich_progress_bars)
+        self.addCleanup(setattr, ctx, "use_ray_tqdm", ctx.use_ray_tqdm)
+        ctx.enable_rich_progress_bars, ctx.use_ray_tqdm = False, False
+        for ext, sep in (("csv", ","), ("tsv", "\t")):
+            for kind, suf in (("", ""), ("gz", ".gz"), ("zst", ".zst")):
+                tag = kind or "plain"
+                self._write(f"s/f.{ext}{suf}", f'text{sep}label\n"hello, world"{sep}1\n', kind)
+                self._write(f"d_{ext}/{tag}.{ext}{suf}", f'text{sep}label\n"r,{tag}"{sep}{len(tag)}\n', kind)
+        generic_gz = self._write("payload.gz", self.TSV_TEXT, "gz")
+        for name, payload in (
+            ("corrupt.csv.gz", (self.root / "s/f.csv.gz").read_bytes()),
+            ("corrupt.tsv.zst", zstd.ZstdCompressor(write_checksum=True).compress(self.TSV_TEXT.encode("utf-8"))),
+        ):
+            bad = bytearray(payload)
+            bad[-2] ^= 0xFF
+            (self.root / name).write_bytes(bytes(bad))
+        unknown = self._write("archive.unknown", '{"text": "ok"}\n')
+
+        def load_ray(p, **kw):
+            return RayLocalJsonDataLoadStrategy({"type": "local", "path": str(p), **kw}, self.cfg).load_data()
+
+        started = not ray.is_initialized()
+        if started:
+            ray.init(num_cpus=2, ignore_reinit_error=True, log_to_driver=False)
+        try:
+            dir_exp = [{"text": "r,gz", "label": 2}, {"text": "r,zst", "label": 3}, {"text": "r,plain", "label": 5}]
+            checks = [(f"s/f.{e}.{c}", [{"text": "hello, world", "label": 1}]) for e in ("csv", "tsv") for c in ("gz", "zst")]
+            for rel, exp in checks + [(f"d_{e}", dir_exp) for e in ("csv", "tsv")]:
+                with self.subTest(target=rel):
+                    self.assertEqual(sorted(load_ray(self.root / rel).get(10), key=lambda r: r["label"]), exp)
+            for src_val in ("tsv.gz", ".tsv.gz"):
+                self.assertEqual(sorted(load_ray(generic_gz, source=src_val).get(10), key=lambda r: r["label"]), self.EXPECTED)
+            with self.assertRaises(RuntimeError):
+                load_ray(self.root / "corrupt.csv.gz").get(5)
+            with self.assertRaises(RuntimeError) as err:
+                load_ray(self.root / "corrupt.tsv.zst", source="tsv.zst").get(5)
+            self.assertIn("Failed to load tsv data", str(err.exception))
+            with patch("data_juicer.core.data.ray_dataset.RayDataset") as mock_rd:
+                load_ray(unknown)
+                self.assertEqual(mock_rd.read.call_args.args[0], "json")
+                load_ray(self.root / "s/f.csv", format="tsv")
+                self.assertEqual(mock_rd.read.call_args.args[0], "csv")
+        finally:
+            if started:
+                ray.shutdown()
+
+    @TEST_TAG("ray")
+    def test_ray_s3_and_hdfs_routing_fallbacks_and_compat(self):
+        from pyarrow.csv import read_csv
+
+        tsv_gz, tsv_zst = self._write("r.tsv.gz", self.TSV_TEXT, "gz"), self._write("r.tsv.zst", self.TSV_TEXT, "zst")
+        for strat_cls, src, pfx in ((RayS3DataLoadStrategy, "s3", "s3://b"), (RayHdfsDataLoadStrategy, "hdfs", "hdfs://nn:8020")):
+            fb = "parquet" if src == "s3" else "json"
+            cases = [
+                ("d.jsonl.gz", None, "json", False), ("d.json.zst", None, "json", False),
+                ("d.csv.gz", None, "csv", False), ("d.csv.zst", None, "csv", False),
+                ("d.tsv.gz", None, "csv", tsv_gz), ("d.tsv.zst", None, "csv", tsv_zst),
+                ("d.gz", "tsv.zst", "csv", True), ("d.gz", ".csv.gz", "csv", False),
+                ("archive.gz", None, fb, False), ("d.txt", None, "text", False),
+                ("d.npy", None, "numpy", False), ("d.tfrecords", None, "tfrecords", False),
+            ]
+            for tail, fmt, exp, chk_tsv in cases:
+                with self.subTest(strategy=strat_cls.__name__, tail=tail, fmt=fmt):
+                    cfg_d = {"type": "remote", "source": src, "path": f"{pfx}/{tail}", **({"format": fmt} if fmt else {})}
+                    target = "data_juicer.core.data.ray_dataset.read_json_stream" if exp == "json" else f"ray.data.read_{exp}"
+                    with (
+                        patch(f"data_juicer.core.data.load_strategy.create_pyarrow_{src}_filesystem", return_value=MagicMock()),
+                        patch(target, return_value=self._fake_ray_ds()) as mock_r,
+                    ):
+                        strat_cls(cfg_d, self.cfg).load_data()
+                    mock_r.assert_called_once()
+                    if chk_tsv:
+                        opts = mock_r.call_args.kwargs["parse_options"]
+                        self.assertEqual(opts.delimiter, "\t")
+                        if isinstance(chk_tsv, Path):
+                            self.assertEqual(read_csv(str(chk_tsv), parse_options=opts)["text"].to_pylist(), ["hello, world", "second, row"])
+                    elif exp == "csv":
+                        self.assertNotIn("parse_options", mock_r.call_args.kwargs)
+
+    def test_default_s3_and_hdfs_routing_fallbacks_and_compat(self):
+        import datasets as hf_datasets
+
+        real_load, dummy = hf_datasets.load_dataset, hf_datasets.Dataset.from_dict({"text": ["ok"]})
+        for ext, text in (("csv", self.CSV_TEXT), ("tsv", self.TSV_TEXT)):
+            for kind in ("gz", "zst"):
+                fp = self._write(f"s.{ext}.{kind}", text, kind)
+
+                def fake_load(fmt, _fp=str(fp), **kw):
+                    kw.pop("storage_options", None)
+                    kw["data_files"] = _fp
+                    return real_load(fmt, **kw)
+
+                with self.subTest(s3_parse=f"{ext}.{kind}"), patch(
+                    "data_juicer.core.data.load_strategy.datasets.load_dataset", side_effect=fake_load
+                ):
+                    ds = DefaultS3DataLoadStrategy({"type": "remote", "source": "s3", "path": f"s3://b/s.{ext}.{kind}"}, self.cfg).load_data(num_proc=1)
+                self.assertEqual(ds.to_list(), self.EXPECTED)
+        for strat_cls, src, pfx in ((DefaultS3DataLoadStrategy, "s3", "s3://b"), (DefaultHdfsDataLoadStrategy, "hdfs", "hdfs://nn:8020")):
+            cases = [
+                ("d.csv.gz", None, "csv", None), ("d.tsv.zst", None, "csv", "\t"), ("d.jsonl.gz", None, "json", None),
+                ("archive.gz", None, "json", None), ("d.npy", None, "json", None), ("d.tfrecords", None, "json", None),
+                ("d.txt", None, "text", None),
+            ] + ([("d.gz", "tsv.zst", "csv", "\t"), ("d.gz", ".csv.gz", "csv", None)] if src == "hdfs" else [("d.tsv.zst", None, "csv", "|")])
+            for tail, fmt, exp_fmt, exp_sep in cases:
+                with self.subTest(strategy=strat_cls.__name__, tail=tail, fmt=fmt):
+                    cfg_d = {"type": "remote", "source": src, "path": f"{pfx}/{tail}", **({"format": fmt} if fmt else {})}
+                    kw = {"num_proc": 1, **({"sep": exp_sep} if exp_sep == "|" else {})}
+                    with (
+                        patch("data_juicer.utils.hdfs_utils.create_pyarrow_hdfs_filesystem", return_value=MagicMock()),
+                        patch("fsspec.implementations.arrow.ArrowFSWrapper", return_value=MagicMock()),
+                        patch("data_juicer.core.data.load_strategy.datasets.load_dataset", return_value=dummy) as mock_ld,
+                    ):
+                        strat_cls(cfg_d, self.cfg).load_data(**kw)
+                    self.assertEqual((mock_ld.call_args.args[0], mock_ld.call_args.kwargs.get("sep")), (exp_fmt, exp_sep))
 
 
 if __name__ == '__main__':

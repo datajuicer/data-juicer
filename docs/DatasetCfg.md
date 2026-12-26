@@ -4,7 +4,7 @@ This guide covers how to configure input datasets in your Data-Juicer recipe. Yo
 
 ## Supported dataset formats
 
-Data-Juicer auto-detects file formats for local files. Supported formats include `parquet`, `jsonl`, `json`, `csv`, `tsv`, `txt`, and `jsonl.gz`.
+Data-Juicer auto-detects file formats for local files. Supported formats include `parquet`, `json`/`jsonl`, `csv`, `tsv`, `txt`, and gzip/zstd variants of `json`/`jsonl`, `csv`, and `tsv` (`.json.gz`, `.jsonl.gz`, `.json.zst`, `.jsonl.zst`, `.csv.gz`, `.csv.zst`, `.tsv.gz`, `.tsv.zst`).
 
 ### Local dataset
 

@@ -6,10 +6,10 @@ class CsvFormatter(LocalFormatter):
     """
     The class is used to load and format csv-type files.
 
-    Default suffixes is `['.csv']`
+    Default suffixes include ``.csv``, ``.csv.gz``, and ``.csv.zst``.
     """
 
-    SUFFIXES = [".csv"]
+    SUFFIXES = [".csv", ".csv.gz", ".csv.zst"]
 
     def __init__(self, dataset_path, suffixes=None, **kwargs):
         """

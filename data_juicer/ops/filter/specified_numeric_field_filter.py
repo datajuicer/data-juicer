@@ -66,9 +66,10 @@ class SpecifiedNumericFieldFilter(Filter):
         for key in self.field_key.split("."):
             assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
             field_value = field_value[key]
-        # copy it into the stats field
-        if self.field_key not in sample[Fields.stats]:
-            sample[Fields.stats][self.field_key] = field_value
+        # A mapper may have changed this field since the last filter.
+        if sample.get(Fields.stats) is None:
+            sample[Fields.stats] = {}
+        sample[Fields.stats][self.field_key] = field_value
         return sample
 
     def process_single(self, sample):

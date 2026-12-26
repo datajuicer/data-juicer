@@ -29,6 +29,9 @@ _HASH_BATCH_SIZE = 8192
 _HASH_PREFIX = Struct(">Q")
 _MATCH_BATCH_EDGES = 1 << 20
 _MATCH_CHUNK_PAIRS = 1 << 18
+_SIEVE_MIN_SIZE = 2048
+_SIEVE_MAX_BITS = 20
+_SIEVE_MIX = np.uint64(0x9E3779B97F4A7C15)
 _BYTE_POPCOUNT = np.array([bin(byte).count("1") for byte in range(256)], dtype=np.uint8)
 
 
@@ -110,8 +113,14 @@ def _cluster_simhashes(hashes, num_blocks, hamming_distance):
     """
     values = np.unique(hashes)
     size = len(values)
+    if size <= 1:
+        return {}
     index_type = np.int32 if size < 2**31 else np.int64
     batch_edges = max(_MATCH_BATCH_EDGES, size)
+    sieve_bits = min(max((size * 16).bit_length() - 1, 12), _SIEVE_MAX_BITS)
+    sieve_size = 1 << sieve_bits
+    use_sieve = size >= _SIEVE_MIN_SIZE and size * 2 <= sieve_size
+    sieve_shift = np.uint64(64 - sieve_bits)
     # Values are sorted. A root is the smallest index of its component, and
     # links only point to smaller indices.
     parent = np.arange(size, dtype=index_type)
@@ -136,15 +145,43 @@ def _cluster_simhashes(hashes, num_blocks, hamming_distance):
 
     for blocks in combinations(_block_masks(num_blocks), num_blocks - hamming_distance):
         mask = np.uint64(sum(blocks))
-        order = np.argsort(values & mask).astype(index_type)
-        keys = values[order]
-        keys &= mask
+        run_len = size
+        if use_sieve:
+            # Hash masked keys into a bounded table so sparse tables only sort
+            # colliding buckets. Equal masked keys always share a bucket.
+            keys = values & mask
+            buckets = keys ^ (keys >> np.uint64(32))
+            del keys
+            buckets *= _SIEVE_MIX
+            buckets >>= sieve_shift
+            buckets = buckets.astype(np.uint32)
+            counts = np.bincount(buckets, minlength=sieve_size)
+            cand = np.flatnonzero(counts[buckets] > 1)
+            del counts, buckets
+            if not cand.size:
+                continue
+            if cand.size <= size // 2:
+                cand_idx = cand.astype(index_type)
+                run_len = cand.size
+                sub_keys = values[cand_idx] & mask
+                sub_order = np.argsort(sub_keys)
+                order = cand_idx[sub_order]
+                keys = sub_keys[sub_order]
+                del cand_idx, sub_keys, sub_order
+            else:
+                keys = values & mask
+                order = np.argsort(keys).astype(index_type)
+                keys = keys[order]
+        else:
+            keys = values & mask
+            order = np.argsort(keys).astype(index_type)
+            keys = keys[order]
         # same[p]: sorted positions p and p + 1 share their key
         same = keys[1:] == keys[:-1]
         del keys
         offset = 1
         positions = np.flatnonzero(same).astype(index_type)
-        if merges:
+        if merges and positions.size:
             positions = _unmerged_runs(positions, offset, order, parent)
         while positions.size:
             merges_before = merges
@@ -165,7 +202,7 @@ def _cluster_simhashes(hashes, num_blocks, hamming_distance):
                 positions = _unmerged_runs(positions, offset, order, parent)
             # p and p + offset share a key, so p and p + offset + 1 do when
             # p + offset and p + offset + 1 do
-            positions = positions[positions + offset < size - 1]
+            positions = positions[positions + offset < run_len - 1]
             positions = positions[same[positions + offset]]
             offset += 1
     if pending:

@@ -151,6 +151,21 @@ class SimhashClusteringTest(unittest.TestCase):
                 result, _ = op.process(Dataset.from_list(rows))
                 self.assertEqual(result.to_list(), expected)
 
+    def test_sieve_path_with_small_batches_and_chunks_matches_oracle(self):
+        rng = random.Random(17)
+        background = [rng.getrandbits(64) for _ in range(300)]
+        sparse_clusters = clustered_hashes(rng, 5, 3, 2)
+        dense_cluster = clustered_hashes(rng, 1, 50, 2)
+        hashes = background + sparse_clusters + dense_cluster + [dense_cluster[0]] * 3
+        with (
+            patch.object(module, "_SIEVE_MIN_SIZE", 64),
+            patch.object(module, "_MATCH_BATCH_EDGES", 1),
+            patch.object(module, "_MATCH_CHUNK_PAIRS", 3),
+        ):
+            for num_blocks, hamming_distance in ((6, 4), (8, 3), (12, 6)):
+                with self.subTest(num_blocks=num_blocks, hamming_distance=hamming_distance):
+                    self.check_graph(hashes, num_blocks, hamming_distance)
+
     def test_empty_and_singleton_do_not_query(self):
         for rows in ([], [{"text": "only", HashKeys.simhash: "1"}]):
             dataset = Dataset.from_list(rows)

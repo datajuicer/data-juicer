@@ -73,14 +73,14 @@ def get_diversity(dataset, top_k_verbs=20, top_k_nouns=4, **kwargs):
         f"find valid verb-noun structure \
                 {phrases.shape[0]} of {dataset.shape[0]}"
     )
-    top_verbs = phrases.groupby(["verb"]).size().nlargest(top_k_verbs).reset_index()
+    top_verbs = phrases.groupby(["verb"], observed=True).size().nlargest(top_k_verbs).reset_index()
 
     df = phrases[phrases["verb"].isin(top_verbs["verb"].tolist())]
-    df = df.groupby(["verb", "noun"]).size().reset_index().rename(columns={0: "count"})
+    df = df.groupby(["verb", "noun"], observed=True).size().reset_index().rename(columns={0: "count"})
 
     df = (
         df.sort_values(["verb", "count"], ascending=[True, False])
-        .groupby("verb")
+        .groupby("verb", observed=True)
         .head(top_k_nouns)
         .reset_index(drop=True)
     )

@@ -1,12 +1,15 @@
 import os
+import shutil
+import tempfile
 import unittest
 from unittest.mock import Mock
 
+import numpy as np
 from datasets import Dataset
 
 from data_juicer.ops.filter.video_motion_score_filter import \
     VideoMotionScoreFilter, _position_video_capture, cv2
-from data_juicer.utils.constant import Fields, MetaKeys
+from data_juicer.utils.constant import Fields, MetaKeys, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -348,6 +351,96 @@ class VideoMotionScoreFilterTest(DataJuicerTestCaseBase):
             frame_field='frames', sampling_fps=2, original_fps=2,
         )
         self._run_helper(op, ds_list, tgt_list, select_field=['frames'])
+
+
+class VideoMotionScoreSamplingTest(DataJuicerTestCaseBase):
+    """Score a texture that moves by a known number of pixels per frame."""
+
+    def setUp(self):
+        super().setUp()
+        self.tmp_dir = tempfile.mkdtemp()
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp_dir)
+        super().tearDown()
+
+    def _make_frames(self, width, height, shift, num_frames):
+        dx, dy = shift
+        full_h, full_w = height + dy * num_frames, width + dx * num_frames
+        noise = np.random.default_rng(0).integers(0, 256, (full_h // 8 + 1, full_w // 8 + 1, 3), np.uint8)
+        texture = cv2.resize(noise, (full_w, full_h), interpolation=cv2.INTER_CUBIC)
+        return [texture[dy * i:dy * i + height, dx * i:dx * i + width].copy() for i in range(num_frames)]
+
+    def _write_video(self, name, frames, fps=30):
+        import av
+        path = os.path.join(self.tmp_dir, name)
+        with av.open(path, 'w') as container:
+            stream = container.add_stream('mpeg4', rate=fps)
+            stream.height, stream.width = frames[0].shape[:2]
+            stream.bit_rate = 8_000_000
+            for frame in frames:
+                container.mux(stream.encode(av.VideoFrame.from_ndarray(frame, format='bgr24')))
+            container.mux(stream.encode())
+        return path
+
+    def _encode_frames(self, frames):
+        return [cv2.imencode('.png', frame)[1].tobytes() for frame in frames]
+
+    def _score(self, sample, **kwargs):
+        op = VideoMotionScoreFilter(if_output_optical_flow=True, **kwargs)
+        sample = op.compute_stats_single({**sample, Fields.stats: {}, Fields.meta: {}})
+        flows = sample[Fields.meta][MetaKeys.video_optical_flow][0]
+        return sample[Fields.stats][StatsKeys.video_motion_score][0], np.array(flows).shape
+
+    def test_resizing_keeps_the_frame_orientation(self):
+        for name, shift in (('horizontal', (2, 0)), ('vertical', (0, 2))):
+            frames = self._make_frames(320, 192, shift, 6)
+            sources = [
+                ({'videos': [self._write_video(f'{name}.mp4', frames)]}, {}),
+                ({'frames': [self._encode_frames(frames)]}, {'frame_field': 'frames'}),
+            ]
+            for sample, config in sources:
+                with self.subTest(motion=name, source=next(iter(sample))):
+                    score, shape = self._score(sample, sampling_fps=30, size=96, **config)
+                    self.assertEqual(shape, (5, 96, 160, 2))
+                    # halving the frame halves the motion, whatever its direction
+                    self.assertAlmostEqual(score, 1.0, delta=0.15)
+
+    def test_divisible_keeps_the_frame_orientation(self):
+        # the widths of 480p videos (854) are not divisible by 8, the default of the RAFT op
+        frames = self._make_frames(214, 120, (2, 0), 4)
+        sources = [
+            ({'videos': [self._write_video('divisible.mp4', frames)]}, {}),
+            ({'frames': [self._encode_frames(frames)]}, {'frame_field': 'frames'}),
+        ]
+        for sample, config in sources:
+            with self.subTest(source=next(iter(sample))):
+                score, shape = self._score(sample, sampling_fps=30, divisible=8, **config)
+                self.assertEqual(shape, (3, 120, 208, 2))
+                self.assertAlmostEqual(score, 2.0, delta=0.2)
+
+    def test_first_frame_pair_uses_the_sampling_interval(self):
+        frames = self._make_frames(320, 192, (1, 0), 13)
+        video = {'videos': [self._write_video('interval.mp4', frames)]}
+        for prefer_sequential_decode in (False, True):
+            with self.subTest(prefer_sequential_decode=prefer_sequential_decode):
+                # frames 0, 6 and 12
+                score, shape = self._score(video, sampling_fps=5,
+                                           prefer_sequential_decode=prefer_sequential_decode)
+                self.assertEqual(shape[0], 2)
+                self.assertAlmostEqual(score, 6.0, delta=0.4)
+
+                # the interval is capped to compare the first and the last frame of a short video
+                score, shape = self._score(video, sampling_fps=1,
+                                           prefer_sequential_decode=prefer_sequential_decode)
+                self.assertEqual(shape[0], 1)
+                self.assertAlmostEqual(score, 12.0, delta=0.8)
+
+        # the same frames extracted beforehand get the same score
+        score, shape = self._score({'frames': [self._encode_frames(frames)]}, frame_field='frames',
+                                   sampling_fps=5, original_fps=30)
+        self.assertEqual(shape[0], 2)
+        self.assertAlmostEqual(score, 6.0, delta=0.4)
 
 
 if __name__ == '__main__':

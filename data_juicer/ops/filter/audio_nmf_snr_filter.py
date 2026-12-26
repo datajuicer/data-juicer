@@ -28,9 +28,9 @@ def separate_signal_noise(audio, n_components=2, nmf_iter=500):
     signal = np.dot(W[:, 0:1], H[0:1, :])
     noise = np.dot(W[:, 1:2], H[1:2, :])
 
-    # convert back to time domain
-    signal_audio = librosa.istft(signal * np.exp(1j * np.angle(S)))
-    noise_audio = librosa.istft(noise * np.exp(1j * np.angle(S)))
+    # Centered ISTFT otherwise discards the final partial hop, even the entire clip for short inputs.
+    signal_audio = librosa.istft(signal * np.exp(1j * np.angle(S)), length=audio.shape[-1])
+    noise_audio = librosa.istft(noise * np.exp(1j * np.angle(S)), length=audio.shape[-1])
 
     return signal_audio, noise_audio
 

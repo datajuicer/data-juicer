@@ -1,4 +1,5 @@
 import heapq
+from math import isnan
 from numbers import Real
 from typing import Optional
 
@@ -15,7 +16,8 @@ class RangeSpecifiedFieldSelector(Selector):
     """Selects a range of samples based on the sorted values of a specified field.
 
     This operator ranks samples by the values of a specified field in ascending order
-    and selects samples within a given rank or percentile range.
+    and selects samples within a given rank or percentile range. NaN scores rank
+    after all ordered scores, with ties resolved in input order.
     Either bound may be omitted: an omitted lower bound defaults to 0, and an omitted
     upper bound defaults to the dataset size. When both percentile and rank constraints
     are provided, the larger lower bound and the smaller upper bound are used.
@@ -120,7 +122,7 @@ class RangeSpecifiedFieldSelector(Selector):
         # Stream the column and maintain a max-heap (using negated values) of size upper_bound
         # to keep the upper_bound smallest values. This avoids materializing the entire
         # field_value_list (O(n) memory) - peak memory drops to O(upper_bound).
-        heap = []  # min-heap of (-value, -idx), simulating a max-heap
+        heap = []
 
         for idx, item in enumerate(iter_column(dataset, field_keys[0])):
             field_value = item
@@ -131,27 +133,18 @@ class RangeSpecifiedFieldSelector(Selector):
             if not isinstance(field_value, (int, float)):
                 field_value = stats_to_number(field_value)
 
-            neg_value = -field_value
-            # Use -idx as second tuple element so that, on ties, the later row
-            # sits on top of the heap and gets evicted first - preserving the
-            # original stable selection (earlier rows are kept).
-            heap_entry = (neg_value, -idx)
-
+            # Match top-k: NaNs are evicted before any ordered value, including
+            # positive infinity. Later rows lose ties at the rank boundary.
+            is_nan = isinstance(field_value, float) and isnan(field_value)
+            entry = (not is_nan, 0 if is_nan else -field_value, -idx)
             if len(heap) < upper_bound:
-                heapq.heappush(heap, heap_entry)
-            elif neg_value > heap[0][0]:
-                # heap[0] is the smallest neg_value = largest value in current top.
-                # Replace when current value is smaller than the current upper_bound-th smallest.
-                heapq.heapreplace(heap, heap_entry)
+                heapq.heappush(heap, entry)
+            elif entry > heap[0]:
+                heapq.heapreplace(heap, entry)
 
-        # Sort heap entries by (value, idx) ascending to match nsmallest's stable order.
-        # The heap itself is not sorted. Once sorted it holds ranks 1..upper_bound, so
-        # the requested ranks lower_bound+1..upper_bound are its tail. Picking them by
-        # value alone would break ties toward the earliest rows, which are the excluded
-        # lower ranks.
-        heap_entries = [(-neg_val, -neg_idx) for (neg_val, neg_idx) in heap]
-        heap_entries.sort(key=lambda x: (x[0], x[1]))
-        selected = heap_entries[int(lower_bound) :]
-        # Keep the previous output order: largest value first, earlier row first on ties.
-        selected.sort(key=lambda x: (-x[0], x[1]))
-        return dataset.select([idx for (val, idx) in selected])
+        # Slice in ascending rank order, then return larger scores first.
+        # Both orders put NaNs last and preserve the input order of ties.
+        heap.sort(reverse=True)
+        selected = heap[int(lower_bound) :]
+        selected.sort(key=lambda item: (not item[0], item[1]))
+        return dataset.select([-neg_idx for _, _, neg_idx in selected])

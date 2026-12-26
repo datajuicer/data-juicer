@@ -86,6 +86,8 @@ dj-process --config config.yaml --open_tracer true \
 
 仅收集被过滤掉的样本，通过过滤器的样本会被跳过。
 
+开启 `op_fusion: true` 后，被融合为一个 `OpFusion:(...)` 算子的多个 Filter 仍以各自的名称追踪。被多个融合 Filter 同时过滤的样本只记录一次，归入配方中排在最前的那个 Filter，与逐个执行时一致。
+
 ### Deduplicator 追踪
 
 对于 Deduplicator 算子，Tracer 记录近似重复的样本对。每条记录包含：

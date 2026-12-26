@@ -185,6 +185,20 @@ class DownloadFileMapperTest(DataJuicerTestCaseBase):
 
             np.testing.assert_array_equal(t_img, r_img)
 
+    def test_single_path_with_save_field(self):
+        op = DownloadFileMapper(download_field='images', save_field='image_bytes')
+        res = op.process_batched({'images': [self.img1_path, self.img2_path]})
+        self.assertEqual(res['image_bytes'],
+                         [load_image_byte(self.img1_path), load_image_byte(self.img2_path)])
+
+        op = DownloadFileMapper(
+            download_field='images', save_field='image_bytes', resume_download=True)
+        res = op.process_batched({
+            'images': [self.img1_path, self.img2_path],
+            'image_bytes': [b'loaded', None],
+        })
+        self.assertEqual(res['image_bytes'], [b'loaded', load_image_byte(self.img2_path)])
+
     def test_image_with_only_save_field(self):
         ds_list = [{
             'images': [self.img1_url],

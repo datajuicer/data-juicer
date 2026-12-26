@@ -186,7 +186,7 @@ class DownloadFileMapper(Mapper):
             return_contents = [False] * len(flat_urls)
         else:
             # if original content None, set bool value to True to get content else False to skip reload it
-            return_contents = [not c for sublist in save_field_contents for c in sublist]
+            return_contents = [not c for c in self._flat_urls(save_field_contents)[0]]
 
         download_results = self.download_files_async(
             flat_urls,

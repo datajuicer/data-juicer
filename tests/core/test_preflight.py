@@ -227,6 +227,167 @@ class TestPreflightPostInstantiation(unittest.TestCase):
         # Should not raise
         post_instantiation_check(ops, schema, cfg)
 
+    def test_nested_text_key_accepted_when_root_column_in_schema(self):
+        """Nested text_key should pass when its top-level root column exists in schema."""
+        from data_juicer.core.data.schema import Schema
+        from data_juicer.core.preflight import post_instantiation_check
+        from data_juicer.ops.load import load_ops
+
+        ops = load_ops(
+            [
+                {"remove_long_words_mapper": {"text_key": "meta.question"}},
+                {"remove_long_words_mapper": {"text_key": "__dj__meta__.caption"}},
+            ]
+        )
+        schema = Schema(
+            column_types={"text": str, "meta": dict, "__dj__meta__": dict},
+            columns=["text", "meta", "__dj__meta__"],
+        )
+
+        post_instantiation_check(ops, schema)
+
+    def test_nested_text_key_rejected_when_root_column_missing(self):
+        """Nested text_key should fail when neither the key nor its root column is in schema."""
+        from data_juicer.core.data.schema import Schema
+        from data_juicer.core.preflight import (
+            PipelineRuntimeError,
+            post_instantiation_check,
+        )
+        from data_juicer.ops.load import load_ops
+
+        ops = load_ops([{"remove_long_words_mapper": {"text_key": "meta.question"}}])
+        schema = Schema(column_types={"text": str, "other": dict}, columns=["text", "other"])
+
+        with self.assertRaises(PipelineRuntimeError) as ctx:
+            post_instantiation_check(ops, schema)
+
+        self.assertIn("meta.question", str(ctx.exception))
+
+    def test_upstream_output_columns_satisfy_downstream_text_key(self):
+        """Downstream op should accept a text_key declared in an upstream op's _output_columns."""
+        from data_juicer.core.data.schema import Schema
+        from data_juicer.core.preflight import post_instantiation_check
+        from data_juicer.ops.load import load_ops
+
+        ops = load_ops(
+            [
+                {"remove_long_words_mapper": {"output_columns": ["qa_text"]}},
+                {"remove_long_words_mapper": {"text_key": "qa_text"}},
+            ]
+        )
+        schema = Schema(column_types={"text": str}, columns=["text"])
+
+        post_instantiation_check(ops, schema)
+
+    def test_upstream_dotted_output_columns_satisfy_downstream_text_key(self):
+        """Dotted _output_columns should satisfy exact and nested downstream text_keys."""
+        from data_juicer.core.data.schema import Schema
+        from data_juicer.core.preflight import post_instantiation_check
+        from data_juicer.ops.load import load_ops
+
+        ops = load_ops(
+            [
+                {"remove_long_words_mapper": {"output_columns": ["__dj__meta__.summary"]}},
+                {"remove_long_words_mapper": {"text_key": "__dj__meta__.summary"}},
+                {"remove_long_words_mapper": {"text_key": "__dj__meta__.summary.title"}},
+            ]
+        )
+        schema = Schema(column_types={"text": str}, columns=["text"])
+
+        post_instantiation_check(ops, schema)
+
+    def test_upstream_ordering_respected_for_output_columns(self):
+        """Declared _output_columns must not satisfy a prior op or the declaring op itself."""
+        from data_juicer.core.data.schema import Schema
+        from data_juicer.core.preflight import (
+            PipelineRuntimeError,
+            post_instantiation_check,
+        )
+        from data_juicer.ops.load import load_ops
+
+        schema = Schema(column_types={"text": str}, columns=["text"])
+
+        ops_prior = load_ops(
+            [
+                {"remove_long_words_mapper": {"text_key": "qa_text"}},
+                {"remove_long_words_mapper": {"output_columns": ["qa_text"]}},
+            ]
+        )
+        with self.assertRaises(PipelineRuntimeError) as ctx:
+            post_instantiation_check(ops_prior, schema)
+        self.assertIn("qa_text", str(ctx.exception))
+
+        ops_self = load_ops([{"remove_long_words_mapper": {"text_key": "qa_text", "output_columns": ["qa_text"]}}])
+        with self.assertRaises(PipelineRuntimeError) as ctx:
+            post_instantiation_check(ops_self, schema)
+        self.assertIn("qa_text", str(ctx.exception))
+
+    def test_output_columns_ignores_non_str_and_empty_and_handles_bare_str(self):
+        """_record_output_columns should ignore invalid/empty entries and treat bare str as one column."""
+        from data_juicer.core.data.schema import Schema
+        from data_juicer.core.preflight import (
+            PipelineRuntimeError,
+            post_instantiation_check,
+        )
+        from data_juicer.ops.load import load_ops
+
+        schema = Schema(column_types={"text": str}, columns=["text"])
+
+        ops_mixed = load_ops(
+            [
+                {"remove_long_words_mapper": {}},
+                {"remove_long_words_mapper": {"text_key": "qa_text"}},
+            ]
+        )
+        ops_mixed[0]._output_columns = [None, "", "  ", 123, "qa_text"]
+        post_instantiation_check(ops_mixed, schema)
+
+        ops_leading_dot = load_ops(
+            [
+                {"remove_long_words_mapper": {}},
+                {"remove_long_words_mapper": {"text_key": ".missing"}},
+            ]
+        )
+        ops_leading_dot[0]._output_columns = [None, "", "  ", 123, "qa_text"]
+        with self.assertRaises(PipelineRuntimeError):
+            post_instantiation_check(ops_leading_dot, schema)
+
+        ops_bare_str = load_ops(
+            [
+                {"remove_long_words_mapper": {}},
+                {"remove_long_words_mapper": {"text_key": "generated_col"}},
+            ]
+        )
+        ops_bare_str[0]._output_columns = "generated_col"
+        post_instantiation_check(ops_bare_str, schema)
+
+        ops_bare_str_char = load_ops(
+            [
+                {"remove_long_words_mapper": {}},
+                {"remove_long_words_mapper": {"text_key": "g"}},
+            ]
+        )
+        ops_bare_str_char[0]._output_columns = "generated_col"
+        with self.assertRaises(PipelineRuntimeError):
+            post_instantiation_check(ops_bare_str_char, schema)
+
+    def test_empty_schema_preserves_skip_behavior_with_upstream_output_columns(self):
+        """Empty or missing schema should keep skipping text_key checks even with upstream outputs."""
+        from data_juicer.core.data.schema import Schema
+        from data_juicer.core.preflight import post_instantiation_check
+        from data_juicer.ops.load import load_ops
+
+        ops = load_ops(
+            [
+                {"remove_long_words_mapper": {"output_columns": ["qa_text"]}},
+                {"remove_long_words_mapper": {"text_key": "missing_col"}},
+            ]
+        )
+
+        for schema in (Schema(column_types={}, columns=[]), None):
+            with self.subTest(schema=schema):
+                post_instantiation_check(ops, schema)
+
 
 if __name__ == "__main__":
     unittest.main()

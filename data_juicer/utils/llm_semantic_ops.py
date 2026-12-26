@@ -41,6 +41,15 @@ class LLMCallUsage:
             d["cost_estimate"] = self.cost_estimate
         return d
 
+    def accumulate(self, previous: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Include usage from earlier operators and failed attempts with a response."""
+        previous = previous or {}
+        current = self.to_dict()
+        return {
+            key: (previous.get(key) or 0) + (current.get(key) or 0)
+            for key in ("prompt_tokens", "completion_tokens", "total_tokens", "cost_estimate")
+        }
+
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "LLMCallUsage":
         return cls(
@@ -355,11 +364,12 @@ def extract_one(
     is_hf_model: bool = False,
     sampling_params: Optional[Dict] = None,
     return_record_row: bool = False,
-) -> Union[tuple[Dict[str, Any], LLMCallUsage], tuple[RecordRow, LLMCallUsage]]:
+    return_none_on_failure: bool = False,
+) -> tuple[Optional[Union[Dict[str, Any], RecordRow]], LLMCallUsage]:
     """Extract structured fields from input_text using the model.
 
     Returns (result, usage). result is dict by default, or RecordRow if return_record_row=True.
-    Compatible with both structured (JSON) and unstructured (e.g. plain text) input.
+    With return_none_on_failure, distinguish invalid replies from explicit null values.
     """
     strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
     user_content = get_extract_prompt(input_text, output_schema, knowledge_grounding, strategy, examples)
@@ -376,6 +386,8 @@ def extract_one(
     )
     out_keys = list(output_schema.keys())
     if not raw:
+        if return_none_on_failure:
+            return None, usage
         out = {k: None for k in out_keys}
         return (RecordRow.from_schema_dict(out, out_keys), usage) if return_record_row else (out, usage)
     raw = raw.strip()
@@ -395,6 +407,8 @@ def extract_one(
         if has_obj and (not has_arr or start_obj <= start_arr):
             js = json.loads(raw[start_obj:end_obj])
             if isinstance(js, dict):
+                if return_none_on_failure and not any(k in js for k in out_keys):
+                    return None, usage
                 out = {k: js.get(k) for k in out_keys}
                 if return_record_row:
                     return RecordRow.from_schema_dict(out, out_keys), usage
@@ -408,6 +422,8 @@ def extract_one(
                 return out, usage
     except json.JSONDecodeError:
         pass
+    if return_none_on_failure:
+        return None, usage
     out = {k: None for k in out_keys}
     if return_record_row:
         return RecordRow.from_schema_dict(out, out_keys), usage
@@ -425,8 +441,9 @@ def condition_filter_one(
     enable_vllm: bool = False,
     is_hf_model: bool = False,
     sampling_params: Optional[Dict] = None,
-) -> tuple[bool, LLMCallUsage]:
-    """True iff the model says the text satisfies the condition (yes/no). Returns (result, usage)."""
+    return_none_on_failure: bool = False,
+) -> tuple[Optional[bool], LLMCallUsage]:
+    """Return the yes/no decision and usage, optionally distinguishing invalid replies from no."""
     strategy = InferenceStrategy(strategy or InferenceStrategy.DIRECT)
     use_cot = strategy in _COT_STRATEGIES
     user_content = get_condition_prompt(text, condition, knowledge_grounding, strategy, examples)
@@ -442,11 +459,16 @@ def condition_filter_one(
         sampling_params=sampling_params,
     )
     if not raw:
-        return False, usage
+        return (None if return_none_on_failure else False), usage
     low = raw.strip().lower()
     if use_cot:
         # the answer comes after the reasoning, e.g. "... Answer: yes" or "**Answer:** yes"
         answers = re.findall(r"\banswer\s*:\W*(yes|no)\b", low)
         if answers:
             return answers[-1] == "yes", usage
+    if return_none_on_failure:
+        answer = re.match(r"(yes|no|y|n)\b", low)
+        if not answer:
+            return None, usage
+        return answer.group(1) in ("yes", "y"), usage
     return (low.startswith("yes") or low == "y"), usage

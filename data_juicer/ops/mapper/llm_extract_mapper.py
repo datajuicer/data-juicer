@@ -155,7 +155,6 @@ class LLMExtractMapper(Mapper):
             model = get_model(self.model_key, rank, self.use_cuda())
 
         extracted = None
-        usage = None
         for _ in range(self.try_num):
             try:
                 extracted, usage = extract_one(
@@ -169,27 +168,22 @@ class LLMExtractMapper(Mapper):
                     enable_vllm=self.enable_vllm,
                     is_hf_model=self.is_hf_model,
                     sampling_params=self.sampling_params,
+                    return_none_on_failure=True,
                 )
-                if extracted is not None:
-                    break
             except Exception as e:
-                logger.warning("LLMExtractMapper attempt failed: %s", e)
+                logger.warning("LLMExtractMapper attempt failed: {}", e)
+                continue
+            if usage is not None:
+                values = sample[Fields.meta]
+                values[MetaKeys.llm_semantic_usage] = usage.accumulate(values.get(MetaKeys.llm_semantic_usage))
+            if extracted is not None:
+                break
         if extracted is None:
             extracted = {k: None for k in self.output_schema}
-            usage = None
 
         if self.meta_output_key:
             sample[Fields.meta][self.meta_output_key] = extracted
         else:
             for k, v in extracted.items():
                 sample[Fields.meta][k] = v
-        if usage is not None:
-            prev_usage = sample[Fields.meta].get(MetaKeys.llm_semantic_usage, {})
-            curr_usage = usage.to_dict()
-            sample[Fields.meta][MetaKeys.llm_semantic_usage] = {
-                "prompt_tokens": prev_usage.get("prompt_tokens", 0) + curr_usage.get("prompt_tokens", 0),
-                "completion_tokens": prev_usage.get("completion_tokens", 0) + curr_usage.get("completion_tokens", 0),
-                "total_tokens": prev_usage.get("total_tokens", 0) + curr_usage.get("total_tokens", 0),
-                "cost_estimate": prev_usage.get("cost_estimate", 0) + curr_usage.get("cost_estimate", 0),
-            }
         return sample

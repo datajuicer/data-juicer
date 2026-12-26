@@ -237,7 +237,7 @@ class BenchmarkContaminationFilter(Filter):
         opener = gzip.open if lower.endswith(".gz") else open
 
         if lower.endswith(".txt") or lower.endswith(".txt.gz"):
-            with opener(path, "rt", encoding="utf-8") as fin:
+            with opener(path, "rt", encoding="utf-8-sig") as fin:
                 for line in fin:
                     line = line.strip()
                     if line:
@@ -245,7 +245,7 @@ class BenchmarkContaminationFilter(Filter):
             return
 
         if lower.endswith(".jsonl") or lower.endswith(".jsonl.gz"):
-            with opener(path, "rt", encoding="utf-8") as fin:
+            with opener(path, "rt", encoding="utf-8-sig") as fin:
                 for line in fin:
                     line = line.strip()
                     if not line:
@@ -257,7 +257,7 @@ class BenchmarkContaminationFilter(Filter):
             return
 
         if lower.endswith(".json") or lower.endswith(".json.gz"):
-            with opener(path, "rt", encoding="utf-8") as fin:
+            with opener(path, "rt", encoding="utf-8-sig") as fin:
                 payload = json.load(fin)
             if isinstance(payload, dict):
                 if self.benchmark_text_key in payload:

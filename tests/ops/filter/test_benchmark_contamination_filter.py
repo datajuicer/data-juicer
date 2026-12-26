@@ -80,6 +80,19 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, ngram_size=13, tokenization="char")
         self.assertEqual(self._run_filter(ds_list, op), tgt_list)
 
+    def test_benchmark_with_utf8_bom(self):
+        record = json.dumps({"text": BENCH_ZH}, ensure_ascii=False)
+        for ext, payload in ((".json", f"[{record}]"), (".jsonl", record), (".jsonl.gz", record), (".txt", BENCH_ZH)):
+            with self.subTest(ext=ext):
+                path = os.path.join(self.tmp_dir, "reference" + ext)
+                opener = gzip.open if ext.endswith(".gz") else open
+                with opener(path, "wt", encoding="utf-8-sig") as fout:
+                    fout.write(payload + "\n")
+                op = BenchmarkContaminationFilter(benchmark_path=path)
+                self.assertEqual(list(op._iter_benchmark_texts(path)), [BENCH_ZH])
+                samples = [{"text": BENCH_ZH}, {"text": UNRELATED_EN}]
+                self.assertEqual(self._run_filter(samples, op), [{"text": UNRELATED_EN}])
+
     def test_short_text_is_kept(self):
         # texts shorter than ngram_size carry no n-gram, they must not crash
         ds_list = [

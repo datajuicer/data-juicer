@@ -125,6 +125,8 @@ class RangeSpecifiedFieldSelector(Selector):
         for idx, item in enumerate(iter_column(dataset, field_keys[0])):
             field_value = item
             for key in field_keys[1:]:
+                if field_value is None:
+                    break  # Rank a null parent the same as a null leaf.
                 assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
                 field_value = field_value[key]
             # Converting adjacent integers above 2**53 to float can turn them into ties.

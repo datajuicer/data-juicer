@@ -253,5 +253,75 @@ class CleanHtmlMapperTest(DataJuicerTestCaseBase):
         self._run_helper(samples)
 
 
+    def _clean(self, texts, **kwargs):
+        return CleanHtmlMapper(**kwargs).process_batched({'text': list(texts)})['text']
+
+    def test_preserve_formatting_separates_blocks_and_keeps_code(self):
+        html = (
+            '<html><head><title>Guide</title></head><body>\n'
+            '  <h1>Install</h1>\n'
+            '  <p>Run the following\n  command:</p><pre><code class="language-bash">pip install data-juicer\n'
+            '</code></pre><p>Then <b>import</b> it:</p>'
+            '<pre><code><span class="k">import</span> data_juicer\n\n\n'
+            '<span class="k">def</span> <span class="nf">main</span>():\n'
+            '    <span class="k">return</span> 1\n</code></pre>\n'
+            '  <p>Done.</p>\n'
+            '</body></html>')
+        self.assertEqual(self._clean([html], preserve_formatting=True), [
+            'Install\n'
+            'Run the following\n  command:\n'
+            'pip install data-juicer\n'
+            'Then import it:\n'
+            'import data_juicer\n\n\n'
+            'def main():\n'
+            '    return 1\n'
+            'Done.'
+        ])
+        # the default output joins the code with the surrounding sentences
+        self.assertIn('command:pip install data-juicer\nThen import it:import data_juicer',
+                      self._clean([html])[0])
+
+    def test_preserve_formatting_lists_tables_and_line_breaks(self):
+        samples = [
+            ('<ul>\n  <li>\n    Home\n  </li>\n  <li>About <a href="#">us</a></li>\n</ul>',
+             '* Home\n* About us'),
+            ('<ol start="3"><li>First</li><li>Second<ul><li>Nested</li></ul></li></ol><p>After</p>',
+             '3. First\n4. Second\n* Nested\nAfter'),
+            ('<li>Apple</li>', '* Apple'),
+            ('<table><tr><th>Key</th><th>Value</th></tr><tr><td>a</td><td>1</td></tr></table>',
+             'Key Value\na 1'),
+            ('<p>Line<br>break<br></p><br><p>x<sup>2</sup> &amp; H<sub>2</sub>O</p>',
+             'Line\nbreak\n\nx2 & H2O'),
+            ('<div>Title</div><div><p>Para <!-- note -->one</p><script>var a = 1;</script></div>',
+             'Title\nPara one'),
+        ]
+        inputs, targets = zip(*samples)
+        self.assertEqual(self._clean(inputs, preserve_formatting=True), list(targets))
+
+    def test_preserve_formatting_keeps_text_without_blocks(self):
+        texts = [
+            '',
+            '    ',
+            'This is a test  ',
+            '这是个测试',
+            '<a href="#">Test</a> and <b>bold</b>',
+            '# Title\n\nSome <b>bold</b> text.\n\n```python\ndef f():\n    return 1\n```\n',
+            'Use &lt;script&gt; tags',
+        ]
+        self.assertEqual(self._clean(texts, preserve_formatting=True), self._clean(texts))
+        self.assertEqual(self._clean([None, 12345], preserve_formatting=True), [None, 12345])
+
+    def test_preserve_formatting_in_dataset_is_idempotent(self):
+        op = CleanHtmlMapper(preserve_formatting=True)
+        dataset = Dataset.from_list([
+            {'text': '<h2>A</h2><p>b</p><pre>  c\n    d</pre>'},
+            {'text': '<frameset><frame></frameset>'},
+            {'text': 'plain\n  text'},
+        ])
+        once = dataset.map(op.process, batch_size=2)
+        self.assertEqual(once['text'], ['A\nb\n  c\n    d', '', 'plain\n  text'])
+        twice = once.map(op.process, batch_size=2)
+        self.assertEqual(twice['text'], once['text'])
+
 if __name__ == '__main__':
     unittest.main()

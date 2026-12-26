@@ -643,6 +643,66 @@ class TracerTest(DataJuicerTestCaseBase):
             self.assertEqual(wrapped({'text': ['a b', 'y']}), expected)
         self.assertFalse(os.path.exists(trace_file_path))
 
+    def _read_sample_trace(self, op_name):
+        trace_file_path = os.path.join(self.work_dir, 'trace', f'sample_trace-{op_name}.jsonl')
+        if not os.path.exists(trace_file_path):
+            return []
+        with jl.open(trace_file_path, 'r') as reader:
+            return list(reader)
+
+    def test_single_sample_mapper_traces_row_values(self):
+        """Non-batched mappers run on one-row batches. Their trace entries
+        hold the values of that row, as for batched mappers."""
+        from data_juicer.core.data import NestedDataset
+        from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
+
+        op = PythonLambdaMapper(lambda_str="lambda s: {**s, 'text': s['text'].upper()}", num_proc=1)
+        dataset = NestedDataset.from_list([{'id': 0, 'text': 'ab'}, {'id': 1, 'text': 'CD'}])
+        tracer = Tracer(self.work_dir, op_list_to_trace=[op._name], trace_keys=['id'])
+
+        result = op.run(dataset, tracer=tracer)
+
+        self.assertEqual(result.to_list(), [{'id': 0, 'text': 'AB'}, {'id': 1, 'text': 'CD'}])
+        self.assertEqual(self._read_sample_trace(op._name),
+                         [{'id': 0, 'original_text': 'ab', 'processed_text': 'AB'}])
+
+    def test_single_sample_filter_traces_rejected_rows(self):
+        """Non-batched filters return a one-element list for a one-row batch.
+        The rejected rows must still be traced."""
+        from data_juicer.core.data import NestedDataset
+        from data_juicer.ops.filter.specified_field_filter import SpecifiedFieldFilter
+
+        op = SpecifiedFieldFilter(field_key='lang', target_value=['en'], num_proc=1)
+        rows = [{'id': i, 'text': f'text {i}', 'lang': lang} for i, lang in enumerate(['en', 'fr', 'en', 'de'])]
+        tracer = Tracer(self.work_dir, op_list_to_trace=[op._name])
+
+        result = op.run(NestedDataset.from_list(rows), tracer=tracer)
+
+        self.assertEqual([row['id'] for row in result], [0, 2])
+        traced = self._read_sample_trace(op._name)
+        self.assertEqual([{key: row[key] for key in ('id', 'text', 'lang')} for row in traced],
+                         [rows[1], rows[3]])
+        self.assertEqual([row['__dj__stats__'] for row in traced], [{'lang': 'fr'}, {'lang': 'de'}])
+
+    def test_filter_wrapper_traces_arrow_batch(self):
+        import pyarrow as pa
+        from data_juicer.ops.base_op import wrap_filter_with_tracer
+
+        tracer = Tracer(self.work_dir, op_list_to_trace=['test_filter'])
+        wrapped = wrap_filter_with_tracer(lambda batch: [False], 'test_filter', tracer, False)
+        self.assertEqual(wrapped(pa.table({'text': ['x']})), [False])
+        self.assertEqual(self._read_sample_trace('test_filter'), [{'text': 'x'}])
+
+    def test_filter_wrapper_traces_single_rows(self):
+        """A filter called on a single row (e.g. per Ray row) returns a bool."""
+        from data_juicer.ops.base_op import wrap_filter_with_tracer
+        tracer = Tracer(self.work_dir, op_list_to_trace=['test_filter'])
+        wrapped = wrap_filter_with_tracer(lambda sample: sample['keep'], 'test_filter', tracer, False)
+
+        self.assertIs(wrapped({'text': 'x', 'keep': False}), False)
+        self.assertIs(wrapped({'text': 'y', 'keep': True}), True)
+        self.assertEqual(self._read_sample_trace('test_filter'), [{'text': 'x', 'keep': False}])
+
 
 if __name__ == '__main__':
     unittest.main()

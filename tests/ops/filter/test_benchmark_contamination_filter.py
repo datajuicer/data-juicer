@@ -224,6 +224,18 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             op = BenchmarkContaminationFilter(benchmark_path=path)
             self.assertEqual(self._run_filter([{"text": BENCH_EN}], op), [])
 
+    def test_txt_preserves_whitespace_when_normalization_is_disabled(self):
+        records = ["    return value", "yield result\t"]
+        for suffix, opener in [(".txt", open), (".txt.gz", gzip.open)]:
+            with self.subTest(suffix=suffix):
+                path = os.path.join(self.tmp_dir, "bench" + suffix)
+                with opener(path, "wt", encoding="utf-8", newline="") as fout:
+                    fout.write("\r\n \t\r\n".join(records))
+                op = BenchmarkContaminationFilter(benchmark_path=path, normalize_whitespace=False)
+                self.assertEqual(list(op._iter_benchmark_texts(path)), records)
+                samples = [{"text": text} for text in records + [UNRELATED_EN]]
+                self.assertEqual(self._run_filter(samples, op), [{"text": UNRELATED_EN}])
+
     def test_json_wrapper_metadata_does_not_contaminate_samples(self):
         path = os.path.join(self.tmp_dir, "wrapped.json")
         with open(path, "w", encoding="utf-8") as fout:

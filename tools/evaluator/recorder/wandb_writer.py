@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import os
 
 import wandb
@@ -112,15 +113,28 @@ class HelmWriter(Writer):
                 token_num[run_name] = run.config["token_num"]
             if "token_per_iteration" in run.config:
                 token_per_iteration[run_name] = run.config["token_per_iteration"]
+            ranked = False
             for step in history:
-                for metric_name, score in step.items():
-                    if metric_name in ["_step", "average"]:
-                        continue
+                scores = {name: score for name, score in step.items() if name not in ["_step", "average"]}
+                # W&B may return NaN and infinity as strings
+                invalid = [
+                    name
+                    for name, score in scores.items()
+                    if isinstance(score, bool) or not isinstance(score, (int, float)) or not math.isfinite(score)
+                ]
+                if invalid:
+                    print(f"Skip iteration {step['_step']} of {run_name}, no valid score for: {', '.join(invalid)}")
+                    continue
+                ranked = True
+                for metric_name, score in scores.items():
                     if metric_name not in result:
                         result[metric_name] = {}
                     if run_name not in result[metric_name]:
                         result[metric_name][run_name] = {}
                     result[metric_name][run_name][step["_step"]] = score
+            if not ranked:
+                # scan_history only returns the iterations that have all metrics
+                print(f"{run_name} is not in the leaderboard, no iteration has a valid score for every metric")
         sum_scores = {}
         for metric_scores in result.values():
             self.cal_score(metric_scores)
@@ -158,14 +172,13 @@ class HelmWriter(Writer):
             run.finish()
 
     def cal_score(self, scores):
-        max_score = 0.0
-        min_score = 1.0
-        for subject, iters in scores.items():
-            max_score = max(max(iters.values()), max_score)
-            min_score = min(min(iters.values()), min_score)
+        max_score = max(max(iters.values()) for iters in scores.values())
+        min_score = min(min(iters.values()) for iters in scores.values())
+        # all scores are equal if the range is 0, so they are all normalized to 0
+        score_range = (max_score - min_score) or 1.0
         for subject, iters in scores.items():
             for iter, score in iters.items():
-                scores[subject][iter] = (score - min_score) / (max_score - min_score)
+                scores[subject][iter] = (score - min_score) / score_range
 
     def write(self):
         if self.leaderboard:
@@ -238,9 +251,11 @@ class HelmWriter(Writer):
                         evaluate_result[iteration][scenario_name] = dict()
                     evaluate_result[iteration][scenario_name][subject["title"].split(",")[0]] = dict()
                     for metric, i in record_column_idx.items():
-                        evaluate_result[iteration][scenario_name][subject["title"].split(",")[0]][metric] = row[i][
-                            "value"
-                        ]
+                        # HELM omits the value of cells without a result
+                        if row[i].get("value") is not None:
+                            evaluate_result[iteration][scenario_name][subject["title"].split(",")[0]][metric] = row[i][
+                                "value"
+                            ]
         return evaluate_result
 
     def write_wandb(self, name, result, tag):

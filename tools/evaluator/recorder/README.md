@@ -111,3 +111,5 @@ excluded_models:   # models that do not participate in the leaderboard
 ```
 
 > We use 16 core metrics of HELM as the default leaderboard metrics if the `leaderboard_metrics` field is not provided, the 16 metrics are as same as the default benchmark metrics.
+
+Each metric is normalized to 0-1 over all models and iterations, and the score is the sum of the normalized metrics. A metric on which all scores are equal counts as 0. Iterations without a valid score for every metric in `leaderboard_metrics` are skipped and reported on the command line.

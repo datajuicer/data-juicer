@@ -3,6 +3,7 @@
 # --------------------------------------------------------
 
 import argparse
+import json
 import logging
 import os
 import time
@@ -24,6 +25,12 @@ def parse_args():
     parser.add_argument("--max-retry", type=int, default=5, help="Retry times for OpenAI API")
     parser.add_argument("--debug", action="store_true", help="Run without calling OpenAI API")
     return parser.parse_args()
+
+
+def _read_records(path):
+    # Optional JSON backends can round integer question IDs above uint64.
+    with jsonlines.open(path, "r", loads=json.loads) as rows:
+        return list(rows)
 
 
 def _question_id(row, source):
@@ -55,9 +62,9 @@ class GPTEvaluator:
     def __init__(self, config):
         openai.organization = config["openai_organization"]
         openai.api_key = config["openai_api_key"]
-        self.questions = [q for q in jsonlines.open(config["question_file"], "r")]
-        self.answers = [a for a in jsonlines.open(config["answer_file"], "r")]
-        self.baseline = [b for b in jsonlines.open(config["baseline_file"], "r")]
+        self.questions = _read_records(config["question_file"])
+        self.answers = _read_records(config["answer_file"])
+        self.baseline = _read_records(config["baseline_file"])
         question_ids = [_question_id(q, "question_file") for q in self.questions]
         if len(set(question_ids)) != len(question_ids):
             raise ValueError("question_file: duplicate question_id")

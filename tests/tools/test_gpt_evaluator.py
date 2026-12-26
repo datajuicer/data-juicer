@@ -1,6 +1,7 @@
 import contextlib
 import importlib.util
 import io
+import json
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -45,7 +46,6 @@ class GPTEvaluatorTest(DataJuicerTestCaseBase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         config = {"openai_organization": None, "openai_api_key": "unused", "result_file": str(Path(tmp.name) / "out")}
-        config.update({f"{name}_file": name for name in ["question", "answer", "baseline", "reviewer", "prompt"]})
 
         def answers(ids):
             return [dict(text=str(qid), **({"question_id": qid} if qid is not None else {})) for qid in ids]
@@ -54,10 +54,20 @@ class GPTEvaluatorTest(DataJuicerTestCaseBase):
             "question": [{"question_id": qid} for qid in questions],
             "answer": answers(answer_ids), "baseline": answers(baseline_ids), "reviewer": [], "prompt": [],
         }
-        with patch.object(self.module, "openai"), patch.object(
-            self.module.jsonlines, "open", side_effect=lambda path, mode, **kwargs: rows.get(path, FakeWriter())
-        ):
-            return self.module.GPTEvaluator(config)
+        for name, records in rows.items():
+            path = Path(tmp.name) / name
+            path.write_text("".join(json.dumps(record) + "\n" for record in records), encoding="utf-8")
+            config[f"{name}_file"] = str(path)
+        with patch.object(self.module, "openai"):
+            evaluator = self.module.GPTEvaluator(config)
+        self.addCleanup(evaluator.result_writer.close)
+        return evaluator
+
+    def test_large_integer_question_ids_stay_distinct(self):
+        ids = [2**64, 2**64 + 1]
+        ev = self.make_evaluator(ids[::-1], ids, questions=ids)
+        for rows in (ev.questions, ev.answers, ev.baseline):
+            self.assertEqual([row["question_id"] for row in rows], ids)
 
     def test_align_each_answer_set_to_question_order(self):
         ev = self.make_evaluator([3, 9], [9, 3])

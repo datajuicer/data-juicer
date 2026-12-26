@@ -26,7 +26,8 @@ class GenerateQAFromTextMapper(Mapper):
     becomes a row with question and answer text in the configured query and response
     columns. The system prompt, output pattern, and maximum number of pairs per input
     can be configured. By default, the parser extracts pairs marked with Human: and
-    Assistant:, as used by the PAI Doc2QA models."""
+    Assistant:, as used by the PAI Doc2QA models. Incomplete pairs are skipped before
+    applying the per-input limit."""
 
     DEFAULT_SYSTEM_PROMPT = (
         "Generate question-answer pairs grounded in the source text. "
@@ -97,7 +98,8 @@ class GenerateQAFromTextMapper(Mapper):
         self.max_num = max_num
 
         if output_pattern is None:
-            self.output_pattern = r"Human:(.*?)Assistant:(.*?)(?=Human:|$)"
+            # End an unanswered turn at the next question instead of consuming its answer.
+            self.output_pattern = r"Human:(.*?)(?:Assistant:(.*?))?(?=Human:|$)"
         else:
             self.output_pattern = output_pattern
 
@@ -134,9 +136,10 @@ class GenerateQAFromTextMapper(Mapper):
         logger.debug(raw_output)
         qa_list = []
         matches = re.findall(self.output_pattern, raw_output, re.DOTALL)
-        for match in matches:
-            user, assistant = match
-            qa_list.append((user.strip(), assistant.strip()))
+        for user, assistant in matches:
+            user, assistant = user.strip(), assistant.strip()
+            if user and assistant:
+                qa_list.append((user, assistant))
         return qa_list
 
     def process_batched(self, samples, rank=None):

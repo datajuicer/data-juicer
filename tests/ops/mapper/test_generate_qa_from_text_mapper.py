@@ -121,6 +121,25 @@ class ParseOutputTest(DataJuicerTestCaseBase):
 
 
 class GenerateQAFromTextBackendsTest(DataJuicerTestCaseBase):
+    def test_incomplete_pairs_do_not_consume_the_per_document_limit(self):
+        op = GenerateQAFromTextMapper(hf_model="test-model", max_num=1)
+        model = Mock(side_effect=[
+            [{"generated_text": "Human:   Assistant: orphan Human: First? Assistant: One. Human: Extra? Assistant: Two."}],
+            [{"generated_text": "Human: Truncated? Assistant: \n"}],
+            [{"generated_text": "Human: Third? Assistant: Three."}],
+        ])
+        with patch.object(qa_module, "get_model", return_value=(model, None)):
+            result = op.process({"text": ["a", "b", "c"], "id": [1, 2, 3]})
+        self.assertEqual(result, {
+            "text": ["a", "c"], "id": [1, 3], "query": ["First?", "Third?"], "response": ["One.", "Three."],
+        })
+
+    def test_missing_answer_marker_does_not_join_two_questions(self):
+        op = GenerateQAFromTextMapper(hf_model="test-model")
+        raw = "Human: Unanswered?\nHuman: Which city? Assistant: New York.\nHuman: Why? Assistant: Line 1\nLine 2"
+        self.assertEqual(op.parse_output(raw), [("Which city?", "New York."), ("Why?", "Line 1\nLine 2")])
+
+
     def test_api_backend_uses_shared_client_and_preserves_row_alignment(self):
         client = Mock(
             side_effect=[

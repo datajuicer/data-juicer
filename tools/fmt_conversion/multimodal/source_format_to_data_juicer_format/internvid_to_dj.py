@@ -32,6 +32,7 @@
 # Reference:
 # https://huggingface.co/datasets/OpenGVLab/InternVid
 
+import hashlib
 import os
 
 import fire
@@ -39,7 +40,6 @@ import jsonlines as jl
 from loguru import logger
 from tqdm import tqdm
 
-from data_juicer.utils.file_utils import add_suffix_to_filename
 from data_juicer.utils.mm_utils import (
     SpecialTokens,
     cut_video_by_seconds,
@@ -89,7 +89,10 @@ def main(
         before converting, please set it to False.
     :param cut_video_store_path: a path to store the cut videos. If cut_videos
         is True and this path is None, store the cut videos into the same
-        directory as the original videos.
+        directory as the original videos. An empty string selects the current
+        directory. With an explicit directory, clip names include a digest of
+        the resolved source path to distinguish same-named videos. The original
+        stem is omitted if the name would exceed the filesystem limit.
     :param keep_other_fields: whether to keep other fields in the original
         datasets. Default: False.
     """
@@ -107,6 +110,11 @@ def main(
         add_eoc_at_last, keep_other_fields, target_ds_path, internvid_ds_path, video_special_token_insert_pos, ".jsonl"
     )
     if cut_videos:
+        if cut_video_store_path is not None:
+            output_dir = cut_video_store_path or os.curdir
+            name_max = 255
+            if hasattr(os, "pathconf") and os.path.isdir(output_dir):
+                name_max = os.pathconf(output_dir, "PC_NAME_MAX")
         logger.warning(
             "You set the cut_videos arg to True. This tool will "
             "take a video cut from the input video according to "
@@ -137,18 +145,20 @@ def main(
                 # cut videos if needed
                 if cut_videos:
                     video = os.path.join(input_ds_dir, video)
-                    cut_video_path = None
+                    stem, ext = os.path.splitext(os.path.basename(video))
+                    suffix = f'_{s["Start_timestamp"]}_{s["End_timestamp"]}{ext}'
                     if cut_video_store_path is None:
-                        # set it to the directory stores the original videos
-                        cut_video_path = os.path.dirname(os.path.abspath(video))
+                        parent = os.path.dirname(video)
+                        # Resolve links before ".." so the clip lands beside its source.
+                        resolve = os.path.realpath if os.pardir in parent.split(os.sep) else os.path.abspath
+                        cut_video_path = resolve(parent)
                     else:
                         cut_video_path = cut_video_store_path
-                    # cut the video and store in a new path
-                    video_basename = os.path.basename(video)
-                    new_video = os.path.join(
-                        cut_video_path,
-                        add_suffix_to_filename(video_basename, f'_{s["Start_timestamp"]}_{s["End_timestamp"]}'),
-                    )
+                        source_id = hashlib.blake2b(os.fsencode(os.path.realpath(video)), digest_size=12).hexdigest()
+                        stem = f"{stem}_{source_id}"
+                        if 0 < name_max < len(os.fsencode(stem + suffix)):
+                            stem = source_id
+                    new_video = os.path.join(cut_video_path, stem + suffix)
                     start_pts = timecode_string_to_seconds(s["Start_timestamp"])
                     end_pts = timecode_string_to_seconds(s["End_timestamp"])
                     if cut_video_by_seconds(video, new_video, start_pts, end_pts):

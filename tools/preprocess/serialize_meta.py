@@ -31,7 +31,8 @@ def meta_serialize(file_name, target_file, text_key, serialized_key):
         with tempfile.TemporaryDirectory(dir=os.path.dirname(target_file)) as tmp:
             pending = os.path.join(tmp, "part.jsonl")
             with open(pending, "w", encoding="utf-8") as fw:
-                with jsonlines.open(file_name, "r") as fr:
+                # Optional jsonlines decoders can round large integer IDs to floats.
+                with jsonlines.open(file_name, "r", loads=json.loads) as fr:
                     for obj in fr.iter(type=dict, skip_empty=True):
                         # a line without a text key keeps its other fields
                         target = {key: obj.pop(key) for key in text_key if key in obj}

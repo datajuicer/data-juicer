@@ -38,7 +38,7 @@ class SerializeMetaTest(DataJuicerTestCaseBase):
         records = [
             {"text": "first", "meta": {"source": "web", "lang": "en"}, "id": 1},
             {"text": "第二", "meta": "plain", "id": "b-2"},
-            {"id": 3, "meta": {"source": "book"}},
+            {"id": 2**64 + 1, "meta": {"source": "book"}},
             {"text": "fourth", "answer": "yes", "meta": None, "id": 4},
         ]
         lines = [json.dumps(r, ensure_ascii=False) for r in records]

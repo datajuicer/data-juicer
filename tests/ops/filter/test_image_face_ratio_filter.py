@@ -1,5 +1,9 @@
 import os
+import tempfile
 import unittest
+
+import numpy as np
+from PIL import Image
 
 from data_juicer.core.data import NestedDataset as Dataset
 
@@ -138,6 +142,19 @@ class ImageFaceRatioFilterTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = ImageFaceRatioFilter()
         self._run_helper(dataset, tgt_list, op, num_proc=3)
+
+    def test_16_bit_gray_images(self):
+        # the same photos stored with 16 bits per sample must get the same result
+        ds_list = []
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            for path in (self.img1_path, self.img3_path):
+                with Image.open(path) as img:
+                    gray = np.asarray(img.convert('L'))
+                path = os.path.join(tmp_dir, os.path.basename(path) + '.png')
+                Image.fromarray(gray.astype(np.uint16) * 257).save(path)
+                ds_list.append({'images': [path]})
+            op = ImageFaceRatioFilter(min_ratio=0.4, max_ratio=1.0)
+            self._run_helper(Dataset.from_list(ds_list), ds_list[1:], op)
 
 
 if __name__ == '__main__':

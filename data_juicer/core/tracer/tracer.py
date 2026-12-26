@@ -1,6 +1,9 @@
 import os
 from collections import defaultdict
+from itertools import islice
 from multiprocessing import Lock
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 import pandas as pd
 from datasets import Dataset
@@ -332,41 +335,53 @@ class Tracer:
             deduplicator
         :return:
         """
-        if op_name not in self.op_list_to_trace:
+        pair_count = None if dup_pairs is None else len(dup_pairs)
+        if not self._should_export_duplicates(op_name, pair_count):
             return
 
-        if dup_pairs is None:
+        records = [{"dup1": pair[0], "dup2": pair[1]} for pair in dup_pairs.values()]
+        res_name = f"duplicate-{op_name}.jsonl"
+        pd.DataFrame(records).to_json(
+            os.path.join(self.work_dir, res_name), orient="records", lines=True, force_ascii=False
+        )
+
+    def _should_export_duplicates(self, op_name, pair_count):
+        if not self.should_trace_op(op_name):
+            return False
+        if pair_count is None:
             logger.warning(
                 f"Op [{op_name}] does not generate dup_pairs "
                 f"correctly, thus no comparison results can be "
                 f"obtained from this op."
             )
-            return
-        if len(dup_pairs) == 0:
+            return False
+        if pair_count == 0:
             logger.warning(
                 f"Datasets before and after op [{op_name}] are all "
                 f"the same. Thus no comparison results would be "
                 f"generated."
             )
-            return
-        elif len(dup_pairs) < self.show_num:
+            return False
+        if pair_count < self.show_num:
             logger.warning(
-                f"There are {len(dup_pairs)} filtered samples "
+                f"There are {pair_count} filtered samples "
                 f"before and after op [{op_name}] -- less than "
                 f"expected {self.show_num} samples."
             )
+        return True
 
-        # reorganize the duplicate pairs
-        dup_dict = []
-        for key in dup_pairs:
-            dup_dict.append(
-                {
-                    "dup1": dup_pairs[key][0],
-                    "dup2": dup_pairs[key][1],
-                }
-            )
-
-        # export the tracer result.
-        res_name = f"duplicate-{op_name}.jsonl"
-        dup_df = pd.DataFrame(dup_dict)
-        dup_df.to_json(os.path.join(self.work_dir, res_name), orient="records", lines=True, force_ascii=False)
+    def trace_duplicate_pairs(self, op_name, pairs, pair_count):
+        """Write an ordered iterator of duplicate row pairs in bounded batches."""
+        if not self._should_export_duplicates(op_name, pair_count):
+            return
+        destination = Path(self.work_dir) / f"duplicate-{op_name}.jsonl"
+        stream = NamedTemporaryFile(mode="w", dir=self.work_dir, encoding="utf-8", newline="", delete=False)
+        temporary = Path(stream.name)
+        try:
+            with stream:
+                records = ({"dup1": left, "dup2": right} for left, right in pairs)
+                while batch := list(islice(records, 128)):
+                    pd.DataFrame(batch).to_json(stream, orient="records", lines=True, force_ascii=False)
+            temporary.replace(destination)
+        finally:
+            temporary.unlink(missing_ok=True)

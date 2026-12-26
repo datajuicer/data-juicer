@@ -30,7 +30,7 @@ class _ObservationStream:
 
     def match(self, timestamp, max_delay_ms):
         index = bisect_right(self.timestamps, timestamp) - 1
-        if index >= 0:
+        if index >= 0 and self.values[index] is not None:
             delay = timestamp - self.timestamps[index]
             if delay <= max_delay_ms:
                 return {
@@ -58,7 +58,9 @@ class RobotEpisodeAlignmentMapper(Mapper):
     or frame index, its timestamp, the delay from observation to action, and
     a ``valid`` mask. The latest observation at or before the action is used
     when its delay is within tolerance, inclusive. Equal timestamps within a
-    stream prefer the last input record. Missing matches have null values.
+    stream prefer the last input record. A null state or frame index in the
+    selected record counts as a missing match, with null values and a false
+    validity mask.
     """
 
     _requires_shared_arrow_schema = True

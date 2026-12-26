@@ -36,6 +36,10 @@ PLACEHOLDER_MAC = "[MAC_REDACTED]"
 PII_VALUE_KEYS = ("file_path", "path", "file", "arguments", "file_paths")
 
 
+class _JsonObject(list):
+    """A JSON object as ordered (key, value) pairs, keeping duplicate keys."""
+
+
 def _compile_patterns() -> dict:
     """Build regex patterns for multi-platform and common PII."""
     ipv4 = r"(?<![0-9.])" r"(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}" r"(?:25[0-5]|2[0-4]\d|[01]?\d\d?)" r"(?![0-9])"
@@ -352,7 +356,10 @@ class PiiRedactionMapper(Mapper):
         redacted like dict arguments and encoded again if anything changed,
         keeping a compact or 2/4-space indented layout. Numbers are redacted
         too, since the result is text again. Object keys are redacted in the
-        JSON text, so keys that end up equal stay separate. Other strings are
+        JSON text, so keys that end up equal stay separate. An object with
+        duplicate keys is decoded as ordered pairs and its decoded keys and
+        values are redacted, so no entry is dropped and escapes such as
+        ``\\u0040`` cannot hide a token or break the JSON. Other strings are
         redacted as plain text.
         """
         body = text.strip(" \t\n\r")
@@ -373,8 +380,22 @@ class PiiRedactionMapper(Mapper):
         except ValueError:
             return self._redact_text(text)
         if duplicates:
-            # Decoding would drop the repeated keys' values, so redact the raw text
-            return self._redact_text(text)
+            # A dict would drop the repeated keys' values, so decode again as
+            # ordered pairs, redact the decoded keys and values, and encode
+            # the pairs back, keeping every entry in order.
+            data = json.loads(body, object_pairs_hook=_JsonObject)
+            options = {"ensure_ascii": body.isascii()}
+            for layout in ({"separators": (",", ":")}, {"indent": 2}, {"indent": 4}):
+                if self._dumps_json(data, **layout, **options) == body:
+                    options.update(layout)
+                    break
+            before = self._dumps_json(data, **options)
+            self._redact_value(data, redact_strings=True, redact_numbers=True)
+            after = self._dumps_json(data, **options)
+            if after == before:
+                return text
+            start = len(text) - len(text.lstrip(" \t\n\r"))
+            return text[:start] + after + text[start + len(body) :]
         options = {"ensure_ascii": body.isascii()}
         for layout in ({"separators": (",", ":")}, {"indent": 2}, {"indent": 4}):
             if json.dumps(data, **layout, **options) == body:
@@ -407,6 +428,35 @@ class PiiRedactionMapper(Mapper):
 
         return _JSON_STRING.sub(rename, text)
 
+    @staticmethod
+    def _dumps_json(value: Any, ensure_ascii: bool = True, indent: int = None, separators: tuple = None) -> str:
+        """Encode decoded JSON like ``json.dumps``, keeping _JsonObject pairs.
+
+        ``json.dumps`` cannot write an object with duplicate keys, so objects
+        and arrays are encoded here and scalars/strings by ``json.dumps``.
+        """
+
+        def encode(val: Any, level: int) -> str:
+            if isinstance(val, _JsonObject):
+                items = [encode(key, level + 1) + key_sep + encode(item, level + 1) for key, item in val]
+                opening, closing = "{", "}"
+            elif isinstance(val, list):
+                items = [encode(item, level + 1) for item in val]
+                opening, closing = "[", "]"
+            else:
+                return json.dumps(val, ensure_ascii=ensure_ascii)
+            if not items:
+                return opening + closing
+            if indent is None:
+                return opening + item_sep.join(items) + closing
+            pad = " " * indent * (level + 1)
+            return opening + "\n" + pad + (",\n" + pad).join(items) + "\n" + " " * indent * level + closing
+
+        item_sep, key_sep = separators if separators is not None else (", ", ": ")
+        if indent is not None:
+            key_sep = ": "
+        return encode(value, 0)
+
     def _redact_value(self, val: Any, redact_strings: bool = False, redact_numbers: bool = False) -> None:
         """Recursively redact PII in dict/list; in-place. For str, use _redact_text.
 
@@ -415,7 +465,17 @@ class PiiRedactionMapper(Mapper):
         is set. Other strings, such as media paths in ``images``, are left alone.
         ``redact_numbers`` also replaces numbers, e.g. ``{"user_id": 42}``.
         """
-        if isinstance(val, dict):
+        if isinstance(val, _JsonObject):
+            for i, (k, v) in enumerate(val):
+                if isinstance(v, str):
+                    if redact_strings or k in PII_VALUE_KEYS:
+                        v = self._redact_entry(k, v)
+                elif redact_numbers and type(v) in (int, float):
+                    v = self._redact_number(k, v)
+                else:
+                    self._redact_value(v, redact_strings or k in PII_VALUE_KEYS, redact_numbers)
+                val[i] = (self._redact_text(k) if redact_strings else k, v)
+        elif isinstance(val, dict):
             for k, v in list(val.items()):
                 if isinstance(v, str):
                     if redact_strings or k in PII_VALUE_KEYS:

@@ -521,11 +521,45 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         self.assertEqual(m._redact_text("user_id:\n  u-42"), "user_id:\n  [ID_REDACTED]")
 
     def test_json_text_with_duplicate_keys_is_still_redacted(self):
-        m = self._m()
-        out = m._redact_json_text('{"x":"dev@example.com","x":"safe"}')
-        self.assertNotIn("dev@example.com", out)
-        out = m._redact_json_text('[{"a":1,"a":"dev@example.com"}]')
-        self.assertNotIn("dev@example.com", out)
+        # Duplicate keys are kept as ordered pairs: decoded keys and values are
+        # redacted, so an escape cannot hide a token or break the JSON. The raw
+        # output and the decoded pairs are both checked, since decoding into a
+        # dict would hide a dropped entry.
+        cases = {
+            r'{"x":"dev\u0040example.com","x":"safe"}': (
+                '{"x": "[EMAIL_REDACTED]", "x": "safe"}',
+                [("x", "[EMAIL_REDACTED]"), ("x", "safe")],
+            ),
+            r'{"x":"\nbob@x.com","x":"safe"}': (
+                r'{"x":"\n[EMAIL_REDACTED]","x":"safe"}',
+                [("x", "\n[EMAIL_REDACTED]"), ("x", "safe")],
+            ),
+            '[{"a":1,"a":"dev@example.com"},{"b":{"c":"\\nbob@x.com","c":2}}]': (
+                '[{"a":1,"a":"[EMAIL_REDACTED]"},{"b":{"c":"\\n[EMAIL_REDACTED]","c":2}}]',
+                [[("a", 1), ("a", "[EMAIL_REDACTED]")], [("b", [("c", "\n[EMAIL_REDACTED]"), ("c", 2)])]],
+            ),
+            '{"dev@example.com":1,"dev@example.com":2}': (
+                '{"[EMAIL_REDACTED]":1,"[EMAIL_REDACTED]":2}',
+                [("[EMAIL_REDACTED]", 1), ("[EMAIL_REDACTED]", 2)],
+            ),
+            '{"password":"hunter2","password":"safe"}': (
+                '{"password":"[REDACTED]","password":"[REDACTED]"}',
+                [("password", "[REDACTED]"), ("password", "[REDACTED]")],
+            ),
+            '{\n  "x": "dev@example.com",\n  "x": "safe"\n}': (
+                '{\n  "x": "[EMAIL_REDACTED]",\n  "x": "safe"\n}',
+                [("x", "[EMAIL_REDACTED]"), ("x", "safe")],
+            ),
+        }
+        for content, (expected, pairs) in cases.items():
+            out = self._m().process_single({"messages": [{"role": "tool", "content": content}]})
+            redacted = out["messages"][0]["content"]
+            self.assertEqual(redacted, expected)
+            self.assertEqual(json.loads(redacted, object_pairs_hook=lambda p: p), pairs)
+        # nothing to redact: the original text, escapes included, is kept
+        content = r'{"x":"A","x":"safe"}'
+        out = self._m().process_single({"messages": [{"role": "tool", "content": content}]})
+        self.assertEqual(out["messages"][0]["content"], content)
 
 
 if __name__ == "__main__":

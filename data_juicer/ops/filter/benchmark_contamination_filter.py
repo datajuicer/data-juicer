@@ -87,7 +87,9 @@ class BenchmarkContaminationFilter(Filter):
         :param benchmark_path: path to the benchmark file used as the
             reference. Supported formats are ``.jsonl``, ``.json`` and
             ``.txt`` (optionally gzipped, e.g. ``.jsonl.gz``). A ``.txt``
-            file is read as one document per line. This argument is
+            file is read as one document per line. For a Parquet file
+            (``.parquet``), only the top-level column named by
+            ``benchmark_text_key`` is read, in batches. This argument is
             required in practice; when it is left empty the operator logs
             a warning and keeps every sample, so that config validation
             and ``--help`` keep working.
@@ -236,6 +238,20 @@ class BenchmarkContaminationFilter(Filter):
         lower = path.lower()
         opener = gzip.open if lower.endswith(".gz") else open
 
+        if lower.endswith(".parquet"):
+            import pyarrow.parquet as pq
+
+            key = self.benchmark_text_key
+            with pq.ParquetFile(path) as parquet:
+                if parquet.schema_arrow.names.count(key) != 1:
+                    raise ValueError(f"expected one Parquet column named {key!r}; set benchmark_text_key accordingly")
+                for batch in parquet.iter_batches(columns=[key], batch_size=1024):
+                    for record in batch.to_pylist():
+                        text = self._pick_text(record)
+                        if text:
+                            yield text
+            return
+
         if lower.endswith(".txt") or lower.endswith(".txt.gz"):
             with opener(path, "rt", encoding="utf-8") as fin:
                 for line in fin:
@@ -282,7 +298,7 @@ class BenchmarkContaminationFilter(Filter):
 
         raise ValueError(
             f"unsupported benchmark file format: {path!r}. Supported "
-            "formats are .jsonl, .json and .txt, optionally gzipped."
+            "formats are .parquet, or .jsonl, .json and .txt (optionally gzipped)."
         )
 
     def _pick_text(self, record):

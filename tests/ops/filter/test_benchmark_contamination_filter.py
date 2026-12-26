@@ -9,6 +9,8 @@ import unittest
 from unittest.mock import patch
 
 import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.filter.benchmark_contamination_filter import (
@@ -223,6 +225,33 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         for path in [json_path, gz_path, txt_path]:
             op = BenchmarkContaminationFilter(benchmark_path=path)
             self.assertEqual(self._run_filter([{"text": BENCH_EN}], op), [])
+
+    def test_parquet_reference_projects_question_across_row_groups(self):
+        path = os.path.join(self.tmp_dir, "bench.parquet")
+        table = pa.table({"question": [BENCH_EN, "", BENCH_ZH], "answer": [UNRELATED_EN] * 3})
+        pq.write_table(table, path, row_group_size=1)
+        op = BenchmarkContaminationFilter(benchmark_path=path, benchmark_text_key="question")
+        reference = BenchmarkContaminationFilter(benchmark_path=self.bench_path)
+        np.testing.assert_array_equal(op._index, reference._index)
+        samples = [{"text": text} for text in (BENCH_EN, BENCH_ZH, UNRELATED_EN)]
+        self.assertEqual(self._run_filter(samples, op), [{"text": UNRELATED_EN}])
+
+    def test_parquet_reference_requires_text_column_even_if_empty(self):
+        path = os.path.join(self.tmp_dir, "bench.parquet")
+        pq.write_table(pa.table({"question": pa.array([], type=pa.string())}), path)
+        with self.assertRaisesRegex(ValueError, "benchmark_text_key"):
+            BenchmarkContaminationFilter(benchmark_path=path)
+        op = BenchmarkContaminationFilter(benchmark_path=path, benchmark_text_key="question")
+        self.assertEqual(op._index.size, 0)
+
+    def test_parquet_reference_handles_lists_and_rejects_null_like_json(self):
+        path = os.path.join(self.tmp_dir, "bench.parquet")
+        pq.write_table(pa.table({"text": [[BENCH_EN, BENCH_ZH]]}), path)
+        op = BenchmarkContaminationFilter(benchmark_path=path)
+        self.assertEqual(list(op._iter_benchmark_texts(path)), [BENCH_EN + "\n" + BENCH_ZH])
+        pq.write_table(pa.table({"text": [None]}), path)
+        with self.assertRaisesRegex(ValueError, "benchmark_text_key"):
+            BenchmarkContaminationFilter(benchmark_path=path)
 
     def test_json_wrapper_metadata_does_not_contaminate_samples(self):
         path = os.path.join(self.tmp_dir, "wrapped.json")

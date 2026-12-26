@@ -2,6 +2,8 @@
 # https://github.com/bigscience-workshop/data-preparation
 # --------------------------------------------------------
 
+import re
+
 from ..base_op import OPERATORS, Mapper
 
 
@@ -12,7 +14,8 @@ class PunctuationNormalizationMapper(Mapper):
     This operator processes a batch of text samples and replaces any unicode punctuation
     with its corresponding English punctuation. The mapping includes common substitutions
     like "，" to ",", "。" to ".", and "“" to ". It replaces only the characters found in the
-    predefined punctuation map."""
+    predefined punctuation map. The default mapping converts a fullwidth dot between
+    decimal digits to a period without adding a space, keeping numbers like 3．14 intact."""
 
     _batched_op = True
 
@@ -72,9 +75,12 @@ class PunctuationNormalizationMapper(Mapper):
             return samples
 
         only_non_ascii = not any(char.isascii() for char in replacements)
+        normalize_numeric_dots = replacements.get("．") == ". "
         normalized = []
         for text in samples[self.text_key]:
             if not (only_non_ascii and text.isascii()):
+                if normalize_numeric_dots and "．" in text:
+                    text = re.sub(r"(?<=\d)．(?=\d)", ".", text)
                 for char, replacement in replacements.items():
                     text = text.replace(char, replacement)
             normalized.append(text)

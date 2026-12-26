@@ -9,6 +9,7 @@ This module automatically configures optimal partition sizes based on:
 5. Ray cluster configuration
 """
 
+import math
 from dataclasses import dataclass
 from enum import Enum
 from typing import Dict, List, Optional, Tuple
@@ -18,6 +19,7 @@ import ray
 from loguru import logger
 
 from data_juicer.core.data.dj_dataset import nested_query
+from data_juicer.utils.config_utils import ConfigAccessor
 
 
 class ModalityType(Enum):
@@ -86,7 +88,7 @@ class ResourceDetector:
     def detect_local_resources() -> LocalResources:
         """Detect local system resources."""
         # CPU
-        cpu_cores = psutil.cpu_count(logical=True)
+        cpu_cores = psutil.cpu_count(logical=True) or 1
 
         # Memory
         memory = psutil.virtual_memory()
@@ -175,7 +177,7 @@ class ResourceDetector:
         if cluster_resources:
             available_cores = max(cluster_resources.available_cpu_cores, 1)
         else:
-            available_cores = local_resources.cpu_cores
+            available_cores = max(local_resources.cpu_cores or 1, 1)
 
         # Base calculation: use 75% of available cores to leave room for system processes
         base_workers = max(1, int(available_cores * 0.75))
@@ -225,10 +227,16 @@ class PartitionSizeOptimizer:
         dynamic sizing based on available memory (32MB - 256MB).
         """
         # Use configured target if available
-        if hasattr(self.cfg, "partition") and hasattr(self.cfg.partition, "target_size_mb"):
-            configured_size = self.cfg.partition.target_size_mb
-            logger.info(f"Using configured target partition size: {configured_size} MB")
-            return configured_size
+        configured_size = ConfigAccessor.get_nested(self.cfg, "partition", "target_size_mb")
+        if configured_size is not None:
+            if (
+                not isinstance(configured_size, bool)
+                and isinstance(configured_size, (int, float))
+                and math.isfinite(configured_size)
+            ):
+                logger.info(f"Using configured target partition size: {configured_size} MB")
+                return configured_size
+            logger.warning(f"Invalid partition.target_size_mb={configured_size!r}; falling back to dynamic sizing.")
 
         # Fall back to dynamic calculation based on available memory
         if available_memory_gb < 16:
@@ -267,38 +275,68 @@ class PartitionSizeOptimizer:
     def __init__(self, cfg):
         """Initialize the optimizer with configuration."""
         self.cfg = cfg
-        text_keys = getattr(cfg, "text_keys", None)
+        text_keys = ConfigAccessor.get(cfg, "text_keys", None)
         if text_keys is None:
             # Preserve the legacy programmatic interface when no global keys
             # are provided. YAML/CLI use text_keys, as do the operators.
-            self.text_key = getattr(cfg, "text_key", "text")
+            self.text_key = ConfigAccessor.get(cfg, "text_key", "text")
         elif isinstance(text_keys, str):
             self.text_key = text_keys
         else:
             self.text_key = text_keys[0] if text_keys else None
-        self.image_key = getattr(cfg, "image_key", "images")
-        self.audio_key = getattr(cfg, "audio_key", "audios")
-        self.video_key = getattr(cfg, "video_key", "videos")
+        self.image_key = ConfigAccessor.get(cfg, "image_key", "images")
+        self.audio_key = ConfigAccessor.get(cfg, "audio_key", "audios")
+        self.video_key = ConfigAccessor.get(cfg, "video_key", "videos")
         self.resource_detector = ResourceDetector()
+
+    @classmethod
+    def _compute_text_length(cls, value) -> int:
+        """Safely compute text character length across strings and nested lists."""
+        if isinstance(value, str):
+            return len(value)
+        if isinstance(value, (list, tuple)):
+            return sum(cls._compute_text_length(item) for item in value)
+        return 0
+
+    @staticmethod
+    def _count_media_items(value) -> int:
+        """Safely count media items for sparse/null or scalar sample fields."""
+        if value is None:
+            return 0
+        if isinstance(value, (str, bytes)):
+            return 1 if value else 0
+        if isinstance(value, dict):
+            return 1 if value else 0
+        if isinstance(value, (list, tuple, set, frozenset)):
+            return sum(1 for item in value if item is not None)
+        if hasattr(value, "__len__"):
+            try:
+                return len(value)
+            except TypeError:
+                item = value.item() if hasattr(value, "item") else value
+                if item is None:
+                    return 0
+                return 1 if item else 0
+        return 1 if value else 0
 
     def detect_modality(self, sample: Dict) -> ModalityType:
         """Detect the primary modality of a sample."""
         modalities = []
 
         # Check for text
-        if self.text_key and nested_query(sample, self.text_key):
+        if self.text_key and self._compute_text_length(nested_query(sample, self.text_key)) > 0:
             modalities.append(ModalityType.TEXT)
 
         # Check for images
-        if sample.get(self.image_key):
+        if self.image_key and self._count_media_items(sample.get(self.image_key)) > 0:
             modalities.append(ModalityType.IMAGE)
 
         # Check for audio
-        if sample.get(self.audio_key):
+        if self.audio_key and self._count_media_items(sample.get(self.audio_key)) > 0:
             modalities.append(ModalityType.AUDIO)
 
         # Check for video
-        if sample.get(self.video_key):
+        if self.video_key and self._count_media_items(sample.get(self.video_key)) > 0:
             modalities.append(ModalityType.VIDEO)
 
         # Determine primary modality
@@ -390,18 +428,14 @@ class PartitionSizeOptimizer:
             modality_counts[modality] += 1
 
             # Analyze text
-            text_length = 0
             text = nested_query(sample, self.text_key) if self.text_key else None
-            if isinstance(text, str):
-                text_length = len(text)
-            elif isinstance(text, list):
-                text_length = sum(len(t) for t in text)
+            text_length = self._compute_text_length(text)
             text_lengths.append(text_length)
 
             # Count media files
-            image_count = len(sample.get(self.image_key, []))
-            audio_count = len(sample.get(self.audio_key, []))
-            video_count = len(sample.get(self.video_key, []))
+            image_count = self._count_media_items(sample.get(self.image_key)) if self.image_key else 0
+            audio_count = self._count_media_items(sample.get(self.audio_key)) if self.audio_key else 0
+            video_count = self._count_media_items(sample.get(self.video_key)) if self.video_key else 0
 
             image_counts.append(image_count)
             audio_counts.append(audio_count)
@@ -515,6 +549,79 @@ class PartitionSizeOptimizer:
 
         return size
 
+    def _iter_op_names(self, op, seen: Optional[set] = None) -> List[str]:
+        """Extract lowercase operator names from dict configs, strings, or OP instances."""
+        if op is None:
+            return []
+        if isinstance(op, dict):
+            if not op:
+                return []
+            first_key = next(iter(op))
+            return [first_key.lower()] if isinstance(first_key, str) and first_key.strip() else []
+        if isinstance(op, str):
+            return [op.lower()] if op.strip() else []
+
+        if seen is None:
+            seen = set()
+        op_id = id(op)
+        if op_id in seen:
+            return []
+        seen.add(op_id)
+
+        raw_name = getattr(op, "_name", None)
+
+        # Check list/tuple explicitly so mock objects with dynamic attributes are not unwrapped.
+        fused_filters = getattr(op, "fused_filters", None)
+        if isinstance(fused_filters, (list, tuple)):
+            names: List[str] = []
+            for sub_op in fused_filters:
+                names.extend(self._iter_op_names(sub_op, seen))
+            return names
+
+        inner_ops = getattr(op, "_ops", None)
+        if isinstance(inner_ops, (list, tuple)) and inner_ops:
+            names = []
+            for sub_op in inner_ops:
+                names.extend(self._iter_op_names(sub_op, seen))
+            return names
+
+        fused_ops_input = getattr(op, "_fused_ops_input", None)
+        if isinstance(fused_ops_input, (list, tuple)) and fused_ops_input:
+            names = []
+            for sub_op in fused_ops_input:
+                names.extend(self._iter_op_names(sub_op, seen))
+            return names
+
+        op_specs = getattr(op, "op_specs", None)
+        if isinstance(op_specs, (list, tuple)) and op_specs:
+            names = []
+            for spec in op_specs:
+                if isinstance(spec, dict):
+                    cls_name = spec.get("class_name") or spec.get("name")
+                    if isinstance(cls_name, str) and cls_name.strip():
+                        names.append(cls_name.lower())
+                else:
+                    names.extend(self._iter_op_names(spec, seen))
+            return names
+
+        is_general_fused = type(op).__name__ == "GeneralFusedOP" or (
+            isinstance(raw_name, str) and (raw_name == "general_fused_op" or raw_name.startswith("GeneralFusedOP:"))
+        )
+        if is_general_fused:
+            fused_ops = getattr(op, "fused_ops", None)
+            if isinstance(fused_ops, (list, tuple)):
+                names = []
+                for sub_op in fused_ops:
+                    names.extend(self._iter_op_names(sub_op, seen))
+                return names
+
+        if type(op).__name__ == "FusedSequentialBatchOp" or raw_name == "fused_sequential_batch_op":
+            return []
+
+        if isinstance(raw_name, str) and raw_name.strip():
+            return [raw_name.lower()]
+        return [type(op).__name__.lower()]
+
     def analyze_processing_complexity(self, process_pipeline: List) -> float:
         """Analyze the complexity of the processing pipeline using linear scoring."""
         COMPLEXITY_WEIGHTS = {
@@ -525,9 +632,8 @@ class PartitionSizeOptimizer:
 
         # Count operations by complexity level
         high_ops = medium_ops = low_ops = 0
-        for op in process_pipeline:
-            if isinstance(op, dict):
-                op_name = list(op.keys())[0].lower()
+        for op in process_pipeline or []:
+            for op_name in self._iter_op_names(op):
                 if any(kw in op_name for kw in ["embedding", "similarity", "model", "neural", "vision", "audio"]):
                     high_ops += 1
                 elif any(kw in op_name for kw in ["filter", "deduplicator", "mapper"]):
@@ -666,9 +772,12 @@ class PartitionSizeOptimizer:
         self, local_resources: LocalResources, cluster_resources: Optional[ClusterResources]
     ) -> float:
         """Get available memory in GB."""
-        if cluster_resources:
-            return min(local_resources.available_memory_gb, cluster_resources.available_memory_gb)
-        return local_resources.available_memory_gb
+        local_mem = local_resources.available_memory_gb
+        if cluster_resources and cluster_resources.available_memory_gb > 0:
+            if local_mem > 0:
+                return min(local_mem, cluster_resources.available_memory_gb)
+            return cluster_resources.available_memory_gb
+        return local_mem
 
     def _calculate_min_partitions(
         self,
@@ -683,7 +792,7 @@ class PartitionSizeOptimizer:
 
         # For large datasets, aim for at least 1.5x CPU cores in partitions.
         # Cluster-wide capacity is authoritative when a Ray cluster exists.
-        available_cores = local_resources.cpu_cores
+        available_cores = max(local_resources.cpu_cores or 1, 1)
         if cluster_resources:
             available_cores = max(cluster_resources.available_cpu_cores, 1)
 
@@ -728,9 +837,7 @@ class PartitionSizeOptimizer:
     ) -> int:
         """Calculate optimal max partition size in MB based on available memory."""
         # Calculate dynamic target based on available memory
-        available_memory_gb = local_resources.available_memory_gb
-        if cluster_resources:
-            available_memory_gb = min(available_memory_gb, cluster_resources.available_memory_gb)
+        available_memory_gb = self._get_available_memory(local_resources, cluster_resources)
 
         target_max_size_mb = self.calculate_target_partition_mb(available_memory_gb)
 
@@ -780,6 +887,11 @@ class PartitionSizeOptimizer:
         optimal_workers = self.resource_detector.calculate_optimal_worker_count(
             local_resources, cluster_resources, optimal_size, characteristics.total_samples
         )
+        effective_cpu_cores = (
+            max(cluster_resources.available_cpu_cores, 1)
+            if cluster_resources
+            else max(local_resources.cpu_cores or 1, 1)
+        )
 
         recommendations = {
             "recommended_partition_size": optimal_size,
@@ -808,7 +920,7 @@ class PartitionSizeOptimizer:
                 "text_length": f"Average text length: {characteristics.avg_text_length:.0f} characters",
                 "data_skew": f"Data skew factor: {characteristics.data_skew_factor:.2f}",
                 "memory_constraints": f"Memory per sample: {characteristics.memory_per_sample_mb:.3f} MB",
-                "worker_count": f"Optimal workers: {optimal_workers} (based on {local_resources.cpu_cores} available cores)",
+                "worker_count": f"Optimal workers: {optimal_workers} (based on {effective_cpu_cores} available cores)",
             },
             "modality_configs": {
                 modality.value: {

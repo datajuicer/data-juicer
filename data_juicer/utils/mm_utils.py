@@ -598,26 +598,58 @@ def process_each_frame(input_video: Union[str, "av.container.InputContainer"], o
         output_video_stream.width = input_video_stream.codec_context.width
         output_video_stream.height = input_video_stream.codec_context.height
 
+        # audio packets are held back until the first video packet is muxed:
+        # muxing audio first writes the output header with the input frame
+        # size, so encoding a frame that frame_func resized or turned
+        # upright (swapping width and height) then fails
+        buffered_audio_packets = []
+        video_packet_muxed = False
+
+        def mux_audio_packet(packet):
+            packet.stream = output_audio_streams[packet.stream.index]
+            output_container.mux(packet)
+
+        def mux_video_packet(packet):
+            nonlocal video_packet_muxed
+            output_container.mux(packet)
+            if not video_packet_muxed:
+                video_packet_muxed = True
+                for buffered_packet in buffered_audio_packets:
+                    mux_audio_packet(buffered_packet)
+                buffered_audio_packets.clear()
+
         for packet in container.demux(input_video_stream, *audio_streams_to_copy):
             if packet.stream.type == "audio":
                 # skip the empty packet that ends each stream
                 if packet.dts is not None:
-                    packet.stream = output_audio_streams[packet.stream.index]
-                    output_container.mux(packet)
+                    if video_packet_muxed:
+                        mux_audio_packet(packet)
+                    else:
+                        buffered_audio_packets.append(packet)
                 continue
             for frame in packet.decode():
                 new_frame = frame_func(frame)
                 if new_frame != frame:
                     frame_modified = True
-                # for resize cases
+                    # a recreated frame (e.g. from_image) carries no timing;
+                    # keep the original so A/V sync and VFR spacing survive
+                    if new_frame.pts is None:
+                        new_frame.pts = frame.pts
+                        new_frame.time_base = frame.time_base
+                # for resize cases; set before the first packet is muxed,
+                # so the output header carries the transformed size
                 output_video_stream.width = new_frame.width
                 output_video_stream.height = new_frame.height
                 for inter_packet in output_video_stream.encode(new_frame):
-                    output_container.mux(inter_packet)
+                    mux_video_packet(inter_packet)
 
         # flush all packets
         for packet in output_video_stream.encode():
-            output_container.mux(packet)
+            mux_video_packet(packet)
+        # no video packet was ever muxed (e.g. an empty video stream)
+        for buffered_packet in buffered_audio_packets:
+            mux_audio_packet(buffered_packet)
+        buffered_audio_packets.clear()
         # the audio only needs to be copied once
         audio_streams_to_copy = []
 

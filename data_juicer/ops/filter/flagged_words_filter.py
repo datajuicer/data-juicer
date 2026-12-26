@@ -15,6 +15,7 @@ from data_juicer.utils.model_utils import get_model, prepare_model
 from ...utils.asset_utils import ASSET_DIR, load_words_asset
 from ..base_op import OPERATORS, Filter
 from ..common import SPECIAL_CHARACTERS, get_words_from_document, words_refinement
+from ..common.helper_func import word_list_ratio
 from ..op_fusion import INTER_WORDS
 
 OP_NAME = "flagged_words_filter"
@@ -99,6 +100,9 @@ class FlaggedWordFilter(Filter):
         for idx, stat in enumerate(samples_stats):
             if StatsKeys.flagged_words_ratio in stat:
                 continue
+            if not context and self.model_key is None and not self.use_words_aug:
+                stat[StatsKeys.flagged_words_ratio] = word_list_ratio(samples_list[idx], self.FLAGGED_WORDS, self.lang)
+                continue
             if context and words_key in samples[Fields.context][idx]:
                 words = samples[Fields.context][idx][words_key]
             else:
@@ -131,9 +135,7 @@ class FlaggedWordFilter(Filter):
                     samples[Fields.context][idx][refined_words_key] = words
 
             flagged_words_ratio = (
-                (len([word for word in words if word in self.FLAGGED_WORDS[self.lang]]) / len(words))
-                if len(words) != 0
-                else 0.0
+                (sum(map(self.FLAGGED_WORDS[self.lang].__contains__, words)) / len(words)) if len(words) != 0 else 0.0
             )
 
             if flagged_words_ratio > 1.0:

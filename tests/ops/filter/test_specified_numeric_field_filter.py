@@ -301,6 +301,24 @@ class SpecifiedNumericFieldFilterTest(DataJuicerTestCaseBase):
             res.append(op.process_single(op.compute_stats_single(row)))
         self.assertEqual(res, [True, False, True, False, True, False])
 
+    def test_large_integer_strings(self):
+        t = 1_700_000_000_000_000_000
+        op = SpecifiedNumericFieldFilter(field_key='timestamp_ns',
+                                         min_value=t, max_value=float(t))
+        res = []
+        for value in (str(t - 1), str(t), str(t + 1), '1.7e18'):
+            row = {'timestamp_ns': value, Fields.stats: {}}
+            res.append(op.process_single(op.compute_stats_single(row)))
+        self.assertEqual(res, [False, True, False, True])
+
+    def test_large_integer_strings_overflow(self):
+        op = SpecifiedNumericFieldFilter(field_key='value',
+                                         min_value=np.float64(-7),
+                                         max_value=np.float64(7))
+        rows = [{'value': v} for v in ('3', '9' * 309, '4')]
+        self.assertEqual(list(op.process_batched({Fields.stats: rows})),
+                         [True, False, True])
+
 
 if __name__ == '__main__':
     unittest.main()

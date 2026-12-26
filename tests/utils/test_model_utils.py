@@ -3,6 +3,7 @@ from functools import partial
 from unittest.mock import patch, MagicMock
 import json
 import os
+import sys
 import tempfile
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -12,6 +13,7 @@ import numpy as np
 
 from data_juicer.utils.model_utils import (
     check_model,
+    check_model_home,
     get_backup_model_link,
     prepare_simple_aesthetics_model,
     prepare_api_model,
@@ -30,6 +32,8 @@ from data_juicer.utils.model_utils import (
     prepare_fastsam_model,
     prepare_sdxl_prompt2prompt,
     prepare_deepcalib_model,
+    prepare_face_keypoints_ldeq_model,
+    prepare_vitpose_animal_pose_model,
     prepare_opencv_classifier,
     prepare_model,
     get_model,
@@ -670,6 +674,63 @@ class ModelUtilsTest(DataJuicerTestCaseBase):
         with self.assertRaisesRegex(ValueError, "CUDA device must be specified"):
             prepare_deepcalib_model("weights.h5", device="cpu")
 
+    def test_prepare_face_keypoints_repairs_invalid_insightface_cache(self):
+        class InvalidProtobuf(Exception):
+            pass
+
+        detector = MagicMock()
+        face_analysis = MagicMock(side_effect=[InvalidProtobuf(), detector, detector])
+        storage = MagicMock()
+        modules = {
+            "insightface.app": MagicMock(FaceAnalysis=face_analysis),
+            "insightface.utils.storage": storage,
+            "onnxruntime.capi.onnxruntime_pybind11_state": MagicMock(InvalidProtobuf=InvalidProtobuf),
+        }
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(os.environ, {"HOME": directory}),
+            patch.dict(sys.modules, modules),
+            patch("data_juicer.utils.model_utils.torch") as torch,
+            patch("data_juicer.utils.model_utils.LazyLoader.check_packages") as check_packages,
+            patch("data_juicer.utils.model_utils.DJMC", directory),
+            patch("data_juicer.ops.common.ldeq_face_keypoints_func.LDEQ"),
+        ):
+            torch.load.return_value = {"args": None, "state_dict": {}}
+            checkpoint = os.path.join(directory, "final.pth.tar")
+            with open(checkpoint, "wb"):
+                pass
+            for _ in range(2):
+                _, loaded_detector, _ = prepare_face_keypoints_ldeq_model(os.path.join(directory, "missing.pt"))
+                self.assertIs(loaded_detector, detector)
+
+            root = os.path.join(directory, ".insightface")
+            storage.download.assert_called_once_with("models", "buffalo_l", force=True, root=root)
+            self.assertEqual(face_analysis.call_count, 3)
+            check_packages.assert_not_called()
+            torch.load.assert_called_with(checkpoint, map_location="cpu", weights_only=False)
+
+    def test_prepare_vitpose_reuses_fallback_checkpoint_and_requested_config(self):
+        apis = MagicMock()
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.dict(sys.modules, {"mmpose.apis": apis}),
+            patch.object(sys, "path", sys.path.copy()),
+            patch("data_juicer.utils.model_utils.DATA_JUICER_ASSETS_CACHE", directory),
+            patch("data_juicer.utils.model_utils.DJMC", directory),
+            patch("data_juicer.utils.model_utils.wget.download") as download,
+        ):
+            repo = os.path.join(directory, "ViTPose")
+            os.mkdir(repo)
+            checkpoint = os.path.join(directory, "vitpose_huge.pth")
+            with open(checkpoint, "wb"):
+                pass
+            for _ in range(2):
+                result = prepare_vitpose_animal_pose_model(os.path.join(directory, "missing.pt"), "custom.py")
+                self.assertIs(result, apis.init_pose_model.return_value)
+
+            download.assert_not_called()
+            apis.init_pose_model.assert_called_with(os.path.join(repo, "custom.py"), checkpoint, device="cpu")
+
     def test_prepare_opencv_classifier_uses_local_cascade_path(self):
         from data_juicer.utils.model_utils import cv2
 
@@ -886,6 +947,84 @@ class DashScopeOpenAICompatTest(DataJuicerTestCaseBase):
                 ),
                 "qwen-turbo",
             )
+
+
+class CheckModelHomeTest(unittest.TestCase):
+    def setUp(self):
+        temp_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(temp_dir.cleanup)
+        self.base = temp_dir.name
+        self.root1 = os.path.join(self.base, "root1")
+        self.root2 = os.path.join(self.base, "root2")
+        os.mkdir(self.root1)
+        os.mkdir(self.root2)
+        self.roots = f"{self.root1}{os.pathsep}{self.root2}"
+        self.model1 = os.path.join(self.root1, "org/model")
+        self.model2 = os.path.join(self.root2, "org/model")
+
+    def test_first_matching_root(self):
+        os.makedirs(self.model2)
+        with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+            with self.subTest(matches="second only"):
+                self.assertEqual(check_model_home("org/model"), self.model2)
+            os.makedirs(self.model1)
+            with self.subTest(matches="both"):
+                self.assertEqual(check_model_home("org/model"), self.model1)
+
+    def test_third_root(self):
+        root3 = os.path.join(self.base, "root3")
+        model3 = os.path.join(root3, "org/model")
+        os.makedirs(model3)
+        with patch("data_juicer.utils.model_utils.DJEMH", f"{self.roots}{os.pathsep}{root3}"):
+            self.assertEqual(check_model_home("org/model"), model3)
+
+    def test_single_root(self):
+        os.makedirs(self.model1)
+        with patch("data_juicer.utils.model_utils.DJEMH", self.root1):
+            self.assertEqual(check_model_home("org/model"), self.model1)
+            self.assertEqual(check_model_home("org/missing"), "org/missing")
+
+    def test_whitespace_and_empty_entries(self):
+        os.makedirs(self.model2)
+        sep = os.pathsep
+        roots = f"{sep} {self.root1} {sep}{sep} {self.root2} {sep}"
+        with patch("data_juicer.utils.model_utils.DJEMH", roots):
+            self.assertEqual(check_model_home("org/model"), self.model2)
+
+    def test_empty_entry_skips_current_directory(self):
+        os.makedirs(self.model2)
+        os.makedirs(os.path.join(self.base, "org/model"))
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.base)
+        with patch("data_juicer.utils.model_utils.DJEMH", f"{os.pathsep}{self.root2}"):
+            self.assertEqual(check_model_home("org/model"), self.model2)
+
+    def test_no_roots(self):
+        for roots in (None, "", f" {os.pathsep}  {os.pathsep} "):
+            with self.subTest(roots=roots), patch("data_juicer.utils.model_utils.DJEMH", roots):
+                self.assertEqual(check_model_home("org/model"), "org/model")
+
+    def test_missing_from_all_roots(self):
+        with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+            self.assertEqual(check_model_home("org/missing"), "org/missing")
+
+    def test_absolute_paths(self):
+        existing = os.path.join(self.base, "standalone_model")
+        missing = os.path.join(self.base, "does_not_exist")
+        os.mkdir(existing)
+        with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+            self.assertEqual(check_model_home(existing), existing)
+            self.assertEqual(check_model_home(missing), missing)
+
+    def test_huggingface_processor_uses_resolved_path(self):
+        os.makedirs(self.model2)
+        # Supply the mock explicitly so patch does not inspect the lazy loader.
+        with patch("data_juicer.utils.model_utils.transformers", MagicMock()) as mock_transformers:
+            loader = mock_transformers.AutoProcessor.from_pretrained
+            with patch("data_juicer.utils.model_utils.DJEMH", self.roots):
+                processor = prepare_huggingface_model("org/model", return_model=False)
+        self.assertIs(processor, loader.return_value)
+        loader.assert_called_once_with(self.model2)
 
 
 if __name__ == '__main__':

@@ -1,8 +1,14 @@
+from contextlib import contextmanager
+
 import numpy as np
 
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import load_data_with_context, load_image
+from data_juicer.utils.mm_utils import (
+    load_data_with_context,
+    load_image,
+    load_mm_bytes_from_sample,
+)
 from data_juicer.utils.model_utils import get_model, prepare_model
 
 from ..base_op import OPERATORS, TAGGING_OPS, UNFORKABLE, Mapper
@@ -12,6 +18,43 @@ OP_NAME = "image_detection_yolo_mapper"
 
 torch = LazyLoader("torch")
 ultralytics = LazyLoader("ultralytics")
+
+
+@contextmanager
+def _load_image_slots(sample, context, image_key, image_bytes_key):
+    """Load each distinct input once and retain its position in the sample."""
+    keys = sample[image_key]
+    fallback_paths = {}
+    if image_bytes_key in sample and len(set(keys)) < len(keys):
+        # The loader deduplicates by path before consulting the bytes column.
+        # Keep the usual context key for the first payload under each name.
+        variants = {}
+        keys = []
+        for index, path in enumerate(sample[image_key]):
+            payload = load_mm_bytes_from_sample(sample, index, image_bytes_key)
+            by_payload = variants.setdefault(path, {})
+            # NestedQueryDict requires string keys. NUL cannot occur in a file path.
+            key = by_payload.setdefault(payload, f"{path}\0{index}" if by_payload else path)
+            keys.append(key)
+            if payload is None and key != path:
+                fallback_paths[key] = path
+
+    owned = []
+
+    def decode(source):
+        # A colliding slot without bytes still falls back to its original path.
+        image = load_image(fallback_paths.get(source, source) if isinstance(source, str) else source)
+        if not context:
+            owned.append(image)
+        return image
+
+    try:
+        _, images = load_data_with_context(sample, context, keys, decode, mm_bytes_key=image_bytes_key)
+        yield keys, images
+    finally:
+        # Also release earlier images if a later decode fails.
+        for image in owned:
+            image.close()
 
 
 @UNFORKABLE.register_module(OP_NAME)
@@ -61,22 +104,15 @@ class ImageDetectionYoloMapper(Mapper):
         if MetaKeys.bbox_tag in sample[Fields.meta]:
             return sample
 
-        loaded_image_keys = sample[self.image_key]
-        sample, images = load_data_with_context(
-            sample, context, loaded_image_keys, load_image, mm_bytes_key=self.image_bytes_key
-        )
+        with _load_image_slots(sample, context, self.image_key, self.image_bytes_key) as (keys, images):
+            model = get_model(self.model_key, rank=rank, use_cuda=self.use_cuda())
+            boxes = {}
+            labels = {}
+            for key, image in images.items():
+                result = model(image, imgsz=self.imgsz, conf=self.conf, iou=self.iou, verbose=False)[0]
+                boxes[key] = result.boxes.xywh.cpu().numpy()
+                labels[key] = result.boxes.cls.cpu().numpy()
 
-        model = get_model(self.model_key, rank=rank, use_cuda=self.use_cuda())
-        sample[Fields.meta][MetaKeys.bbox_tag] = []
-        sample[Fields.meta][MetaKeys.class_label_tag] = []
-
-        for image in images:
-            targets = model(image, imgsz=self.imgsz, conf=self.conf, iou=self.iou, verbose=False)[0]
-            sample[Fields.meta][MetaKeys.bbox_tag].append(targets.boxes.xywh.cpu().numpy())
-            sample[Fields.meta][MetaKeys.class_label_tag].append(targets.boxes.cls.cpu().numpy())
-
-        # match schema
-        if len(sample[Fields.meta][MetaKeys.bbox_tag]) == 0:
-            sample[Fields.meta][MetaKeys.bbox_tag] = np.empty((0, 0, 4), dtype=np.float32)
-            sample[Fields.meta][MetaKeys.class_label_tag] = -1
+            sample[Fields.meta][MetaKeys.bbox_tag] = [boxes[key].copy() for key in keys]
+            sample[Fields.meta][MetaKeys.class_label_tag] = [labels[key].copy() for key in keys]
         return sample

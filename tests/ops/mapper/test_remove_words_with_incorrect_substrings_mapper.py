@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import Mock, patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.remove_words_with_incorrect_substrings_mapper import \
@@ -66,6 +67,23 @@ class RemoveWordsWithIncorrectSubstringsMapperTest(DataJuicerTestCaseBase):
                                                       tokenization=True,
                                                       substrings=['com', '算子'])
         self._run_remove_words_with_incorrect_sbstrings(samples, op)
+
+    def test_tokenization_keeps_spaces_between_words(self):
+        # sentencepiece marks the space before a token with "▁"
+        cases = [
+            (['▁see', '▁http', 's', '▁for', '▁the', '▁data'], 'see s for the data'),
+            (['▁the', '▁', 'http', '▁data', '▁set', 's'], 'the data sets'),
+            (['▁http', '▁data', '▁http'], 'data'),
+            (['▁使用', 'http', '算子'], '使用算子'),
+        ]
+        module = 'data_juicer.ops.mapper.remove_words_with_incorrect_substrings_mapper'
+        with patch(f'{module}.prepare_model'), patch(f'{module}.get_model') as get_model:
+            op = RemoveWordsWithIncorrectSubstringsMapper(tokenization=True)
+            for pieces, target in cases:
+                with self.subTest(pieces=pieces):
+                    get_model.return_value = Mock(encode_as_pieces=Mock(return_value=pieces))
+                    text = ''.join(pieces).replace('▁', ' ').strip()
+                    self.assertEqual(op.process_batched({'text': [text]})['text'], [target])
 
 
 if __name__ == '__main__':

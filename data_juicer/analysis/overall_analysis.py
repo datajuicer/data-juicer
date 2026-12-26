@@ -70,6 +70,16 @@ class OverallAnalysis:
         elif type(first) is list:
             # flatten and infer the type
             col = col.explode().infer_objects()
+            # the flattened values must be numbers or strings as well. Lists of
+            # lists (e.g. the boxes of each image) or of dicts are not supported
+            valid = col.dropna()
+            if len(valid) > 0 and isinstance(valid.iloc[0], (list, dict)):
+                logger.warning(
+                    f"There is a column of stats with type "
+                    f"[list of {type(valid.iloc[0])}], which is not supported "
+                    f"to be analyzed for now."
+                )
+                return None
             return col
 
     def analyze(self, percentiles=[], num_proc=1, skip_export=False):

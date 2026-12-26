@@ -15,7 +15,10 @@ import sys
 import tempfile
 import time
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 
+import multiprocess
 import yaml
 from jsonargparse import Namespace
 
@@ -26,6 +29,7 @@ from data_juicer.config.config import (
     build_base_parser,
     config_backup,
     display_config,
+    init_configs,
     load_custom_operators,
     load_ops_with_stats_meta,
     namespace_to_arg_list,
@@ -78,6 +82,7 @@ class LoadCustomOperatorsTest(DataJuicerTestCaseBase):
     def setUp(self):
         super().setUp()
         self.tmp_dir = tempfile.mkdtemp()
+        self.addCleanup(sys.path.__setitem__, slice(None), sys.path.copy())
 
     def tearDown(self):
         # Clean up any modules we loaded
@@ -137,6 +142,53 @@ class LoadCustomOperatorsTest(DataJuicerTestCaseBase):
         with self.assertRaises(RuntimeError) as ctx:
             load_custom_operators([op_file])
         self.assertIn("Error loading", str(ctx.exception))
+        self.assertNotIn("_test_custom_op_bad", sys.modules)
+        self.assertNotIn(self.tmp_dir, sys.path)
+
+    def test_spawn_resolves_external_file_and_package(self):
+        source = "def send_result(connection):\n    connection.send(42)\n"
+        file_path = os.path.join(self.tmp_dir, "_test_custom_op_spawn_file.py")
+        with open(file_path, "w") as handle:
+            handle.write(source)
+        package_path = os.path.join(self.tmp_dir, "packages", "_test_custom_op_spawn_package")
+        os.makedirs(package_path)
+        with open(os.path.join(package_path, "__init__.py"), "w") as handle:
+            handle.write("from .worker import send_result\n")
+        with open(os.path.join(package_path, "worker.py"), "w") as handle:
+            handle.write(source)
+
+        load_custom_operators([file_path, package_path])
+        spawn = multiprocess.get_context("spawn")
+        for name in ("_test_custom_op_spawn_file", "_test_custom_op_spawn_package"):
+            with self.subTest(name=name):
+                receive, send = spawn.Pipe(duplex=False)
+                child = spawn.Process(target=sys.modules[name].send_result, args=(send,))
+                try:
+                    child.start()
+                    send.close()
+                    child.join(timeout=15)
+                    self.assertEqual(child.exitcode, 0)
+                    self.assertTrue(receive.poll())
+                    self.assertEqual(receive.recv(), 42)
+                finally:
+                    if child.is_alive():
+                        child.terminate()
+                        child.join(timeout=5)
+                    receive.close()
+                    send.close()
+
+    def test_rejects_an_import_with_a_different_origin(self):
+        first_root = os.path.join(self.tmp_dir, "existing")
+        os.makedirs(first_root)
+        filename = "_test_custom_op_shadowed.py"
+        for root in (first_root, self.tmp_dir):
+            with open(os.path.join(root, filename), "w") as handle:
+                handle.write("LOADED = True\n")
+        sys.path.insert(0, first_root)
+        with self.assertRaisesRegex(RuntimeError, "Cannot import custom operator"):
+            load_custom_operators([os.path.join(self.tmp_dir, filename)])
+        self.assertNotIn("_test_custom_op_shadowed", sys.modules)
+        self.assertNotIn(self.tmp_dir, sys.path)
 
 
 class SortOpByTypesAndNamesTest(DataJuicerTestCaseBase):
@@ -299,6 +351,41 @@ class ConfigBackupTest(DataJuicerTestCaseBase):
         # Should not raise
         config_backup(cfg)
 
+    def test_init_configs_backs_up_programmatic_arguments(self):
+        cfg_path = Path(self.tmp_dir) / "recipe.yaml"
+        dataset = Path(self.tmp_dir) / "input.jsonl"
+        dataset.write_text('{"text":"example"}\n', encoding="utf-8")
+        cfg_path.write_text(
+            yaml.safe_dump(
+                {
+                    "dataset_path": str(dataset),
+                    "export_path": str(Path(self.tmp_dir) / "output.jsonl"),
+                    "process": [],
+                    "use_cache": False,
+                }
+            ),
+            encoding="utf-8",
+        )
+        args = ["--config", str(cfg_path), "--work_dir", self.work_dir, "--np", "2"]
+        with patch.object(sys, "argv", ["application.py", "--port", "8080"]):
+            cfg = init_configs(args)
+
+        cli_path = Path(cfg.work_dir) / "cli.yaml"
+        self.assertEqual(yaml.safe_load(cli_path.read_text(encoding="utf-8")), {"arguments": args})
+
+    def test_explicit_resume_does_not_replace_original_arguments(self):
+        cfg_path = Path(self.tmp_dir) / "recipe.yaml"
+        cfg_path.write_text("np: 4\n", encoding="utf-8")
+        cfg = Namespace(config=[str(cfg_path)], work_dir=self.work_dir)
+        initial_args = ["--config", str(cfg_path), "--np", "2"]
+        config_backup(cfg, original_args=initial_args)
+        cli_path = Path(self.work_dir) / "cli.yaml"
+        original_snapshot = cli_path.read_bytes()
+
+        cfg._resume_requested = True
+        config_backup(cfg, original_args=["--config", str(cfg_path), "--np", "3", "--resume", "old-job"])
+        self.assertEqual(cli_path.read_bytes(), original_snapshot)
+
     def test_backup_fallback_without_backed_up_path(self):
         cfg_file = os.path.join(self.tmp_dir, "fallback.yaml")
         with open(cfg_file, "w") as f:
@@ -350,6 +437,31 @@ class ValidateConfigForResumptionTest(DataJuicerTestCaseBase):
         self.assertTrue(result)
         self.assertTrue(cfg._same_yaml_config)
 
+    def test_saved_cli_selects_json_backup(self):
+        work = Path(self.work_dir)
+        backup = work / "recipe.json"
+        config = Path(self.tmp_dir) / "renamed.json"
+        content = '{"dataset_path":"./data"}\n'
+        backup.write_text(content)
+        config.write_text(content)
+        (work / "other.yaml").write_text("dataset_path: ./other\n")
+        for args in (["--config", "/original/recipe.json"], ["--config=/original/recipe.json"]):
+            with self.subTest(args=args):
+                (work / "cli.yaml").write_text(yaml.safe_dump({"arguments": args}))
+                cfg = Namespace(config=[str(config)])
+                self.assertTrue(validate_config_for_resumption(cfg, self.work_dir, original_args=["--config", str(config)]))
+                self.assertTrue(cfg._same_yaml_config)
+
+    def test_missing_named_backup_rejects_even_matching_unrelated_recipe(self):
+        work = Path(self.work_dir)
+        config = Path(self.tmp_dir) / "new.yaml"
+        content = "dataset_path: ./data\n"
+        config.write_text(content)
+        (work / "other.yaml").write_text(content)
+        (work / "cli.yaml").write_text(yaml.safe_dump({"arguments": ["--config", "/original/recipe.json"]}))
+        cfg = Namespace(config=[str(config)])
+        self.assertFalse(validate_config_for_resumption(cfg, self.work_dir, original_args=["--config", str(config)]))
+
     def test_mismatched_configs_returns_false(self):
         orig_cfg = os.path.join(self.work_dir, "config.yaml")
         with open(orig_cfg, "w") as f:
@@ -371,6 +483,16 @@ class ValidateConfigForResumptionTest(DataJuicerTestCaseBase):
         cfg = Namespace()
         result = validate_config_for_resumption(cfg, empty_dir)
         self.assertFalse(result)
+
+    def test_explicit_empty_args_do_not_use_host_cli(self):
+        recipe = "np: 4\n"
+        (Path(self.work_dir) / "recipe.yaml").write_text(recipe, encoding="utf-8")
+        source = Path(self.tmp_dir) / "source.yaml"
+        source.write_text(recipe, encoding="utf-8")
+        cfg = Namespace(config=[str(source)])
+
+        with patch.object(sys, "argv", ["application.py", "--np", "5"]):
+            self.assertTrue(validate_config_for_resumption(cfg, self.work_dir, original_args=[]))
 
     def test_no_current_config_returns_false(self):
         orig_cfg = os.path.join(self.work_dir, "config.yaml")
@@ -803,6 +925,18 @@ class LoadOpsWithStatsMetaTest(DataJuicerTestCaseBase):
             op_name = list(item.keys())[0]
             self.assertIsInstance(op_name, str)
             self.assertGreater(len(op_name), 0)
+
+    def test_skips_tagging_ops_with_required_params(self):
+        from data_juicer.config.operator_parameters import operator_schema
+        from data_juicer.ops.base_op import TAGGING_OPS
+
+        names = {name for step in load_ops_with_stats_meta() for name in step}
+        self.assertIn("extract_tables_from_html_mapper", names)
+        self.assertNotIn("llm_extract_mapper", names)
+        for name in names:
+            if name in TAGGING_OPS.modules:
+                actions = operator_schema(name, TAGGING_OPS.modules[name])[1]
+                self.assertFalse(any(action.required for action in actions.values()), name)
 
 
 class PrepareCfgsForExportTest(DataJuicerTestCaseBase):

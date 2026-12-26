@@ -31,9 +31,26 @@ PLACEHOLDER_IP = "[IP_REDACTED]"
 PLACEHOLDER_JWT = "[JWT_REDACTED]"
 PLACEHOLDER_PEM = "[PEM_REDACTED]"
 PLACEHOLDER_MAC = "[MAC_REDACTED]"
+PLACEHOLDER_BANK_CARD = "[BANK_CARD_REDACTED]"
 
 # Keys that often hold paths/emails/PII; redact when found in any nested dict
 PII_VALUE_KEYS = ("file_path", "path", "file", "arguments", "file_paths")
+
+# Card issuer prefixes: Visa, Mastercard (51-55, 2221-2720), Amex, JCB, Discover, UnionPay.
+_BANK_CARD_PREFIX = re.compile(r"4|5[1-5]|222[1-9]|22[3-9]|2[3-6]|27[01]|2720|3[47]|352[89]|35[3-8]|6011|64[4-9]|65|62")
+
+
+def _is_bank_card(number: str) -> bool:
+    """Whether ``number`` starts with a card issuer prefix and passes the Luhn check."""
+    if not _BANK_CARD_PREFIX.match(number):
+        return False
+    total = 0
+    for i, c in enumerate(reversed([c for c in number if c in "0123456789"])):
+        d = int(c)
+        if i % 2:
+            d = d * 2 - 9 if d > 4 else d * 2
+        total += d
+    return total % 10 == 0
 
 
 class _JsonObject(list):
@@ -47,6 +64,8 @@ def _compile_patterns() -> dict:
     # tokens below start at (?a:\b), an ASCII-only boundary, and end at one or right
     # before any non-ASCII character.
     end = r"(?:(?a:\b)|(?=[^\x00-\x7f]))"
+    # Separators between the digit groups of a phone number, apart from the dot.
+    phone_sep = r"[- \u00a0\u202f]"
     return {
         # Unix: /Users/..., /home/..., /tmp/..., /opt/...
         "path_unix": re.compile(r"(^|[\s\"'(\[=])(/(?:Users?|home|tmp|etc|var|opt|Applications)[^\s\"')\]]*)"),
@@ -95,12 +114,36 @@ def _compile_patterns() -> dict:
         # Chinese mobile (simple). ASCII lookarounds instead of \b, because \b
         # does not separate CJK characters from digits (我的手机号13812345678).
         "phone_cn": re.compile(r"1(?<![0-9A-Za-z]1)[3-9]\d{9}(?![0-9A-Za-z])"),
-        # Generic phone (international, simple)
-        "phone_intl": re.compile(r"\+\d{1,4}[-.\s]?\d{6,14}" + end),
+        # International phone: "+", a country code and the number. Either written in
+        # groups as E.123 suggests, with at least 7 digits after the code
+        # (+44 20 7946 0958, +1 (415) 555-0100, +44 (0)20 7946 0958, +7 495 123-45-67,
+        # +1.415.555.0100), or compact (+447911123456, +44 7911123456). In groups, dots
+        # are not mixed with other separators and the "+" may not follow a letter or
+        # digit, so decimals (+12.5 13.25), coordinates (+40.6894-074.0447) and time
+        # zones (UTC+8 2024-01-15) are left alone.
+        "phone_intl": re.compile(
+            r"(?:(?<![0-9A-Za-z])\+[1-9]\d{0,2}(?=(?:[-.   ()]{0,2}\d){7})"
+            r"(?:(?:" + phone_sep + r"?\(\d{1,4}\)" + phone_sep + r"?\d{1,10}"
+            r"|" + phone_sep + r"\d{1,10}" + phone_sep + r"\d{2,10})"
+            r"(?:" + phone_sep + r"\d{2,10}){0,4}"
+            r"|\.\d{1,10}(?:\.\d{2,10}){1,5}"
+            r"|" + phone_sep + r"\d{1,10}(?:\.\d{2,10}){1,5})"
+            r"|\+\d{1,4}[-.\s]?\d{6,14})" + end
+        ),
         # Chinese ID card (18 digits)
         "id_card_cn": re.compile(
             r"[1-9](?<![0-9A-Za-z][1-9])\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])"
             r"(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?![0-9A-Za-z])"
+        ),
+        # Bank card numbers: 13-19 digits, compact or in groups split by one kind of
+        # space or hyphen (4-4-4-4, 4-4-4-4-3, 4-6-5). Only numbers that pass
+        # _is_bank_card are redacted, so order numbers and timestamps stay.
+        "bank_card": re.compile(
+            r"(?<![0-9A-Za-z])"
+            r"(?:[0-9]{13,19}"
+            r"|[0-9]{4}([ -])[0-9]{4}\1[0-9]{4}\1[0-9]{1,4}(?:\1[0-9]{1,3})?"
+            r"|[0-9]{4}([ -])[0-9]{6}\2[0-9]{4,5})"
+            r"(?![0-9A-Za-z])"
         ),
         # PEM / SSH keys & certs (strip whole block first)
         "pem_block": re.compile(
@@ -129,8 +172,9 @@ def _compile_patterns() -> dict:
 class PiiRedactionMapper(Mapper):
     """Redact PII in text and optionally in messages/query/response.
 
-    Covers paths (Unix/Windows), emails, secrets, IDs, phones, agent channel
-    identifiers (飞书/钉钉/企业微信 open_id, channel: feishu|dingtalk|email).
+    Covers paths (Unix/Windows), emails, secrets, IDs, phones, bank card
+    numbers, agent channel identifiers (飞书/钉钉/企业微信 open_id, channel:
+    feishu|dingtalk|email).
     Optional: PEM blocks, JWT-shaped tokens, http(s) URLs, IPv4, bracketed
     IPv6, MAC addresses (see ``mask_extended_pii`` or individual flags).
     Use redact_keys to apply to text, query, response, and/or messages (recursive).
@@ -151,6 +195,7 @@ class PiiRedactionMapper(Mapper):
         mask_urls: bool = False,
         mask_ips: bool = True,
         mask_macs: bool = True,
+        mask_bank_cards: bool = True,
         path_replacement: str = PLACEHOLDER_PATH,
         email_replacement: str = PLACEHOLDER_EMAIL,
         secret_replacement: str = PLACEHOLDER_SECRET,
@@ -163,6 +208,7 @@ class PiiRedactionMapper(Mapper):
         url_replacement: str = PLACEHOLDER_URL,
         ip_replacement: str = PLACEHOLDER_IP,
         mac_replacement: str = PLACEHOLDER_MAC,
+        bank_card_replacement: str = PLACEHOLDER_BANK_CARD,
         extra_patterns: Optional[List[Tuple[str, str]]] = None,
         text_key: str = "text",
         redact_keys: Optional[List[str]] = None,
@@ -183,6 +229,7 @@ class PiiRedactionMapper(Mapper):
         self.mask_urls = mask_urls
         self.mask_ips = mask_ips
         self.mask_macs = mask_macs
+        self.mask_bank_cards = mask_bank_cards
         self.path_replacement = path_replacement
         self.email_replacement = email_replacement
         self.secret_replacement = secret_replacement
@@ -195,6 +242,7 @@ class PiiRedactionMapper(Mapper):
         self.url_replacement = url_replacement
         self.ip_replacement = ip_replacement
         self.mac_replacement = mac_replacement
+        self.bank_card_replacement = bank_card_replacement
         self.extra_patterns = extra_patterns or []
         if redact_keys is not None:
             self.redact_keys = redact_keys
@@ -206,6 +254,10 @@ class PiiRedactionMapper(Mapper):
                 "dialog_history",
                 "messages",
             ]
+            # the messages are read from messages_key, so redact that field
+            # too; "messages" stays in the list for records that carry both
+            if messages_key and messages_key not in self.redact_keys:
+                self.redact_keys.append(messages_key)
         self.messages_key = messages_key
 
         patterns = _compile_patterns()
@@ -227,6 +279,7 @@ class PiiRedactionMapper(Mapper):
         self._ipv4_re = patterns["ipv4"]
         self._ipv6_re = patterns["ipv6"]
         self._mac_re = patterns["mac"]
+        self._bank_card_re = patterns["bank_card"]
 
         self._extra_compiled = []
         for pat_str, repl in self.extra_patterns:
@@ -313,9 +366,16 @@ class PiiRedactionMapper(Mapper):
             substitute(self._phone_intl, self.phone_replacement, ("+",))
         if self.mask_id_cards:
             substitute(self._id_card_cn, self.id_card_replacement, ("19", "20"))
+        # After ID cards: an 18-digit ID number can start with 62 and pass Luhn.
+        if self.mask_bank_cards:
+            substitute(self._bank_card_re, self._redact_bank_card, ("2", "3", "4", "5", "6"))
         for pat, repl in self._extra_compiled:
             text = pat.sub(repl, text)
         return text
+
+    def _redact_bank_card(self, match) -> str:
+        number = match.group(0)
+        return self.bank_card_replacement if _is_bank_card(number) else number
 
     def _names_secret_or_id(self, pattern, key: str) -> bool:
         """Whether ``key=x`` would have x redacted as a whole by secret_kv or id_kv."""

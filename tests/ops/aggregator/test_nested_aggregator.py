@@ -1,9 +1,11 @@
 import unittest
+from unittest.mock import MagicMock, patch
 
 from loguru import logger
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.aggregator import NestedAggregator
+from data_juicer.ops.grouper import NaiveGrouper
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, skip_if_from_fork
 
 from data_juicer.utils.constant import DEFAULT_API_MODEL, Fields, MetaKeys
@@ -35,6 +37,40 @@ class NestedAggregatorUnitTest(DataJuicerTestCaseBase):
         self.assertEqual(
             existing[Fields.batch_meta][MetaKeys.event_description], "kept"
         )
+
+    def test_skips_group_without_any_documents(self):
+        op = NestedAggregator(api_model="any-model")
+        with patch.object(op, "recursive_summary") as summarize:
+            for metas in ([], [None, {}, {op.input_key: None}]):
+                sample = {Fields.meta: metas, Fields.batch_meta: {}}
+                op.process_single(sample)
+                self.assertEqual(sample[Fields.batch_meta], {})
+            summarize.assert_not_called()
+
+    def test_skips_grouped_samples_without_input_key(self):
+        samples = [
+            {"text": "a", Fields.meta: {MetaKeys.event_description: "event a"}},
+            {"text": "b", Fields.meta: {"chunk_id": 1}},
+            {"text": "c", Fields.meta: {MetaKeys.event_description: "event c"}},
+        ]
+        grouped = NaiveGrouper().run(Dataset.from_list(samples))
+        sample = {**grouped[0], Fields.batch_meta: {}}
+        model = MagicMock(return_value="summary")
+        tokenizer = MagicMock()
+        tokenizer.encode.side_effect = lambda text: list(text)
+        with patch(
+            "data_juicer.ops.aggregator.nested_aggregator.get_model",
+            return_value=(model, tokenizer),
+        ):
+            result = NestedAggregator(api_model="any-model").process_single(sample)
+
+        self.assertEqual(
+            result[Fields.batch_meta][MetaKeys.event_description], "summary"
+        )
+        prompt = model.call_args.args[0][1]["content"]
+        self.assertIn("event a", prompt)
+        self.assertIn("event c", prompt)
+        self.assertNotIn("None", prompt)
 
 @skip_if_from_fork("Skipping API-based test because running from a fork repo")
 class NestedAggregatorTest(DataJuicerTestCaseBase):

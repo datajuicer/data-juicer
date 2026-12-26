@@ -52,6 +52,25 @@ class DatasetBuilderTest(DataJuicerTestCaseBase):
                 {'path': dataset_path, 'type': 'local', 'weight': 1.0}]},
              ans)
 
+    def test_rewrite_cli_datapath_preserves_literal_path_with_spaces(self):
+        with tempfile.TemporaryDirectory(prefix="data juicer ") as directory:
+            path = os.path.join(directory, "input rows.jsonl")
+            with open(path, "w", encoding="utf-8") as stream:
+                stream.write('{"text": "sample"}\n')
+
+            for local_path in (path, directory):
+                with self.subTest(local_path=local_path):
+                    self.assertEqual(
+                        rewrite_cli_datapath(local_path),
+                        {"configs": [{"type": "local", "path": local_path, "weight": 1.0}]},
+                    )
+
+    @unittest.skipUnless(os.name == "nt", "Native Windows path separators")
+    def test_parse_cli_datapath_preserves_weighted_windows_paths(self):
+        paths, weights = parse_cli_datapath(r'2.5 C:\corpus\first.jsonl 1 "D:\more data\second.jsonl"')
+        self.assertEqual(paths, [r"C:\corpus\first.jsonl", r"D:\more data\second.jsonl"])
+        self.assertEqual(weights, [2.5, 1.0])
+
     def test_rewrite_cli_datapath_hf(self):
         dataset_path = "hf-internal-testing/librispeech_asr_dummy"
         ans = rewrite_cli_datapath(dataset_path)

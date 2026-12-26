@@ -4,6 +4,12 @@ import unittest
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.deduplicator.image_deduplicator import ImageDeduplicator
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
+from pathlib import Path
+from unittest.mock import patch
+import numpy as np
+from PIL import Image
+from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import HashKeys
 
 
 class ImageDeduplicatorTest(DataJuicerTestCaseBase):
@@ -454,6 +460,58 @@ class ImageDeduplicatorTest(DataJuicerTestCaseBase):
     def test_error_hash_method(self):
         with self.assertRaises(ValueError):
             op = ImageDeduplicator(method='error')
+
+    def test_order_and_repeated_slots(self):
+        a, b = self.img1_path, self.img2_path
+        sequences = [[a], [a, a], [a, b], [b, a], [a, b, a], [a, a, b]]
+        samples = [{"images": paths} for paths in sequences]
+        dataset = Dataset.from_list(samples + [samples[2]])
+        self._run_image_deduplicator(dataset, samples, ImageDeduplicator())
+
+    def test_bytes_with_repeated_placeholders(self):
+        a, b = Path(self.img1_path).read_bytes(), Path(self.img2_path).read_bytes()
+        samples = [{"images": ["placeholder"] * 2, "image_bytes": data} for data in ([a, b], [a, a], [b, a])]
+        op = ImageDeduplicator()
+        dataset = Dataset.from_list(samples + [samples[0]]).map(op.compute_hash)
+        kept, _ = op.process(dataset)
+        self.assertEqual(kept["image_bytes"][:], [[a, b], [a, a], [b, a]])
+
+    def test_image_hash_and_context(self):
+        op = ImageDeduplicator()
+        image = Image.new("RGB", (8, 8))
+        self.addCleanup(image.close)
+        expected = op.hasher.encode_image(image_array=np.array(image))
+        sample = {"images": ["a", "a"], Fields.context: {}}
+        with patch("data_juicer.ops.deduplicator.image_deduplicator.load_image", return_value=image) as load:
+            with patch.object(op.hasher, "encode_image", wraps=op.hasher.encode_image) as encode:
+                result = op.compute_hash(sample, context=True)
+                load.assert_called_once_with("a")
+                encode.assert_called_once()
+        self.assertEqual(result[HashKeys.imagehash], expected * 2)
+        self.assertEqual(result[Fields.context]["a"].getpixel((0, 0)), (0, 0, 0))
+
+    def test_image_cleanup(self):
+        op = ImageDeduplicator()
+        for failure in (None, "load", "encode"):
+            with self.subTest(failure=failure):
+                image = Image.new("RGB", (8, 8))
+                self.addCleanup(image.close)
+                sample = {"images": ["a"]}
+                with patch(
+                    "data_juicer.ops.deduplicator.image_deduplicator.load_image", side_effect=[image, OSError()]
+                ):
+                    if failure == "load":
+                        sample["images"].append("b")
+                        with self.assertRaises(OSError):
+                            op.compute_hash(sample)
+                    elif failure == "encode":
+                        with patch.object(op.hasher, "encode_image", side_effect=ValueError("corrupt")):
+                            with self.assertRaisesRegex(ValueError, "corrupt"):
+                                op.compute_hash(sample)
+                    else:
+                        self.assertEqual(len(op.compute_hash(sample)[HashKeys.imagehash]), 16)
+                with self.assertRaises(ValueError):
+                    image.getpixel((0, 0))
             
 
 

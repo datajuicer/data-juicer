@@ -44,6 +44,13 @@ class WordsNumFilterTest(DataJuicerTestCaseBase):
         op = WordsNumFilter(min_num=5, max_num=15, batch_size=2)
         self._run_words_num_filter(dataset, tgt_list, op)
 
+    def test_no_break_space_is_not_a_word(self):
+        # spacers converted from HTML &nbsp; entities
+        ds_list = [{'text': 'Home \u00a0 | \u00a0 News \u00a0 | \u00a0 Contact'}]
+        dataset = Dataset.from_list(ds_list)
+        op = WordsNumFilter(min_num=4)
+        self._run_words_num_filter(dataset, [], op)
+
     def test_zh_case(self):
 
         ds_list = [{

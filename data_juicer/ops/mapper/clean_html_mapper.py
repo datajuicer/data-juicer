@@ -44,6 +44,8 @@ class CleanHtmlMapper(Mapper):
             raw_html = raw_html.replace("<ol>", "\n*")
             raw_html = raw_html.replace("</ol>", "")
             parser = selectolax.lexbor.LexborHTMLParser(raw_html)
+            # the content of these tags is code, not text of the page
+            parser.strip_tags(["script", "style"])
             return parser.text()
 
         samples[self.text_key] = [_clean_html(text) for text in samples[self.text_key]]

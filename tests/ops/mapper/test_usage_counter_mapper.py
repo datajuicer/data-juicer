@@ -59,6 +59,101 @@ class TestUsageCounterMapper(DataJuicerTestCaseBase):
         meta = out[Fields.meta]
         self.assertEqual(meta[MetaKeys.prompt_tokens], 30)
         self.assertEqual(meta[MetaKeys.completion_tokens], 13)
+        self.assertEqual(meta[MetaKeys.total_tokens], 43)
+
+    def test_sums_total_tokens_across_multiple_usage_blocks(self):
+        """Distinct usage blocks with explicit or mixed total_tokens must all be summed."""
+        op = UsageCounterMapper(choices_key="choices", usage_key="usage", dedupe_identical_usage=True)
+        cases = [
+            (
+                # All blocks report explicit total_tokens (including extra reasoning/cached tokens)
+                {
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 170},
+                    "choices": [{"usage": {"prompt_tokens": 200, "completion_tokens": 80, "total_tokens": 280}}],
+                    Fields.meta: {},
+                },
+                (300, 130, 450),
+            ),
+            (
+                # Mixed: one block has total_tokens, the other omits it and falls back to prompt+completion
+                {
+                    "usage": {"prompt_tokens": 100, "completion_tokens": 50, "total_tokens": 170},
+                    "choices": [{"usage": {"input_tokens": 20, "output_tokens": 8}}],
+                    Fields.meta: {},
+                },
+                (120, 58, 198),
+            ),
+            (
+                # Explicit zero total_tokens is preserved rather than coerced to None
+                {
+                    "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                    Fields.meta: {},
+                },
+                (0, 0, 0),
+            ),
+        ]
+        for sample, expected in cases:
+            with self.subTest(expected=expected):
+                meta = op.process_single(sample)[Fields.meta]
+                self.assertEqual(
+                    (meta[MetaKeys.prompt_tokens], meta[MetaKeys.completion_tokens], meta[MetaKeys.total_tokens]),
+                    expected,
+                )
+
+    def test_normalizes_string_and_invalid_token_values(self):
+        """Numeric string counts/totals are coerced to int; invalid totals fall back to prompt+completion."""
+        op = UsageCounterMapper(choices_key="choices", usage_key="usage", dedupe_identical_usage=True)
+        cases = [
+            (
+                # Single block with numeric string total_tokens
+                {
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": "15"},
+                    Fields.meta: {},
+                },
+                (10, 5, 15),
+            ),
+            (
+                # Multiple blocks with numeric strings across fields
+                {
+                    "usage": {"prompt_tokens": "10", "completion_tokens": "5", "total_tokens": "17"},
+                    "choices": [{"usage": {"prompt_tokens": "20", "completion_tokens": "8", "total_tokens": "28"}}],
+                    Fields.meta: {},
+                },
+                (30, 13, 45),
+            ),
+            (
+                # Invalid total_tokens falls back to prompt_tokens + completion_tokens
+                {
+                    "usage": {"prompt_tokens": 10, "completion_tokens": 5, "total_tokens": "not-a-number"},
+                    "choices": [{"usage": {"prompt_tokens": 20, "completion_tokens": 8, "total_tokens": "30"}}],
+                    Fields.meta: {},
+                },
+                (30, 13, 45),
+            ),
+            (
+                # Invalid total_tokens with zero counts yields None
+                {
+                    "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": "not-a-number"},
+                    Fields.meta: {},
+                },
+                (0, 0, None),
+            ),
+            (
+                # Explicit numeric string zero total_tokens is preserved as 0
+                {
+                    "usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": "0"},
+                    Fields.meta: {},
+                },
+                (0, 0, 0),
+            ),
+        ]
+        for sample, expected in cases:
+            with self.subTest(expected=expected):
+                meta = op.process_single(sample)[Fields.meta]
+                self.assertEqual(
+                    (meta[MetaKeys.prompt_tokens], meta[MetaKeys.completion_tokens], meta[MetaKeys.total_tokens]),
+                    expected,
+                )
 
     def test_dedupe_off_preserves_double_count(self):
         op = UsageCounterMapper(
@@ -80,6 +175,26 @@ class TestUsageCounterMapper(DataJuicerTestCaseBase):
         meta = out[Fields.meta]
         self.assertEqual(meta[MetaKeys.prompt_tokens], 200)
         self.assertEqual(meta[MetaKeys.completion_tokens], 100)
+        self.assertEqual(meta[MetaKeys.total_tokens], 300)
+
+    def test_input_output_token_names_given_directly(self):
+        """Anthropic / LangChain name the counts input_tokens and output_tokens."""
+        cases = [
+            # Anthropic Messages API response: usage sits under the default usage_key
+            ("usage", {"input_tokens": 12, "output_tokens": 7}, (12, 7, 19)),
+            # LangChain AIMessage.usage_metadata
+            ("usage_metadata", {"input_tokens": 12, "output_tokens": 7, "total_tokens": 19}, (12, 7, 19)),
+            # no counts at all
+            ("usage", {"input_tokens": None, "output_tokens": None}, (0, 0, None)),
+        ]
+        for usage_key, usage, expected in cases:
+            with self.subTest(usage_key=usage_key, usage=usage):
+                op = UsageCounterMapper(usage_key=usage_key)
+                meta = op.process_single({usage_key: usage, Fields.meta: {}})[Fields.meta]
+                self.assertEqual(
+                    (meta[MetaKeys.prompt_tokens], meta[MetaKeys.completion_tokens], meta[MetaKeys.total_tokens]),
+                    expected,
+                )
 
 
 if __name__ == "__main__":

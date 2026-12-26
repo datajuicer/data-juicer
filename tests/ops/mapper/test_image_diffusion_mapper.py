@@ -260,6 +260,18 @@ class ImageDiffusionMapperEmptyCaptionTest(DataJuicerTestCaseBase):
         }
         self._assert_generated_with_empty_prompt(samples)
 
+    def test_null_image_bytes(self):
+        op = self._build_op(keep_original_sample=False)
+        samples = {
+            'text': [SpecialTokens.image],
+            'caption': ['cat'],
+            'images': [[self.cat_path]],
+            'image_bytes': [None],
+        }
+        res, prompts = self._run(op, samples)
+        self.assertEqual(prompts, ['cat'] * self.aug_num)
+        self.assertEqual(res['image_bytes'], [None] * self.aug_num)
+
     def test_none_caption(self):
         samples = {
             'text': [f'{SpecialTokens.image}a photo of a cat'],
@@ -369,6 +381,28 @@ class ImageDiffusionMapperEmptyCaptionTest(DataJuicerTestCaseBase):
 
         self.assertEqual(len(res['images']), self.aug_num)
         self.assertEqual(prompts, ['', ''] * self.aug_num)
+
+    def test_generated_caption_duplicate_images(self):
+        """Auto-generated captions cover every entry of the image key list."""
+        samples = {
+            'text': [f'{SpecialTokens.image}, {SpecialTokens.image}'],
+            'images': [[self.cat_path, self.cat_path]],
+        }
+        op = self._build_op(keep_original_sample=False, caption_key=None)
+
+        def fake_caption(caption_samples, rank=None):
+            # one caption per sample, as the real captioning OP returns
+            n = len(caption_samples['text'])
+            caption_samples['text'] = [f'cap{i}' for i in range(n)]
+            return caption_samples
+
+        op.op_generate_caption = type(
+            'FakeOp', (), {'process': staticmethod(fake_caption)})()
+        res, _ = self._run(op, samples)
+
+        self.assertEqual(len(res['images']), self.aug_num)
+        for images in res['images']:
+            self.assertEqual(len(images), 2)
 
     def test_no_images_returns_empty_batch(self):
         """Samples without images are skipped, but the schema is preserved."""

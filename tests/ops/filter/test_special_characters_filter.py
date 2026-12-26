@@ -1,14 +1,32 @@
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
-
-from data_juicer.ops.filter.special_characters_filter import \
-    SpecialCharactersFilter
-from data_juicer.utils.constant import Fields
+from data_juicer.ops.common import SPECIAL_CHARACTERS
+from data_juicer.ops.filter.special_characters_filter import (
+    _CHUNK_CHARS,
+    SpecialCharactersFilter,
+)
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class SpecialCharactersFilterTest(DataJuicerTestCaseBase):
+
+    def test_long_documents(self):
+        ascii_chunk = ''.join(map(chr, range(128))) * (_CHUNK_CHARS // 128)
+        texts = ['', ascii_chunk[:-1], ascii_chunk, ascii_chunk + '!',
+                 ascii_chunk + '中，😀' * _CHUNK_CHARS + 'a',
+                 '，' * (_CHUNK_CHARS + 1)]
+        key = StatsKeys.special_char_ratio
+        samples = {'text': texts + ['!'],
+                   Fields.stats: [{} for _ in texts] + [{key: 0.125}]}
+        op = SpecialCharactersFilter(max_ratio=0.5)
+        op.compute_stats_batched(samples)
+        expected = [sum(c in SPECIAL_CHARACTERS for c in text) / len(text)
+                    if text else 0.0 for text in texts] + [0.125]
+        self.assertEqual([s[key] for s in samples[Fields.stats]], expected)
+        self.assertEqual(list(op.process_batched(samples)),
+                         [ratio <= 0.5 for ratio in expected])
 
     def _run_special_characters_filter(self, dataset: Dataset, target_list,
                                        op):
@@ -51,6 +69,24 @@ class SpecialCharactersFilterTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = SpecialCharactersFilter(min_ratio=0.0, max_ratio=0.25, batch_size=2)
         self._run_special_characters_filter(dataset, tgt_list, op)
+
+    def test_letters_of_other_scripts(self):
+        ds_list = [{
+            'text': 'هذه هي المدينة التي ولد فيها والده وعاش فيها حتى نهاية حياته'
+        }, {
+            'text': 'भारत एक विशाल देश है और इसकी संस्कृति बहुत पुरानी है'
+        }]
+        dataset = Dataset.from_list(ds_list)
+        op = SpecialCharactersFilter(min_ratio=0.0, max_ratio=0.25, batch_size=2)
+        self._run_special_characters_filter(dataset, ds_list, op)
+
+    def test_no_break_space_counts_like_a_space(self):
+        text = 'Il a dit\u00a0: «\u00a0oui\u00a0». Pourquoi\u00a0?'
+        samples = {'text': [text, text.replace('\u00a0', ' ')],
+                   Fields.stats: [{}, {}]}
+        SpecialCharactersFilter().compute_stats_batched(samples)
+        ratios = [s[StatsKeys.special_char_ratio] for s in samples[Fields.stats]]
+        self.assertEqual(ratios[0], ratios[1])
 
 
 if __name__ == '__main__':

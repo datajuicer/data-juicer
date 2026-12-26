@@ -2,6 +2,10 @@
 # https://github.com/bigscience-workshop/data-preparation
 # --------------------------------------------------------
 
+from collections import deque
+from hashlib import md5
+from itertools import islice
+from struct import Struct
 from typing import Dict, Optional
 
 import numpy as np
@@ -18,6 +22,25 @@ from ..common.helper_func import split_on_whitespace
 simhash = LazyLoader("simhash", "simhash-pybind")
 
 OP_NAME = "document_simhash_deduplicator"
+
+_HASH_BATCH_SIZE = 8192
+_HASH_PREFIX = Struct(">Q")
+
+
+def _stream_simhash(shingles):
+    # simhash.compute materializes both a Python list and a C++ vector.
+    # Read the same first eight MD5 bytes as simhash.unsigned_hash, in
+    # big-endian order, without creating a Python integer per shingle.
+    digests = (md5(shingle).digest() for shingle in shingles)
+    ones = np.zeros(64, dtype=np.uint64)
+    count = 0
+    while (batch := np.fromiter(islice(digests, _HASH_BATCH_SIZE), dtype="V8")).size:
+        bits = np.unpackbits(batch.view(np.uint8)).reshape(-1, 64)
+        ones += bits.sum(axis=0)
+        count += batch.size
+
+    # Only a strict majority sets a bit, including across batch boundaries.
+    return int.from_bytes(np.packbits(ones > count // 2).tobytes(), "big")
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -118,28 +141,42 @@ class DocumentSimhashDeduplicator(Deduplicator):
         if self.ignore_pattern:
             text = self.ignore_pattern.sub("", text)
 
-        # get tokens for different tokenization method
-        tokens = []
+        shingles = self._shingles(text)
+        if len(text) <= _HASH_BATCH_SIZE:
+            # For small documents the native reduction avoids NumPy setup.
+            unpack = _HASH_PREFIX.unpack_from
+            value = simhash.compute([unpack(md5(shingle).digest())[0] for shingle in shingles])
+        else:
+            value = _stream_simhash(shingles)
+        sample[HashKeys.simhash] = str(np.uint64(value))
+        return sample
+
+    def _shingles(self, text):
+        # Always emit one shingle for a short document, even when it is empty.
+        size = self.window_size
         if self.tokenization == "character":
-            tokens = [str.encode(text[i : i + self.window_size]) for i in range(len(text) - self.window_size + 1)]
-        elif self.tokenization == "punctuation":
-            tokens = self.punctuation_pattern.split(text)
-            tokens = [
-                str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
-            ]
+            for start in range(max(len(text) - size + 1, 1)):
+                end = start + size
+                yield text[start:end].encode()
+            return
+
+        if self.tokenization == "punctuation":
+            # Keep empty fields at the edges and between adjacent marks.
+            tokens = self.punctuation_pattern.splititer(text, concurrent=False)
         elif self.tokenization == "space":
-            tokens = split_on_whitespace(text)
-            tokens = [
-                str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
-            ]
+            # split_on_whitespace only splits on ASCII spaces by default.
+            if len(text) <= _HASH_BATCH_SIZE:
+                tokens = iter(split_on_whitespace(text))
+            else:
+                tokens = filter(None, regex.splititer(" ", text, concurrent=False))
         else:
             raise NotImplementedError(f"Unimplemented tokenization method [{self.tokenization}]")
 
-        # compute simhash
-        sample[HashKeys.simhash] = str(np.uint64(simhash.compute(map(simhash.unsigned_hash, tokens))))
-        return sample
+        window = deque(islice(tokens, size), maxlen=size)
+        yield " ".join(window).encode()
+        for token in tokens:
+            window.append(token)
+            yield " ".join(window).encode()
 
     def process(self, dataset, show_num=0):
         """

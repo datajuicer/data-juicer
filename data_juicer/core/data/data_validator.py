@@ -1,14 +1,32 @@
 from abc import ABC, abstractmethod
+from copy import deepcopy
 from typing import Dict, Optional, Type
 
+from data_juicer.core.data.config_validator import (
+    ConfigValidationError,
+    ConfigValidator,
+)
 from data_juicer.core.data.dj_dataset import DJDataset
 
 
 class DataValidator(ABC):
     """Base class for data validation"""
 
+    CONFIG_VALIDATION_RULES = {}
+
     def __init__(self, config: Dict):
-        self.config = config
+        self.config = self.prepare_config(config)
+
+    @classmethod
+    def prepare_config(cls, config):
+        """Resolve static validator settings without loading data."""
+        rules = cls.CONFIG_VALIDATION_RULES
+        prepared = {**deepcopy(rules.get("defaults", {})), **config}
+        try:
+            ConfigValidator.validate_rules(prepared, rules)
+        except ConfigValidationError as exc:
+            raise DataValidationError(str(exc)) from exc
+        return prepared
 
     @abstractmethod
     def validate(self, dataset: DJDataset) -> None:
@@ -48,15 +66,30 @@ class DataValidatorRegistry:
     def get_validator(cls, validator_type: str) -> Optional[Type[DataValidator]]:
         return cls._validators.get(validator_type)
 
+    @classmethod
+    def resolve(cls, config):
+        if "type" not in config:
+            raise ValueError('Validator config must have a "type" key')
+        name = config["type"]
+        validator = cls.get_validator(name) if isinstance(name, str) else None
+        if validator is None:
+            raise ValueError(f"No data validator found for {name}")
+        return validator
+
 
 class BaseConversationValidator(DataValidator):
     """Base class for conversation validators"""
 
+    CONFIG_VALIDATION_RULES = {
+        "defaults": {"min_turns": 1, "max_turns": 100, "sample_size": 100},
+        "field_types": {"min_turns": int, "max_turns": int, "sample_size": int},
+    }
+
     def __init__(self, config: Dict):
         super().__init__(config)
-        self.min_turns = config.get("min_turns", 1)
-        self.max_turns = config.get("max_turns", 100)
-        self.sample_size = config.get("sample_size", 100)
+        self.min_turns = self.config["min_turns"]
+        self.max_turns = self.config["max_turns"]
+        self.sample_size = self.config["sample_size"]
 
     def validate(self, dataset: DJDataset) -> None:
         """Base validation for all conversation formats"""
@@ -208,11 +241,13 @@ class DataJuicerFormatValidator(BaseConversationValidator):
 class CodeDataValidator(DataValidator):
     """Validator for code data"""
 
+    CONFIG_VALIDATION_RULES = {"defaults": {"supported_languages": []}}
+
     def __init__(self, config: Dict):
         super().__init__(config)
 
         self.required_columns = ["code", "language"]
-        self.supported_languages = config.get("supported_languages", [])
+        self.supported_languages = self.config["supported_languages"]
 
     def validate(self, dataset: DJDataset) -> None:
         # Implement code-specific validation logic...
@@ -253,6 +288,17 @@ class RequiredFieldsValidator(DataValidator):
         DataValidationError: If validation fails
     """
 
+    CONFIG_VALIDATION_RULES = {
+        "required_fields": ["required_fields"],
+        "field_types": {
+            "required_fields": (list, tuple),
+            "field_types": dict,
+            "allow_missing": (float, int),
+            "sample_size": int,
+        },
+        "defaults": {"field_types": {}, "allow_missing": 0.0, "sample_size": 100},
+    }
+
     # Mapping from type name strings to actual Python types
     TYPE_NAME_MAPPING: Dict[str, type] = {
         "str": str,
@@ -283,12 +329,19 @@ class RequiredFieldsValidator(DataValidator):
         super().__init__(config)
 
         self.required_fields = config["required_fields"]
-        self.field_types = self._normalize_field_types(config.get("field_types", {}))
+        self.field_types = self.config["field_types"]
         # Default no missing allowed
-        self.allow_missing = config.get("allow_missing", 0.0)
-        self.sample_size = config.get("sample_size", 100)
+        self.allow_missing = self.config["allow_missing"]
+        self.sample_size = self.config["sample_size"]
 
-    def _normalize_field_types(self, field_types: Dict[str, object]) -> Dict[str, type]:
+    @classmethod
+    def prepare_config(cls, config):
+        prepared = super().prepare_config(config)
+        prepared["field_types"] = cls._normalize_field_types(prepared["field_types"])
+        return prepared
+
+    @classmethod
+    def _normalize_field_types(cls, field_types: Dict[str, object]) -> Dict[str, type]:
         """
         Convert field type specifications to actual Python type objects.
 
@@ -308,12 +361,12 @@ class RequiredFieldsValidator(DataValidator):
                 normalized[field] = type_spec
             elif isinstance(type_spec, str):
                 type_name = type_spec.lower()
-                if type_name not in self.TYPE_NAME_MAPPING:
-                    supported_types = ", ".join(sorted(self.TYPE_NAME_MAPPING.keys()))
+                if type_name not in cls.TYPE_NAME_MAPPING:
+                    supported_types = ", ".join(sorted(cls.TYPE_NAME_MAPPING.keys()))
                     raise DataValidationError(
                         f"Unknown type name '{type_spec}' for field " f"'{field}'. Supported types: {supported_types}"
                     )
-                normalized[field] = self.TYPE_NAME_MAPPING[type_name]
+                normalized[field] = cls.TYPE_NAME_MAPPING[type_name]
             else:
                 raise DataValidationError(
                     f"Invalid type specification for field '{field}': "

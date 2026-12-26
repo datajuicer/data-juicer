@@ -153,7 +153,8 @@ class RayExporter:
         """
         # Filters and deduplicators can add fields after the input schema was read.
         cols = dataset.columns()
-        if cols is None:
+        remote_export = is_remote_path(export_path)
+        if cols is None and not remote_export:
             # Empty dataset with unknown schema - create an empty file
             logger.warning(f"Dataset is empty, creating empty export file at {export_path}")
             os.makedirs(os.path.dirname(export_path) or ".", exist_ok=True)
@@ -164,7 +165,7 @@ class RayExporter:
         removed_fields = []
         if not self.keep_stats_in_res_ds:
             extra_fields = {Fields.stats, Fields.meta}
-            removed_fields.extend(extra_fields.intersection(cols))
+            removed_fields.extend(extra_fields.intersection(cols or ()))
         if not self.keep_hashes_in_res_ds:
             extra_fields = {
                 HashKeys.hash,
@@ -173,7 +174,7 @@ class RayExporter:
                 HashKeys.imagehash,
                 HashKeys.videohash,
             }
-            removed_fields.extend(extra_fields.intersection(cols))
+            removed_fields.extend(extra_fields.intersection(cols or ()))
 
         if len(removed_fields):
             dataset = dataset.drop_columns(removed_fields)
@@ -190,31 +191,29 @@ class RayExporter:
         # (without the hdfs:// scheme) when a filesystem is provided.
         # Keep the original path for remote-path checks below;
         # only strip the scheme when passing it to export_method.
-        export_path_for_checks = export_path
         if self.hdfs_filesystem is not None:
             from data_juicer.utils.hdfs_utils import strip_hdfs_scheme
 
             export_kwargs["export_extra_args"]["filesystem"] = self.hdfs_filesystem
             export_path = strip_hdfs_scheme(export_path)
         if self.export_shard_size > 0:
-            # compute the min_rows_per_file for export methods
             dataset_nbytes = dataset.size_bytes()
             dataset_num_rows = dataset.count()
-            num_shards = int(dataset_nbytes / self.export_shard_size) + 1
-            num_shards = min(num_shards, dataset_num_rows)
-            rows_per_file = int(dataset_num_rows / num_shards)
-            export_kwargs["export_extra_args"]["min_rows_per_file"] = rows_per_file
+            if dataset_num_rows:
+                num_shards = min(int(dataset_nbytes / self.export_shard_size) + 1, dataset_num_rows)
+                rows_per_file = int(dataset_num_rows / num_shards)
+                export_kwargs["export_extra_args"]["min_rows_per_file"] = rows_per_file
 
         # Ensure export directory exists (Ray's write_json treats export_path as a directory).
         # Skip for any remote path (s3://, hdfs://, ...); the remote filesystem
         # creates directories automatically during write.
-        if not is_remote_path(export_path_for_checks):
-            os.makedirs(export_path_for_checks, exist_ok=True)
+        if not remote_export:
+            os.makedirs(export_path, exist_ok=True)
 
         result = export_method(dataset, export_path, **export_kwargs)
 
         # Encrypt all exported files in-place after Ray has finished writing
-        if self.encrypt_before_export and self._fernet is not None and not is_remote_path(export_path_for_checks):
+        if self.encrypt_before_export and self._fernet is not None and not remote_export:
             from data_juicer.utils.encryption_utils import encrypt_file
 
             export_dir = Path(export_path)

@@ -158,7 +158,9 @@ class DocumentLineDeduplicator(Deduplicator):
         # decodes every column of every row
         doc_freq: Dict[str, int] = defaultdict(int)
         hash_column = dataset.select_columns([HashKeys.line_hashes])
-        for batch in hash_column.iter(batch_size=10000):
+        # Each row expands to one Python string per line. Decode fewer
+        # documents at once to limit temporary memory on long inputs.
+        for batch in hash_column.iter(batch_size=256):
             for line_hashes in batch[HashKeys.line_hashes]:
                 unique_hashes = {h for h in line_hashes if h}
                 for h in unique_hashes:

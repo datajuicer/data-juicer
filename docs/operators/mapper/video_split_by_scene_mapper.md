@@ -8,6 +8,10 @@ This operator uses a specified scene detector to identify and split video scenes
 
 此算子使用指定的场景检测器来识别并分割视频场景。它支持三种类型的检测器：ContentDetector、ThresholdDetector 和 AdaptiveDetector。该算子处理样本中的每个视频，检测场景，并将视频分割成单独的片段。可以设置场景的最小长度，并在处理过程中显示进度。结果片段保存在指定目录中，如果没有提供保存目录，则保存在与输入文件相同的目录中。该算子还更新样本中的文本字段以反映新的视频片段。如果视频不包含任何场景，则保持不变。
 
+For video bytes input, `output_format: bytes` can omit `save_dir`. The mapper removes the temporary files after reading the clips. Set `save_dir` to export path outputs from byte-backed videos.
+
+输入为视频字节时，`output_format: bytes` 可以省略 `save_dir`，算子读回片段后会清理临时文件。要从字节输入导出文件路径，请设置 `save_dir`。
+
 Type 算子类型: **mapper**
 
 Tags 标签: cpu, multimodal

@@ -565,7 +565,7 @@ version = "0.1.0"
         with patch('data_juicer.utils.lazy_loader.get_toml_file_path') as mock_get_path, \
              patch('data_juicer.utils.lazy_loader.get_uv_lock_path') as mock_get_uv_lock, \
              patch('subprocess.check_call') as mock_check_call, \
-             patch('loguru.logger.info') as mock_info:
+             patch('data_juicer.utils.lazy_loader.logger') as mock_logger:
             # Set up the mock pyproject.toml
             mock_get_path.return_value = Path(self.pyproject_path)
             mock_get_uv_lock.return_value = Path('/nonexistent/path/uv.lock')
@@ -579,8 +579,8 @@ version = "0.1.0"
             self.assertIn('pandas>=2.0.0', args[0])
             
             # Verify that an info message was logged
-            mock_info.assert_called()
-            info_msg = mock_info.call_args[0][0]
+            mock_logger.info.assert_called()
+            info_msg = mock_logger.info.call_args[0][0]
             self.assertIn('Installing pandas>=2.0.0 using uv', info_msg)
 
     def test_install_package_without_version_constraint(self):
@@ -588,7 +588,7 @@ version = "0.1.0"
         with patch('data_juicer.utils.lazy_loader.get_toml_file_path') as mock_get_path, \
              patch('data_juicer.utils.lazy_loader.get_uv_lock_path') as mock_get_uv_lock, \
              patch('subprocess.check_call') as mock_check_call, \
-             patch('loguru.logger.warning') as mock_warning:
+             patch('data_juicer.utils.lazy_loader.logger') as mock_logger:
             # Set up the mock pyproject.toml
             mock_get_path.return_value = Path(self.pyproject_path)
             mock_get_uv_lock.return_value = Path('/nonexistent/path/uv.lock')
@@ -602,8 +602,8 @@ version = "0.1.0"
             self.assertIn('nonexistent-package', args[0])
             
             # Verify that a warning was logged
-            mock_warning.assert_called()
-            warning_msg = mock_warning.call_args[0][0]
+            mock_logger.warning.assert_called()
+            warning_msg = mock_logger.warning.call_args[0][0]
             self.assertIn('No version constraint found in pyproject.toml', warning_msg)
             self.assertIn('nonexistent-package', warning_msg)
 
@@ -619,11 +619,8 @@ class LazyLoaderBehaviorTest(DataJuicerTestCaseBase):
         pyproject_path = get_toml_file_path()
         lock_path = get_uv_lock_path()
 
-        # These files are only discoverable in a source checkout. When running
-        # from an installed package (or outside the repo root) they are None;
-        # skip rather than fail, since there is nothing to assert about them.
-        if pyproject_path is None or lock_path is None:
-            self.skipTest("dependency files not discoverable in this environment")
+        self.assertTrue(pyproject_path.is_file())
+        self.assertTrue(lock_path.is_file())
 
         deps = LazyLoader.get_all_dependencies()
 

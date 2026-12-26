@@ -141,12 +141,13 @@ class ImageFaceBlurMapper(Mapper):
         images.update(new_images)
 
         # when the file is modified, its source file needs to be updated.
+        img_bytes_list = sample.get(self.image_bytes_key)
         for i, value in enumerate(loaded_image_keys):
             if sample[Fields.source_file][i] != value:
                 if key_mapping[value] != value:
                     sample[Fields.source_file][i] = value
-            if self.image_bytes_key in sample and i < len(sample[self.image_bytes_key]):
-                sample[self.image_bytes_key][i] = image_to_bytes(images[key_mapping[value]])
+            if isinstance(img_bytes_list, list) and i < len(img_bytes_list):
+                img_bytes_list[i] = image_to_bytes(images[key_mapping[value]])
 
         sample[self.image_key] = [key_mapping[key] for key in loaded_image_keys]
         return sample

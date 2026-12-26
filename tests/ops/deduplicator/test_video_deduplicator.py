@@ -5,6 +5,14 @@ from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.deduplicator.video_deduplicator import VideoDeduplicator
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
+import hashlib
+from pathlib import Path
+from unittest.mock import Mock
+from unittest.mock import patch
+from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import HashKeys
+from data_juicer.utils.mm_utils import close_video
+from data_juicer.utils.mm_utils import load_video
 
 
 class VideoDeduplicatorTest(DataJuicerTestCaseBase):
@@ -411,6 +419,66 @@ class VideoDeduplicatorTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = VideoDeduplicator(consider_text=True)
         self._run_video_deduplicator(dataset, tgt_list, op)
+
+    def test_order_and_repeated_slots(self):
+        a, b = self.video1_path, self.video2_path
+        sequences = [[a], [a, a], [a, b], [b, a], [a, b, a], [a, a, b]]
+        samples = [{"videos": paths} for paths in sequences]
+        dataset = Dataset.from_list(samples + [samples[2]])
+        self._run_video_deduplicator(dataset, samples, VideoDeduplicator())
+
+    def test_bytes_with_repeated_placeholders(self):
+        a, b = Path(self.video1_path).read_bytes(), Path(self.video2_path).read_bytes()
+        samples = [{"videos": ["placeholder"] * 2, "video_bytes": data} for data in ([a, b], [a, a], [b, a])]
+        op = VideoDeduplicator()
+        dataset = Dataset.from_list(samples + [samples[0]]).map(op.compute_hash)
+        kept, _ = op.process(dataset)
+        self.assertEqual(kept["video_bytes"][:], [[a, b], [a, a], [b, a]])
+
+    def test_consumed_context_video(self):
+        video = load_video(self.video1_path)
+        self.addCleanup(close_video, video)
+        expected = hashlib.md5()
+        for packet in video.demux():
+            if packet.stream.type == "video":
+                expected.update(bytes(packet))
+        sample = {"videos": ["a"], Fields.context: {"a": video}}
+        result = VideoDeduplicator().compute_hash(sample, context=True)
+        self.assertEqual(result[HashKeys.videohash], expected.hexdigest())
+        self.assertTrue(any(packet.size for packet in video.demux(video=0)))
+
+    def test_failed_context_only_closes_new_video(self):
+        borrowed, opened = Mock(), Mock()
+        borrowed.demux.return_value = []
+        opened.streams.video = []
+        opened.demux.side_effect = ValueError("corrupt")
+        sample = {"videos": ["a", "b"], Fields.context: {"a": borrowed}}
+        with patch("data_juicer.ops.deduplicator.video_deduplicator.load_video", return_value=opened):
+            with self.assertRaisesRegex(ValueError, "corrupt"):
+                VideoDeduplicator().compute_hash(sample, context=True)
+        self.assertEqual(sample[Fields.context], {"a": borrowed})
+        borrowed.close.assert_not_called()
+        opened.close.assert_called_once_with()
+
+    def test_video_cleanup(self):
+        op = VideoDeduplicator()
+        for fail in (False, True):
+            with self.subTest(fail=fail):
+                video = Mock()
+                video.streams.video = []
+                video.demux.return_value = []
+                if fail:
+                    video.demux.side_effect = ValueError("corrupt")
+                sample = {"videos": ["a", "a"]}
+                with patch("data_juicer.ops.deduplicator.video_deduplicator.load_video", return_value=video) as load:
+                    if fail:
+                        with self.assertRaisesRegex(ValueError, "corrupt"):
+                            op.compute_hash(sample)
+                    else:
+                        op.compute_hash(sample)
+                load.assert_called_once_with("a")
+                video.demux.assert_called_once_with()
+                video.close.assert_called_once_with()
 
 
 if __name__ == '__main__':

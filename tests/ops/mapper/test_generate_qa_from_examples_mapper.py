@@ -1,5 +1,8 @@
 import os
+import tempfile
 import unittest
+from pathlib import Path
+from unittest.mock import Mock, patch
 
 from loguru import logger
 
@@ -41,6 +44,47 @@ class GenerateQAFromExamplesMapperTest(DataJuicerTestCaseBase):
     # def test_vllm(self):
     #     sampling_params = {'max_tokens': 200}
     #     self._run_op(enable_vllm=True, sampling_params=sampling_params)
+
+
+class GeneratedTurnsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        seed = Path(directory.name, "seed.jsonl")
+        seed.write_text(
+            '{"messages":[{"role":"user","content":"Seed?"},{"role":"assistant","content":"Seed."}]}\n',
+            encoding="utf-8",
+        )
+        self.op = GenerateQAFromExamplesMapper(hf_model="test-model", seed_file=str(seed), example_num=1)
+
+    def generate(self, output):
+        model = Mock(return_value=[{"generated_text": output}])
+        with (
+            patch("data_juicer.ops.mapper.generate_qa_from_examples_mapper.get_model", return_value=(model, None)),
+            patch.object(self.op, "_max_rouge_l_score", return_value=0.1) as score,
+        ):
+            result = self.op.process({"id": 7})
+        return result, score
+
+    def test_only_complete_turns_reach_scoring_and_history(self):
+        result, score = self.generate(
+            "【问题】First?【回答】One.\n【问题】Abandoned?\n"
+            "【问题】Second?【回答】Two.\n【问题】Truncated?【回答】   "
+        )
+        self.assertEqual(result, {"id": 7, "query": "Second?", "response": "Two.", "history": [("First?", "One.")]})
+        score.assert_called_once_with([("First?", "One."), ("Second?", "Two.")], self.op.seed_qa_samples)
+
+    def test_no_complete_turn_uses_the_existing_empty_fallback(self):
+        result, score = self.generate("【问题】   【回答】No question.\n【问题】No answer?【回答】")
+        self.assertEqual((result["query"], result["response"]), ("", ""))
+        self.assertEqual(len(result["history"]), 0)
+        score.assert_not_called()
+
+    def test_valid_custom_pattern_keeps_both_turns(self):
+        self.op.output_pattern = r"Q:(.*?)A:(.*?)(?=Q:|$)"
+        result, score = self.generate("Q: First? A: One. Q: Second? A: Two.")
+        self.assertEqual(result, {"id": 7, "query": "Second?", "response": "Two.", "history": [("First?", "One.")]})
+        score.assert_called_once()
 
 
 if __name__ == '__main__':

@@ -22,6 +22,12 @@ python execute_hpo_3sigma.py --config configs/process.yaml
 python execute_hpo_3sigma.py --config configs/process.yaml --path_3sigma_recipe configs/process_3sigma.yaml
 ```
 
+The tool refines the numeric `min_*` and `max_*` bounds of the Filters in the recipe.
+Each bound is set to the mean minus or plus three standard deviations of the statistic that it limits, e.g., `min_width` of `image_shape_filter` uses `image_width`.
+Other arguments, flags such as `min_closed_interval`, and Filters with `reversed_range: true` are left unchanged.
+Bounds of integer arguments are rounded toward the kept range.
+The saved recipe is the input recipe file with the refined bounds. Pass any other command-line options again when you reuse it.
+
 ## Auto-HPO with WandB
 
 We incorporate an automated HPO tool, WandB [Sweep](https://docs.wandb.ai/guides/sweeps), into Data-Juicer to streamline the finding of good data processing hyper-parameters.

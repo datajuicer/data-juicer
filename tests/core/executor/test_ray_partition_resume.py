@@ -313,19 +313,16 @@ def test_row_balanced_split_of_an_empty_dataset_yields_one_partition():
 
 
 @pytest.mark.parametrize("num_blocks", [1, 2, 4])
-def test_row_balanced_split_never_produces_empty_partitions_whatever_the_block_layout(num_blocks):
+def test_row_balanced_split_never_produces_empty_partitions_whatever_the_block_layout(num_blocks, ray_cluster):
     """Regression: ``Dataset.split(n)`` splits by blocks, not by rows.
 
     With Ray's own ``split(4)``, ten rows in one block produce ``[10, 0, 0, 0]``
     and in two blocks ``[5, 5, 0, 0]``, so the row-count ceiling alone does not
     prevent empty or badly skewed logical partitions.
     """
-    ray = pytest.importorskip("ray")
-    ray.init(num_cpus=2, include_dashboard=False, ignore_reinit_error=True, logging_level="ERROR")
-
     executor = PartitionedRayExecutor.__new__(PartitionedRayExecutor)
     executor.num_partitions = 4
-    dataset = SimpleNamespace(data=ray.data.range(10, override_num_blocks=num_blocks))
+    dataset = SimpleNamespace(data=ray_cluster.data.range(10, override_num_blocks=num_blocks))
 
     partitions = executor._split_into_row_balanced_partitions(dataset)
     row_counts = [partition.count() for partition in partitions]
@@ -334,13 +331,10 @@ def test_row_balanced_split_never_produces_empty_partitions_whatever_the_block_l
     assert sum(row_counts) == 10
 
 
-def test_row_balanced_split_keeps_every_row_exactly_once():
-    ray = pytest.importorskip("ray")
-    ray.init(num_cpus=2, include_dashboard=False, ignore_reinit_error=True, logging_level="ERROR")
-
+def test_row_balanced_split_keeps_every_row_exactly_once(ray_cluster):
     executor = PartitionedRayExecutor.__new__(PartitionedRayExecutor)
     executor.num_partitions = 3
-    dataset = SimpleNamespace(data=ray.data.range(10, override_num_blocks=1))
+    dataset = SimpleNamespace(data=ray_cluster.data.range(10, override_num_blocks=1))
 
     partitions = executor._split_into_row_balanced_partitions(dataset)
     ids = [row["id"] for partition in partitions for row in partition.take_all()]

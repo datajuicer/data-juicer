@@ -1,5 +1,5 @@
-from core.elasticjuicer.test_ray_adaptive_mapper import make_actor, make_batch
-from core.elasticjuicer.test_stage_profile import profile_batch, profile_op
+from .test_ray_adaptive_mapper import make_actor, make_batch
+from .test_stage_profile import profile_batch, profile_op
 
 from data_juicer.core.elasticjuicer.adaptive_mapper import AdaptiveBatchContractError
 from data_juicer.core.elasticjuicer.ray_adaptive_mapper import RayAdaptiveMapperActor

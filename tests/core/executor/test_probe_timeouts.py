@@ -1,5 +1,6 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
+from uuid import uuid4
 
 import pytest
 import ray
@@ -45,17 +46,16 @@ def test_invalid_deadline_fails_closed(invalid):
         GPUMemoryProbe("unused", probe_timeout_seconds=invalid)
 
 
-def test_real_ray_pending_task_is_cancelled():
-    if ray.is_initialized():
-        pytest.skip("requires an owned local cluster")
-    ray.init(num_cpus=1, num_gpus=0, include_dashboard=False)
+def test_real_ray_pending_task_is_cancelled(ray_cluster):
+    # Keep this task pending regardless of how many GPUs the shared cluster has.
+    unavailable = f"unavailable_{uuid4().hex}"
+    future = ray_cluster.remote(num_cpus=0, resources={unavailable: 1})(lambda: True).remote()
     try:
-        # Intentionally unschedulable task: the deadline includes resource wait.
-        future = ray.remote(num_cpus=0, num_gpus=1)(lambda: True).remote()
         with pytest.raises(TimeoutError, match="resource wait"):
             GPUMemoryProbe("unused", probe_timeout_seconds=0.1)._get_probe_result(future, "pending")
         with pytest.raises(ray.exceptions.TaskCancelledError):
             ray.get(future, timeout=5)
-        assert ray.get(ray.remote(lambda: 42).remote()) == 42
+        assert ray.get(ray.remote(lambda: 42).remote(), timeout=5) == 42
     finally:
-        ray.shutdown()
+        # Even a failed cancellation assertion must not leave an unschedulable task.
+        ray.cancel(future, force=True)

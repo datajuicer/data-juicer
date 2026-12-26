@@ -1,4 +1,10 @@
+import runpy
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
 
 import data_juicer.utils.unittest_utils as unittest_utils
 from data_juicer.utils.unittest_utils import TEST_TAG, skip_if_from_fork
@@ -54,5 +60,115 @@ class SkipIfFromForkTest(unittest.TestCase):
         self.assertEqual(tagged_test.__test_tags__, ("ray",))
 
 
-if __name__ == '__main__':
+class PartialTestSelectionTest(unittest.TestCase):
+    def test_operator_and_test_changes_stay_local(self):
+        baseline = ["tests/config/test_config.py"]
+        for path, expected in (
+            ("docs/Operators.md", []),
+            (
+                "data_juicer/ops/filter/special_characters_filter.py",
+                ["tests/ops/filter/test_special_characters_filter.py"],
+            ),
+            ("tests/core/executor/test_probe_timeouts.py", ["tests/core/executor/test_probe_timeouts.py"]),
+        ):
+            with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
+                self.assertEqual(unittest_utils.get_partial_test_cases(), baseline + expected)
+
+    def test_core_changes_cover_integration_tests_across_packages(self):
+        core = {p.as_posix() for p in Path("tests/core").rglob("test_*.py")}
+        self.assertIn("tests/core/elasticjuicer/test_stage_profile_e2e.py", core)
+        self.assertIn("tests/core/executor/test_resident_probe.py", core)
+        for path in ("data_juicer/core/executor/ray_executor.py", "data_juicer/core/elasticjuicer/compute_flow.py"):
+            with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
+                selected = unittest_utils.get_partial_test_cases()
+                self.assertEqual(selected, sorted(core | {"tests/config/test_config.py"}))
+
+    def test_config_changes_add_only_config_and_explicit_execution_tests(self):
+        config = {p.as_posix() for p in Path("tests/config").rglob("test_*.py")}
+        execution = {
+            "tests/core/executor/test_ray_executor.py",
+            "tests/core/elasticjuicer/test_ray_compute_flow.py",
+        }
+        for path, extra in (
+            ("data_juicer/config/catalog.py", set()),
+            ("data_juicer/config/config_min.yaml", execution),
+            ("data_juicer/config/config.py", execution),
+        ):
+            with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
+                self.assertEqual(unittest_utils.get_partial_test_cases(), sorted(config | extra))
+
+    def test_shared_ops_add_only_direct_and_explicit_execution_tests(self):
+        baseline = {"tests/config/test_config.py"}
+        for path, expected in (
+            ("data_juicer/ops/__init__.py", {"tests/ops/test_load_op_plugins.py"}),
+            ("data_juicer/ops/load.py", {"tests/ops/test_load.py"}),
+            (
+                "data_juicer/ops/base_op.py",
+                {
+                    "tests/ops/test_base_op.py",
+                    "tests/core/executor/test_default_executor.py",
+                    "tests/core/elasticjuicer/test_ray_compute_flow.py",
+                },
+            ),
+            ("data_juicer/ops/op_fusion.py", {"tests/ops/test_op_fusion.py", "tests/core/executor/test_ray_executor.py"}),
+        ):
+            with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
+                self.assertEqual(unittest_utils.get_partial_test_cases(), sorted(baseline | expected))
+
+    def test_unmapped_sources_fail_even_if_other_tests_would_run(self):
+        missing = ["data_juicer/removed.py", "data_juicer/utils/no_test_mapping.py"]
+        for extra in ([], ["data_juicer/ops/filter/special_characters_filter.py"], ["tests/conftest.py"]):
+            with self.subTest(extra=extra), patch.object(unittest_utils, "get_diff_files", return_value=missing + extra):
+                with self.assertRaises(unittest_utils.PartialTestSelectionError) as raised:
+                    unittest_utils.get_partial_test_cases()
+                for path in missing:
+                    self.assertIn(path, str(raised.exception))
+
+    def test_unmapped_non_source_paths_do_not_block_partial_collection(self):
+        paths = ["tests/removed_test.py", "pyproject.toml"]
+        with patch.object(unittest_utils, "get_diff_files", return_value=paths):
+            self.assertEqual(unittest_utils.get_partial_test_cases(), ["tests/config/test_config.py"])
+
+    def test_global_harness_changes_trigger_full_collection(self):
+        for path in ("tests/conftest.py", "tests/run.py"):
+            with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
+                self.assertIsNone(unittest_utils.get_partial_test_cases())
+
+    def test_ray_fixtures_route_individual_items(self):
+        tags = runpy.run_path(str(Path(__file__).resolve().parents[1] / "run.py"))["tags_for_item"]
+        item = SimpleNamespace(obj=lambda: None, fixturenames=[], nodeid="example")
+        self.assertEqual(tags(item), ("standalone",))
+        item.obj = TEST_TAG("standalone", "ray")(item.obj)
+        self.assertEqual(tags(item), ("standalone", "ray"))
+        item.fixturenames = ["ray_cluster"]
+        self.assertEqual(tags(item), ("ray",))
+        item.fixturenames = ["isolated_ray_cluster"]
+        self.assertEqual(tags(item), ("ray-isolated",))
+        item.fixturenames.append("ray_cluster")
+        with self.assertRaises(pytest.UsageError):
+            tags(item)
+
+
+class StandaloneShardPlanTest(unittest.TestCase):
+    def test_reject_incomplete_overlapping_or_empty_shards(self):
+        validate = runpy.run_path(str(Path(__file__).resolve().parents[1] / "run.py"))["validate_shards"]
+        cases = ["a.py::a", "b.py::b", "c.py::c"]
+        validate({"collected": cases, "shards": [cases[:1], cases[1:]]})
+        for shards in ([cases[:1], cases[2:]], [cases[:2], cases[1:]], [[], cases]):
+            with self.subTest(shards=shards), self.assertRaises(pytest.UsageError):
+                validate({"collected": cases, "shards": shards})
+
+    def test_shards_keep_files_together_and_preserve_every_node(self):
+        split = runpy.run_path(str(Path(__file__).resolve().parents[1] / "run.py"))["split_standalone_tests"]
+        slow = "tests/ops/mapper/test_slow.py"
+        other = "tests/ops/filter/test_other.py"
+        config = "tests/config/test_config.py"
+        cases = [f"{config}::a", f"{slow}::a", f"{other}::a[param]", f"{slow}::b", f"{config}::b"]
+        durations = {slow: 10, other: 8}
+        expected = [[cases[1], cases[3]], [cases[0], cases[2], cases[4]]]
+        self.assertEqual(split(cases, durations), expected)
+        self.assertEqual(split(cases[::-1], durations), [shard[::-1] for shard in expected])
+
+
+if __name__ == "__main__":
     unittest.main()

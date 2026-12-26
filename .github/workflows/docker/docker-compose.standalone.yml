@@ -1,0 +1,56 @@
+x-standalone: &standalone
+  image: data-juicer-unittest:latest
+  pull_policy: never
+  command: ["sleep", "infinity"]
+  working_dir: /workspace
+  init: true
+  shm_size: 8g
+  cpus: 12
+  mem_limit: 48g
+  environment:
+    HF_HOME: /data/huggingface
+    HF_ENDPOINT: https://hf-mirror.com
+    TORCH_HOME: /data/torch
+    NLTK_DATA: /data/nltk
+    DATA_JUICER_CACHE_HOME: /data/dj
+    EASYOCR_MODULE_PATH: /data/EasyOCR
+    U2NET_HOME: /data/u2net
+    OMP_NUM_THREADS: "1"
+    OPENBLAS_NUM_THREADS: "1"
+
+services:
+  standalone-0:
+    <<: *standalone
+    volumes:
+      - huggingface_cache:/seed:ro
+      - ../../../.standalone-results:/results
+      - ../../..:/workspace
+      - standalone-cache-0:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["0", "1"]
+              capabilities: [gpu]
+
+  standalone-1:
+    <<: *standalone
+    volumes:
+      - huggingface_cache:/seed:ro
+      - ../../../.standalone-results:/results
+      - ${STANDALONE_WORKSPACE_1:?}:/workspace
+      - standalone-cache-1:/data
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              device_ids: ["2", "3"]
+              capabilities: [gpu]
+
+volumes:
+  huggingface_cache:
+    external: true
+  standalone-cache-0:
+  standalone-cache-1:

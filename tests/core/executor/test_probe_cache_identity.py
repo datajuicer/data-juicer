@@ -8,19 +8,6 @@ from data_juicer.core.executor.probe_fingerprint import input_fingerprint
 from .test_gpu_memory_probe import FakeDataset, FakeOp, metrics
 
 
-@pytest.fixture
-def local_ray():
-    import ray
-
-    if ray.is_initialized():
-        pytest.skip("requires its own Ray cluster")
-    ray.init(num_cpus=2, include_dashboard=False)
-    try:
-        yield ray
-    finally:
-        ray.shutdown()
-
-
 def recipe(upstream="a", work_dir="work-a", model=None):
     cpu, gpu = FakeOp("cpu"), FakeOp("gpu", accelerator="cuda", batch_size=2)
     cpu._op_cfg["cpu"]["mode"] = upstream
@@ -106,19 +93,19 @@ def test_unpinned_model_disables_reuse_without_blocking_execution(tmp_path):
     assert run(tmp_path, rows, recipe(model="registry/model-without-revision"))
 
 
-def test_ray_input_identity_is_independent_of_block_layout(local_ray):
+def test_ray_input_identity_is_independent_of_block_layout(ray_cluster):
     from types import SimpleNamespace
 
     rows = [{"id": i} for i in range(32)]
-    context = local_ray.data.DataContext.get_current()
+    context = ray_cluster.data.DataContext.get_current()
     old = context.execution_options.preserve_order
     context.execution_options.preserve_order = True
     try:
-        a = SimpleNamespace(data=local_ray.data.from_items(rows, override_num_blocks=1))
-        b = SimpleNamespace(data=local_ray.data.from_items(rows, override_num_blocks=3))
+        a = SimpleNamespace(data=ray_cluster.data.from_items(rows, override_num_blocks=1))
+        b = SimpleNamespace(data=ray_cluster.data.from_items(rows, override_num_blocks=3))
         assert input_fingerprint(a) == input_fingerprint(b)
         rows[-1]["id"] = 999
-        c = SimpleNamespace(data=local_ray.data.from_items(rows, override_num_blocks=3))
+        c = SimpleNamespace(data=ray_cluster.data.from_items(rows, override_num_blocks=3))
         assert input_fingerprint(a) != input_fingerprint(c)
     finally:
         context.execution_options.preserve_order = old

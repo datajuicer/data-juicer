@@ -269,6 +269,7 @@ target-version = ['py310']
 profile = "black"
 
 [tool.pytest.ini_options]
+markers = ["ray_resources: module-level ray.init resource options for isolated_ray_cluster"]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
 python_classes = ["*Test", "Test*"]

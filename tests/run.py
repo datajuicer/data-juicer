@@ -1,128 +1,202 @@
-# The code is from adapted from
-# https://github.com/alibaba/FederatedScope/blob/master/tests/run.py
-
-# Data-Juicer adopts Apache 2.0 license, the original license of this file
-# is as follows:
-# --------------------------------------------------------
+# Adapted from https://github.com/alibaba/FederatedScope/blob/master/tests/run.py
 # Copyright (c) Alibaba, Inc. and its affiliates
+# Licensed under the Apache License, Version 2.0.
 
 import argparse
+import json
 import os
 import sys
-import unittest
-import coverage
+from collections import Counter
+from fnmatch import fnmatchcase
+from pathlib import Path
+from unittest import TestCase
 
-# start the coverage immediately
-cov = coverage.Coverage(include='data_juicer/**')
-cov.start()
+import pytest
 
-from loguru import logger
+ROOT = Path(__file__).resolve().parents[1]
+STANDALONE_DURATIONS = ROOT / "tests" / "standalone_operator_durations.json"
 
-from data_juicer.utils.unittest_utils import set_clear_model_flag, get_partial_test_cases, set_from_fork_flag
 
-file_dir = os.path.join(os.path.dirname(__file__), '..')
-sys.path.append(file_dir)
+def split_standalone_tests(nodeids, durations):
+    by_file = Counter(nodeid.split("::", 1)[0] for nodeid in nodeids)
+    shard_cost = [0.0, 0.0]
+    assignment = {}
+    for path in sorted(by_file, key=lambda path: (-durations.get(path, by_file[path]), path)):
+        shard = min(range(2), key=shard_cost.__getitem__)
+        assignment[path] = shard
+        shard_cost[shard] += durations.get(path, by_file[path])
+    shards = [[], []]
+    for nodeid in nodeids:
+        shards[assignment[nodeid.split("::", 1)[0]]].append(nodeid)
+    return shards
 
-parser = argparse.ArgumentParser('test runner')
-parser.add_argument('--tag', choices=["standalone", "ray"],
-                    default="standalone",
-                    help="the tag of tests being run")
-parser.add_argument('--pattern', default='test_*.py', help='test file pattern')
-parser.add_argument('--mode', default='partial',
-                    help='test mode. Should be one of the ["partial", '
-                         '"regression"]. "partial" means only test on the '
-                         'unit tests of the changed files. "regression" means '
-                         'test on all unit tests.')
-parser.add_argument('--from-fork', default=False, type=bool,
-                    help='Whether this unittest is conducted on a forked repo '
-                         'instead of a branch in the Data-Juicer repo.')
-parser.add_argument('--test_dir',
-                    default='tests',
-                    help='directory to be tested')
-parser.add_argument('--clear_model',
-                    default=False,
-                    type=bool,
-                    help='whether to clear the downloaded models for tests. '
-                         'It\'s False in default.')
-args = parser.parse_args()
 
-set_clear_model_flag(args.clear_model)
-set_from_fork_flag(args.from_fork)
+def tags_for_item(item):
+    # fixturenames includes transitive fixture dependencies and usefixtures.
+    if "isolated_ray_cluster" in item.fixturenames:
+        if "ray_cluster" in item.fixturenames:
+            raise pytest.UsageError(f"{item.nodeid} requests incompatible Ray fixtures")
+        return ("ray-isolated",)
+    if "ray_cluster" in item.fixturenames:
+        return ("ray",)
+    return getattr(item.obj, "__test_tags__", ("standalone",))
 
-class TaggedTestLoader(unittest.TestLoader):
-    def __init__(self, tag="standalone", included_test_files=None):
-        super().__init__()
-        self.tag = tag
-        if isinstance(included_test_files, str):
-            included_test_files = [included_test_files]
-        self.included_test_files = included_test_files
-    
-    def loadTestsFromTestCase(self, testCaseClass):
-        # set tag to testcase class
-        setattr(testCaseClass, 'current_tag', self.tag)
-        test_names = self.getTestCaseNames(testCaseClass)
-        loaded_suite = self.suiteClass()
-        for test_name in test_names:
-            test_case = testCaseClass(test_name)
-            test_method = getattr(test_case, test_name)
-            if self.tag in getattr(test_method, '__test_tags__', ["standalone"]):
-                loaded_suite.addTest(test_case)
-        return loaded_suite
 
-    def _match_path(self, path, full_path, pattern):
-        # override this method to use alternative matching strategy
-        match = super()._match_path(path, full_path, pattern)
-        if self.included_test_files is not None:
-            for included_test_file in self.included_test_files:
-                if included_test_file in full_path:
-                    return match
-            return False
+def validate_shards(plan):
+    shards = plan["shards"]
+    if len(shards) != 2 or not all(shards):
+        raise pytest.UsageError("Expected two non-empty standalone shards.")
+    if Counter(shards[0] + shards[1]) != Counter(plan["collected"]):
+        raise pytest.UsageError("Shard assignments do not match the full collection.")
+
+
+class CollectionRules:
+    def __init__(self, args):
+        self.args = args
+        self.expected_nodeids = None
+        self.included_files = None
+        self.empty_tag_selection = False
+        self.excluded_matching_files = False
+
+    def select_files(self):
+        if self.args.shard_index is not None:
+            plan = json.loads(self.args.shard_plan.read_text())
+            validate_shards(plan)
+            self.expected_nodeids = plan["shards"][self.args.shard_index]
+            self.included_files = {ROOT / nodeid.split("::", 1)[0] for nodeid in self.expected_nodeids}
+        elif self.args.mode == "partial":
+            from data_juicer.utils.unittest_utils import PartialTestSelectionError, get_partial_test_cases
+
+            try:
+                included_files = get_partial_test_cases()
+            except PartialTestSelectionError as exc:
+                raise pytest.UsageError(str(exc)) from exc
+            if included_files is not None:
+                self.included_files = {ROOT / path for path in included_files}
+
+    def pytest_configure(self, config):
+        from data_juicer.utils.unittest_utils import set_clear_model_flag, set_from_fork_flag
+
+        set_clear_model_flag(self.args.clear_model)
+        set_from_fork_flag(self.args.from_fork)
+        self.select_files()
+
+    def pytest_ignore_collect(self, collection_path, config):
+        if self.included_files is not None and collection_path.suffix == ".py":
+            if collection_path not in self.included_files:
+                if fnmatchcase(collection_path.name, self.args.pattern):
+                    self.excluded_matching_files = True
+                return True
+        return None
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_collection_modifyitems(self, config, items):
+        selected = []
+        deselected = []
+        for item in items:
+            if self.args.tag in tags_for_item(item):
+                if item.cls is not None and issubclass(item.cls, TestCase):
+                    item.cls.current_tag = self.args.tag
+                selected.append(item)
+            else:
+                deselected.append(item)
+        self.empty_tag_selection = bool(items) and not selected
+        if deselected:
+            config.hook.pytest_deselected(items=deselected)
+        items[:] = selected
+
+    def pytest_collection_finish(self, session):
+        if self.args.shard_plan is None or session.testsfailed:
+            return
+        nodeids = [item.nodeid for item in session.items]
+        if self.expected_nodeids is not None:
+            expected = Counter(self.expected_nodeids)
+            actual = Counter(nodeids)
+            if expected != actual:
+                raise pytest.UsageError(
+                    f"Shard {self.args.shard_index} collection changed: "
+                    f"{len(expected - actual)} missing, {len(actual - expected)} unexpected IDs."
+                )
         else:
-            return match
+            if len(nodeids) != len(set(nodeids)):
+                raise pytest.UsageError("Standalone collection contains duplicate test IDs.")
+            durations = json.loads(STANDALONE_DURATIONS.read_text())
+            shards = split_standalone_tests(nodeids, durations)
+            plan = {"collected": nodeids, "shards": shards}
+            validate_shards(plan)
+            self.args.shard_plan.write_text(json.dumps(plan, indent=2) + "\n")
+            print(f"Standalone shard plan: {len(shards[0])} + {len(shards[1])} tests.", flush=True)
 
-def gather_test_cases(test_dir, pattern, tag, mode='partial'):
-    test_to_run = unittest.TestSuite()
-    partial_test_files = get_partial_test_cases() if mode == 'partial' else None
-    test_loader = TaggedTestLoader(tag, included_test_files=partial_test_files)
-    discover = test_loader.discover(test_dir, pattern=pattern, top_level_dir=None)
-    for suite_discovered in discover:
-        print('suite_discovered', suite_discovered)
-        for test_suite in suite_discovered:
-            print('test_suite', test_suite)
-            if isinstance(test_suite, unittest.loader._FailedTest):
-                raise test_suite._exception
-            for test_case in test_suite:
-                logger.info(f'Add test case [{test_case._testMethodName}]'
-                            f' from {test_case.__class__.__name__}')
-                test_to_run.addTest(test_case)
-    return test_to_run
+
+def pytest_arguments(args):
+    command = [
+        "-o",
+        "addopts=",
+        "-o",
+        f"python_files={args.pattern}",
+        "-p",
+        "no:cacheprovider",
+        "-q",
+        str(Path(args.test_dir).resolve()),
+    ]
+    if args.collect_only:
+        command.append("--collect-only")
+    else:
+        command.extend(["-p", "pytest_cov", "--cov", f"--cov-config={ROOT / '.coveragerc'}", "--cov-report="])
+    return command
+
+
+def run_pytest(args):
+    if args.tag == "ray-isolated":
+        os.environ["RAY_ADDRESS"] = "local"
+        for name in ("OPENAI_API_KEY", "OPENAI_BASE_URL"):
+            os.environ.pop(name, None)
+    if not args.collect_only:
+        coverage_file = Path(os.environ.get("COVERAGE_FILE", ".coverage")).resolve()
+        suffix = "isolated" if args.tag == "ray-isolated" else "ordinary"
+        os.environ["COVERAGE_FILE"] = f"{coverage_file}.{suffix}"
+
+    rules = CollectionRules(args)
+    status = pytest.main(pytest_arguments(args), plugins=[rules])
+    if (
+        status == pytest.ExitCode.NO_TESTS_COLLECTED
+        and args.shard_plan is None
+        and (rules.empty_tag_selection or rules.excluded_matching_files)
+    ):
+        return pytest.ExitCode.OK
+    return status
 
 
 def main():
-    global cov
-    runner = unittest.TextTestRunner()
-    test_suite = gather_test_cases(os.path.abspath(args.test_dir),
-                                   args.pattern, args.tag, args.mode)
-    logger.info(f'There are {len(test_suite._tests)} test cases to run.')
-    res = runner.run(test_suite)
+    parser = argparse.ArgumentParser("test runner")
+    parser.add_argument("--tag", choices=("standalone", "ray", "ray-isolated"), default="standalone")
+    parser.add_argument("--pattern", default="test_*.py")
+    parser.add_argument("--mode", choices=("partial", "regression"), default="partial")
+    parser.add_argument("--test_dir", default="tests")
+    parser.add_argument("--from-fork", choices=("True", "False"), default="False")
+    parser.add_argument("--clear_model", choices=("True", "False"), default="False")
+    parser.add_argument("--collect-only", action="store_true")
+    parser.add_argument(
+        "--shard-plan", type=Path, help="Write a standalone plan with --collect-only, or read it with --shard-index"
+    )
+    parser.add_argument("--shard-index", type=int, choices=(0, 1))
+    args = parser.parse_args()
+    if args.shard_index is not None and args.shard_plan is None:
+        parser.error("--shard-index requires --shard-plan")
+    if args.shard_plan is not None:
+        if args.tag != "standalone" or args.mode != "regression":
+            parser.error("--shard-plan requires standalone regression mode")
+        if args.shard_index is None and not args.collect_only:
+            parser.error("--shard-plan requires --collect-only or --shard-index")
+    args.from_fork = args.from_fork == "True"
+    args.clear_model = args.clear_model == "True"
+    sys.path.insert(0, str(ROOT))
+    sys.path.insert(0, str(ROOT / "tests"))
 
-    cov.stop()
-    cov.save()
-    cov.combine()
-
-    if not res.wasSuccessful():
-        exit(1)
-
-    try:
-        cov.report(ignore_errors=True)
-    except Exception as e:
-        logger.error(f'Failed to print coverage report: {e}')
-
-    try:
-        cov.html_report(directory=f'coverage_report_{args.tag}', ignore_errors=True)
-    except Exception as e:
-        logger.error(f'Failed to generate coverage report in html: {e}')
+    # Ray workers also need to import test-defined actors and operators.
+    os.environ["PYTHONPATH"] = os.pathsep.join(filter(None, (str(ROOT), str(ROOT / "tests"), os.getenv("PYTHONPATH"))))
+    return run_pytest(args)
 
 
-if __name__ == '__main__':
-    main()
+if __name__ == "__main__":
+    sys.exit(main())

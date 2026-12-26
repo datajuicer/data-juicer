@@ -4,6 +4,7 @@ import os
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 from typing import Dict, List
 
 import numpy
@@ -231,24 +232,9 @@ class DataJuicerTestCaseBase(unittest.TestCase):
         return self.assertEqual(process_list_of_dict(first), process_list_of_dict(second))
 
 
-# for partial unittest
-def get_diff_files(prefix_filter=["data_juicer/", "tests/"]):
-    """Get git diff files in target dirs except the __init__.py files"""
-    changed_files = (
-        subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=ACMRT", "origin/main...HEAD"],
-            universal_newlines=True,
-        )
-        .strip()
-        .split("\n")
-    )
-    return [
-        f
-        for f in changed_files
-        if any([f.startswith(prefix) for prefix in prefix_filter])
-        and f.endswith(".py")
-        and not f.endswith("__init__.py")
-    ]
+def get_diff_files():
+    changed_files = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD"])
+    return [os.fsdecode(path) for path in changed_files.split(b"\0") if path]
 
 
 def find_corresponding_test_file(file_path):
@@ -258,24 +244,57 @@ def find_corresponding_test_file(file_path):
     if not basename.startswith("test_") and basename != "run.py":
         basename = "test_" + basename
     test_file = os.path.join(dir, basename)
-    if os.path.exists(test_file):
+    if os.path.isfile(test_file):
         return test_file
     else:
         return None
 
 
+_CONFIG_EXECUTION_TESTS = (
+    "tests/core/executor/test_ray_executor.py",
+    "tests/core/elasticjuicer/test_ray_compute_flow.py",
+)
+_PARTIAL_TEST_DEPENDENCIES = {
+    "data_juicer/config/config.py": _CONFIG_EXECUTION_TESTS,
+    "data_juicer/config/config_min.yaml": _CONFIG_EXECUTION_TESTS,
+    "data_juicer/ops/__init__.py": ("tests/ops/test_load_op_plugins.py",),
+    "data_juicer/ops/base_op.py": (
+        "tests/core/executor/test_default_executor.py",
+        "tests/core/elasticjuicer/test_ray_compute_flow.py",
+    ),
+    "data_juicer/ops/op_fusion.py": ("tests/core/executor/test_ray_executor.py",),
+}
+
+
+class PartialTestSelectionError(ValueError):
+    pass
+
+
 def get_partial_test_cases():
-    must_run = {"tests/config/test_config.py"}
-    diff_files = get_diff_files()
-    test_files = [find_corresponding_test_file(file_path) for file_path in diff_files]
-    if None in test_files:
-        # can't find corresponding test files for some changed files: run all
-        no_test_diff_files = [file_path for i, file_path in enumerate(diff_files) if test_files[i] is None]
-        logger.warning(
-            f"Can't find corresponding test files for {len(no_test_diff_files)} files: {no_test_diff_files}."
-            f" Will run all test cases."
+    """Select direct tests and explicit dependencies; None requests full collection."""
+    test_files = {"tests/config/test_config.py"}
+    suites = set()
+    unmapped = []
+    changed_files = get_diff_files()
+    for path in changed_files:
+        test_files.update(_PARTIAL_TEST_DEPENDENCIES.get(path, ()))
+        if path.startswith("data_juicer/config/"):
+            suites.add("tests/config")
+        elif path.startswith("data_juicer/core/"):
+            suites.add("tests/core")
+        elif path.startswith(("data_juicer/", "tests/")) and path.endswith(".py"):
+            test_file = find_corresponding_test_file(path)
+            if test_file is not None:
+                test_files.add(test_file)
+            elif path.startswith("data_juicer/") and path not in _PARTIAL_TEST_DEPENDENCIES:
+                unmapped.append(path)
+    if unmapped:
+        raise PartialTestSelectionError(
+            f"No partial-test mapping for {sorted(unmapped)}. "
+            "Add a corresponding test or link existing tests in _PARTIAL_TEST_DEPENDENCIES."
         )
+    if {"tests/run.py", "tests/conftest.py"}.intersection(changed_files):
         return None
-    # add test cases that must be run
-    test_files = list(must_run.union(set(test_files)))
-    return test_files
+    for suite in suites:
+        test_files.update(test.as_posix() for test in Path(suite).rglob("test_*.py") if test.is_file())
+    return sorted(test_files)

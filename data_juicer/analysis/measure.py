@@ -85,11 +85,14 @@ class JSDivMeasure(Measure):
     name = "js_divergence"
 
     def measure(self, p, q):
-        p = self._convert_to_tensor(p)
-        q = self._convert_to_tensor(q)
-        assert p.shape == q.shape, "The two inputs have different shape:" f"{p.shape} != {q.shape} in {self.name}"
+        p = self._convert_to_categorical(p)
+        q = self._convert_to_categorical(q)
+        assert p.probs.shape == q.probs.shape, (
+            "The two inputs have different shape:" f"{p.probs.shape} != {q.probs.shape} in {self.name}"
+        )
 
-        m = 0.5 * (p + q)
+        # Give each distribution equal weight even when the input counts have different totals.
+        m = 0.5 * (p.probs + q.probs)
         kl_p = KLDivMeasure()(p, m)
         kl_q = KLDivMeasure()(q, m)
         js = 0.5 * (kl_p + kl_q)

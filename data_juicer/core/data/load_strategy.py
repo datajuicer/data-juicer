@@ -2,6 +2,7 @@ import fnmatch
 import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
+from functools import partial
 from typing import Dict, Optional, Type
 
 import datasets
@@ -13,6 +14,7 @@ from data_juicer.core.data.config_validator import ConfigValidator
 from data_juicer.download.downloader import validate_snapshot_format
 from data_juicer.format.formatter import unify_format
 from data_juicer.format.load import load_formatter
+from data_juicer.utils.constant import Fields
 from data_juicer.utils.hdfs_utils import (
     create_pyarrow_hdfs_filesystem,
     strip_hdfs_scheme,
@@ -208,6 +210,40 @@ class DefaultDataLoadStrategy(DataLoadStrategy):
 #         pass
 
 
+def _has_suffix_filter(cfg) -> bool:
+    """Whether the process list contains suffix_filter, which needs Fields.suffix."""
+    for op in getattr(cfg, "process", None) or []:
+        if isinstance(op, dict) and "suffix_filter" in op:
+            return True
+    return False
+
+
+def _source_file_suffix(path: str) -> str:
+    """Suffix of the source file at ``path``.
+
+    ``path`` may be a directory (e.g. explicit ``source: jsonl`` with a
+    ``records/`` directory), in which case the suffix comes from an actual
+    file inside it rather than from the directory name.
+    """
+    if not os.path.isdir(path):
+        return os.path.splitext(path)[1].lower()
+    for root, dirs, files in os.walk(path):
+        dirs.sort()
+        for name in sorted(files):
+            suffix = os.path.splitext(name)[1].lower()
+            if suffix:
+                return suffix
+    return ""
+
+
+def _add_suffix_column(batch, suffix: str):
+    import pyarrow
+
+    if Fields.suffix in batch.column_names:
+        return batch
+    return batch.append_column(Fields.suffix, pyarrow.array([suffix] * batch.num_rows))
+
+
 @DataLoadStrategyRegistry.register("ray", "local", "*")
 class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
     # TODO ray defaults to json
@@ -310,6 +346,16 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
                 read_kwargs.update(_ray_csv_options(data_format))
                 data_format = "csv"
             dataset = RayDataset.read(data_format, path, **read_kwargs)
+            # Mirror DefaultLocalDataLoadStrategy: suffix_filter expects the
+            # source file suffix in Fields.suffix, so add it during loading
+            # instead of requiring users to provide this internal field.
+            if _has_suffix_filter(self.cfg) and Fields.suffix not in dataset.columns():
+                suffix = _source_file_suffix(item_path if auto_detect else path)
+                dataset = dataset.map_batches(
+                    partial(_add_suffix_column, suffix=suffix),
+                    batch_format="pyarrow",
+                    zero_copy_batch=True,
+                )
             return RayDataset(dataset, dataset_path=path, cfg=self.cfg)
         except Exception as e:
             if auto_detect:
@@ -351,13 +397,7 @@ class DefaultLocalDataLoadStrategy(DefaultDataLoadStrategy):
         text_keys = getattr(self.cfg, "text_keys", ["text"])  # Default to ['text']
         suffixes = getattr(self.cfg, "suffixes", None)  # Default to None
         # if there is suffix_filter op, turn on the add_suffix flag
-        add_suffix = False
-        process_list = self.cfg.process if hasattr(self.cfg, "process") else []
-        for op in process_list:
-            op_name, _ = list(op.items())[0]
-            if op_name == "suffix_filter":
-                add_suffix = True
-                break
+        add_suffix = _has_suffix_filter(self.cfg)
         load_data_np = kwargs.get("num_proc", 1)
 
         # use proper formatter to load data

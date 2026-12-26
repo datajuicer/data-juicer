@@ -22,7 +22,8 @@ def _normalize_value(v):
     floats never compare equal, which would break set-membership checks
     across the two passes.
     """
-    if isinstance(v, float) and v != v:  # NaN check
+    # NumPy floating scalars such as float32 can also be NaN.
+    if v != v:
         return _NAN_SENTINEL
     return v
 

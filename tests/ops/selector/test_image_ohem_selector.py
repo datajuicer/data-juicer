@@ -99,6 +99,44 @@ class ImageOHEMSelectorTest(DataJuicerTestCaseBase):
                 self.assertEqual(scored, [row["id"] for row in original])
                 self.assertEqual(dataset.to_list(), original)
 
+    def test_nullable_stats_on_selected_and_discarded_rows(self):
+        dataset = Dataset.from_dict({
+            "id": [0, 3, 1, 2],
+            "images": [[], [], [], []],
+            "__dj__stats__": [None, {"quality": 0.8}, {"quality": 0.4}, None],
+        })
+        original = dataset.to_list()
+        for topk in (2, 3):
+            with self.subTest(topk=topk):
+                result = ImageOHEMSelector(
+                    score_fn=lambda model, samples, images, device: [sample["id"] / 2 for sample in samples],
+                    topk=topk,
+                    batch_size=2,
+                    device="cpu",
+                ).run(dataset)
+                self.assertEqual(list(result["id"]), [3, 2, 1][:topk])
+                self.assertEqual(list(result["__dj__stats__"]), [
+                    {"quality": 0.8, "image_ohem_loss": 1.5},
+                    {"quality": None, "image_ohem_loss": 1.0},
+                    {"quality": 0.4, "image_ohem_loss": 0.5},
+                ][:topk])
+                self.assertEqual(dataset.to_list(), original)
+
+    def test_stats_first_populated_after_initial_writer_batch(self):
+        # The first 1000 rows written by Dataset.map have no quality values.
+        dataset = Dataset.from_dict({
+            "id": list(range(1001)),
+            "__dj__stats__": [None] * 1000 + [{"quality": 0.75}],
+        })
+        result = ImageOHEMSelector(
+            score_fn=lambda model, samples, images, device: [sample["id"] / 2 for sample in samples],
+            topk=1001,
+            batch_size=128,
+            device="cpu",
+        ).run(dataset)
+        self.assertEqual(result[0]["__dj__stats__"], {"quality": 0.75, "image_ohem_loss": 500.0})
+        self.assertEqual(result[-1]["__dj__stats__"], {"quality": None, "image_ohem_loss": 0.0})
+
     def test_load_functions_from_file(self):
         with tempfile.NamedTemporaryFile(suffix=".py", mode="w+") as score_file:
             score_file.write(

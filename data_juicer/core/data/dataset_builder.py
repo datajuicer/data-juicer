@@ -2,9 +2,9 @@ import inspect
 import os
 import shlex
 from dataclasses import dataclass, field
+from fractions import Fraction
 from typing import List, Tuple
 
-import numpy as np
 from datasets import concatenate_datasets
 from jsonargparse import Namespace
 from loguru import logger
@@ -375,19 +375,22 @@ def parse_cli_datapath(dataset_path) -> Tuple[List[str], List[float]]:
 
 
 def get_sample_numbers(weights, max_sample_num):
-    sample_numbers = [0] * len(weights)
+    """Apportion the sample budget by largest remainder, breaking ties in source order."""
+    # Keep decimal weights exact so equal remainders stay tied.
+    weights = [Fraction(str(weight)) for weight in weights]
+    total_weight = sum(weights)
+    assert total_weight > 0
 
-    # Normalize weights
-    weights = np.array(weights, dtype=np.float64)
-    sum_weights = np.sum(weights)
-    assert sum_weights > 0.0
-    weights /= sum_weights
-    sample_num_per_dataset = [int(np.ceil(max_sample_num * weight)) for weight in weights]
+    sample_numbers, remainders = [], []
+    for weight in weights:
+        count, remainder = divmod(max_sample_num * weight, total_weight)
+        sample_numbers.append(count)
+        remainders.append(remainder)
 
-    # Adjust
-    acc_sample_numbers = 0
-    for i in range(len(sample_num_per_dataset)):
-        sample_numbers[i] = min(sample_num_per_dataset[i], max_sample_num - acc_sample_numbers)
-        acc_sample_numbers += sample_numbers[i]
+    remaining = max_sample_num - sum(sample_numbers)
+    if remaining:
+        order = sorted(range(len(weights)), key=remainders.__getitem__, reverse=True)
+        for i in order[:remaining]:
+            sample_numbers[i] += 1
 
     return sample_numbers

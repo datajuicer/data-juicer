@@ -248,6 +248,26 @@ class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                                              reverse=True)
         self._run_frequency_selector(dataset, tgt_list, op)
 
+    def test_float32_nan_group_survives_both_passes(self):
+        from datasets import Features, Value
+
+        nan = float("nan")
+        dataset = Dataset.from_dict(
+            {"id": list(range(6)), "score": [nan, 5.0, nan, 4.0, 5.0, nan]},
+            features=Features({"id": Value("int64"), "score": Value("float32")}),
+        ).select([4, 5, 1, 3, 2, 0])
+        for view in (dataset, dataset.with_format("numpy")):
+            for reverse, topk, expected in (
+                (True, 1, [5, 2, 0]),
+                (False, 1, [3]),
+                (True, 3, [5, 2, 0, 4, 1, 3]),
+            ):
+                with self.subTest(format=view.format["type"], reverse=reverse, topk=topk):
+                    op = FrequencySpecifiedFieldSelector(field_key="score", topk=topk, reverse=reverse)
+                    result = op.run(view)
+                    self.assertEqual(list(result["id"]), expected)
+                    self.assertEqual(result.format, view.format)
+
     def test_topk_select(self):
         ds_list = [{
             'text': 'Today is Sun',

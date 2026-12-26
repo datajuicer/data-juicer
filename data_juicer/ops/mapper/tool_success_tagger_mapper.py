@@ -74,6 +74,44 @@ def _content_to_str(content: Any) -> str:
     return str(content).strip()
 
 
+def _drop_empty_fields(value: Any) -> Any:
+    """Remove object fields that are null, false, zero or empty, at any depth."""
+    if isinstance(value, dict):
+        fields = {key: _drop_empty_fields(item) for key, item in value.items()}
+        return {key: item for key, item in fields.items() if item}
+    if isinstance(value, list):
+        return [_drop_empty_fields(item) for item in value]
+    return value
+
+
+def _reports_failure(result: dict) -> bool:
+    """Check the top-level status fields of a JSON tool result."""
+    if result.get("success") is False or result.get("ok") is False:
+        return True
+    error = result.get("error")
+    if isinstance(error, str):
+        return error.strip().lower() not in ("", "none", "null")
+    # A number may be a measurement, such as an estimation error.
+    return error is True or (isinstance(error, (dict, list)) and bool(_drop_empty_fields(error)))
+
+
+def _classify_json_content(raw: Any, content: str, error_patterns: List[re.Pattern]) -> Optional[str]:
+    """Return 'success' or 'error' for a JSON tool result, or None for other content."""
+    if not isinstance(raw, dict) and content[:1] not in ("{", "["):
+        return None
+    try:
+        result = raw if isinstance(raw, dict) else json.loads(content)
+        if isinstance(result, dict) and _reports_failure(result):
+            return "error"
+        if not any(pat.search(content) for pat in error_patterns):
+            return "success"
+        # Ignore matches on the name of a field such as "failed": 0 or "exception": null.
+        text = json.dumps(_drop_empty_fields(result), ensure_ascii=False)
+    except (TypeError, ValueError, RecursionError):
+        return None
+    return "error" if any(pat.search(text) for pat in error_patterns) else "success"
+
+
 def _classify_tool_content(
     content: str,
     success_patterns: List[re.Pattern],
@@ -111,6 +149,10 @@ class ToolSuccessTaggerMapper(Mapper):
         **kwargs,
     ):
         """
+        :param error_patterns: Regular expressions that mark a tool result as failed.
+            The default patterns ignore null, false, zero and empty fields of JSON results. By default, a JSON object
+            also fails if its top-level "success" or "ok" is false or its "error" field describes an error.
+            Custom patterns replace these rules and match the unmodified text.
         :param tool_error_flag_key: Optional top-level field on each tool message.
             A boolean value takes precedence over text patterns: True marks failure and False marks success.
             With the default of None, or if the field is missing or non-boolean, use the text patterns.
@@ -121,6 +163,7 @@ class ToolSuccessTaggerMapper(Mapper):
         self.store_per_tool_results = store_per_tool_results
         self.tool_error_flag_key = tool_error_flag_key
         self._success_pats = [re.compile(p) for p in (success_patterns or DEFAULT_SUCCESS_PATTERNS)]
+        self._use_json_status = not error_patterns
         self._error_pats = [re.compile(p) for p in (error_patterns or DEFAULT_ERROR_PATTERNS)]
 
     def process_single(self, sample):
@@ -143,7 +186,11 @@ class ToolSuccessTaggerMapper(Mapper):
             if has_flag:
                 label = "error" if flag else "success"
             else:
-                label = _classify_tool_content(content, self._success_pats, self._error_pats)
+                label = None
+                if self._use_json_status:
+                    label = _classify_json_content(m.get("content"), content, self._error_pats)
+                if label is None:
+                    label = _classify_tool_content(content, self._success_pats, self._error_pats)
             if self.store_per_tool_results:
                 results.append({"content_preview": content[:200], "result": label})
             if label == "success":

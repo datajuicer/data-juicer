@@ -2,7 +2,10 @@ from contextlib import contextmanager
 
 import pytest
 
-from data_juicer.core.elasticjuicer.adaptive_mapper import OOMSafeAdaptiveMapper
+from data_juicer.core.elasticjuicer.adaptive_mapper import (
+    AdaptiveBatchContractError,
+    OOMSafeAdaptiveMapper,
+)
 from data_juicer.core.elasticjuicer.batch_controller import AdaptiveBatchController
 from data_juicer.core.elasticjuicer.oom import is_oom_error
 
@@ -425,3 +428,208 @@ def test_optional_pyarrow_table_preserves_schema_and_order():
     assert result.column_names == ["id", "text", "double"]
     assert result["id"].to_pylist() == list(range(20))
     assert result["double"].to_pylist() == [value * 2 for value in range(20)]
+
+
+@pytest.mark.parametrize("null_first", [True, False])
+@pytest.mark.parametrize(
+    ("kind", "typed_values"),
+    [
+        ("string", ["a", None, "c", "d"]),
+        ("int64", [10, None, 30, 40]),
+        ("struct", [{"k": "a", "n": 1}, None, {"k": "c", "n": 3}, {"k": "d", "n": 4}]),
+        ("list", [["x"], None, ["y", "z"], []]),
+    ],
+)
+def test_pyarrow_table_promotes_sparse_null_columns_across_microbatches(null_first, kind, typed_values):
+    pyarrow = pytest.importorskip("pyarrow")
+    expected_types = {
+        "string": pyarrow.string(),
+        "int64": pyarrow.int64(),
+        "struct": pyarrow.struct([("k", pyarrow.string()), ("n", pyarrow.int64())]),
+        "list": pyarrow.list_(pyarrow.string()),
+    }
+    table = pyarrow.table({"id": list(range(8))})
+
+    def arrow_mapper(microbatch):
+        if microbatch.num_rows > 4:
+            raise FakeCudaOutOfMemoryError("arrow batch too large")
+        is_null_slice = (microbatch["id"][0].as_py() == 0) if null_first else (microbatch["id"][0].as_py() == 4)
+        if is_null_slice:
+            opt = pyarrow.array([None] * microbatch.num_rows, type=pyarrow.null())
+        else:
+            opt = pyarrow.array(typed_values[: microbatch.num_rows], type=expected_types[kind])
+        return microbatch.append_column("opt", opt)
+
+    wrapper = OOMSafeAdaptiveMapper(arrow_mapper, controller=_fast_probe_controller(initial_batch_size=8))
+
+    result = wrapper(table)
+
+    expected_opt = ([None] * 4 + typed_values) if null_first else (typed_values + [None] * 4)
+    assert wrapper.oom_retries >= 1
+    assert result.num_rows == 8
+    assert result.column_names == ["id", "opt"]
+    assert result.schema.field("opt").type == expected_types[kind]
+    assert result["id"].to_pylist() == list(range(8))
+    assert result["opt"].to_pylist() == expected_opt
+
+
+def test_pyarrow_table_promotes_compatible_numeric_widths_across_microbatches():
+    pyarrow = pytest.importorskip("pyarrow")
+    table = pyarrow.table({"id": list(range(12))})
+    big_int = 2**40
+
+    def arrow_mapper(microbatch):
+        if microbatch.num_rows > 4:
+            raise FakeCudaOutOfMemoryError("arrow batch too large")
+        start = microbatch["id"][0].as_py()
+        if start == 0:
+            score = pyarrow.array([1, 2, 3, 4], type=pyarrow.int32())
+            ratio = pyarrow.array([0.5, 1.5, 2.5, 3.5], type=pyarrow.float32())
+        elif start == 4:
+            score = pyarrow.array([big_int, big_int + 1, None, 7], type=pyarrow.int64())
+            ratio = pyarrow.array([4.25, 5.25, 6.25, None], type=pyarrow.float64())
+        else:
+            score = pyarrow.array([None] * microbatch.num_rows, type=pyarrow.null())
+            ratio = pyarrow.array([None] * microbatch.num_rows, type=pyarrow.null())
+        return microbatch.append_column("score", score).append_column("ratio", ratio)
+
+    wrapper = OOMSafeAdaptiveMapper(
+        arrow_mapper,
+        controller=AdaptiveBatchController(initial_batch_size=8, min_batch_size=1, max_batch_size=8),
+    )
+
+    result = wrapper(table)
+
+    assert wrapper.oom_retries >= 1
+    assert result.column_names == ["id", "score", "ratio"]
+    assert result.schema.field("score").type == pyarrow.int64()
+    assert result.schema.field("ratio").type == pyarrow.float64()
+    assert result["score"].to_pylist() == [1, 2, 3, 4, big_int, big_int + 1, None, 7, None, None, None, None]
+    assert result["ratio"].to_pylist() == [0.5, 1.5, 2.5, 3.5, 4.25, 5.25, 6.25, None, None, None, None, None]
+
+
+def test_pyarrow_table_promotes_nested_struct_and_list_sparse_nulls_across_microbatches():
+    pyarrow = pytest.importorskip("pyarrow")
+    table = pyarrow.table({"id": list(range(4))})
+
+    def arrow_mapper(microbatch):
+        if microbatch.num_rows > 2:
+            raise FakeCudaOutOfMemoryError("arrow batch too large")
+        if microbatch["id"][0].as_py() == 0:
+            nested = pyarrow.array([{"a": None, "b": 1}, {"a": None, "b": 2}])
+            tags = pyarrow.array([[None], []], type=pyarrow.list_(pyarrow.null()))
+            items = pyarrow.array([[], []], type=pyarrow.list_(pyarrow.null()))
+        else:
+            nested = pyarrow.array([{"a": "x", "b": None}, {"a": "y", "b": None}])
+            tags = pyarrow.array([["x"], ["y", None]], type=pyarrow.list_(pyarrow.string()))
+            items = pyarrow.array([[{"k": "v"}], []])
+        return microbatch.append_column("nested", nested).append_column("tags", tags).append_column("items", items)
+
+    wrapper = OOMSafeAdaptiveMapper(arrow_mapper, controller=_fast_probe_controller(initial_batch_size=4))
+
+    result = wrapper(table)
+
+    assert wrapper.oom_retries >= 1
+    assert result.schema.field("nested").type == pyarrow.struct([("a", pyarrow.string()), ("b", pyarrow.int64())])
+    assert result.schema.field("tags").type == pyarrow.list_(pyarrow.string())
+    assert result.schema.field("items").type == pyarrow.list_(pyarrow.struct([("k", pyarrow.string())]))
+    assert result["nested"].to_pylist() == [
+        {"a": None, "b": 1},
+        {"a": None, "b": 2},
+        {"a": "x", "b": None},
+        {"a": "y", "b": None},
+    ]
+    assert result["tags"].to_pylist() == [[None], [], ["x"], ["y", None]]
+    assert result["items"].to_pylist() == [[], [], [{"k": "v"}], []]
+
+
+def test_pyarrow_table_reordered_columns_aligns_to_first_microbatch_schema():
+    pyarrow = pytest.importorskip("pyarrow")
+    table = pyarrow.table({"id": list(range(4))})
+
+    def arrow_mapper(microbatch):
+        if microbatch.num_rows > 2:
+            raise FakeCudaOutOfMemoryError("arrow batch too large")
+        ids = microbatch["id"]
+        if ids[0].as_py() == 0:
+            return pyarrow.table({"id": ids, "opt": pyarrow.array([None, None], type=pyarrow.null())})
+        return pyarrow.table({"opt": pyarrow.array(["a", "b"], type=pyarrow.string()), "id": ids})
+
+    wrapper = OOMSafeAdaptiveMapper(arrow_mapper, controller=_fast_probe_controller(initial_batch_size=4))
+
+    result = wrapper(table)
+
+    assert wrapper.oom_retries >= 1
+    assert result.column_names == ["id", "opt"]
+    assert result.schema.field("opt").type == pyarrow.string()
+    assert result["id"].to_pylist() == [0, 1, 2, 3]
+    assert result["opt"].to_pylist() == [None, None, "a", "b"]
+
+
+@pytest.mark.parametrize(
+    ("first_cols", "second_cols"),
+    [
+        (["id", "opt"], ["id"]),
+        (["id"], ["id", "extra"]),
+        (["id", "a"], ["id", "b"]),
+    ],
+)
+def test_pyarrow_table_rejects_mismatched_columns_across_microbatches(first_cols, second_cols):
+    pyarrow = pytest.importorskip("pyarrow")
+    table = pyarrow.table({"id": list(range(4))})
+
+    def arrow_mapper(microbatch):
+        if microbatch.num_rows > 2:
+            raise FakeCudaOutOfMemoryError("arrow batch too large")
+        ids = microbatch["id"]
+        cols = first_cols if ids[0].as_py() == 0 else second_cols
+        return pyarrow.table({name: ids for name in cols})
+
+    wrapper = OOMSafeAdaptiveMapper(arrow_mapper, controller=_fast_probe_controller(initial_batch_size=4))
+
+    with pytest.raises(AdaptiveBatchContractError, match="schema changed"):
+        wrapper(table)
+    assert wrapper.oom_retries >= 1
+
+
+def test_pyarrow_table_rejects_mixed_output_types_across_microbatches():
+    pyarrow = pytest.importorskip("pyarrow")
+    table = pyarrow.table({"id": list(range(4))})
+
+    def arrow_mapper(microbatch):
+        if microbatch.num_rows > 2:
+            raise FakeCudaOutOfMemoryError("arrow batch too large")
+        if microbatch["id"][0].as_py() == 0:
+            return microbatch
+        return microbatch.to_pydict()
+
+    wrapper = OOMSafeAdaptiveMapper(arrow_mapper, controller=_fast_probe_controller(initial_batch_size=4))
+
+    with pytest.raises(AdaptiveBatchContractError, match="schema changed"):
+        wrapper(table)
+    assert wrapper.oom_retries >= 1
+
+
+@pytest.mark.parametrize("kind", ["scalar", "list", "struct"])
+def test_pyarrow_table_rejects_incompatible_column_types_across_microbatches(kind):
+    pyarrow = pytest.importorskip("pyarrow")
+    table = pyarrow.table({"id": list(range(4))})
+
+    def arrow_mapper(microbatch):
+        if microbatch.num_rows > 2:
+            raise FakeCudaOutOfMemoryError("arrow batch too large")
+        is_first = microbatch["id"][0].as_py() == 0
+        if kind == "scalar":
+            val = pyarrow.array(["x", "y"] if is_first else [1, 2])
+        elif kind == "list":
+            val = pyarrow.array([["x"], ["y"]] if is_first else [[1], [2]])
+        else:
+            val = pyarrow.array([{"a": "x"}, {"a": "y"}] if is_first else [{"a": 1}, {"a": 2}])
+        return microbatch.append_column("val", val)
+
+    wrapper = OOMSafeAdaptiveMapper(arrow_mapper, controller=_fast_probe_controller(initial_batch_size=4))
+
+    with pytest.raises(AdaptiveBatchContractError, match="schema changed") as exc_info:
+        wrapper(table)
+    assert isinstance(exc_info.value.__cause__, (pyarrow.ArrowInvalid, pyarrow.ArrowTypeError))
+    assert wrapper.oom_retries >= 1

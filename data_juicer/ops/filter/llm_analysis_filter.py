@@ -127,6 +127,7 @@ json
         sampling_params: Dict = {},
         dim_required_keys: Optional[List[str]] = None,
         preferred_output_lang: Optional[str] = None,
+        judge_name: Optional[str] = None,
         **kwargs,
     ):
         """
@@ -156,9 +157,17 @@ json
         :param dim_required_keys: A list of keys used to calculate the average
             dimension score, only the dimension scores associated with these
             keys are used in the average calculation.
+        :param judge_name: Optional name of this judge. If set, the results are
+            stored under stats keys with the suffix '__{judge_name}', such as
+            'llm_analysis_score__a', so that several judges can score the same
+            sample. Only letters, digits and underscores are allowed.
         :param kwargs: Extra keyword arguments.
         """
         super().__init__(**kwargs)
+
+        if judge_name is not None and not re.fullmatch(r"[A-Za-z0-9_]+", judge_name):
+            raise ValueError(f"judge_name must contain only letters, digits and underscores, but got {judge_name!r}.")
+        self.judge_name = judge_name
 
         base_prompt = system_prompt or self.DEFAULT_SYSTEM_PROMPT
         if preferred_output_lang is not None and str(preferred_output_lang).strip() != "":
@@ -215,6 +224,10 @@ json
 
             # api model. Change the accelerator to cpu
             self.accelerator = "cpu"
+
+    def _stats_key(self, key):
+        """Return the stats key of this judge, or the key itself without judge_name."""
+        return key if self.judge_name is None else f"{key}__{self.judge_name}"
 
     def build_input(self, sample):
         if not set(self.input_keys) <= set(sample.keys()):
@@ -392,25 +405,25 @@ json
 
     def compute_stats_single(self, sample, rank=None, context=False):
         # check if it's computed already
-        if StatsKeys.llm_analysis_score in sample[Fields.stats]:
+        if self._stats_key(StatsKeys.llm_analysis_score) in sample[Fields.stats]:
             return sample
 
         score, record, tags = self.generate_llm_analysis(sample, rank)
 
         # score is always float (0.0 on failure); store unconditionally for stable Arrow schema
-        sample[Fields.stats][StatsKeys.llm_analysis_score] = score
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_analysis_score)] = score
         # Normalize record to ensure stable Arrow schema (handles nested None values)
-        sample[Fields.stats][StatsKeys.llm_analysis_record] = self._normalize_record(record)
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_analysis_record)] = self._normalize_record(record)
 
         # Store all tags under a single fixed key to avoid dynamic key schema conflicts.
         # Dynamic keys (e.g. "topic", "style") vary across samples, causing Arrow
         # string-vs-null schema merge errors when some samples have the key and others don't.
-        sample[Fields.stats][StatsKeys.llm_analysis_tags] = self._normalize_tags_to_str(tags)
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_analysis_tags)] = self._normalize_tags_to_str(tags)
 
         return sample
 
     def process_single(self, sample, rank=None):
-        itm_score = sample[Fields.stats].get(StatsKeys.llm_analysis_score, 0.0)
+        itm_score = sample[Fields.stats].get(self._stats_key(StatsKeys.llm_analysis_score), 0.0)
         if itm_score:
             return self.get_keep_boolean(itm_score, self.min_score, self.max_score)
         else:

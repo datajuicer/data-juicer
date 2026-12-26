@@ -38,6 +38,52 @@ class NestedAggregatorUnitTest(DataJuicerTestCaseBase):
             existing[Fields.batch_meta][MetaKeys.event_description], "kept"
         )
 
+    def test_resumes_groups_with_missing_summary(self):
+        op = NestedAggregator(api_model="any-model", input_key="doc", output_key="summary", num_proc=1)
+        dataset = Dataset.from_list([
+            {Fields.meta: [{"doc": "old"}], Fields.batch_meta: {"summary": "saved", "id": 1}},
+            {Fields.meta: [{"doc": "new"}], Fields.batch_meta: {"id": 2}},
+            {Fields.meta: [{"doc": "other"}], Fields.batch_meta: {"summary": "", "id": 3}},
+        ])
+
+        # Arrow fills in an absent struct field with null on the second row.
+        self.assertIsNone(dataset[1][Fields.batch_meta]["summary"])
+        result = op.run(dataset)
+        self.assertEqual(
+            [row[Fields.batch_meta] for row in result],
+            [{"summary": "saved", "id": 1}, {"summary": "new", "id": 2}, {"summary": "", "id": 3}],
+        )
+
+    def test_empty_group_before_first_summary(self):
+        op = NestedAggregator(api_model="any-model", input_key="doc", output_key="summary", num_proc=1)
+        for initial in ({"summary": None}, {}):
+            with self.subTest(initial=initial):
+                dataset = Dataset.from_list([
+                    {Fields.meta: [{"doc": None}], Fields.batch_meta: {"id": 0, **initial}},
+                    {Fields.meta: [{"doc": "title"}], Fields.batch_meta: {"id": 1, **initial}},
+                ])
+                result = op.run(dataset)
+                self.assertEqual(
+                    list(result[Fields.batch_meta]),
+                    [{"id": 0, "summary": None}, {"id": 1, "summary": "title"}],
+                )
+                # A shard with no summaries still needs the same schema as the populated one.
+                empty = op.run(dataset.shard(num_shards=2, index=0))
+                self.assertEqual(empty.features, result.features)
+                self.assertEqual(list(empty[Fields.batch_meta]), [{"id": 0, "summary": None}])
+
+    def test_null_batch_meta_is_only_created_for_usable_documents(self):
+        op = NestedAggregator(api_model="any-model", num_proc=1)
+        dataset = Dataset.from_list([
+            {Fields.meta: [{op.input_key: None}], Fields.batch_meta: None},
+            {Fields.meta: [{op.input_key: "second"}], Fields.batch_meta: None},
+        ])
+        result = op.run(dataset)
+        self.assertEqual(
+            [row[Fields.batch_meta] for row in result],
+            [None, {op.output_key: "second"}],
+        )
+
     def test_skips_group_without_any_documents(self):
         op = NestedAggregator(api_model="any-model")
         with patch.object(op, "recursive_summary") as summarize:

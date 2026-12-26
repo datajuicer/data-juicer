@@ -26,7 +26,12 @@ class NestedAggregator(Aggregator):
     supports retrying the API call in case of errors and allows for customization of the
     summarization process through various parameters. The default system prompt and
     templates are provided in Chinese, but they can be customized. The operator uses a
-    Hugging Face tokenizer to handle tokenization."""
+    Hugging Face tokenizer to handle tokenization.
+
+    Groups with a missing or null output are eligible for summarization. Existing
+    summaries, including empty strings, are reused."""
+
+    _batch_meta_dtype = "string"
 
     DEFAULT_SYSTEM_PROMPT = (
         "给定一些文档碎片，将这些文档整合成一个文档总结。\n"
@@ -164,7 +169,9 @@ class NestedAggregator(Aggregator):
         return self.recursive_summary(results)
 
     def process_single(self, sample=None, rank=None):
-        if self.output_key in sample[Fields.batch_meta]:
+        # Arrow fills missing output fields with null in partially aggregated datasets.
+        batch_meta = sample.get(Fields.batch_meta)
+        if batch_meta is not None and batch_meta.get(self.output_key) is not None:
             return sample
 
         metas = sample.get(Fields.meta)
@@ -178,6 +185,8 @@ class NestedAggregator(Aggregator):
         if not sub_docs or not is_string_list(sub_docs):
             return sample
 
+        if batch_meta is None:
+            sample[Fields.batch_meta] = {}
         sample[Fields.batch_meta][self.output_key] = self.recursive_summary(sub_docs, rank=rank)
 
         return sample

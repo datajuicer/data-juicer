@@ -30,7 +30,12 @@ class EntityAttributeAggregator(Aggregator):
     limits and splits documents if necessary. If the input key or required fields are
     missing, the operator logs a warning and returns the sample unchanged. The summary is
     stored in the batch metadata under the specified output key. The system prompt, input
-    template, example prompt, and output pattern can be customized."""
+    template, example prompt, and output pattern can be customized.
+
+    Groups with a missing or null output are eligible for summarization. Existing
+    summaries, including empty strings, are reused."""
+
+    _batch_meta_dtype = "string"
 
     DEFAULT_SYSTEM_TEMPLATE = (
         "给定与`{entity}`相关的一些文档，总结`{entity}`的`{attribute}`。\n"
@@ -187,7 +192,9 @@ class EntityAttributeAggregator(Aggregator):
         return self.nested_sum.recursive_summary(results)
 
     def process_single(self, sample=None, rank=None):
-        if self.output_key in sample[Fields.batch_meta]:
+        # Arrow fills missing output fields with null in partially aggregated datasets.
+        batch_meta = sample.get(Fields.batch_meta)
+        if batch_meta is not None and batch_meta.get(self.output_key) is not None:
             return sample
 
         metas = sample.get(Fields.meta)
@@ -202,6 +209,8 @@ class EntityAttributeAggregator(Aggregator):
             logger.warning("Require string meta as input!")
             return sample
 
+        if batch_meta is None:
+            sample[Fields.batch_meta] = {}
         sample[Fields.batch_meta][self.output_key] = self.attribute_summary(sub_docs, rank=rank)
 
         return sample

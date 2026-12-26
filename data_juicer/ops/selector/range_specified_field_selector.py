@@ -6,6 +6,7 @@ from pydantic import Field, PositiveInt
 from typing_extensions import Annotated
 
 from data_juicer.utils.common_utils import iter_column, stats_to_number
+from data_juicer.utils.sample import ratio_to_count
 
 from ..base_op import OPERATORS, Selector
 
@@ -103,11 +104,11 @@ class RangeSpecifiedFieldSelector(Selector):
 
         lower_bound, upper_bound = 0, len(dataset)
         if self.lower_percentile is not None:
-            lower_bound = int(self.lower_percentile * len(dataset))
+            lower_bound = ratio_to_count(self.lower_percentile, len(dataset))
         if self.lower_rank is not None:
             lower_bound = max(lower_bound, self.lower_rank)
         if self.upper_percentile is not None:
-            upper_bound = int(self.upper_percentile * len(dataset))
+            upper_bound = ratio_to_count(self.upper_percentile, len(dataset))
         if self.upper_rank is not None:
             upper_bound = min(upper_bound, self.upper_rank)
         upper_bound = max(lower_bound, upper_bound)

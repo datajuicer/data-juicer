@@ -7,6 +7,7 @@ from pydantic import Field, PositiveInt
 from typing_extensions import Annotated
 
 from data_juicer.utils.common_utils import iter_column
+from data_juicer.utils.sample import ratio_to_count
 
 from ..base_op import OPERATORS, Selector
 
@@ -105,7 +106,7 @@ class FrequencySpecifiedFieldSelector(Selector):
             else:
                 select_num = self.topk
         else:
-            select_num = self.top_ratio * len(value_counts)
+            select_num = ratio_to_count(self.top_ratio, len(value_counts))
             if self.topk and self.topk < select_num:
                 select_num = self.topk
 

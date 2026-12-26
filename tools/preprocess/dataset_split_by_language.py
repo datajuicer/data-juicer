@@ -2,33 +2,24 @@
 # by fast-text language model.
 
 import json
+import math
 import os
+from collections import defaultdict
+from datetime import date, time, timedelta
+from decimal import Decimal
+from functools import partial
+from tempfile import TemporaryDirectory
 
-from datasets import concatenate_datasets
 from datasets.exceptions import DatasetGenerationError
-from datasets.features import Json
 from loguru import logger
 
 from data_juicer.config.config import get_default_cfg
-from data_juicer.core.data import NestedDataset, add_same_content_to_new_column
 from data_juicer.core.data.dataset_builder import DatasetBuilder
-from data_juicer.core.exporter import Exporter
 from data_juicer.format.formatter import FORMATTERS
+from data_juicer.format.load import load_formatter
 from data_juicer.ops.filter.language_id_score_filter import LanguageIDScoreFilter
 from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.file_utils import find_files_with_suffix
-
-
-def keep_by_lang(sample, lang):
-    """
-    Keep samples with the specified language.
-    :param sample: a sample in dataset
-    :param lang: the specified language
-    :return: True to keep,  False to discard
-    """
-    if sample[Fields.stats][StatsKeys.lang] == lang:
-        return True
-    return False
 
 
 def _normalize_suffixes(suffixes):
@@ -94,46 +85,41 @@ def _is_empty_dataset_error(exc):
     return type(cause).__name__ == "EmptyDataError"
 
 
-def _normalize_stats(sample):
-    stats = sample.get(Fields.stats)
-    if stats is None:
-        return {Fields.stats: {}}
+def _normalize_stats(stats):
     if isinstance(stats, str):
-        text = stats.strip()
-        if not text:
-            return {Fields.stats: {}}
         try:
-            parsed = json.loads(text)
+            stats = json.loads(stats.strip() or "null", parse_float=Decimal)
         except json.JSONDecodeError as exc:
             raise ValueError(f"Invalid JSON string in {Fields.stats}") from exc
-        if parsed is None:
-            return {Fields.stats: {}}
-        if not isinstance(parsed, dict):
-            raise ValueError(
-                f"Expected {Fields.stats} to be a dict or JSON object string, got {type(parsed).__name__}."
-            )
-        return {Fields.stats: parsed}
+    if stats is None:
+        return {}
     if not isinstance(stats, dict):
-        raise ValueError(f"Expected {Fields.stats} to be a dict, got {type(stats).__name__}.")
-    return {Fields.stats: stats}
+        raise ValueError(f"Expected {Fields.stats} to be a dict or JSON object string, got {type(stats).__name__}.")
+    if isinstance(stats.get(StatsKeys.lang), bytes):
+        stats[StatsKeys.lang] = stats[StatsKeys.lang].decode("utf-8")
+    if stats.get(StatsKeys.lang) is None or stats.get(StatsKeys.lang_score) is None:
+        stats.pop(StatsKeys.lang, None)
+    return stats
 
 
-def _load_dataset(cfg, file_paths, num_proc):
-    try:
-        return DatasetBuilder(cfg).load_dataset(num_proc=num_proc)
-    except (DatasetGenerationError, StopIteration, ValueError) as exc:
-        if not isinstance(exc, DatasetGenerationError) and not _is_empty_dataset_error(exc):
-            raise
-        if len(file_paths) == 1 and _is_empty_dataset_error(exc):
-            return None
+def _load_shards(cfg, file_paths, num_proc):
+    # Loading dissimilar Parquet shards together can silently cast later decimals
+    # to the first shard's float type, before the writer ever sees them.
+    if len(file_paths) == 1 or not file_paths[0].lower().endswith(".parquet"):
+        try:
+            return [DatasetBuilder(cfg).load_dataset(num_proc=num_proc)]
+        except (DatasetGenerationError, StopIteration, ValueError) as exc:
+            if not isinstance(exc, DatasetGenerationError) and not _is_empty_dataset_error(exc):
+                raise
+            if len(file_paths) == 1 and _is_empty_dataset_error(exc):
+                return []
 
     shards = []
     for fp in sorted(file_paths):
-        file_cfg = get_default_cfg()
-        file_cfg.dataset_path = fp
-        file_cfg.text_keys = cfg.text_keys
+        # Select one shard but resolve relative media against the original dataset root.
+        formatter = load_formatter(fp, text_keys=cfg.text_keys, suffixes=cfg.suffixes)
         try:
-            ds = DatasetBuilder(file_cfg).load_dataset(num_proc=1)
+            ds = formatter.load_dataset(1, cfg)
         except Exception as exc:
             if _is_empty_dataset_error(exc):
                 logger.info(f"Skipping empty file {fp}")
@@ -142,22 +128,80 @@ def _load_dataset(cfg, file_paths, num_proc):
         if len(ds) > 0:
             shards.append(ds)
 
-    if not shards:
-        return None
-    if len(shards) == 1:
-        return shards[0]
+    return shards
 
-    if any(Fields.stats in ds.features for ds in shards):
-        aligned = []
+
+_encode_json = json.JSONEncoder(ensure_ascii=False, allow_nan=False).encode
+
+
+def _json_value(value):
+    # Encode ordinary rows (including vectors) in one pass.
+    try:
+        return _encode_json(value)
+    except (TypeError, ValueError):
+        pass
+    if isinstance(value, Decimal):
+        if not value.is_finite():
+            raise ValueError("Cannot write non-finite Decimal to JSONL")
+        return str(value)
+    if isinstance(value, dict):
+        fields = (f"{_encode_json(k)}: {_json_value(v)}" for k, v in value.items())
+        return "{" + ", ".join(fields) + "}"
+    if isinstance(value, (list, tuple)):
+        return "[" + ", ".join(map(_json_value, value)) + "]"
+    if isinstance(value, bytes):
+        value = value.decode("utf-8")
+    elif isinstance(value, float) and not math.isfinite(value):
+        value = None
+    elif isinstance(value, (date, time)):
+        value = value.isoformat()
+    elif isinstance(value, timedelta):
+        value = value // timedelta(milliseconds=1)
+    elif hasattr(value, "item"):
+        return _json_value(value.item())
+    return _encode_json(value)
+
+
+def _encode_batch(table, *, features, op, keep_stats):
+    batch = features.decode_batch(table.to_pydict())
+    langs, lines = [], []
+    for values in zip(*batch.values()):
+        row = dict(zip(batch, values))
+        row[Fields.stats] = _normalize_stats(row.get(Fields.stats))
+        op.compute_stats_single(row)
+        lang = row[Fields.stats][StatsKeys.lang]
+        if not isinstance(lang, str) or not lang or "/" in lang or "\\" in lang:
+            raise ValueError(f"Invalid language label: {lang!r}")
+        if not keep_stats:
+            del row[Fields.stats]
+        langs.append(lang)
+        lines.append(_json_value(row) + "\n")
+    # Keep heterogeneous stats out of Arrow's fixed struct schema.
+    return {"lang": langs, "line": lines}
+
+
+def _write_subsets(shards, target_dir, op, num_proc):
+    keep_stats = any(Fields.stats in ds.features for ds in shards)
+    counts = defaultdict(int)
+    with TemporaryDirectory(dir=target_dir) as tmp:
         for ds in shards:
-            if Fields.stats not in ds.features:
-                ds = ds.add_column(Fields.stats, [{}] * len(ds))
-            if not isinstance(ds.features[Fields.stats], Json):
-                ds = ds.cast_column(Fields.stats, Json())
-            aligned.append(ds)
-        shards = aligned
+            if not len(ds):
+                continue
+            encode = partial(_encode_batch, features=ds.features, op=op, keep_stats=keep_stats)
+            rows = ds.with_format("arrow").map(encode, batched=True, remove_columns=ds.column_names, num_proc=num_proc)
+            for batch in rows.with_format(None).iter(batch_size=1000):
+                grouped = defaultdict(list)
+                for lang, line in zip(batch["lang"], batch["line"]):
+                    grouped[lang].append(line)
+                for lang, lines in grouped.items():
+                    with open(os.path.join(tmp, lang + ".jsonl"), "a", encoding="utf-8") as stream:
+                        stream.writelines(lines)
+                    counts[lang] += len(lines)
 
-    return NestedDataset(concatenate_datasets(shards))
+        for lang, count in sorted(counts.items()):
+            name = lang + ".jsonl"
+            os.replace(os.path.join(tmp, name), os.path.join(target_dir, name))
+            logger.info(f"There are {count} with language [{lang}]")
 
 
 def main(src_dir, target_dir, text_key=None, suffixes=None, num_proc=1):
@@ -188,45 +232,11 @@ def main(src_dir, target_dir, text_key=None, suffixes=None, num_proc=1):
     cfg.dataset_path = src_dir
     cfg.text_keys = text_key
     cfg.suffixes = normalized_suffixes
-    dataset = _load_dataset(cfg, file_paths, num_proc=num_proc)
-    if dataset is None or len(dataset) == 0:
+    shards = _load_shards(cfg, file_paths, num_proc)
+    if not any(len(ds) for ds in shards):
         logger.info("There are 0 in dataset")
         return
-
-    op = LanguageIDScoreFilter(text_key=text_key)
-
-    added_stats = Fields.stats not in dataset.features
-    if added_stats:
-        # only add stats when calling filter op
-        dataset = dataset.map(
-            add_same_content_to_new_column,
-            fn_kwargs={"new_column_name": Fields.stats, "initial_value": {}},
-            num_proc=num_proc,
-            desc="Adding new column for stats",
-        )
-    else:
-        if not isinstance(dataset.features[Fields.stats], Json):
-            dataset = dataset.cast_column(Fields.stats, Json())
-        dataset = dataset.map(_normalize_stats, num_proc=num_proc, desc="Normalizing existing stats")
-
-    # identify language
-    dataset = dataset.map(op.compute_stats, num_proc=num_proc)
-
-    unique_langs = sorted({stats[StatsKeys.lang] for stats in dataset[Fields.stats]})
-
-    logger.info(f"There are {len(dataset)} in dataset")
-    logger.info(f"Languages in dataset are {unique_langs}")
-
-    # split and save subset of dataset by language
-    for lang in unique_langs:
-        ds = dataset.filter(keep_by_lang, num_proc=num_proc, fn_kwargs=dict(lang=lang))
-
-        logger.info(f"There are {len(ds)} with language [{lang}]")
-        if added_stats:
-            # keep the subsets in the input schema, as the default exporter does
-            ds = ds.remove_columns([Fields.stats])
-        jsonl_fp = os.path.join(target_dir, lang + ".jsonl")
-        Exporter.to_jsonl(ds, jsonl_fp)
+    _write_subsets(shards, target_dir, LanguageIDScoreFilter(text_key=text_key), num_proc)
 
 
 if __name__ == "__main__":

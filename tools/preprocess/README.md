@@ -8,6 +8,8 @@ The scripts in [`tools/preprocess`](.) are used to convert various raw data (arX
 
 This tool will split raw dataset to different sub-datasets by language information. Each sub-dataset is saved as `<lang>.jsonl` with the input columns (keeping and updating `__dj__stats__` as JSON objects when already present in the input).
 
+Parquet shards retain decimal values as JSON numbers. Use a decimal-aware reader to avoid rounding on reload. Dates, times and timestamps use ISO 8601, durations use whole milliseconds, and binary fields must contain valid UTF-8. Relative media paths resolve from the input root.
+
 
 ```shell
 python tools/preprocess/dataset_split_by_language.py        \

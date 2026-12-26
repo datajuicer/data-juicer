@@ -3,10 +3,14 @@ import shutil
 import sys
 import tempfile
 import unittest
+from datetime import date, datetime, time, timedelta
+from decimal import Decimal
 from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+import pyarrow as pa
+import pyarrow.parquet as pq
 
 from data_juicer.config.config import get_default_cfg
 from data_juicer.core.data.dataset_builder import DatasetBuilder
@@ -55,6 +59,135 @@ class DatasetSplitByLanguageTest(DataJuicerTestCaseBase):
 
         self.assertEqual({p.name for p in self.target.iterdir()}, {"en.jsonl", "zh.jsonl", "fr.jsonl"})
         self.assertEqual(read_outputs(self.target), SAMPLES)
+
+    def test_parquet_decimal_and_nested_values(self):
+        rows = [
+            {**SAMPLES[0], "amount": None, "items": [], "note": "中文", "small": 3.2e-12},
+            {
+                **SAMPLES[0],
+                "amount": Decimal("9007199254740993.01"),
+                "items": [{"price": Decimal("0.123456789012345678901234567890")}, {"price": None}],
+                "note": '中文 "9007199254740993.01" \n',
+                "small": 3.2e-12,
+            },
+        ]
+        pq.write_table(pa.Table.from_pylist(rows), self.src / "data.parquet")
+
+        self.split(str(self.src), str(self.target))
+
+        raw = (self.target / "en.jsonl").read_text(encoding="utf-8")
+        self.assertIn("中文", raw)
+        expected = [{**row, "small": Decimal("3.2e-12")} for row in rows]
+        self.assertEqual([json.loads(line, parse_float=Decimal) for line in raw.splitlines()], expected)
+
+    def test_parquet_struct_stats_preserve_precision(self):
+        stats = {"price": Decimal("9007199254740993.01"), "small": 3.2e-12, "lang": "en", "lang_score": 0.75}
+        rows = [{**SAMPLES[0], Fields.stats: stats}, {**SAMPLES[0], Fields.stats: None}]
+        pq.write_table(pa.Table.from_pylist(rows), self.src / "data.parquet")
+
+        self.split(str(self.src), str(self.target))
+
+        raw = (self.target / "en.jsonl").read_text(encoding="utf-8")
+        first, second = [json.loads(line, parse_float=Decimal)[Fields.stats] for line in raw.splitlines()]
+        self.assertEqual(first["price"], stats["price"])
+        self.assertEqual(first["small"], Decimal("3.2e-12"))
+        self.assertEqual(first[StatsKeys.lang_score], Decimal("0.75"))
+        self.assertEqual(second[StatsKeys.lang], "en")
+
+    def test_parquet_missing_stats_do_not_inherit_other_rows_keys(self):
+        stats = {"text_len": 76, "lang": "fr", "lang_score": 1, "quality": 0.625}
+        rows = [{**SAMPLES[0], Fields.stats: stats}, {**SAMPLES[1], Fields.stats: None}]
+        pq.write_table(pa.Table.from_pylist(rows), self.src / "stats.parquet")
+
+        self.split(str(self.src), str(self.target))
+
+        first, second = read_outputs(self.target)
+        self.assertEqual(first[Fields.stats], stats)
+        self.assertEqual(set(second[Fields.stats]), {StatsKeys.lang, StatsKeys.lang_score})
+        self.assertIsInstance(second[Fields.stats][StatsKeys.lang_score], float)
+        cfg = get_default_cfg()
+        cfg.dataset_path = str(self.target / "zh.jsonl")
+        dataset = DatasetBuilder(cfg).load_dataset(num_proc=1)
+        self.assertEqual(len(TextLengthFilter(min_len=5, num_proc=1).run(dataset)), 1)
+
+    def test_parquet_shards_do_not_coerce_numbers_to_the_first_schema(self):
+        amounts = [0.5, Decimal("9007199254740993.01"), Decimal("1.243")]
+        for i, amount in enumerate(amounts):
+            stats = None if i == 0 else {"usd": amount}
+            row = {**SAMPLES[0], "id": i, "usd": amount, Fields.stats: stats}
+            pq.write_table(pa.Table.from_pylist([row]), self.src / f"{i}.parquet")
+
+        self.split(str(self.src), str(self.target))
+
+        raw = (self.target / "en.jsonl").read_text(encoding="utf-8")
+        rows = [json.loads(line, parse_float=Decimal) for line in raw.splitlines()]
+        self.assertEqual([r["id"] for r in rows], [0, 1, 2])
+        self.assertEqual([r["usd"] for r in rows], amounts)
+        self.assertNotIn("usd", rows[0][Fields.stats])
+        self.assertEqual([r[Fields.stats]["usd"] for r in rows[1:]], amounts[1:])
+
+    def test_nested_parquet_shards_keep_media_root_and_timestamp_units(self):
+        folder = self.src / "shards"
+        folder.mkdir()
+        audio = self.src / "clip.wav"
+        audio.touch()
+        instant = datetime(2024, 1, 2, 3, 4, 5, 123000)
+        for i, unit in enumerate(("ms", "us")):
+            table = pa.table(
+                {
+                    "text": [SAMPLES[0]["text"]],
+                    "id": [i],
+                    "audios": [[audio.name]],
+                    "created": pa.array([instant], type=pa.timestamp(unit)),
+                }
+            )
+            pq.write_table(table, folder / f"{i}.parquet")
+
+        self.split(str(self.src), str(self.target))
+
+        rows = read_outputs(self.target)
+        self.assertEqual([r["audios"] for r in rows], [[str(audio)]] * 2)
+        self.assertEqual([r["created"] for r in rows], [instant.isoformat()] * 2)
+
+    def test_parquet_binary_temporal_and_nonfinite_values(self):
+        table = pa.table(
+            {
+                "text": [SAMPLES[0]["text"]] * 3,
+                "binary": ["中文".encode(), None, b"plain"],
+                "date": [date(2024, 1, 2), None, None],
+                "time": [time(17, 42, 5, 123456), None, None],
+                "timestamp": [datetime(2024, 1, 2, 3, 4, 5, 123456), None, None],
+                "duration": [timedelta(seconds=12, microseconds=345678), None, None],
+                "nested": [{"times": [datetime(2024, 1, 2, 3, 4, 5, 123456)]}, None, None],
+                "number": [float("nan"), float("inf"), float("-inf")],
+            }
+        )
+        pq.write_table(table, self.src / "data.parquet")
+
+        self.split(str(self.src), str(self.target))
+
+        raw = (self.target / "en.jsonl").read_text(encoding="utf-8")
+        rows = [json.loads(line) for line in raw.splitlines()]
+        self.assertEqual([row["number"] for row in rows], [None, None, None])
+        self.assertEqual([row["binary"] for row in rows], ["中文", None, "plain"])
+        self.assertEqual(rows[0]["date"], "2024-01-02")
+        self.assertEqual(rows[0]["time"], "17:42:05.123456")
+        self.assertEqual(rows[0]["duration"], 12345)
+        self.assertEqual(rows[0]["timestamp"], "2024-01-02T03:04:05.123456")
+        self.assertEqual(rows[0]["nested"]["times"], [rows[0]["timestamp"]])
+
+    def test_parquet_invalid_utf8_does_not_replace_existing_subset(self):
+        table = pa.table({"text": [SAMPLES[0]["text"]] * 2, "data": [b"first", b"\xff"]})
+        pq.write_table(table, self.src / "data.parquet")
+        self.target.mkdir()
+        existing = self.target / "en.jsonl"
+        write_jsonl(existing, SAMPLES[:1])
+
+        with self.assertRaises(UnicodeDecodeError):
+            self.split(str(self.src), str(self.target))
+
+        self.assertEqual(list(self.target.iterdir()), [existing])
+        self.assertEqual(read_outputs(self.target), SAMPLES[:1])
 
     def test_custom_text_key(self):
         rows = [{"content": r["text"], "id": r["id"]} for r in SAMPLES]

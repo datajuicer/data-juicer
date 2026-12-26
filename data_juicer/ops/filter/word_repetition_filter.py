@@ -11,6 +11,7 @@ from data_juicer.utils.model_utils import get_model, prepare_model
 
 from ..base_op import OPERATORS, Filter
 from ..common import SPECIAL_CHARACTERS, get_words_from_document, words_refinement
+from ..common.special_characters import SENTENCEPIECE_STRIP_CHARS
 from ..op_fusion import INTER_WORDS
 
 OP_NAME = "word_repetition_filter"
@@ -126,10 +127,16 @@ class WordRepetitionFilter(Filter):
             refined_words_key = (
                 f"{InterVars.refined_words}-{self.model_key}-{self.text_key}-" f"True-SPECIAL_CHARS-False-[2]-"
             )
+            if self.model_key is not None:
+                refined_words_key += "-sentencepiece"
             if context and refined_words_key in samples[Fields.context][idx]:
                 words = samples[Fields.context][idx][refined_words_key]
             else:
-                words = words_refinement(words, lower_case=True, strip_chars=SPECIAL_CHARACTERS)
+                words = words_refinement(
+                    words,
+                    lower_case=True,
+                    strip_chars=SENTENCEPIECE_STRIP_CHARS if self.model_key is not None else SPECIAL_CHARACTERS,
+                )
                 if context:
                     samples[Fields.context][idx][refined_words_key] = words
             stat[StatsKeys.word_rep_ratio] = _repetition_ratio((words,), self.n)

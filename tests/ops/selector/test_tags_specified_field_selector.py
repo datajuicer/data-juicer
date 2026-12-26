@@ -1,6 +1,11 @@
+import tempfile
 import unittest
+from pathlib import Path
 
+from data_juicer.config import init_configs
 from data_juicer.core.data import NestedDataset as Dataset
+from data_juicer.core.data.dataset_builder import DatasetBuilder
+from data_juicer.ops.load import load_ops
 from data_juicer.ops.selector.tags_specified_field_selector import (
     TagsSpecifiedFieldSelector,
 )
@@ -109,6 +114,33 @@ class TagsSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         rows = [{"tag": 1}, {"tag": None}, {"tag": 2}]
         op = TagsSpecifiedFieldSelector(field_key="tag", target_tags=[1, None])
         self.assertEqual(op.process(Dataset.from_list(rows)).to_list(), rows[:2])
+
+    def test_cli_target_tags_preserve_scalar_types(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            source = root / "input.jsonl"
+            source.write_text(
+                '{"text": "two", "tags": [2]}\n'
+                '{"text": "half", "tags": [0.5]}\n'
+                '{"text": "missing", "tags": [null]}\n'
+                '{"text": "empty", "tags": []}\n',
+                encoding="utf-8",
+            )
+            config = root / "recipe.yaml"
+            config.write_text(
+                f"dataset_path: {source}\nexport_path: {root / 'output.jsonl'}\n"
+                "process:\n  - tags_specified_field_selector:\n      field_key: tags\n      target_tags: [old]\n",
+                encoding="utf-8",
+            )
+            for targets, expected in (('["2", "null"]', []), ("[2, null]", ["two", "missing"]), ("[0.5]", ["half"])):
+                with self.subTest(targets=targets):
+                    cfg = init_configs(
+                        args=["--config", str(config), "--tags_specified_field_selector.target_tags", targets],
+                        load_configs_only=True,
+                    )
+                    dataset = DatasetBuilder(cfg).load_dataset(num_proc=1)
+                    op = load_ops(cfg.process)[0]
+                    self.assertEqual(list(op.run(dataset)["text"]), expected)
 
     def test_reject_nested_containers(self):
         for tags in ([["math"]], [{"topic": "math"}]):

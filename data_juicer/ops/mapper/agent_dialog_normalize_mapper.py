@@ -211,6 +211,7 @@ def _messages_to_history(
     history_max_user_chars: int = 0,
     history_compress_head_ratio: float = 0.62,
     compressed_ref: Optional[List[bool]] = None,
+    choices: list[dict] | None = None,
 ) -> List[Tuple[str, str]]:
     """Convert messages to [(query, response), ...]. User/assistant only.
 
@@ -235,6 +236,7 @@ def _messages_to_history(
     query = None
     response_parts = []
     response_length = 0
+    awaiting_reply = True
 
     def append_response(fragment):
         nonlocal response_length
@@ -267,6 +269,7 @@ def _messages_to_history(
                 content = "\n\n".join(pending_system + [content]).strip()
                 pending_system = []
             query = _apply_char_cap(content, history_max_user_chars, ratio, compressed_ref)
+            awaiting_reply = True
             continue
         if role == "assistant":
             if tool_calls:
@@ -275,6 +278,8 @@ def _messages_to_history(
                     content = f"{content}\n{summary}" if content else summary
             if query is None:
                 query = ""
+            if content or tool_calls:
+                awaiting_reply = False
             if response_length and content:
                 response_parts.append("\n\n")
                 response_length += 2
@@ -290,7 +295,12 @@ def _messages_to_history(
             if query is not None:
                 separator = "\n[Tool result]\n" if response_length else "[Tool result]\n"
                 append_response(separator + body)
+                awaiting_reply = True
     if query is not None:
+        if awaiting_reply and choices:
+            reply = _choices_to_text(choices)
+            if reply:
+                append_response(f"\n\n{reply}" if response_length else reply)
         history.append((query, "".join(response_parts)))
     return history
 
@@ -326,13 +336,18 @@ def _first_non_empty_str(sample: dict, keys: Sequence[str]) -> Optional[str]:
 
 
 def _choices_to_text(choices: Any) -> str:
-    """Extract reply text from choices (OpenAI / Anthropic / generic)."""
+    """Return the first non-empty assistant reply, including choices without a role."""
     if not choices or not isinstance(choices, list):
         return ""
     for c in choices:
         if not isinstance(c, dict):
             continue
         msg = c.get("message") or c.get("delta") or c
+        if not isinstance(msg, dict):
+            continue
+        roles = (c.get("role"), msg.get("role"))
+        if any(role is not None and str(role).strip().lower() != "assistant" for role in roles):
+            continue
         text = msg.get("content")
         if text is None:
             continue
@@ -375,6 +390,8 @@ class AgentDialogNormalizeMapper(Mapper):
     Supports multi-format tool_calls (e.g. tool_calls[].function.name as in
     OpenAI / demos/local/demo-agent-data-content.json) and configurable
     user/assistant labels.
+    If the last user message or tool result still needs a reply, include
+    the first non-empty assistant choice in that turn before flattening.
     Optional ``history_*_max_chars`` caps keep head+tail with an explicit
     middle-omitted marker so ``dialog_history``, flattened ``text``, and last
     ``query`` / ``response`` stay aligned; ``meta.agent_dialog_history_compressed``
@@ -484,6 +501,7 @@ class AgentDialogNormalizeMapper(Mapper):
             history_max_user_chars=self.history_max_user_chars,
             history_compress_head_ratio=self.history_compress_head_ratio,
             compressed_ref=compressed_ref,
+            choices=choices,
         )
         flat_text = _flatten_history_to_text(
             history,
@@ -491,9 +509,7 @@ class AgentDialogNormalizeMapper(Mapper):
             assistant_label=self.assistant_label,
         )
         last_query = history[-1][0] if history else ""
-        last_response = history[-1][1] if history else ""
-        if not last_response and choices:
-            last_response = _choices_to_text(choices)
+        last_response = history[-1][1] if history else _choices_to_text(choices)
 
         sample[self.text_key] = flat_text
         sample[self.history_key] = history

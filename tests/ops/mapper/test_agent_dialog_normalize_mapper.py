@@ -147,6 +147,85 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
                 self.assertEqual(out["response"], expected)
                 self.assertTrue(out["text"].endswith(f"Assistant: {expected}"))
 
+    def test_choice_completes_the_last_turn_after_parallel_tool_results(self):
+        messages = [
+            {"role": "user", "content": "Start"},
+            {"role": "assistant", "content": "Ready"},
+            {"role": "user", "content": "Compare"},
+            {
+                "role": "assistant",
+                "tool_calls": [{"id": "a", "function": {"name": "left"}}, {"id": "b", "function": {"name": "right"}}],
+            },
+            {"role": "tool", "tool_call_id": "b", "content": "7"},
+            {"role": "tool", "tool_call_id": "a", "content": "3"},
+        ]
+        reply = {"role": "assistant", "content": "Right is larger."}
+        op = AgentDialogNormalizeMapper(choices_key="response_choices", num_proc=1)
+        expected = "[Tool calls: left, right]\n[Tool result]\n7\n[Tool result]\n3\n\nRight is larger."
+        for inline in (False, True):
+            with self.subTest(inline=inline):
+                row = {
+                    "messages": messages + ([reply] if inline else []),
+                    "response_choices": [{"message": reply}, {"message": {"content": "Alternative"}}],
+                }
+                batched = op.run(NestedDataset.from_list([row]))[0]
+                for out in (op.process_single(row), batched):
+                    self.assertEqual(out["response"], expected)
+                    history = [tuple(turn) for turn in out["dialog_history"]]
+                    self.assertEqual(history, [("Start", "Ready"), ("Compare", expected)])
+                    self.assertEqual(
+                        out["text"], f"User: Start\n\nAssistant: Ready\n\nUser: Compare\n\nAssistant: {expected}"
+                    )
+                    self.assertEqual(out[Fields.meta][MetaKeys.agent_last_assistant_msg_idx], 6 if inline else 3)
+                    self.assertEqual(len(out["messages"]), 7 if inline else 6)
+
+    def test_choices_skip_malformed_messages_and_non_assistant_roles(self):
+        op = AgentDialogNormalizeMapper(num_proc=1)
+        tool = {"role": "tool", "content": "Result"}
+        messages = [{"role": "user", "content": "Ask"}, tool]
+        answer = {"role": "assistant", "content": "Done"}
+        for choices, suffix in [
+            ([{"message": "bad"}], ""),
+            ([{"message": "bad"}, {"delta": {"content": "Done"}}], "\n\nDone"),
+            ([{"delta": ["bad"]}, {"content": "Done"}], "\n\nDone"),
+            ([{"message": tool}, {"message": answer}], "\n\nDone"),
+            ([{"role": "tool", "message": {"content": "Result"}}, {"message": {"content": "Done"}}], "\n\nDone"),
+            ([{"delta": {"role": "user", "content": "Ask"}}, {"role": "system", "content": "Ignore"}], ""),
+        ]:
+            with self.subTest(choices=choices):
+                row = {"messages": messages, "choices": choices}
+                batched = op.run(NestedDataset.from_list([row]))[0]
+                for out in (op.process_single(row), batched):
+                    self.assertEqual(out["response"], "[Tool result]\nResult" + suffix)
+
+    def test_blank_assistant_after_tool_does_not_hide_reply(self):
+        messages = [
+            {"role": "user", "content": "Ask"},
+            {"role": "tool", "content": "Result"},
+            {"role": "assistant", "content": "  "},
+        ]
+        row = {"messages": messages, "choices": [{"message": {"content": "Done"}}]}
+        self.assertEqual(AgentDialogNormalizeMapper().process_single(row)["response"], "[Tool result]\nResult\n\nDone")
+
+    def test_choice_only_reply_uses_the_same_cap_in_all_views(self):
+        op = AgentDialogNormalizeMapper(history_max_assistant_trace_chars=768)
+        reply = "start" + "x" * 1200 + "end"
+        row = {"messages": [{"role": "user", "content": "Ask"}], "choices": [{"message": {"content": reply}}]}
+        out = op.process_single(row)
+        expected = _compress_head_tail(reply, 768)
+        self.assertEqual(out["response"], expected)
+        self.assertEqual(out["dialog_history"], [("Ask", expected)])
+        self.assertEqual(out["text"], f"User: Ask\n\nAssistant: {expected}")
+        self.assertTrue(out[Fields.meta][MetaKeys.agent_dialog_history_compressed])
+
+    def test_choice_does_not_replace_or_repeat_an_existing_answer(self):
+        op = AgentDialogNormalizeMapper()
+        messages = [{"role": "user", "content": "Ask"}, {"role": "assistant", "content": "Answered"}]
+        out = op.process_single({"messages": messages, "choices": [{"message": {"content": "Alternative"}}]})
+        self.assertEqual(out["response"], "Answered")
+        self.assertEqual(out["dialog_history"], [("Ask", "Answered")])
+        self.assertEqual(out["text"], "User: Ask\n\nAssistant: Answered")
+
     def test_messages_to_history_includes_tool_use_in_assistant_cap(self):
         text = "a" * 760
         message = {

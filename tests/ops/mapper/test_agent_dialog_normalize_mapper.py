@@ -306,6 +306,16 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(_extract_tool_types(messages), ["search", "read"])
         self.assertEqual(_extract_skill_types(messages), ["search", "browser.search", "review"])
 
+    def test_extract_skill_types_preserves_hyphenated_skill_directories(self):
+        messages = [
+            {"role": "user", "content": 'Check "skills/pdf-processing/SKILL.md"'},
+            {"role": "assistant", "content": r"C:\skills\3d-modeling\SKILL.md"},
+            {"role": "user", "content": "Check 'data-analysis/SKILL.md'"},
+            {"role": "assistant", "content": "Read /skills/pdf-processing/SKILL.md"},
+        ]
+
+        self.assertEqual(_extract_skill_types(messages), ["pdf-processing", "3d-modeling", "data-analysis"])
+
     def test_choices_indices_first_non_empty_and_flatten_helpers(self):
         messages = [
             {"role": "system", "content": "s"},

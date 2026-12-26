@@ -175,15 +175,11 @@ def _extract_tool_types(messages: List[dict]) -> List[str]:
 
 
 # Skill patterns: only structured identifiers to avoid fragment noise.
-# - Path: xxx/SKILL.md or xxx\SKILL.md -> capture segment (ASCII identifier)
+# - Match a complete skill directory, including in Check "name/SKILL.md".
 # - ## header: only English identifiers (## cron), not doc headings (## 记忆).
 _SKILL_PATTERNS = [
-    re.compile(r"[/\\]([a-zA-Z][a-zA-Z0-9_]*)[/\\]SKILL\.md", re.IGNORECASE),
+    re.compile(r"(?:[/\\]|Check\s+[\"'])([a-z0-9_]+(?:-[a-z0-9_]+)*)[/\\]SKILL\.md", re.IGNORECASE),
     re.compile(r"##\s+([a-zA-Z][a-zA-Z0-9_]*(?:\.[a-zA-Z0-9_]+)?)\s*(?:\n|$)"),
-    re.compile(
-        r"Check\s+[\"'].*?([a-zA-Z][a-zA-Z0-9_]*)/SKILL\.md",
-        re.IGNORECASE,
-    ),
 ]
 
 

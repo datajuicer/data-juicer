@@ -7,8 +7,10 @@ import os
 import sys
 from functools import wraps
 from pathlib import Path
+from string import Formatter
 from tempfile import TemporaryDirectory
 from typing import Literal
+from urllib.parse import urlparse
 
 
 async def _execute(operation, source):
@@ -47,6 +49,24 @@ def _job_path(root, value):
     return str(path)
 
 
+def _export_path(root, value, *, work_dir, job_id=None):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("Expected a non-empty export_path under the configured job root.")
+    if urlparse(value).scheme.lower() in ("s3", "hdfs"):
+        raise ValueError("Expected a local export_path under the configured job root.")
+    for _, field, spec, conv in Formatter().parse(value):
+        if field is not None and (field not in ("job_id", "work_dir") or spec or conv is not None):
+            raise ValueError("Unsupported placeholder in export_path.")
+    if ".." in Path(value).parts:
+        raise ValueError("Expected an export_path under the configured job root.")
+    if "{work_dir}" in value:
+        value = value.replace("{work_dir}", work_dir)
+    resolved = _job_path(root, value)
+    if "{job_id}" in resolved:
+        _job_path(root, resolved.replace("{job_id}", job_id or "job_id"))
+    return resolved
+
+
 def _job_reader(reader, root):
     @wraps(reader)
     def read(work_dir, **kwargs):
@@ -76,9 +96,12 @@ def create_mcp_server(port=8080, *, job_root="outputs"):
     def check_source(source):
         if source.get("custom_operator_paths") or source.get("custom-operator-paths"):
             raise ValueError("Install operator plugins in the server environment.")
+        process = source.get("process")
+        if process is not None and not isinstance(process, list):
+            raise ValueError("Expected process to be a list of operator mappings.")
         if allowed is not None:
-            for step in source.get("process") or []:
-                if not isinstance(step, dict) or not step.keys() <= allowed:
+            for step in process or []:
+                if not isinstance(step, dict) or len(step) != 1 or not set(step) <= allowed:
                     raise ValueError("Recipe includes an operator outside the server's operator list.")
 
     @wraps(dj.ops.describe)
@@ -115,12 +138,18 @@ def create_mcp_server(port=8080, *, job_root="outputs"):
             ):
                 raise ValueError(f"Expected a single job name for {key}.")
         source["work_dir"] = _job_path(root, source.get("work_dir") or ".")
-        if "export_path" not in source:
+        job_id = source.get("job_id") or source.get("resume")
+        export_path = source.get("export_path")
+        if export_path is None:
             job_dir = Path(source["work_dir"])
-            job_id = source.get("job_id") or source.get("resume")
             if not job_dir.name.endswith("{job_id}") and job_dir.name != job_id:
                 job_dir /= "{job_id}"
-            source["export_path"] = str(job_dir / "processed_data.jsonl")
+            default_export = str(job_dir / "processed_data.jsonl")
+            if job_id and "{job_id}" in default_export:
+                _job_path(root, default_export.replace("{job_id}", job_id))
+            source["export_path"] = default_export
+        else:
+            source["export_path"] = _export_path(root, export_path, work_dir=source["work_dir"], job_id=job_id)
         source.setdefault("np", 1)
         return await _execute(operation, source)
 

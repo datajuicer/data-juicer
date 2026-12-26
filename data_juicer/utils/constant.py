@@ -433,6 +433,12 @@ class StatsKeysConstant(object):
     image_text_matching_score = "image_text_matching_score"
     phrase_grounding_recall = "phrase_grounding_recall"
 
+    # semantic contamination
+    semantic_contamination_match_stage = "semantic_contamination_match_stage"
+    semantic_contamination_matched_benchmark = "semantic_contamination_matched_benchmark"
+    semantic_contamination_matched_id = "semantic_contamination_matched_id"
+    semantic_contamination_score = "semantic_contamination_score"
+
     # video-text
     video_frames_text_similarity = "video_frames_text_similarity"
 

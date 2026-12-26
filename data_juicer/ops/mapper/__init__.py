@@ -1,3 +1,4 @@
+from .action_conditioned_video_window_mapper import ActionConditionedVideoWindowMapper
 from .agent_bad_case_signal_mapper import AgentBadCaseSignalMapper
 from .agent_dialog_normalize_mapper import AgentDialogNormalizeMapper
 from .agent_insight_llm_mapper import AgentInsightLLMMapper
@@ -179,6 +180,7 @@ __all__ = [
     "VideoOpticalFlowMapper",
     "VideoNormalMapMapper",
     "VideoHuman3DPoseMapper",
+    "ActionConditionedVideoWindowMapper",
     "AgentBadCaseSignalMapper",
     "AgentDialogNormalizeMapper",
     "AgentInsightLLMMapper",

@@ -1104,8 +1104,8 @@ process:
       query_template: null                                    # Template for building the query string.
       response_template: mull                                 # Template for building the response string.
       valid_dataset: null                                     # The dataset to use for validation
-      task_desc: null                                         # The description of the validation task.
-      valid_as_demo: True                                     # If true, score =  L(A|Q) / L(A|task_desc, Q_v, A_v, Q); If false, score = L(A_v|Q) L(A_v|task_desc, Q, A, Q_v) .
+      task_desc: null                                         # Task instruction placed once before the demonstration.
+      valid_as_demo: True                                     # If true, score =  L(A|Q) / L(A|task_desc, Q_v, A_v, Q); If false, score = L(A_v|Q_v) / L(A_v|task_desc, Q, A, Q_v) .
       n_shot: null                                           # The number of shots in validation.
   - instruction_following_difficulty_filter:                 # filter to keep texts whose instruction follows difficulty (IFD, https://arxiv.org/abs/2308.12032) falls within a specific range."
       hf_model: 'Qwen/Qwen2.5-0.5B'                           # Huggingface embedding model name.

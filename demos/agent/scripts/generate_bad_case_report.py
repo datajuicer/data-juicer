@@ -64,6 +64,7 @@ from bad_case_signal_support import (  # noqa: E402
     DIALOG_QUALITY_SCORE_META_KEYS,
     SIGNAL_SUPPORT_ROWS,
 )
+from compute_percentile_thresholds import _percentile  # noqa: E402
 from dj_export_row import get_dj_meta, get_dj_stats, iter_merged_export_rows  # noqa: E402
 
 # 流式报告：控制常驻内存的「详情」行数；全量计数仍逐行扫描。
@@ -979,19 +980,20 @@ def _gather_dialog_shape_series(rows: List[dict]) -> Dict[str, List[float]]:
 
 
 def _series_summary(vals: List[float]) -> Optional[Dict[str, float]]:
-    if not vals:
-        return None
+    """Use the same linear interpolation as the agent percentile CLI."""
     s = sorted(vals)
+    median = _percentile(s, 50)
+    p90 = _percentile(s, 90)
+    if median is None or p90 is None:
+        return None
     n = len(s)
-    mid = s[n // 2]
-    p90_idx = min(n - 1, max(0, int(0.9 * (n - 1))))
     return {
         "n": float(n),
         "min": s[0],
         "max": s[-1],
         "avg": sum(s) / n,
-        "median": float(mid),
-        "p90": s[p90_idx],
+        "median": median,
+        "p90": p90,
     }
 
 

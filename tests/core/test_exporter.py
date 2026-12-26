@@ -706,6 +706,25 @@ class CoreExporterFileTest(DataJuicerTestCaseBase):
             dict.fromkeys(dataset.column_names),
         ])
 
+    def test_json_export_preserves_decimal_numbers_across_batches(self):
+        price = Decimal("9007199254740993.01")
+        precise = Decimal("-0.0000000000000000001234567890123456789")
+        dataset = Dataset(pa.table({
+            "price": pa.array([None] * 1000 + [price], pa.decimal128(18, 2)),
+            "meta": pa.array([None] * 1000 + [{"scores": [precise, None]}],
+                             pa.struct([("scores", pa.list_(pa.decimal256(70, 37)))])),
+            "label": [str(price)] * 1001,
+        }))
+        path = os.path.join(self.tmp_dir, "decimals.json")
+        self.Exporter.to_json(dataset, path)
+        with open(path, encoding="utf-8") as stream:
+            rows = json.load(stream, parse_float=Decimal)
+        self.assertEqual(len(rows), 1001)
+        self.assertIsNone(rows[0]["price"])
+        self.assertEqual(rows[-1], {
+            "price": price, "meta": {"scores": [precise, None]}, "label": str(price)
+        })
+
     def test_empty_json_export(self):
         path = os.path.join(self.tmp_dir, "empty.json")
         self.Exporter.to_json(self.dataset.select([]), path)

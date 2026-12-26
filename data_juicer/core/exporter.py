@@ -506,23 +506,33 @@ class Exporter:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
 
     @staticmethod
-    def _stored_value_to_json(value):
-        """Convert a Python value read from Arrow storage to a JSON value."""
-        if isinstance(value, dict):
-            return {k: Exporter._stored_value_to_json(v) for k, v in value.items()}
-        if isinstance(value, (list, tuple)):
-            return [Exporter._stored_value_to_json(v) for v in value]
-        if isinstance(value, float):
-            return value if math.isfinite(value) else None
-        if isinstance(value, (date, time)):
-            return value.isoformat()
-        if isinstance(value, timedelta):
-            return value.total_seconds()
+    def _encode_stored_value(value):
+        """Encode ordinary Arrow rows in one pass, keeping decimal literals exact."""
+        try:
+            return json.dumps(value, ensure_ascii=False, allow_nan=False)
+        except (TypeError, ValueError):
+            pass
+
         if isinstance(value, Decimal):
-            return float(value)
-        if isinstance(value, bytes):
-            return value.decode("utf-8")
-        return value
+            if not value.is_finite():
+                raise ValueError("Non-finite decimal cannot be written as a JSON number")
+            return str(value)
+        if isinstance(value, dict):
+            fields = (
+                f"{json.dumps(k, ensure_ascii=False)}: {Exporter._encode_stored_value(v)}" for k, v in value.items()
+            )
+            return "{" + ", ".join(fields) + "}"
+        if isinstance(value, (list, tuple)):
+            return "[" + ", ".join(map(Exporter._encode_stored_value, value)) + "]"
+        if isinstance(value, float) and not math.isfinite(value):
+            value = None
+        elif isinstance(value, (date, time)):
+            value = value.isoformat()
+        elif isinstance(value, timedelta):
+            value = value.total_seconds()
+        elif isinstance(value, bytes):
+            value = value.decode("utf-8")
+        return json.dumps(value, ensure_ascii=False, allow_nan=False)
 
     @staticmethod
     def to_jsonl(dataset, export_path, num_proc=1, **kwargs):
@@ -559,7 +569,7 @@ class Exporter:
             separator = ""
             for batch in dataset.with_format("arrow").iter(batch_size=1000):
                 for row in batch.to_pylist():
-                    f.write(separator + json.dumps(Exporter._stored_value_to_json(row), ensure_ascii=False))
+                    f.write(separator + Exporter._encode_stored_value(row))
                     separator = ",\n"
             f.write("]\n")
 

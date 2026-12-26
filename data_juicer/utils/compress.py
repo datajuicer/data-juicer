@@ -1,17 +1,56 @@
+import errno
 import os
 import re
 import shutil
+import stat
+import tempfile
 from abc import ABC, abstractmethod
+from contextlib import contextmanager
 from multiprocessing import Pool
 from pathlib import Path
 from typing import Dict, List, Optional, Type, Union
 
 from datasets import Dataset
+from datasets import config as datasets_config
 from datasets.utils.extract import Extractor as HF_Extractor
+from datasets.utils.extract import ZstdExtractor as HF_ZstdExtractor
 from datasets.utils.filelock import FileLock as HF_FileLock
 from loguru import logger
 
 from data_juicer.utils import cache_utils
+
+
+def _is_valid_cache_file(path: Union[Path, str]) -> bool:
+    """Return True if path points to an existing non-empty regular file."""
+    try:
+        info = os.stat(path)
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(info.st_mode) and info.st_size > 0
+
+
+@contextmanager
+def _atomic_output(output_path):
+    """Only publish a completed file, keeping the previous output on error."""
+    output = Path(output_path)
+    output.parent.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(output.with_suffix(".lock"))):
+        if output.is_dir():
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR), str(output))
+        with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+            pending = os.path.join(tmp, output.name)
+            yield pending
+            os.replace(pending, output)
+
+
+def _run_cache_jobs(operation, jobs, num_proc):
+    if jobs and num_proc and num_proc > 1:
+        with Pool(num_proc) as pool:
+            # Wait for every result and propagate errors before removing any inputs.
+            pool.starmap(operation, jobs)
+    else:
+        for source, target in jobs:
+            operation(source, target)
 
 
 class FileLock(HF_FileLock):
@@ -31,10 +70,47 @@ class FileLock(HF_FileLock):
         return None
 
 
+class ZstdExtractor(HF_ZstdExtractor):
+    """
+    Extract content from a zstd-compressed file and verify stream completion.
+    """
+
+    @staticmethod
+    def extract(input_path: Union[Path, str], output_path: Union[Path, str]) -> None:
+        if not datasets_config.ZSTANDARD_AVAILABLE:
+            raise ImportError("Please pip install zstandard")
+        import zstandard as zstd
+
+        dctx = zstd.ZstdDecompressor()
+        dobj = dctx.decompressobj()
+        saw_data = False
+        with open(input_path, "rb") as ifh, open(output_path, "wb") as ofh:
+            while True:
+                chunk = ifh.read(128 * 1024)
+                if not chunk:
+                    break
+                saw_data = True
+                data = chunk
+                while data:
+                    if dobj.eof:
+                        dobj = dctx.decompressobj()
+                    out = dobj.decompress(data)
+                    if out:
+                        ofh.write(out)
+                    data = dobj.unused_data
+        if not saw_data or not dobj.eof:
+            raise zstd.ZstdError("Incomplete or truncated zstd stream")
+
+
 class Extractor(HF_Extractor):
     """
     Extract content from a compressed file.
     """
+
+    extractors: Dict[str, Type] = {
+        **HF_Extractor.extractors,
+        "zstd": ZstdExtractor,
+    }
 
     @classmethod
     def extract(
@@ -44,20 +120,17 @@ class Extractor(HF_Extractor):
         extractor_format: str,
     ):
         """
-        Extract content from a compressed file.
+        Extract content from a compressed file atomically.
 
         :param input_path: path to compressed file.
         :param output_path: path to uncompressed file.
         :param extractor_format: extraction format,
             see supported algorithm in `Extractor` of huggingface dataset.
         """
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
-        # Prevent parallel extractions
-        lock_path = str(Path(output_path).with_suffix(".lock"))
-        with FileLock(lock_path):
-            shutil.rmtree(output_path, ignore_errors=True)
-            extractor = cls.extractors[extractor_format]
-            return extractor.extract(input_path, output_path)
+        if os.path.getsize(input_path) == 0:
+            raise EOFError(f"Compressed file is empty: {input_path}")
+        with _atomic_output(output_path) as pending:
+            return cls.extractors[extractor_format].extract(input_path, pending)
 
 
 class BaseCompressor(ABC):
@@ -162,7 +235,7 @@ class Compressor:
         compressor_format: str,
     ):
         """
-        Compress input file and save to output file.
+        Compress input file and save to output file atomically.
 
         :param input_path: path to uncompressed file.
         :param output_path: path to compressed file.
@@ -171,13 +244,8 @@ class Compressor:
         """
 
         assert compressor_format in cls.compressors.keys()
-        os.makedirs(os.path.dirname(output_path), exist_ok=True)
-        # Prevent parallel extractions
-        lock_path = str(Path(output_path).with_suffix(".lock"))
-        with FileLock(lock_path):
-            shutil.rmtree(output_path, ignore_errors=True)
-            compressor = cls.compressors[compressor_format]
-            compressor.compress(input_path, output_path)
+        with _atomic_output(output_path) as pending:
+            cls.compressors[compressor_format].compress(input_path, pending)
 
 
 class CompressManager:
@@ -300,6 +368,7 @@ class CacheCompressManager:
             for fingerprint in fingerprints:
                 if f_name.startswith(f"cache-{fingerprint}") and f_name.endswith(extension):
                     f_names.append(f_name)
+                    break
         return f_names
 
     def compress(self, prev_ds: Dataset, this_ds: Dataset = None, num_proc: int = 1):
@@ -317,50 +386,32 @@ class CacheCompressManager:
         """
         # remove cache files from the list of cache files to be compressed
         prev_cache_names = [item["filename"] for item in prev_ds.cache_files]
-        this_cache_names = [item["filename"] for item in this_ds.cache_files] if this_ds else []
-        caches_to_compress = list(set(prev_cache_names) - set(this_cache_names))
+        this_cache_names = [item["filename"] for item in this_ds.cache_files] if this_ds is not None else []
+        caches_to_compress = sorted(set(prev_cache_names) - set(this_cache_names))
 
-        files_to_remove = []
+        jobs = []
+        raw_files = []
         files_printed = set()
-        if num_proc and num_proc > 1:
-            pool = Pool(num_proc)
-        for full_name in caches_to_compress:
-            # ignore the cache file of the original dataset and only consider
-            # the cache files of following OPs
-            if not os.path.basename(full_name).startswith("cache-"):
+        for source in caches_to_compress:
+            if not os.path.basename(source).startswith("cache-") or not os.path.isfile(source):
                 continue
-            # If there are no specified cache files, just skip
-            if not os.path.exists(full_name):
+            target = self._get_compressed_filename(source)
+            raw_files.append((source, target))
+            if _is_valid_cache_file(target):
                 continue
-            compress_filename = self._get_compressed_filename(full_name)
-            formatted_cache_name = self.format_cache_file_name(compress_filename)
+            name = self.format_cache_file_name(target)
+            if name not in files_printed:
+                logger.info(f"Compressing cache file to {name}")
+                files_printed.add(name)
+            jobs.append((source, target))
 
-            if not os.path.exists(compress_filename):
-                if formatted_cache_name not in files_printed:
-                    logger.info(f"Compressing cache file to {formatted_cache_name}")
-                if num_proc and num_proc > 1:
-                    pool.apply_async(
-                        self.compress_manager.compress,
-                        args=(
-                            full_name,
-                            compress_filename,
-                        ),
-                    )
-                else:
-                    self.compress_manager.compress(full_name, compress_filename)
-            else:
-                if formatted_cache_name not in files_printed:
-                    logger.debug(f"Found compressed cache file {formatted_cache_name}")
-            files_printed.add(formatted_cache_name)
-            files_to_remove.append(full_name)
-        if num_proc and num_proc > 1:
-            pool.close()
-            pool.join()
-
-        # clean up raw cache file
-        for file_path in files_to_remove:
-            logger.debug(f"Removing cache file {file_path}")
-            os.remove(file_path)
+        _run_cache_jobs(self.compress_manager.compress, jobs, num_proc)
+        for _, target in raw_files:
+            if not _is_valid_cache_file(target):
+                raise RuntimeError(f"Compressed cache file was not created: {target}")
+        for source, _ in raw_files:
+            logger.debug(f"Removing cache file {source}")
+            os.remove(source)
 
     def decompress(self, ds: Dataset, fingerprints: Union[str, List[str]] = None, num_proc: int = 1):
         """
@@ -381,34 +432,20 @@ class CacheCompressManager:
         f_names = self._get_cache_file_names(
             cache_directory=cache_directory, fingerprints=fingerprints, extension=self.compressor_extension
         )
+        jobs = []
         files_printed = set()
-        if num_proc and num_proc > 1:
-            pool = Pool(num_proc)
-        for f_name in f_names:
-            full_name = os.path.abspath(os.path.join(cache_directory, f_name))
-            raw_filename = self._get_raw_filename(full_name)
-            formatted_cache_name = self.format_cache_file_name(raw_filename)
+        for filename in f_names:
+            source = os.path.abspath(os.path.join(cache_directory, filename))
+            target = self._get_raw_filename(source)
+            if _is_valid_cache_file(target):
+                continue
+            name = self.format_cache_file_name(target)
+            if name not in files_printed:
+                logger.info(f"Decompressing cache file to {name}")
+                files_printed.add(name)
+            jobs.append((source, target))
 
-            if not os.path.exists(raw_filename):
-                if formatted_cache_name not in files_printed:
-                    logger.info(f"Decompressing cache file to " f"{formatted_cache_name}")
-                    files_printed.add(formatted_cache_name)
-                if num_proc and num_proc > 1:
-                    pool.apply_async(
-                        self.compress_manager.decompress,
-                        args=(
-                            full_name,
-                            raw_filename,
-                        ),
-                    )
-                else:
-                    self.compress_manager.decompress(full_name, raw_filename)
-            else:
-                if formatted_cache_name not in files_printed:
-                    logger.debug(f"Found uncompressed cache files " f"{formatted_cache_name}")
-        if num_proc and num_proc > 1:
-            pool.close()
-            pool.join()
+        _run_cache_jobs(self.compress_manager.decompress, jobs, num_proc)
 
     def format_cache_file_name(self, cache_file_name: Optional[str]) -> Optional[str]:
         """

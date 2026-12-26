@@ -15,7 +15,7 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 SCRIPT = Path(__file__).resolve().parents[2] / "tools/evaluator/evaluator.py"
 
-# Stands in for Megatron-LM: inference fails for checkpoint 2, the server only records its pid.
+# Checkpoint 2 fails after writing its first answer. Checkpoint 4 exits without writing any.
 TORCHRUN = """
 import json, os, sys, time
 arg = lambda name: sys.argv[sys.argv.index(name) + 1]
@@ -25,12 +25,14 @@ if "--output" not in sys.argv:
     with open(os.environ["SERVER_PIDS"], "a") as f:
         f.write(f"{os.getpid()}\\n")
     time.sleep(60)
-if iteration == "2":
-    sys.exit("out of memory")
+if iteration == "4":
+    sys.exit(0)
 with open(arg("--input")) as questions, open(arg("--output"), "w") as answers:
     for line in questions:
         row = {"question_id": json.loads(line)["question_id"], "model_id": arg("--model-name"), "text": iteration}
         answers.write(json.dumps(row) + "\\n")
+        if iteration == "2":
+            sys.exit("out of memory")
 """
 
 # Stands in for HELM: fails once the server is up.
@@ -56,9 +58,9 @@ class EvaluatorTest(DataJuicerTestCaseBase):
             (self.bin / name).write_text(f"#!{sys.executable}\n{code}")
             (self.bin / name).chmod(0o755)
         (self.bin / "wandb.py").write_text("")
-        for iteration in [1, 2, 3]:
+        for iteration in [1, 2, 3, 4]:
             (self.root / f"checkpoints/iter_{iteration:07d}").mkdir(parents=True)
-        (self.root / "checkpoints/latest_checkpointed_iteration.txt").write_text("3")
+        (self.root / "checkpoints/latest_checkpointed_iteration.txt").write_text("4")
 
         rows = {
             "question": {"question_id": 1, "category": "general", "text": "q"},
@@ -127,10 +129,23 @@ class EvaluatorTest(DataJuicerTestCaseBase):
         # The debug judge logs every prompt it receives.
         self.assertEqual(result.stderr.count("Fake response 1"), 1)
         self.assertEqual(self.models("result_iter_0000001.jsonl")[0], "p-m/1")
-        self.assertFalse((self.work / "result_iter_0000002.jsonl").exists())
+        for name in ("answer", "result"):
+            self.assertEqual(
+                (self.work / f"{name}.jsonl").read_bytes(), (self.work / f"{name}_iter_0000001.jsonl").read_bytes()
+            )
+            self.assertFalse((self.work / f"{name}_iter_0000002.jsonl").exists())
         log = (self.root / "cache/megatron.log").read_text()
         self.assertIn("loading checkpoint 2", log)
         self.assertIn("out of memory", log)
+
+    def test_missing_inference_output_does_not_reuse_previous_answers(self):
+        result = self.run_cli("gpt", 3, 4)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("iter_4", result.stderr)
+        self.assertEqual(result.stderr.count("Fake response 3"), 1)
+        self.assertEqual(self.models("result.jsonl")[0], "p-m/3")
+        for name in ("answer", "result"):
+            self.assertFalse((self.work / f"{name}_iter_0000004.jsonl").exists())
 
     def test_relative_files_are_resolved_from_the_working_directory(self):
         for name in ["question_file", "answer_file", "result_file"]:

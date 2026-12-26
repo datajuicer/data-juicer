@@ -2,7 +2,9 @@ import argparse
 import os
 import shutil
 import subprocess
+import tempfile
 import time
+from contextlib import ExitStack
 
 import yaml
 from gpt_eval.gpt_evaluator import GPTEvaluator
@@ -116,7 +118,6 @@ class Evaluator:
                 yaml.dump(mymodel_config, f)
         if self.eval_type == "gpt":
             self.gpt_question_file = self.config["gpt_evaluation"]["question_file"]
-            self.gpt_answer_file = self.config["gpt_evaluation"]["answer_file"]
         if "wandb" in self.config:
             self.wandb_base_url = self.config["wandb"]["base_url"] if "base_url" in self.config["wandb"] else None
             self.wandb_project = (
@@ -175,7 +176,7 @@ class Evaluator:
         logfile.close()
         print("Stop megatron text generation server")
 
-    def run_megatron_inference(self, iteration):
+    def run_megatron_inference(self, iteration, answer_file):
         while not self.megatron_checkpoint_exists(iteration):
             time.sleep(self.check_iterval * 60)
             print(f"Wait for megatron checkpoint {iteration}")
@@ -201,7 +202,7 @@ class Evaluator:
             "--input",
             os.path.abspath(self.gpt_question_file),
             "--output",
-            os.path.abspath(self.gpt_answer_file),
+            answer_file,
             "--load",
             self.megatron_checkpoint_path,
             "--load-iteration",
@@ -211,7 +212,6 @@ class Evaluator:
             "--tokenizer-type",
         ]
         self._set_megatron_tokenizer(args)
-        # a failed run leaves the answers of the previous checkpoint in place, so it must not reach the evaluation
         with open(self.megatron_log_path, "w") as logfile:
             process = subprocess.run(args, cwd=self.megatron_home, stdout=logfile, stderr=logfile)
         if process.returncode != 0:
@@ -219,7 +219,10 @@ class Evaluator:
                 f"Megatron inference for checkpoint iter_{iteration} failed with exit code {process.returncode}, "
                 f"see {self.megatron_log_path}"
             )
-        return {}
+        if not os.path.isfile(answer_file) or not os.path.getsize(answer_file):
+            raise RuntimeError(
+                f"Megatron inference for checkpoint iter_{iteration} produced no answers, see {self.megatron_log_path}"
+            )
 
     def megatron_checkpoint_exists(self, iteration):
         with open(os.path.join(self.megatron_checkpoint_path, "latest_checkpointed_iteration.txt"), "r") as f:
@@ -283,11 +286,23 @@ class Evaluator:
         print(f"Finish helm evaluation for checkpoint iter_{iteration}")
 
     def run_gpt_eval(self, iteration):
-        GPTEvaluator(self.config["gpt_evaluation"]).run()
-        # the next checkpoint overwrites both files
-        for path in (self.gpt_answer_file, self.config["gpt_evaluation"]["result_file"]):
-            stem, ext = os.path.splitext(path)
-            shutil.copyfile(path, f"{stem}_iter_{iteration:07d}{ext}")
+        config = self.config["gpt_evaluation"]
+        staged = config.copy()
+        outputs = ("answer_file", "result_file")
+        # Keep the last evaluated pair intact until both inference and judging finish.
+        with ExitStack() as stack:
+            for key in outputs:
+                parent, name = os.path.split(os.path.abspath(config[key]))
+                os.makedirs(parent, exist_ok=True)
+                tmp = stack.enter_context(tempfile.TemporaryDirectory(dir=parent))
+                staged[key] = os.path.join(tmp, name)
+            self.run_megatron_inference(iteration, staged["answer_file"])
+            GPTEvaluator(staged).run()
+            for key in outputs:
+                stem, ext = os.path.splitext(config[key])
+                shutil.copyfile(staged[key], f"{stem}_iter_{iteration:07d}{ext}")
+            for key in outputs:
+                os.replace(staged[key], config[key])
 
     def write_wandb(self):
         if self.eval_type == "helm":
@@ -305,7 +320,7 @@ class Evaluator:
     def evaluate(self, start_gen_func, start_eval_func, stop_gen_func, stop_eval_func):
         cur_iter = self.begin_iteration
         while cur_iter <= self.end_iteration:
-            states = start_gen_func(cur_iter)
+            states = start_gen_func(cur_iter) if start_gen_func is not None else {}
             try:
                 start_eval_func(cur_iter)
                 stop_eval_func()
@@ -324,7 +339,7 @@ class Evaluator:
             stop_gen_func = self.stop_megatron_server
             stop_eval_func = self.dummy_stop
         elif self.eval_type == "gpt":
-            start_gen_func = self.run_megatron_inference
+            start_gen_func = None
             start_eval_func = self.run_gpt_eval
             stop_gen_func = self.dummy_stop
             stop_eval_func = self.dummy_stop

@@ -161,6 +161,12 @@ class DocumentLineDeduplicatorTest(DataJuicerTestCaseBase):
         op = DocumentLineDeduplicator(frequency_threshold=2, lowercase=True)
         self._run_line_dedup(dataset, tgt_list, op)
 
+    def test_lines_without_comparable_content(self):
+        lines = ["2024", "---", "1.5"]
+        dataset = Dataset.from_list([{"text": f"Copyright 2024\n{line}"} for line in lines])
+        op = DocumentLineDeduplicator(frequency_threshold=1, ignore_special_character=True)
+        self._run_line_dedup(dataset, [{"text": line} for line in lines], op)
+
     def test_ignore_special_character(self):
         """With ignore_special_character, punctuation/digits are stripped."""
         ds_list = [

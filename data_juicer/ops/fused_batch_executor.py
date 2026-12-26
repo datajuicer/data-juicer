@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from time import perf_counter
 from typing import Any, Callable, Iterable, Optional
 
+from datasets.formatting.formatting import LazyBatch
+
 from data_juicer.ops.base_op import NON_STATS_FILTERS, TAGGING_OPS, Filter, Mapper
 from data_juicer.utils.common_utils import check_op_method_param
 from data_juicer.utils.constant import Fields
@@ -33,6 +35,8 @@ GENERAL_FUSED_EXECUTION_POLICY = SequentialBatchExecutionPolicy(
 def get_batch_size(samples: Any) -> int:
     if not samples:
         return 0
+    if isinstance(samples, LazyBatch) and samples.keys_to_format:
+        return samples.pa_table.num_rows
     return len(next(iter(samples.values())))
 
 
@@ -125,7 +129,7 @@ def _run_filter(op, batch, rank, policy, owner_name):
 def _validate_batch(result, op, owner_name, method_name, validate):
     if result is None:
         raise ValueError(f"Sub-op [{op._name}] returned None from {method_name} inside [{owner_name}].")
-    if validate and not isinstance(result, dict):
+    if validate and not isinstance(result, (dict, LazyBatch)):
         raise ValueError(
             f"Sub-op [{op._name}] returned unsupported batch type "
             f"[{type(result).__name__}] from {method_name} inside [{owner_name}]."

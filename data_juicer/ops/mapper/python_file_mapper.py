@@ -1,6 +1,7 @@
 import importlib.util
 import inspect
 import os
+from collections.abc import Mapping
 
 from ..base_op import OPERATORS, Mapper
 
@@ -85,7 +86,7 @@ class PythonFileMapper(Mapper):
         """Invoke the loaded function with the provided samples."""
         result = self.func(samples)
 
-        if not isinstance(result, dict):
+        if not isinstance(result, Mapping):
             raise ValueError(f"Function must return a dictionary, got {type(result).__name__} instead.")  # noqa: E501
 
         return result

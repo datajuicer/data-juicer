@@ -1,5 +1,9 @@
 from typing import Dict, Optional
 
+from data_juicer.ops.mapper.query_detection_utils import (
+    pending_query_indices,
+    write_query_predictions,
+)
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
 
@@ -17,7 +21,8 @@ class QuerySentimentDetectionMapper(Mapper):
     label and its corresponding score. The results are stored in the Data-Juicer meta field
     under 'query_sentiment_label' and 'query_sentiment_label_score'. It uses a Hugging Face
     model for sentiment detection. If a Chinese-to-English translation model is provided, it
-    first translates the query from Chinese to English before performing sentiment analysis."""
+    first translates the query from Chinese to English before performing sentiment analysis.
+    Samples with both a non-null label and a non-null score are skipped."""
 
     _accelerator = "cuda"
     _batched_op = True
@@ -74,10 +79,11 @@ class QuerySentimentDetectionMapper(Mapper):
 
     def process_batched(self, samples, rank=None):
         metas = samples[Fields.meta]
-        if self.label_key in metas[0] and self.score_key in metas[0]:
+        pending = pending_query_indices(metas, self.label_key, self.score_key)
+        if not pending:
             return samples
 
-        queries = samples[self.query_key]
+        queries = [samples[self.query_key][i] for i in pending]
 
         if self.zh_to_en_model_key is not None:
             translator, _ = get_model(self.zh_to_en_model_key, rank, self.use_cuda())
@@ -86,11 +92,5 @@ class QuerySentimentDetectionMapper(Mapper):
 
         classifier, _ = get_model(self.model_key, rank, self.use_cuda())
         results = classifier(queries)
-        labels = [r["label"] for r in results]
-        scores = [r["score"] for r in results]
-
-        for i in range(len(metas)):
-            metas[i][self.label_key] = labels[i]
-            metas[i][self.score_key] = scores[i]
-
+        write_query_predictions(metas, pending, results, self.label_key, self.score_key)
         return samples

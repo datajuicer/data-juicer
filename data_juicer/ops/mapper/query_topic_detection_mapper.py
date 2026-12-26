@@ -1,5 +1,9 @@
 from typing import Dict, Optional
 
+from data_juicer.ops.mapper.query_detection_utils import (
+    pending_query_indices,
+    write_query_predictions,
+)
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
 
@@ -22,7 +26,8 @@ class QueryTopicDetectionMapper(Mapper):
     - Optionally translates Chinese queries to English using another Hugging Face
     model.
     - Stores the predicted topic label in 'query_topic_label'.
-    - Stores the corresponding score in 'query_topic_label_score'."""
+    - Stores the corresponding score in 'query_topic_label_score'.
+    - Skips samples with both a non-null label and a non-null score."""
 
     _accelerator = "cuda"
     _batched_op = True
@@ -79,10 +84,11 @@ class QueryTopicDetectionMapper(Mapper):
 
     def process_batched(self, samples, rank=None):
         metas = samples[Fields.meta]
-        if self.label_key in metas[0] and self.score_key in metas[0]:
+        pending = pending_query_indices(metas, self.label_key, self.score_key)
+        if not pending:
             return samples
 
-        queries = samples[self.query_key]
+        queries = [samples[self.query_key][i] for i in pending]
 
         if self.zh_to_en_model_key is not None:
             translator, _ = get_model(self.zh_to_en_model_key, rank, self.use_cuda())
@@ -91,11 +97,5 @@ class QueryTopicDetectionMapper(Mapper):
 
         classifier, _ = get_model(self.model_key, rank, self.use_cuda())
         results = classifier(queries)
-        labels = [r["label"] for r in results]
-        scores = [r["score"] for r in results]
-
-        for i in range(len(metas)):
-            metas[i][self.label_key] = labels[i]
-            metas[i][self.score_key] = scores[i]
-
+        write_query_predictions(metas, pending, results, self.label_key, self.score_key)
         return samples

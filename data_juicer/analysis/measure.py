@@ -109,7 +109,9 @@ class CrossEntropyMeasure(Measure):
         assert p.probs.shape == q.probs.shape, (
             "The two inputs have different shape: " f"{p.probs.shape} != {q.probs.shape} in {self.name}"
         )
-        return F.cross_entropy(q.logits, p.probs, reduction="sum")
+        # Categorical stores classes last, while cross_entropy expects them on axis 1 for batched inputs.
+        num_classes = p.probs.size(-1)
+        return F.cross_entropy(q.logits.reshape(-1, num_classes), p.probs.reshape(-1, num_classes), reduction="sum")
 
 
 class EntropyMeasure(Measure):

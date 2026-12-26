@@ -105,6 +105,16 @@ class JSDivMeasureTest(DataJuicerTestCaseBase):
 
 class CrossEntropyMeasureTest(DataJuicerTestCaseBase):
 
+    def test_self_cross_entropy_with_multiple_batch_dimensions(self):
+        p = td.Categorical(torch.tensor([[[0.9, 0.1], [0.5, 0.5], [0.25, 0.75]]]))
+        torch.testing.assert_close(CrossEntropyMeasure()(p, p), p.entropy().sum())
+
+    def test_cross_entropy_sums_over_batch_dimensions(self):
+        p = torch.tensor([[[1, 2, 1], [2, 1, 1]], [[3, 1, 2], [2, 3, 1]]])
+        q = torch.tensor([[[3, 1, 2], [2, 3, 1]], [[1, 2, 1], [2, 1, 1]]])
+        expected = -(td.Categorical(p).probs * td.Categorical(q).probs.log()).sum()
+        torch.testing.assert_close(CrossEntropyMeasure()(p, q), expected)
+
     def test_measure(self):
         dis1 = [0.1, 0.2, 0.3, 0.4]
         dis2 = [0.1, 0.2, 0.3, 0.4]

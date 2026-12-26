@@ -3,11 +3,15 @@
 
 import unittest
 
-from data_juicer.ops.mapper.dialog_llm_input_utils import build_dialog_turns_for_prompt
+from data_juicer.ops.mapper.dialog_llm_input_utils import build_dialog_turns_for_prompt, clip_query_response_pair
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class TestBuildDialogTurnsForPrompt(DataJuicerTestCaseBase):
+    def test_short_prompt_caps(self):
+        self.assertEqual(clip_query_response_pair("hello", "abcdef", 1, 4), ("…", "abc…"))
+        self.assertEqual(clip_query_response_pair("hello", "abcdef", 0, 6), ("hello", "abcdef"))
+
     def test_dedupes_last_turn_when_same_as_query_response(self):
         sample = {
             "dialog_history": [("u1", "a1"), ("u2", "a2")],

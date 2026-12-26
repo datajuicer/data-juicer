@@ -127,8 +127,10 @@ def _compress_head_tail(text: str, max_chars: int, head_ratio: float = 0.62) -> 
     marker_reserve = 128
     budget = max_chars - marker_reserve
     if budget < 400:
-        cut = max(0, max_chars - 48)
-        return text[:cut] + "\n…[truncated — agent_dialog_normalize_mapper]…"
+        marker = "\n…[truncated — agent_dialog_normalize_mapper]…"
+        if max_chars <= len(marker):
+            return text[: max_chars - 1] + "…"
+        return text[: max_chars - len(marker)] + marker
 
     head_n = max(200, int(budget * head_ratio))
     tail_n = budget - head_n

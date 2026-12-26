@@ -44,7 +44,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [aggregator](#aggregator) | 4 | Aggregate for batched samples, such as summary or conclusion. 对批量样本进行汇总，如得出总结或结论。 |
 | [deduplicator](#deduplicator) | 11 | Detects and removes duplicate samples. 识别、删除重复样本。 |
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
-| [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
+| [formatter](#formatter) | 9 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
 | [mapper](#mapper) | 158 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
@@ -167,6 +167,7 @@ All the specific operators are listed below, each featured with several capabili
 | csv_formatter | 🟢Stable | The class is used to load and format csv-type files. 类用于加载和格式化csv类型的文件。 | [info](operators/formatter/csv_formatter.md) | - |
 | empty_formatter | 🟢Stable | The class is used to create empty data. 类用于创建空数据。 | [info](operators/formatter/empty_formatter.md) | - |
 | json_formatter | 🟡Beta | Load json-type files. 加载json类型的文件。 | [info](operators/formatter/json_formatter.md) | - |
+| lance_formatter | 🟡Beta | Load a dataset from a Lance dataset directory or URI. 从 Lance 数据集目录或 URI 加载数据集。 | - | - |
 | local_formatter | 🟢Stable | The class is used to load a dataset from local files or local directory. 类用于从本地文件或本地目录加载数据集。 | - | - |
 | parquet_formatter | 🟢Stable | The class is used to load and format parquet-type files. 该类用于加载和格式化镶木地板类型的文件。 | [info](operators/formatter/parquet_formatter.md) | - |
 | remote_formatter | 🟢Stable | The class is used to load a dataset from repository of huggingface hub. 该类用于从huggingface hub的存储库加载数据集。 | - | - |
@@ -246,6 +247,7 @@ All the specific operators are listed below, each featured with several capabili
 | image_tagging_vlm_mapper | 🔮Multimodal 🚀GPU 🔗API 🌊vLLM 🟡Beta | Mapper to generates image tags. 映射器生成图像标签。 | [info](operators/mapper/image_tagging_vlm_mapper.md) | - |
 | imgdiff_difference_area_generator_mapper | 🚀GPU 🟡Beta | Generates and filters bounding boxes for image pairs based on similarity, segmentation, and text matching. 根据相似性、分割和文本匹配生成和过滤图像对的边界框。 | [info](operators/mapper/imgdiff_difference_area_generator_mapper.md) | [ImgDiff](https://arxiv.org/abs/2408.04594) |
 | imgdiff_difference_caption_generator_mapper | 🚀GPU 🟡Beta | Generates difference captions for bounding box regions in two images. 为两个图像中的边界框区域生成差异字幕。 | [info](operators/mapper/imgdiff_difference_caption_generator_mapper.md) | [ImgDiff](https://arxiv.org/abs/2408.04594) |
+| lance_hydrate_mapper | 🔮Multimodal 💻CPU 🟡Beta | Fetch additional Lance columns for surviving rows by row ID. 按行 ID 从 Lance 数据集中读取保留样本的其他列。 | [info](operators/mapper/lance_hydrate_mapper.md) | - |
 | latex_figure_context_extractor_mapper | 🔮Multimodal 💻CPU 🟡Beta | Extracts figures and their citing context from LaTeX source. 从LaTeX源中提取图形及其引用上下文。 | [info](operators/mapper/latex_figure_context_extractor_mapper.md) | - |
 | latex_merge_tex_mapper | 🔤Text 💻CPU 🟡Beta | Extracts and concatenates all ``.tex`` files from a compressed LaTeX project archive into a single text field. 将压缩的LaTeX项目存档中的所有 ".tex&#39;&#39; 文件提取并连接到单个文本字段中。 | [info](operators/mapper/latex_merge_tex_mapper.md) | - |
 | llm_extract_mapper | 🚀GPU 🌊vLLM 🧩HF 🔗API 🟡Beta | Extract structured fields from text using an LLM; write results to meta. 使用LLM从文本中提取结构化字段; 将结果写入meta。 | [info](operators/mapper/llm_extract_mapper.md) | - |

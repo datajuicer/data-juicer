@@ -64,6 +64,7 @@ from .imgdiff_difference_area_generator_mapper import Difference_Area_Generator_
 from .imgdiff_difference_caption_generator_mapper import (
     Difference_Caption_Generator_Mapper,
 )
+from .lance_hydrate_mapper import LanceHydrateMapper
 from .latex_figure_context_extractor_mapper import LatexFigureContextExtractorMapper
 from .latex_merge_tex_mapper import LatexMergeTexMapper
 from .llm_extract_mapper import LLMExtractMapper
@@ -240,6 +241,7 @@ __all__ = [
     "ImageSegmentMapper",
     "ImageTaggingMapper",
     "ImageTaggingVLMMapper",
+    "LanceHydrateMapper",
     "LatexFigureContextExtractorMapper",
     "LatexMergeTexMapper",
     "MllmMapper",

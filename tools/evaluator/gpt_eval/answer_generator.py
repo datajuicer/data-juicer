@@ -202,7 +202,8 @@ class TextGenerator:
     def __init__(self, args):
         with open(args.config, "r") as f:
             config = yaml.safe_load(f)["answer_generation"]
-            self.questions = [q for q in jsonlines.open(config["question_file"], "r")]
+            with jsonlines.open(config["question_file"], "r", loads=json.loads) as rows:
+                self.questions = list(rows)
             if not os.path.exists(os.path.dirname(config["answer_file"])):
                 os.makedirs(os.path.dirname(config["answer_file"]))
             self.answer_writer = jsonlines.open(config["answer_file"], "w", flush=True)

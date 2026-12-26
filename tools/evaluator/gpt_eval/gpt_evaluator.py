@@ -3,6 +3,7 @@
 # --------------------------------------------------------
 
 import argparse
+import json
 import logging
 import os
 import time
@@ -26,13 +27,51 @@ def parse_args():
     return parser.parse_args()
 
 
+def _read_records(path):
+    # Optional JSON backends can round integer question IDs above uint64.
+    with jsonlines.open(path, "r", loads=json.loads) as rows:
+        return list(rows)
+
+
+def _question_id(row, source):
+    key = row.get("question_id")
+    if type(key) not in (int, str) or (isinstance(key, str) and not key.strip()):
+        raise ValueError(f"{source}: expected a non-empty string or integer question_id")
+    return key
+
+
+def _align_answers(question_ids, rows, source):
+    if len(rows) != len(question_ids):
+        raise ValueError(f"{source}: expected {len(question_ids)} answers, found {len(rows)}")
+    if not any("question_id" in row for row in rows):
+        # Legacy files without IDs use question order.
+        return rows
+    by_id = {}
+    for row in rows:
+        key = _question_id(row, source)
+        if key in by_id:
+            raise ValueError(f"{source}: duplicate question_id {key!r}")
+        by_id[key] = row
+    missing = next((key for key in question_ids if key not in by_id), None)
+    if missing is not None:
+        raise ValueError(f"{source}: missing question_id {missing!r}")
+    return [by_id[key] for key in question_ids]
+
+
 class GPTEvaluator:
     def __init__(self, config):
         openai.organization = config["openai_organization"]
         openai.api_key = config["openai_api_key"]
-        self.questions = [q for q in jsonlines.open(config["question_file"], "r")]
-        self.answers = [a for a in jsonlines.open(config["answer_file"], "r")]
-        self.baseline = [b for b in jsonlines.open(config["baseline_file"], "r")]
+        self.questions = _read_records(config["question_file"])
+        if not self.questions:
+            raise ValueError("question_file: expected at least one question")
+        self.answers = _read_records(config["answer_file"])
+        self.baseline = _read_records(config["baseline_file"])
+        question_ids = [_question_id(q, "question_file") for q in self.questions]
+        if len(set(question_ids)) != len(question_ids):
+            raise ValueError("question_file: duplicate question_id")
+        self.answers = _align_answers(question_ids, self.answers, "answer_file")
+        self.baseline = _align_answers(question_ids, self.baseline, "baseline_file")
         self.prompt_templates = {p["category"]: p for p in jsonlines.open(config["prompt_file"], "r")}
         self.reviewers = {z["category"]: z for z in jsonlines.open(config["reviewer_file"], "r")}
         if not os.path.exists(os.path.dirname(config["result_file"])):
@@ -91,7 +130,6 @@ class GPTEvaluator:
                     "model2": self.baseline[i]["model_id"],
                 }
             )
-            pool = Pool(processes=self.worker_num)
             requests.append(
                 {
                     "sys_prompt": sys_prompt,
@@ -114,7 +152,8 @@ class GPTEvaluator:
                     "retry": self.max_retry,
                 }
             )
-        reviews = pool.map(eval, requests)
+        with Pool(processes=self.worker_num) as pool:
+            reviews = pool.map(eval, requests)
         target_score = 0.0
         baseline_score = 0.0
         cnt = 0

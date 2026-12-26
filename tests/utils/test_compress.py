@@ -1,8 +1,10 @@
+import errno
 import json
 import os
 import pathlib
 import tempfile
 import unittest
+from unittest.mock import patch
 
 import pyarrow as pa
 from datasets import config, load_dataset
@@ -533,6 +535,32 @@ class CacheCompressIntegrityTest(DataJuicerTestCaseBase):
                     self.assertEqual(valid_raw.stat().st_ino, valid_inode)
                     self.assertEqual(valid_raw.read_bytes(), valid_existing_bytes)
                     self._assert_no_temp_or_lock_files(d)
+
+    def test_decompress_preserves_existing_raw_on_stat_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            raw = pathlib.Path(tmp) / 'cache-fp.arrow'
+            archive = raw.with_suffix('.arrow.zstd')
+            self._write_arrow(raw, ['older'])
+            Compressor.compress(raw, archive, 'zstd')
+            current = self._write_arrow(raw, ['current'])
+            ds = self._make_ds([raw])
+            mgr = CacheCompressManager('zstd')
+            real_stat = os.stat
+            failed = False
+
+            def fail_once(path, *args, **kwargs):
+                nonlocal failed
+                if not failed and str(path) == str(raw):
+                    failed = True
+                    raise OSError(errno.EIO, os.strerror(errno.EIO), path)
+                return real_stat(path, *args, **kwargs)
+
+            with patch('os.stat', fail_once), self.assertRaises(OSError) as raised:
+                mgr.decompress(ds)
+            self.assertEqual(raised.exception.errno, errno.EIO)
+            self.assertEqual(raw.read_bytes(), current)
+            mgr.decompress(ds)
+            self.assertEqual(raw.read_bytes(), current)
 
     def test_decompress_target_directory_raises_without_modifying_directory(self):
         for num_proc in (1, 2):

@@ -2,6 +2,7 @@ import errno
 import os
 import re
 import shutil
+import stat
 import tempfile
 from abc import ABC, abstractmethod
 from contextlib import contextmanager
@@ -22,9 +23,10 @@ from data_juicer.utils import cache_utils
 def _is_valid_cache_file(path: Union[Path, str]) -> bool:
     """Return True if path points to an existing non-empty regular file."""
     try:
-        return os.path.isfile(path) and os.path.getsize(path) > 0
-    except OSError:
+        info = os.stat(path)
+    except FileNotFoundError:
         return False
+    return stat.S_ISREG(info.st_mode) and info.st_size > 0
 
 
 @contextmanager

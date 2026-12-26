@@ -1361,6 +1361,7 @@ process:
       lowercase: true                                         # whether to convert text to lower case
       ignore_pattern: null                                    # whether to ignore sub-strings with specific pattern when computing simhash.
       tokenizer_model: null                                   # path for the sentencepiece model, used for sentencepiece tokenization.
+      check_false_positive: false                             # whether to merge LSH candidates only when their estimated Jaccard similarity reaches jaccard_threshold
   - document_simhash_deduplicator:                          # deduplicate text samples using SimHash-LSH method
       tokenization: space                                     # tokenization method for text. One of [space, punctuation, character]
       window_size: 6                                          # window size of shingling

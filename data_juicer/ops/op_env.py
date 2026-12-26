@@ -130,6 +130,16 @@ class Requirement:
         return result
 
 
+def _requirement_key(req: Requirement) -> str:
+    if req.name:
+        return canonicalize_name(req.name)
+    if req.url:
+        return req.url
+    if req.path:
+        return f"local:{req.path}"
+    return str(req)
+
+
 class OPEnvSpec:
     """
     Specification of the environment dependencies for an operator.
@@ -161,19 +171,20 @@ class OPEnvSpec:
         self.backend = backend
         assert self.backend in ["pip", "uv"], "Backend should be one of ['pip', 'uv']"
         self.extra_env_params = extra_env_params or {}
+        self.parsed_requirements: Dict[str, Requirement] = {}
         if parsed_requirements:
-            self.parsed_requirements = parsed_requirements
+            self.parsed_requirements = {_requirement_key(req): req for req in parsed_requirements.values()}
             # update pip_pkgs with the parsed pip package list
             self.pip_pkgs = [str(req) for req in self.parsed_requirements.values()]
         elif self.pip_pkgs:
             if isinstance(self.pip_pkgs, str):
                 parsed_res = parse_requirements_file(self.pip_pkgs)
-                self.parsed_requirements = {req.name if req.name else req.url: req for req in parsed_res}
+                self.parsed_requirements = {_requirement_key(req): req for req in parsed_res}
                 # update with the parsed pip package list
                 self.pip_pkgs = [str(req) for req in parsed_res]
             else:
                 self.parsed_requirements = {
-                    req.name if req.name else req.url: req for req in parse_requirements_list(self.pip_pkgs)
+                    _requirement_key(req): req for req in parse_requirements_list(self.pip_pkgs)
                 }
         else:
             self.pip_pkgs = []
@@ -221,7 +232,7 @@ def op_requirements_to_op_env_spec(
             auto_recommended_requirements = []
         specified_spec = OPEnvSpec(pip_pkgs=requirements)
         recommended_reqs = {
-            req.name if req.name else req.url: req for req in parse_requirements_list(auto_recommended_requirements)
+            _requirement_key(req): req for req in parse_requirements_list(auto_recommended_requirements)
         }
         new_recommended_reqs = [
             str(recommended_reqs[req_key])
@@ -324,7 +335,8 @@ class OPEnvManager:
         """
         env_spec_hash = self.merge_op_env_specs(op_env_spec)
         self.op2hash[op_name] = env_spec_hash
-        self.hash2ops[env_spec_hash].append(op_name)
+        if op_name not in self.hash2ops[env_spec_hash]:
+            self.hash2ops[env_spec_hash].append(op_name)
 
     def merge_op_env_specs(self, new_env_spec: OPEnvSpec):
         """
@@ -338,7 +350,7 @@ class OPEnvManager:
             return new_hash
 
         # check if there are any existing env specs can be combined with the new one
-        for _, curr_hash in self.op2hash.items():
+        for curr_hash in list(dict.fromkeys(self.op2hash.values())):
             curr_env_spec = self.hash2specs[curr_hash]
             if self.can_combine_op_env_specs(curr_env_spec, new_env_spec):
                 # combine the two specs
@@ -350,10 +362,15 @@ class OPEnvManager:
                 if combined_hash != curr_hash:
                     # use a new env spec
                     self.hash2specs[combined_hash] = combined_spec
-                    # update existing OPs that use the current env spec
-                    for op in self.hash2ops[curr_hash]:
+                    # move existing OPs that use the current env spec to the combined hash
+                    old_ops = self.hash2ops.pop(curr_hash, [])
+                    for op in old_ops:
                         self.op2hash[op] = combined_hash
-                    self.hash2ops[combined_hash] = self.hash2ops.pop(curr_hash)
+                    existing_ops = self.hash2ops.get(combined_hash, [])
+                    self.hash2ops[combined_hash] = list(dict.fromkeys(existing_ops + old_ops))
+                    # remove stale spec if no longer referenced
+                    if curr_hash not in self.hash2ops:
+                        self.hash2specs.pop(curr_hash, None)
                 return combined_hash
         # no existing env specs can be combined
         self.hash2specs[new_hash] = new_env_spec
@@ -394,7 +411,7 @@ class OPEnvManager:
         """
         first_parsed_reqs = first_env_spec.parsed_requirements
         second_parsed_reqs = second_env_spec.parsed_requirements
-        combined_req_names = set(first_parsed_reqs.keys()) | set(second_parsed_reqs.keys())
+        combined_req_names = sorted(set(first_parsed_reqs.keys()) | set(second_parsed_reqs.keys()))
         new_parsed_reqs = {}
         for req_name in combined_req_names:
             if req_name in first_parsed_reqs and req_name in second_parsed_reqs:
@@ -451,17 +468,42 @@ class OPEnvManager:
         return self.hash2specs[self.op2hash[op_name]]
 
     def _resolve_with_strategy(self, first_req: Requirement, second_req: Requirement):
+        if first_req.extras and second_req.extras:
+            combined_extras = list(dict.fromkeys(list(first_req.extras) + list(second_req.extras)))
+        elif first_req.extras:
+            combined_extras = first_req.extras
+        else:
+            combined_extras = second_req.extras
+
+        if first_req.markers and second_req.markers:
+            from dep_logic.markers import parse_marker
+
+            marker1 = parse_marker(str(first_req.markers))
+            marker2 = parse_marker(str(second_req.markers))
+            combined_markers = str(marker1 & marker2)
+        elif first_req.markers:
+            combined_markers = str(first_req.markers)
+        elif second_req.markers:
+            combined_markers = str(second_req.markers)
+        else:
+            combined_markers = None
+
         # check if there are conflicts. Only consider the version conflicts for now.
         version1 = first_req.version
         version2 = second_req.version
         # quick check
-        if version1 is None:
-            return second_req
-        if version2 is None:
-            return first_req
-        if version1 == version2:
-            # no conflict
-            return first_req
+        if version1 is None or version2 is None or version1 == version2:
+            chosen_req = second_req if version1 is None else first_req
+            return Requirement(
+                name=chosen_req.name or first_req.name or second_req.name,
+                version=chosen_req.version,
+                extras=combined_extras,
+                markers=combined_markers,
+                url=chosen_req.url or first_req.url or second_req.url,
+                is_editable=first_req.is_editable or second_req.is_editable,
+                is_local=first_req.is_local or second_req.is_local,
+                path=chosen_req.path or first_req.path or second_req.path,
+            )
 
         from dep_logic.specifiers import (
             ArbitrarySpecifier,
@@ -473,23 +515,6 @@ class OPEnvManager:
         p1 = parse_version_specifier(str(version1))
         p2 = parse_version_specifier(str(version2))
         combined = p1 & p2
-        # combine other fields
-        if first_req.extras and second_req.extras:
-            combined_extras = list(set(first_req.extras) | set(second_req.extras))
-        elif first_req.extras:
-            combined_extras = first_req.extras
-        else:
-            combined_extras = second_req.extras
-        if first_req.markers and second_req.markers:
-            from dep_logic.markers import parse_marker
-
-            marker1 = parse_marker(first_req.markers)
-            marker2 = parse_marker(second_req.markers)
-            combined_markers = str(marker1 & marker2)
-        elif first_req.markers:
-            combined_markers = first_req.markers
-        else:
-            combined_markers = second_req.markers
         if not isinstance(combined, EmptySpecifier):
             # there is no conflict
             return Requirement(

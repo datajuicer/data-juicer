@@ -120,6 +120,30 @@ class OPEnvSpecTest(DataJuicerTestCaseBase):
         spec2 = self.OPEnvSpec(parsed_requirements={"numpy": req1, "pandas": req2})
         self.assertEqual(spec2.get_requirement_name_list(), ["numpy", "pandas"])
 
+    def test_multiple_local_packages_no_key_collision(self):
+        pkg_a = os.path.join(self.work_dir, "pkg_a")
+        pkg_b = os.path.join(self.work_dir, "pkg_b")
+        os.makedirs(pkg_a, exist_ok=True)
+        os.makedirs(pkg_b, exist_ok=True)
+
+        spec = self.OPEnvSpec(pip_pkgs=[pkg_a, f"-e {pkg_b}", "numpy>=1.20.0"])
+        self.assertEqual(len(spec.parsed_requirements), 3)
+        self.assertNotIn(None, spec.parsed_requirements)
+        expected_keys = sorted([f"local:{pkg_a}", f"local:{pkg_b}", "numpy"])
+        self.assertEqual(spec.get_requirement_name_list(), expected_keys)
+
+        req_file = Path(self.work_dir) / "local_requirements.txt"
+        req_file.write_text(f"{pkg_a}\n-e {pkg_b}\nnumpy>=1.20.0\n")
+        file_spec = self.OPEnvSpec(pip_pkgs=str(req_file))
+        self.assertEqual(len(file_spec.parsed_requirements), 3)
+        self.assertNotIn(None, file_spec.parsed_requirements)
+        self.assertEqual(file_spec.get_requirement_name_list(), expected_keys)
+
+    def test_empty_spec_parsed_requirements(self):
+        spec = self.OPEnvSpec()
+        self.assertEqual(spec.parsed_requirements, {})
+        self.assertEqual(spec.get_requirement_name_list(), [])
+
 
 class ParseSingleRequirementTest(DataJuicerTestCaseBase):
 
@@ -228,6 +252,14 @@ class OpRequirementsToOpEnvSpecTest(DataJuicerTestCaseBase):
     def test_recommended_requirements_overlapped(self):
         spec = self.op_requirements_to_op_env_spec("test_op", ["numpy>=1.20.0"], ["numpy", "pandas"])
         self.assertEqual(spec.pip_pkgs, ["numpy>=1.20.0", "pandas"])
+
+    def test_recommended_requirements_canonicalized_overlap(self):
+        spec = self.op_requirements_to_op_env_spec(
+            "test_op",
+            ["Pillow>=10.0", "scikit-learn>=1.0"],
+            ["pillow", "scikit_learn", "scipy"],
+        )
+        self.assertEqual(spec.pip_pkgs, ["Pillow>=10.0", "scikit-learn>=1.0", "scipy"])
 
 
 class OPEnvManagerTest(DataJuicerTestCaseBase):
@@ -703,6 +735,87 @@ class OPEnvManagerTest(DataJuicerTestCaseBase):
 
         result = manager._resolve_with_strategy(req1, req2)
         self.assertEqual(result, req2, "Should return the any requirement when their versions are the same")
+
+    def test_merge_op_env_specs_existing_combined_hash_preserves_ops(self):
+        manager = self.OPEnvManager(min_common_dep_num_to_combine=2)
+        spec1 = self.OPEnvSpec(pip_pkgs=["a>=1.5", "b>=1.5"])
+        spec2 = self.OPEnvSpec(pip_pkgs=["a>=1.5", "c>=1.0", "d>=1.0"])
+        spec3 = self.OPEnvSpec(pip_pkgs=["b>=1.5", "c>=1.0", "d>=1.0"])
+        spec4 = self.OPEnvSpec(pip_pkgs=["a>=1.0", "b>=1.0", "c>=1.0", "d>=1.0"])
+
+        manager.record_op_env_spec("op1", spec1)
+        manager.record_op_env_spec("op2", spec2)
+        manager.record_op_env_spec("op3", spec3)
+        manager.record_op_env_spec("op4", spec4)
+
+        self.assertEqual(len(manager.hash2specs), 1)
+        self.assertEqual(len(manager.hash2ops), 1)
+        target_hash = manager.op2hash["op1"]
+        self.assertEqual(manager.op2hash["op2"], target_hash)
+        self.assertEqual(manager.op2hash["op3"], target_hash)
+        self.assertEqual(manager.op2hash["op4"], target_hash)
+        self.assertEqual(set(manager.hash2ops[target_hash]), {"op1", "op2", "op3", "op4"})
+        self.assertEqual(len(manager.hash2ops[target_hash]), 4)
+        self.assertEqual(len(manager.print_the_current_states()), 1)
+
+    def test_resolve_with_strategy_parsed_markers(self):
+        from data_juicer.ops.op_env import parse_single_requirement
+
+        manager = self.OPEnvManager(conflict_resolve_strategy=self.ConflictResolveStrategy.SPLIT)
+
+        req1 = parse_single_requirement("torch>=2.0 ; python_version >= '3.10'")
+        req2 = parse_single_requirement("torch>=2.1 ; sys_platform == 'linux'")
+        result = manager._resolve_with_strategy(req1, req2)
+        self.assertIsNotNone(result)
+        self.assertEqual(str(result.version), ">=2.1")
+        self.assertIsInstance(result.markers, str)
+        self.assertIn('python_version >= "3.10"', result.markers)
+        self.assertIn('sys_platform == "linux"', result.markers)
+
+        unpinned1 = parse_single_requirement("torch ; python_version >= '3.10'")
+        unpinned2 = parse_single_requirement("torch ; sys_platform == 'linux'")
+        unpinned_result = manager._resolve_with_strategy(unpinned1, unpinned2)
+        self.assertIsNotNone(unpinned_result)
+        self.assertIsInstance(unpinned_result.markers, str)
+        self.assertIn('python_version >= "3.10"', unpinned_result.markers)
+        self.assertIn('sys_platform == "linux"', unpinned_result.markers)
+
+        merge_manager = self.OPEnvManager(min_common_dep_num_to_combine=1)
+        merge_manager.record_op_env_spec("op1", self.OPEnvSpec(pip_pkgs=["torch>=2.0 ; python_version >= '3.10'"]))
+        merge_manager.record_op_env_spec("op2", self.OPEnvSpec(pip_pkgs=["torch>=2.1 ; sys_platform == 'linux'"]))
+        self.assertEqual(len(merge_manager.hash2specs), 1)
+        merged_req = merge_manager.get_op_env_spec("op1").parsed_requirements["torch"]
+        self.assertEqual(str(merged_req.version), ">=2.1")
+        self.assertIn('python_version >= "3.10"', merged_req.markers)
+        self.assertIn('sys_platform == "linux"', merged_req.markers)
+
+    def test_merge_op_env_specs_canonicalizes_package_names(self):
+        manager_pillow = self.OPEnvManager(min_common_dep_num_to_combine=1)
+        manager_pillow.record_op_env_spec("op1", self.OPEnvSpec(pip_pkgs=["Pillow"]))
+        manager_pillow.record_op_env_spec("op2", self.OPEnvSpec(pip_pkgs=["pillow>=10"]))
+        self.assertEqual(len(manager_pillow.hash2specs), 1)
+        pillow_spec = manager_pillow.get_op_env_spec("op1")
+        self.assertEqual(list(pillow_spec.parsed_requirements.keys()), ["pillow"])
+        self.assertEqual(len(pillow_spec.pip_pkgs), 1)
+        self.assertIn(">=10", pillow_spec.pip_pkgs[0])
+
+        manager_sklearn = self.OPEnvManager(min_common_dep_num_to_combine=1)
+        manager_sklearn.record_op_env_spec("op1", self.OPEnvSpec(pip_pkgs=["scikit-learn"]))
+        manager_sklearn.record_op_env_spec("op2", self.OPEnvSpec(pip_pkgs=["scikit_learn>=1.0"]))
+        self.assertEqual(len(manager_sklearn.hash2specs), 1)
+        sklearn_spec = manager_sklearn.get_op_env_spec("op1")
+        self.assertEqual(list(sklearn_spec.parsed_requirements.keys()), ["scikit-learn"])
+        self.assertEqual(len(sklearn_spec.pip_pkgs), 1)
+        self.assertIn(">=1.0", sklearn_spec.pip_pkgs[0])
+
+        manager_split = self.OPEnvManager(
+            min_common_dep_num_to_combine=1,
+            conflict_resolve_strategy=self.ConflictResolveStrategy.SPLIT,
+        )
+        manager_split.record_op_env_spec("op1", self.OPEnvSpec(pip_pkgs=["Pillow>=10"]))
+        manager_split.record_op_env_spec("op2", self.OPEnvSpec(pip_pkgs=["pillow<9"]))
+        self.assertNotEqual(manager_split.op2hash["op1"], manager_split.op2hash["op2"])
+        self.assertEqual(len(manager_split.hash2specs), 2)
 
 
 class AnalyzeLazyLoadedRequirementsTest(DataJuicerTestCaseBase):

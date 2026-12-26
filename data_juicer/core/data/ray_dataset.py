@@ -17,7 +17,7 @@ from ray.data.block import BlockAccessor
 from data_juicer.core.data import DJDataset
 from data_juicer.core.data.schema import Schema
 from data_juicer.core.tracer import should_trace_op
-from data_juicer.ops import Deduplicator, Filter, Mapper, Pipeline
+from data_juicer.ops import Deduplicator, Filter, Mapper, Pipeline, Selector
 from data_juicer.ops.base_op import (
     DEFAULT_BATCH_SIZE,
     NON_STATS_FILTERS,
@@ -464,6 +464,13 @@ class RayDataset(DJDataset):
                     )
             elif isinstance(op, KeyValueGrouper):
                 self.data = op.run_ray(self.data)
+            elif isinstance(op, Selector):
+                run_ray = getattr(op, "run_ray", None)
+                if not callable(run_ray):
+                    raise NotImplementedError(
+                        f"Selector '{op._name or type(op).__name__}' does not implement run_ray() for Ray mode."
+                    )
+                self.data = run_ray(self.data)
             elif isinstance(op, (Deduplicator, Pipeline)):
                 self.data = op.run(self.data)
         except:  # noqa: E722

@@ -11,49 +11,41 @@ DEFAULT_MIN_FILE_SIZE = 1  # 1 MB
 
 
 def split_jsonl(file_path: str, max_size: float, output_dir: str):
-    """Split a jsonl file into multiple sub files more efficiently.
+    """Split a UTF-8 JSONL file at line boundaries, preserving its bytes and row order.
+
+    A row larger than the budget occupies a shard by itself.
 
     Args:
         file_path (`str`): path of the original jsonl file
-        max_size (`float`): max size of each sub file (in MB)
+        max_size (`float`): max size of each sub file (in MiB)
         output_dir (`str`): directory to save the sub files
-
-    Yields:
-        str: path of each newly created sub file
     """
+    if max_size <= 0:
+        raise ValueError("max_size must be positive")
     os.makedirs(output_dir, exist_ok=True)
-    file_index = 0
     max_byte_size = max_size * 1024**2
-    base_file_name = os.path.basename(file_path)
-    file_name = os.path.splitext(base_file_name)[0]
-    current_size = 0
+    file_name = os.path.splitext(os.path.basename(file_path))[0]
+
+    def write_shard(index, lines):
+        output_path = os.path.join(output_dir, f"{file_name}_{index}.jsonl")
+        with open(output_path, "wb") as outfile:
+            outfile.writelines(lines)
+
+    file_index = 0
     buffer = []
     buffer_size = 0
-
-    with open(file_path, "r", encoding="utf-8") as infile:
-        while True:
-            # Determine the output file name
-            output_file_name = f"{file_name}_{file_index}.jsonl"
-            output_file_path = os.path.join(output_dir, output_file_name)
-
-            # Read lines until we reach the max buffer size
-            while current_size + buffer_size < max_byte_size:
-                line = infile.readline()
-                if not line:
-                    break
-                buffer.append(line)
-                buffer_size += len(line)
-
-            # Write the buffered lines to the current output file
-            if buffer:
-                with open(output_file_path, "w", encoding="utf-8") as outfile:
-                    outfile.writelines(buffer)
+    with open(file_path, "r", encoding="utf-8", newline="") as infile:
+        for line in infile:
+            encoded = line.encode("utf-8")
+            if buffer and buffer_size + len(encoded) > max_byte_size:
+                write_shard(file_index, buffer)
+                file_index += 1
                 buffer = []
                 buffer_size = 0
-                file_index += 1
-
-            if not line:
-                break
+            buffer.append(encoded)
+            buffer_size += len(encoded)
+    if buffer:
+        write_shard(file_index, buffer)
 
 
 def get_jsonl_file_names(dataset_dir_path: str) -> List[str]:

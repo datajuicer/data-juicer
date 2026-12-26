@@ -7,10 +7,12 @@ import re
 from typing import Dict, List, Optional
 
 import numpy as np
+from datasets import List as FeatureList
+from datasets import Value
 from loguru import logger
 from pydantic import NonNegativeInt, PositiveInt
 
-from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
+from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS
 from data_juicer.utils.common_utils import is_float
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
@@ -20,6 +22,7 @@ from data_juicer.utils.text_field_utils import (
 )
 
 from ..common import split_text_by_punctuation
+from .extraction_cache import CachedExtractionMapper
 
 OP_NAME = "extract_entity_relation_mapper"
 
@@ -27,7 +30,7 @@ OP_NAME = "extract_entity_relation_mapper"
 # TODO: LLM-based inference.
 @TAGGING_OPS.register_module(OP_NAME)
 @OPERATORS.register_module(OP_NAME)
-class ExtractEntityRelationMapper(Mapper):
+class ExtractEntityRelationMapper(CachedExtractionMapper):
     """Extracts entities and relations from text to build a knowledge graph.
 
     - Identifies entities based on specified types and extracts their names, types, and
@@ -38,7 +41,8 @@ class ExtractEntityRelationMapper(Mapper):
       process.
     - Outputs entities and relations in a structured format, using delimiters for
       separation.
-    - Caches the results in the sample's metadata under the keys 'entity' and 'relation'.
+    - Reuses cached entity and relation lists, including empty lists. If either is
+      missing or null, both are extracted again.
     - Supports multiple retries and gleaning to ensure comprehensive extraction.
     - The default entity types include 'organization', 'person', 'geo', and 'event'."""
 
@@ -243,6 +247,21 @@ Output:
 
         self.try_num = try_num
         self.drop_text = drop_text
+        text = Value("string")
+        self._extraction_features = {
+            self.entity_key: FeatureList(
+                {MetaKeys.entity_name: text, MetaKeys.entity_type: text, MetaKeys.entity_description: text}
+            ),
+            self.relation_key: FeatureList(
+                {
+                    MetaKeys.source_entity: text,
+                    MetaKeys.target_entity: text,
+                    MetaKeys.relation_description: text,
+                    MetaKeys.relation_keywords: FeatureList(text),
+                    MetaKeys.relation_strength: Value("float64"),
+                }
+            ),
+        }
 
     def parse_output(self, raw_output):
         entities, relations = [], []
@@ -322,8 +341,7 @@ Output:
         return final_result
 
     def process_single(self, sample, rank=None):
-        # check if it's generated already
-        if self.entity_key in sample[Fields.meta] and self.relation_key in sample[Fields.meta]:
+        if self._has_cached_output(sample):
             return remove_text_from_sample(sample, self.text_key) if self.drop_text else sample
 
         input_prompt = self.prompt_template.format(

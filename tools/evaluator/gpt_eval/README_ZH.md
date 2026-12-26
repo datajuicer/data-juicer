@@ -22,7 +22,7 @@
           answer_file: <str>    # 模型生成回答文件路径
           batch_size: <int>     # 生成回答时的 batch size
           max_tokens: <int>     # 生成回答的最大 token 数量
-          temperature: <float>
+          temperature: <float>  # Hugging Face 在温度为 0 时关闭采样，正数时开启采样
           # 以下配置根据模型来源选择一种即可
           # huggingface 配置
           huggingface:

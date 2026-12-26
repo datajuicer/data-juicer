@@ -9,8 +9,8 @@ and filter chains remain possible, including filters that drop rows.
 
 import os
 import time as _time
-from collections import defaultdict
-from typing import Any, Dict, List, Optional
+from collections import Counter, deque
+from typing import Any, Deque, Dict, List, Optional
 
 from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
 from data_juicer.ops.fused_batch_executor import (
@@ -147,12 +147,32 @@ class FusedSequentialBatchOp(Mapper):
             )
             op._ensure_model()
 
+    @staticmethod
+    def _build_profiling_op_labels(ops: List[Any]) -> List[str]:
+        name_counts = Counter(op._name for op in ops)
+        used_labels = {op._name for op in ops if name_counts[op._name] == 1}
+        labels: List[str] = []
+        for idx, op in enumerate(ops):
+            name = op._name
+            if name_counts[name] == 1:
+                labels.append(name)
+                continue
+            candidate = f"{name}#{idx}"
+            suffix = 1
+            while candidate in used_labels:
+                candidate = f"{name}#{idx}_{suffix}"
+                suffix += 1
+            used_labels.add(candidate)
+            labels.append(candidate)
+        return labels
+
     def _init_profiling_state(self):
         from loguru import logger
 
         self._prof_batch_count = 0
         self._prof_log_interval = 10
-        self._prof_op_wall_ms: Dict[str, List[float]] = defaultdict(list)
+        self._prof_op_labels: List[str] = self._build_profiling_op_labels(self._ops)
+        self._prof_op_wall_ms: Dict[str, Deque[float]] = {}
         self._prof_total_rows = 0
 
         logger.info(
@@ -174,9 +194,13 @@ class FusedSequentialBatchOp(Mapper):
 
         batch_t0 = _time.perf_counter()
         op_timings: Dict[str, float] = {}
+        op_index = 0
 
         def record_op_timing(op, wall_ms):
-            op_timings[op._name] = wall_ms
+            nonlocal op_index
+            op_label = self._prof_op_labels[op_index] if op_index < len(self._prof_op_labels) else op._name
+            op_index += 1
+            op_timings[op_label] = wall_ms
 
         samples = execute_sequential_batch(
             samples,
@@ -193,7 +217,14 @@ class FusedSequentialBatchOp(Mapper):
         self._prof_batch_count += 1
         self._prof_total_rows += final_num_samples
         for op_name, ms in op_timings.items():
-            self._prof_op_wall_ms[op_name].append(ms)
+            timings = self._prof_op_wall_ms.get(op_name)
+            if timings is None:
+                timings = deque(maxlen=self._prof_log_interval)
+                self._prof_op_wall_ms[op_name] = timings
+            elif timings.maxlen != self._prof_log_interval:
+                timings = deque(timings, maxlen=self._prof_log_interval)
+                self._prof_op_wall_ms[op_name] = timings
+            timings.append(ms)
 
         if self._prof_batch_count % self._prof_log_interval == 0:
             self._log_profiling_stats(batch_wall_ms, final_num_samples)
@@ -215,7 +246,9 @@ class FusedSequentialBatchOp(Mapper):
 
         op_stats = []
         for op_name, timings in self._prof_op_wall_ms.items():
-            recent = timings[-n:]
+            if not timings:
+                continue
+            recent = list(timings)[-n:] if n > 0 else list(timings)
             mean_ms = sum(recent) / len(recent)
             op_stats.append((op_name, mean_ms, max(recent), min(recent)))
 

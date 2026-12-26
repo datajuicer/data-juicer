@@ -189,25 +189,37 @@ def _needs_stats(samples, op):
 
 
 def _cleanup_context_rows(context_rows):
-    context_values = []
+    import sys
+
+    # A sub-op must already have loaded PyAV to leave an input container.
+    # Non-video batches must not trigger an import or package installation.
+    av_container = sys.modules.get("av.container")
+    input_container = getattr(av_container, "InputContainer", None)
+    if input_container is None:
+        return
+
+    containers = []
     seen_values = set()
     for context in context_rows:
         if not isinstance(context, dict):
             continue
         for value in context.values():
+            if not isinstance(value, input_container):
+                continue
             value_id = id(value)
             if value_id not in seen_values:
                 seen_values.add(value_id)
-                context_values.append(value)
-    av_values = [value for value in context_values if type(value).__module__.startswith("av.")]
-    if not av_values:
+                containers.append(value)
+
+    if not containers:
         return
 
-    from data_juicer.utils.lazy_loader import LazyLoader
-    from data_juicer.utils.video_utils import setup_av
+    from loguru import logger
 
-    av = LazyLoader("av", post_import=setup_av)
-    for value in av_values:
-        if isinstance(value, av.container.InputContainer):
-            value.streams.video[0].close()
-            value.close()
+    from data_juicer.utils.mm_utils import close_video
+
+    for container in containers:
+        try:
+            close_video(container)
+        except Exception as exc:
+            logger.warning(f"Failed to close PyAV container [{container}]: {exc}")

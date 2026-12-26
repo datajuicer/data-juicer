@@ -486,7 +486,7 @@ async def download_file(
     :param timeout: The timeout in seconds for each HTTP request.
     :param kwargs: The keyword arguments to pass to the HTTP request.
 
-    :return: The response object from the HTTP request.
+    :return: The HTTP response, or a (response, bytes) pair if return_content is set.
     """
     async with session.get(
         url, timeout=aiohttp.ClientTimeout(total=timeout), raise_for_status=True, **kwargs
@@ -497,6 +497,11 @@ async def download_file(
 
         if save_path:
             with open(save_path, "wb") as f:
+                if not return_content:
+                    async for chunk in response.content.iter_chunked(64 * 1024):
+                        f.write(chunk)
+                    return response
+
                 while chunk := await response.content.read():
                     f.write(chunk)
                     content += chunk

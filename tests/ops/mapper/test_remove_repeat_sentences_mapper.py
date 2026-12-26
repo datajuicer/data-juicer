@@ -150,6 +150,27 @@ class RemoveRepeatSentencesMapperTest(DataJuicerTestCaseBase):
         op = RemoveRepeatSentencesMapper()
         self._run_helper(samples, op)
 
+    def test_punctuation_run_ends_one_sentence(self):
+        # A repeated sentence that ends with "?!", "!!" or "......" is removed
+        # whole; no stray punctuation is left on the previous sentence.
+        samples = [
+            {'text': 'What?! First. What?! Second.',
+             'target': 'What?! First. Second.'},
+            {'text': 'Really!! Yes. Really!! No.',
+             'target': 'Really!! Yes. No.'},
+            {'text': 'Hi?? A. Hi?? B.',
+             'target': 'Hi?? A. B.'},
+            {'text': '真的吗？！好的。真的吗？！不行。',
+             'target': '真的吗？！好的。不行。'},
+            {'text': 'Wait......really? Wait......really?',
+             'target': 'Wait......really?'},
+            # dots between letters stay inside the sentence, like a single dot
+            {'text': 'One...two. Three...two.',
+             'target': 'One...two. Three...two.'},
+        ]
+        op = RemoveRepeatSentencesMapper()
+        self._run_helper(samples, op)
+
     def test_letters_of_other_scripts_are_not_special_characters(self):
 
         samples = [{

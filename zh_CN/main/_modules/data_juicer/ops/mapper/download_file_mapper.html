@@ -673,7 +673,7 @@
             <span class="n">return_contents</span> <span class="o">=</span> <span class="p">[</span><span class="kc">False</span><span class="p">]</span> <span class="o">*</span> <span class="nb">len</span><span class="p">(</span><span class="n">flat_urls</span><span class="p">)</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="c1"># if original content None, set bool value to True to get content else False to skip reload it</span>
-            <span class="n">return_contents</span> <span class="o">=</span> <span class="p">[</span><span class="ow">not</span> <span class="n">c</span> <span class="k">for</span> <span class="n">sublist</span> <span class="ow">in</span> <span class="n">save_field_contents</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">sublist</span><span class="p">]</span>
+            <span class="n">return_contents</span> <span class="o">=</span> <span class="p">[</span><span class="ow">not</span> <span class="n">c</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">_flat_urls</span><span class="p">(</span><span class="n">save_field_contents</span><span class="p">)[</span><span class="mi">0</span><span class="p">]]</span>
 
         <span class="n">download_results</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">download_files_async</span><span class="p">(</span>
             <span class="n">flat_urls</span><span class="p">,</span>

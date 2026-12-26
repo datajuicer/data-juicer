@@ -398,6 +398,17 @@ class NestedDataset(Dataset, DJDataset):
             else:
                 kargs["batched"] = False
 
+            if (
+                not is_filter
+                and "features" not in kargs
+                and called_func.__name__ in ("compute_stats_single", "compute_stats_batched")
+            ):
+                stats_features = getattr(called_func.__self__, "_get_stats_features", None)
+                if callable(stats_features):
+                    features = stats_features(self.features)
+                    if features is not None:
+                        kargs["features"] = features
+
             # rank is required for cuda model loading for map
             if (
                 not is_filter

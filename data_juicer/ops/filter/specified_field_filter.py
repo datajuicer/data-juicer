@@ -5,8 +5,40 @@ from ..base_op import OPERATORS, Filter
 OP_NAME = "specified_field_filter"
 
 
+class _FieldStatsFilter(Filter):
+    def _get_stats_features(self, features):
+        # A null in the first batch cannot tell Arrow the type of a later value.
+        stats = features.get(Fields.stats)
+        if not self.field_key or not isinstance(stats, dict) or self.field_key in stats:
+            return None
+        field = features
+        for key in self.field_key.split("."):
+            if not isinstance(field, dict) or key not in field:
+                return None
+            field = field[key]
+        features[Fields.stats] = {**stats, self.field_key: field}
+        return features
+
+    def compute_stats_single(self, sample):
+        # no field to filter on, so there is nothing to compute
+        if not self.field_key:
+            return sample
+
+        # get the value from the original field
+        field_value = sample
+        for key in self.field_key.split("."):
+            if field_value is None:
+                break
+            assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
+            field_value = field_value[key]
+        # copy it into the stats field
+        if self.field_key not in sample[Fields.stats]:
+            sample[Fields.stats][self.field_key] = field_value
+        return sample
+
+
 @OPERATORS.register_module(OP_NAME)
-class SpecifiedFieldFilter(Filter):
+class SpecifiedFieldFilter(_FieldStatsFilter):
     """Filter samples based on the specified field information.
 
     This operator checks if the value of a specified field in each sample is within a given
@@ -36,21 +68,6 @@ class SpecifiedFieldFilter(Filter):
         super().__init__(*args, **kwargs)
         self.field_key = field_key
         self.target_value = target_value
-
-    def compute_stats_single(self, sample):
-        # no field to filter on, so there is nothing to compute
-        if not self.field_key:
-            return sample
-
-        # get the value from the original field
-        field_value = sample
-        for key in self.field_key.split("."):
-            assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
-            field_value = field_value[key]
-        # copy it into the stats field
-        if self.field_key not in sample[Fields.stats]:
-            sample[Fields.stats][self.field_key] = field_value
-        return sample
 
     def process_single(self, sample):
         if not (self.field_key and self.target_value):

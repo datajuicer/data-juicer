@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """
-Different ways to count rows in a parquet file
+Count records in a file or dataset directory.
 """
 
 import argparse
+import json
 from pathlib import Path
 
 import pandas as pd
@@ -31,6 +32,63 @@ def get_parquet_info(file_path):
         print(f"  {col_meta.path_in_schema}: {col_meta.physical_type}")
 
 
+def count_json_rows(file_path):
+    """Stream JSON Lines, including datasets stored with a .json suffix.
+
+    A single .json document can also be a row array or a mapping of columns.
+    A .jsonl file always has one record per non-blank line.
+    """
+    lines_only = file_path.suffix.lower() == ".jsonl"
+    count = 0
+    first = None
+    with file_path.open(encoding="utf-8-sig") as f:
+        for lineno, line in enumerate(f, 1):
+            if not line.strip():
+                continue
+            try:
+                value = json.loads(line)
+            except json.JSONDecodeError as exc:
+                if count or lines_only:
+                    raise ValueError(f"Invalid JSON at line {lineno}: {exc.msg}") from exc
+                # An indented JSON document spans multiple physical lines.
+                f.seek(0)
+                first = json.load(f)
+                break
+            count += 1
+            if count == 1 and not lines_only:
+                first = value
+        else:
+            if lines_only or count != 1:
+                return count, "JSON Lines"
+            if not isinstance(first, list) and not (
+                isinstance(first, dict) and first and all(isinstance(v, list) for v in first.values())
+            ):
+                return 1, "JSON Lines"
+
+    if isinstance(first, list):
+        return len(first), "json document"
+    if isinstance(first, dict) and first and all(isinstance(v, list) for v in first.values()):
+        lengths = {len(v) for v in first.values()}
+        if len(lengths) == 1:
+            return lengths.pop(), "json document"
+    raise ValueError("Not a list of rows or a mapping of equal-length columns")
+
+
+def count_arrow_rows(file_path):
+    """Count the rows of an Arrow IPC file or stream from its record batches.
+
+    Feather V2 files use the IPC file format. Hugging Face ``save_to_disk`` and
+    Data-Juicer checkpoints write the IPC stream format.
+    """
+    # Only one record batch is held in memory at a time.
+    try:
+        with pa.OSFile(str(file_path)) as source, pa.ipc.open_file(source) as reader:
+            return sum(reader.get_batch(i).num_rows for i in range(reader.num_record_batches)), "pyarrow ipc file"
+    except pa.ArrowInvalid:
+        with pa.OSFile(str(file_path)) as source, pa.ipc.open_stream(source) as reader:
+            return sum(batch.num_rows for batch in reader), "pyarrow ipc stream"
+
+
 def count_rows_auto(file_path):
     """Automatically choose the best method based on file extension and count rows"""
     file_path = Path(file_path)
@@ -42,31 +100,14 @@ def count_rows_auto(file_path):
         row_count = parquet_file.metadata.num_rows
         method_used = "pyarrow metadata"
     elif extension in [".csv", ".tsv"]:
-        # For CSV files, use pandas
-        df = pd.read_csv(file_path)
+        # For CSV files, use pandas. TSV fields are separated by tabs.
+        df = pd.read_csv(file_path, sep="\t" if extension == ".tsv" else ",")
         row_count = len(df)
         method_used = "pandas read_csv"
     elif extension in [".json", ".jsonl"]:
-        # For JSON files, try to detect if it's JSONL content
-        try:
-            # First try to read as regular JSON
-            df = pd.read_json(file_path)
-            row_count = len(df)
-            method_used = "pandas read_json"
-        except Exception as e:
-            # If that fails, try reading as JSONL (one JSON object per line)
-            if "Trailing data" in str(e) or "Extra data" in str(e):
-                df = pd.read_json(file_path, lines=True)
-                row_count = len(df)
-                method_used = "pandas read_json (lines=True) - detected JSONL content"
-            else:
-                # Re-raise the original error if it's not a trailing data issue
-                raise e
+        row_count, method_used = count_json_rows(file_path)
     elif extension in [".arrow", ".feather"]:
-        # For Arrow files, use pyarrow
-        table = pa.ipc.open_file(file_path).read_all()
-        row_count = table.num_rows
-        method_used = "pyarrow arrow"
+        row_count, method_used = count_arrow_rows(file_path)
     else:
         # Default to pandas for unknown extensions
         try:
@@ -97,7 +138,7 @@ def count_directory(directory_path, show_info=False):
 
     if not files:
         print(f"No supported files found in directory: {directory_path}")
-        return
+        return [], 0
 
     # Sort files for consistent output
     files = sorted(files)
@@ -131,7 +172,8 @@ def count_directory(directory_path, show_info=False):
     print("=" * 80)
     print(f"Total files: {len(file_counts)}")
     print(f"Total rows: {total_rows:,}")
-    print(f"Average rows per file: {total_rows // len(file_counts):,}")
+    if file_counts:
+        print(f"Average rows per file: {total_rows // len(file_counts):,}")
 
     # Show detailed info for parquet files if requested
     if show_info:

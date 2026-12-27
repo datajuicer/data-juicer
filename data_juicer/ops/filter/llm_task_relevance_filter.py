@@ -106,6 +106,7 @@ json
             If valid_dataset=None and task_desc=None,
             'self.prepare_valid_feature' should be manually called before applying the filter.
         :param n_shot: The number of shots in validation.
+        :param kwargs: Extra arguments of llm_analysis_filter, such as judge_name.
         """
         super().__init__(api_or_hf_model, min_score, is_hf_model=is_hf_model, **kwargs)
         self.valid_feature = {}

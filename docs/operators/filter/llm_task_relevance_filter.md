@@ -21,7 +21,7 @@ Tags 标签: gpu, vllm, hf, api
 | `valid_dataset` | typing.Optional[typing.List[typing.Dict]] | `None` | The dataset to use for validation. |
 | `task_desc` | typing.Optional[str] | `None` | The description of the validation task. If valid_dataset=None and task_desc=None, 'self.prepare_valid_feature' should be manually called before applying the filter. |
 | `n_shot` | typing.Optional[int] | `None` | The number of shots in validation. |
-| `kwargs` |  | `''` |  |
+| `kwargs` |  | `''` | Extra arguments of llm_analysis_filter, such as judge_name. |
 
 
 ## 🔗 related links 相关链接

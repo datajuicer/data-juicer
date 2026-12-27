@@ -15,12 +15,15 @@ process:
       response_key: "response"
       extract_tool_skill_tags: true
   - text_length_filter:
+      text_key: "text"
       min_len: 0
       max_len: 9999999
   - words_num_filter:
+      text_key: "text"
       lang: "zh"
       min_num: 0
       max_num: 9999999
   - language_id_score_filter:
+      text_key: "text"
       lang: "zh"
       min_score: 0.0

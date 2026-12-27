@@ -21,6 +21,28 @@ OP_NAME = "benchmark_contamination_filter"
 INDEX_SEEN_TEXTS = 65536
 INDEX_SEEN_TEXT_BYTES = 32 * 1024 * 1024
 NGRAM_HASH_BLOCK_SIZE = 4096
+WORD_CHUNK_SIZE = 256 * 1024
+
+
+def _word_chunks(text):
+    # Split only at whitespace so even a word longer than a chunk stays intact.
+    whitespace = re.compile(r"\s")
+    start = 0
+    while start < len(text):
+        boundary = whitespace.search(text, start + WORD_CHUNK_SIZE)
+        end = boundary.end() if boundary else len(text)
+        yield text[start:end].split()
+        start = end
+
+
+def _word_windows(text, size):
+    tokens = []
+    for chunk in _word_chunks(text):
+        tokens.extend(chunk)
+        if len(tokens) >= size:
+            yield tokens
+            # Retain only the words needed by n-grams crossing the boundary.
+            tokens = tokens[len(tokens) - size + 1 :]
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -71,7 +93,9 @@ class BenchmarkContaminationFilter(Filter):
             and ``--help`` keep working.
         :param benchmark_text_key: the field of each benchmark record that
             holds the text to match against. Records of a ``.jsonl`` or
-            ``.json`` file must be dicts that contain this field.
+            ``.json`` file must be dicts that contain this field. For JSON
+            objects wrapping lists of records, scalar siblings such as the
+            dataset description are treated as metadata.
         :param ngram_size: the size of the n-grams used for matching. 13
             is the value commonly used for decontamination in the
             literature; smaller values increase recall but also flag
@@ -241,11 +265,13 @@ class BenchmarkContaminationFilter(Filter):
                     payload = [payload]
                 else:
                     # a wrapper object, e.g. {"data": [{...}, {...}]}
+                    has_lists = any(isinstance(value, list) for value in payload.values())
                     records = []
                     for value in payload.values():
                         if isinstance(value, list):
                             records.extend(value)
-                        else:
+                        elif isinstance(value, dict) or not has_lists:
+                            # Preserve individual records and ID-to-text mappings.
                             records.append(value)
                     payload = records
             for record in payload:
@@ -287,6 +313,9 @@ class BenchmarkContaminationFilter(Filter):
         if self.lowercase:
             text = text.lower()
         if self.normalize_whitespace:
+            if self.tokenization == "word" and len(text) > WORD_CHUNK_SIZE:
+                # A single re.sub retains a substring per match on long documents.
+                return " ".join(" ".join(words) for words in _word_chunks(text) if words)
             text = re.sub(r"\s+", " ", text).strip()
         return text
 
@@ -298,11 +327,18 @@ class BenchmarkContaminationFilter(Filter):
             count = max(0, len(text) - size + 1)
             digests = (blake2b(text[i : i + size].encode("utf-8"), digest_size=8).digest() for i in range(count))
         else:
-            tokens = text.split()
-            count = max(0, len(tokens) - size + 1)
+            if len(text) <= WORD_CHUNK_SIZE:
+                blocks = [text.split()]
+                count = max(0, len(blocks[0]) - size + 1)
+            else:
+                # Count first to allocate the output once without retaining every word.
+                count = max(0, sum(map(len, _word_chunks(text))) - size + 1)
+                blocks = _word_windows(text, size)
             # Keep word boundaries in the hash input.
             digests = (
-                blake2b(" ".join(tokens[i : i + size]).encode("utf-8"), digest_size=8).digest() for i in range(count)
+                blake2b(" ".join(tokens[i : i + size]).encode("utf-8"), digest_size=8).digest()
+                for tokens in blocks
+                for i in range(len(tokens) - size + 1)
             )
         if not count:
             return np.empty(0, dtype=np.uint64)

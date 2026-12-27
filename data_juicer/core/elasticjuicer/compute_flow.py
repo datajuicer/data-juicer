@@ -14,7 +14,9 @@ from .residency_dispatch import ResidencyDispatch
 class ComputeFlowError(ValueError):
     """Invalid compute-flow configuration or execution contract."""
 
-    pass
+    def __init__(self, *args, field=None):
+        super().__init__(*args)
+        self.path = f"compute_flow.{field}" if field else "compute_flow"
 
 
 @dataclass(frozen=True)
@@ -35,30 +37,33 @@ class ComputeFlowConfig:
 
     def validate(self):
         if type(self.lookahead) is not bool:
-            raise ComputeFlowError("lookahead must be boolean")
+            raise ComputeFlowError("lookahead must be boolean", field="lookahead")
         if self.switch_policy not in ("legacy", "affinity", "cost_aware", "periodic"):
-            raise ComputeFlowError("switch_policy must be legacy, affinity, cost_aware or periodic")
+            raise ComputeFlowError(
+                "switch_policy must be legacy, affinity, cost_aware or periodic", field="switch_policy"
+            )
         if self.mode == "static" and self.switch_policy != "legacy":
-            raise ComputeFlowError("switch_policy requires dynamic mode")
+            raise ComputeFlowError("switch_policy requires dynamic mode", field="switch_policy")
         for name in ("cold_switch_seconds", "reload_switch_seconds", "min_gain_seconds"):
             value = getattr(self, name)
             if value is None and name != "min_gain_seconds":
                 continue
             if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-                raise ComputeFlowError(f"{name} must be nonnegative and finite")
+                raise ComputeFlowError(f"{name} must be nonnegative and finite", field=name)
         if self.mode not in ("dynamic", "static"):
-            raise ComputeFlowError("compute flow mode must be dynamic or static")
-        for value in (self.interval_seconds, self.starvation_seconds):
+            raise ComputeFlowError("compute flow mode must be dynamic or static", field="mode")
+        for name in ("interval_seconds", "starvation_seconds"):
+            value = getattr(self, name)
             if type(value) not in (int, float) or not math.isfinite(value) or value <= 0:
-                raise ComputeFlowError("compute flow intervals must be positive and finite")
+                raise ComputeFlowError("compute flow intervals must be positive and finite", field=name)
         if (
             type(self.ewma_alpha) not in (int, float)
             or not math.isfinite(self.ewma_alpha)
             or not 0 < self.ewma_alpha <= 1
         ):
-            raise ComputeFlowError("compute flow ewma_alpha must be in (0, 1]")
+            raise ComputeFlowError("compute flow ewma_alpha must be in (0, 1]", field="ewma_alpha")
         if type(self.hysteresis_workers) is not int or self.hysteresis_workers < 1:
-            raise ComputeFlowError("hysteresis_workers must be a positive integer")
+            raise ComputeFlowError("hysteresis_workers must be a positive integer", field="hysteresis_workers")
         if len(set(self.pools)) != len(self.pools):
             raise ComputeFlowError("duplicate compute flow pool")
         try:
@@ -335,56 +340,67 @@ class ComputeFlowOptions:
         except TypeError as error:
             raise ComputeFlowError(f"invalid compute_flow option: {error}") from error
         if type(result.enabled) is not bool:
-            raise ComputeFlowError("compute_flow.enabled must be a boolean")
+            raise ComputeFlowError("compute_flow.enabled must be a boolean", field="enabled")
         if type(result.auto_plan) is not bool or (result.auto_plan and not result.enabled):
-            raise ComputeFlowError("auto_plan must be a boolean and requires enabled compute flow")
+            raise ComputeFlowError("auto_plan must be a boolean and requires enabled compute flow", field="auto_plan")
         if result.max_gpus is not None and (
             not result.auto_plan or type(result.max_gpus) is not int or result.max_gpus < 1
         ):
-            raise ComputeFlowError("max_gpus requires auto_plan and a positive integer budget")
+            raise ComputeFlowError("max_gpus requires auto_plan and a positive integer budget", field="max_gpus")
         if type(result.probe_rows) is not int or result.probe_rows < 1:
-            raise ComputeFlowError("probe_rows must be a positive integer")
+            raise ComputeFlowError("probe_rows must be a positive integer", field="probe_rows")
         if result.probe_policy not in ("auto", "always", "off"):
-            raise ComputeFlowError("probe_policy must be auto, always or off")
+            raise ComputeFlowError("probe_policy must be auto, always or off", field="probe_policy")
         if type(result.probe_min_rows) is not int or result.probe_min_rows < 0:
-            raise ComputeFlowError("probe_min_rows must be a nonnegative integer")
+            raise ComputeFlowError("probe_min_rows must be a nonnegative integer", field="probe_min_rows")
         if not result.auto_plan and any(key in value for key in ("probe_policy", "probe_min_rows")):
-            raise ComputeFlowError("probe_policy and probe_min_rows require auto_plan")
+            raise ComputeFlowError(
+                "probe_policy and probe_min_rows require auto_plan",
+                field="probe_policy" if "probe_policy" in value else "probe_min_rows",
+            )
         if type(result.account_for_donor) is not bool:
-            raise ComputeFlowError("account_for_donor must be a boolean")
+            raise ComputeFlowError("account_for_donor must be a boolean", field="account_for_donor")
         if type(result.reuse_profile) is not bool or ("reuse_profile" in value and not result.auto_plan):
-            raise ComputeFlowError("reuse_profile requires auto_plan and a boolean")
+            raise ComputeFlowError("reuse_profile requires auto_plan and a boolean", field="reuse_profile")
         if result.profile_cache_dir is not None and not result.reuse_profile:
-            raise ComputeFlowError("profile_cache_dir requires reuse_profile=true")
+            raise ComputeFlowError("profile_cache_dir requires reuse_profile=true", field="profile_cache_dir")
         if result.profile_cache_dir is not None and (
             not result.auto_plan
             or not isinstance(result.profile_cache_dir, str)
             or not result.profile_cache_dir.strip()
         ):
-            raise ComputeFlowError("profile_cache_dir requires auto_plan and a directory path")
+            raise ComputeFlowError(
+                "profile_cache_dir requires auto_plan and a directory path", field="profile_cache_dir"
+            )
         if result.auto_plan and result.max_resident_models != 1:
-            raise ComputeFlowError("automatic profiling requires the single-model lazy load/release contract")
+            raise ComputeFlowError(
+                "automatic profiling requires the single-model lazy load/release contract", field="max_resident_models"
+            )
         if type(result.max_resident_models) is not int or result.max_resident_models not in (0, 1):
-            raise ComputeFlowError("max_resident_models must be 0 (all) or 1 (explicit lazy-model contract)")
+            raise ComputeFlowError(
+                "max_resident_models must be 0 (all) or 1 (explicit lazy-model contract)", field="max_resident_models"
+            )
         if (
             not isinstance(result.stage_slots, (tuple, list))
             or any(type(n) is not int or n < 1 for n in result.stage_slots)
             or (result.stage_slots and result.workers != "auto" and sum(result.stage_slots) != result.workers)
         ):
-            raise ComputeFlowError("stage_slots must be positive integers summing to workers")
+            raise ComputeFlowError("stage_slots must be positive integers summing to workers", field="stage_slots")
         if result.batch_size != "auto" and (type(result.batch_size) is not int or result.batch_size < 1):
-            raise ComputeFlowError("compute_flow.batch_size must be 'auto' or a positive integer")
+            raise ComputeFlowError("compute_flow.batch_size must be 'auto' or a positive integer", field="batch_size")
         for name in ("workers", "actors_per_gpu", "max_inflight_batches", "max_batch_bytes"):
             if result.auto_plan and name in ("workers", "max_inflight_batches") and getattr(result, name) == "auto":
                 continue
             if type(getattr(result, name)) is not int or getattr(result, name) < 1:
-                raise ComputeFlowError(f"compute_flow.{name} must be a positive integer")
+                raise ComputeFlowError(f"compute_flow.{name} must be a positive integer", field=name)
         for name in ("memory_fraction_limit", "startup_timeout_seconds", "task_timeout_seconds"):
             number = getattr(result, name)
             if type(number) not in (int, float) or not math.isfinite(number) or number <= 0:
-                raise ComputeFlowError(f"compute_flow.{name} must be positive and finite")
+                raise ComputeFlowError(f"compute_flow.{name} must be positive and finite", field=name)
         if result.memory_fraction_limit > 1:
-            raise ComputeFlowError("compute_flow.memory_fraction_limit must be at most 1")
+            raise ComputeFlowError(
+                "compute_flow.memory_fraction_limit must be at most 1", field="memory_fraction_limit"
+            )
         result.controller_config().validate()
         if result.switch_policy != "legacy" and result.max_resident_models != 1:
             raise ComputeFlowError("affinity and cost_aware require max_resident_models=1")

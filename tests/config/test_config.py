@@ -1520,5 +1520,26 @@ class PartitionTargetSizeConfigTest(DataJuicerTestCaseBase):
         self.assertEqual(len(warnings), 1)
 
 
+class LLMSemanticRecipeTest(DataJuicerTestCaseBase):
+
+    def test_bundled_recipe_loads_ops(self):
+        recipe = os.path.join(os.path.dirname(__file__), '..', '..', 'data_juicer',
+                              'config', 'recipe_llm_semantic.yaml')
+        cfg = init_configs(['--config', recipe], load_configs_only=True)
+        extract, condition = load_ops(cfg.process)
+
+        with open(recipe) as f:
+            process = yaml.safe_load(f)['process']
+        self.assertEqual(extract._name, 'llm_extract_mapper')
+        self.assertEqual(extract.input_keys, process[0]['llm_extract_mapper']['input_keys'])
+        self.assertEqual(extract.output_schema, process[0]['llm_extract_mapper']['output_schema'])
+        self.assertEqual(condition._name, 'llm_condition_filter')
+        self.assertEqual(condition.condition, process[1]['llm_condition_filter']['condition'])
+
+    def test_extract_mapper_requires_output_schema(self):
+        with self.assertRaisesRegex(ValueError, 'output_schema'):
+            load_ops([{'llm_extract_mapper': {}}])
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -4,7 +4,7 @@
 
 - **数据**: `demos/local/demo-agent-data-content.jsonl`（顶层有 messages、response_choices、id 等，**无 text**）
 - **输出**: `./outputs/agent_minimal/<name>.jsonl`
-- **text_keys**: 所有 agent 配置里已设 `text_keys: "id"`，以便 formatter 用已有字段通过校验；第一个 op `agent_dialog_normalize_mapper` 会从 messages/choices 写出 `text`。
+- **text_keys**: 所有 agent 配置里已设 `text_keys: "id"`，以便 formatter 用已有字段通过校验；第一个 op `agent_dialog_normalize_mapper` 会从 messages/choices 写出 `text`。全局 `text_keys` 也是后续算子的默认 `text_key`，因此读取正文的算子需要显式设置 `text_key: "text"`。
 
 ## 环境与依赖（参考 docs/DeveloperGuide.md）
 

@@ -35,15 +35,22 @@ class RemoveBibliographyMapper(Mapper):
         self.pattern += r"\\bibliography\{.*\}"
         self.pattern += r").*$"
         self.bibliography_pattern = re.compile(self.pattern, re.DOTALL)
+        self.comment_pattern = re.compile(r"(?<!\\)(?:\\\\)*%")
+
+    def _remove_bibliography(self, text):
+        pos = 0
+        while match := self.bibliography_pattern.search(text, pos):
+            start = match.start()
+            line_start = max(pos, text.rfind("\n", pos, start) + 1, text.rfind("\r", pos, start) + 1)
+            # A percent after an even number of backslashes starts a TeX comment.
+            if not self.comment_pattern.search(text, line_start, start):
+                return text[:start]
+            newline = re.search(r"[\r\n]", text, pos=start)
+            if newline is None:
+                break
+            pos = newline.end()
+        return text
 
     def process_batched(self, samples):
-        # `.*$` under DOTALL swallows everything from the first match to the end of
-        # the text, so substituting it with an empty string is the same as keeping
-        # the prefix before that match. Slicing avoids building a match object for
-        # the whole tail.
-        samples[self.text_key] = [
-            text if (match := self.bibliography_pattern.search(text)) is None else text[: match.start()]
-            for text in samples[self.text_key]
-        ]
-
+        samples[self.text_key] = [self._remove_bibliography(text) for text in samples[self.text_key]]
         return samples

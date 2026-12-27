@@ -82,6 +82,20 @@ class RemoveBibliographyMapperTest(DataJuicerTestCaseBase):
         }]
         self._run_remove_bibliography(samples)
 
+    def test_commented_commands_do_not_truncate_the_document(self):
+        body = ('Introduction.\n% \\appendix\n'
+                'Methods. % \\bibliography{old}\r\n'
+                'Results.\\\\% \\begin{thebibliography}{9}\n'
+                'Conclusion.\n')
+        samples = [
+            {'text': body, 'target': body},
+            {'text': body + '\\bibliography{final}\n', 'target': body},
+            {'text': r'Accuracy 90\%. \appendix Proof.', 'target': r'Accuracy 90\%. '},
+            {'text': '% \\appendix\n\\bibliography{real}', 'target': '% \\appendix\n'},
+            {'text': '% \\appendix\r\\appendix', 'target': '% \\appendix\r'},
+        ]
+        self._run_remove_bibliography(samples)
+
     def test_other_trigger_variants(self):
         samples = [{
             # uppercase REFERENCES

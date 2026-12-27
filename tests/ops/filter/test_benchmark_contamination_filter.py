@@ -154,6 +154,27 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
                     with patch(f"{module}.NGRAM_HASH_BLOCK_SIZE", 5):
                         np.testing.assert_array_equal(op._ngram_hashes(normalized), expected, strict=True)
 
+    def test_word_chunks_preserve_cross_boundary_ngrams(self):
+        module = BenchmarkContaminationFilter.__module__
+        texts = [" \t\n ", "singleword", "a b c d e f g h i", "αβ\u2003x\r\n \t中  abcdefghijklmnop   y z "]
+        for size in (1, 2, 5, 13):
+            op = BenchmarkContaminationFilter(tokenization="word", ngram_size=size, normalize_whitespace=False)
+            for text in texts:
+                with self.subTest(size=size, text=text):
+                    expected = op._ngram_hashes(text)
+                    with patch(f"{module}.WORD_CHUNK_SIZE", 3), patch(f"{module}.NGRAM_HASH_BLOCK_SIZE", 2):
+                        np.testing.assert_array_equal(op._ngram_hashes(text), expected, strict=True)
+
+    def test_word_chunks_normalize_whitespace_and_match_reference(self):
+        module = BenchmarkContaminationFilter.__module__
+        op = BenchmarkContaminationFilter(benchmark_path=self.bench_path, tokenization="word", ngram_size=8)
+        sample = "\t " + "\u2003\r\n  ".join(BENCH_EN.split()) + " \n"
+        expected = op._normalize(sample)
+        with patch(f"{module}.WORD_CHUNK_SIZE", 7):
+            self.assertEqual(op._normalize(sample), expected)
+            self.assertEqual(op._normalize(" \t\n" * 10), "")
+            self.assertEqual(self._run_filter([{"text": sample}, {"text": UNRELATED_EN}], op), [{"text": UNRELATED_EN}])
+
     def test_reference_reuses_normalized_text_within_cache_limits(self):
         records = ["  ＣＡＴ  ", "cat", "elephant", "ＥＬＥＰＨＡＮＴ", "cactus"]
         with open(self.bench_path, "w", encoding="utf-8") as stream:
@@ -202,6 +223,29 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         for path in [json_path, gz_path, txt_path]:
             op = BenchmarkContaminationFilter(benchmark_path=path)
             self.assertEqual(self._run_filter([{"text": BENCH_EN}], op), [])
+
+    def test_json_wrapper_metadata_does_not_contaminate_samples(self):
+        path = os.path.join(self.tmp_dir, "wrapped.json")
+        with open(path, "w", encoding="utf-8") as fout:
+            json.dump({
+                "description": UNRELATED_EN,
+                "dev": [{"question": BENCH_EN}],
+                "test": [{"question": BENCH_ZH}],
+                "extra": {"question": LONG_TAIL},
+            }, fout)
+
+        op = BenchmarkContaminationFilter(benchmark_path=path, benchmark_text_key="question")
+        samples = [{"text": text} for text in [BENCH_EN, BENCH_ZH, LONG_TAIL, UNRELATED_EN]]
+        self.assertEqual(self._run_filter(samples, op), [{"text": UNRELATED_EN}])
+
+    def test_json_record_mappings_without_lists(self):
+        path = os.path.join(self.tmp_dir, "records.json.gz")
+        for payload in [{"text": BENCH_EN}, {"id": {"text": BENCH_EN}}, {"id": BENCH_EN}]:
+            with self.subTest(payload=payload):
+                with gzip.open(path, "wt", encoding="utf-8") as fout:
+                    json.dump(payload, fout)
+                op = BenchmarkContaminationFilter(benchmark_path=path)
+                self.assertEqual(list(op._iter_benchmark_texts(path)), [BENCH_EN])
 
     def test_missing_benchmark_keeps_every_sample(self):
         # an empty benchmark_path must not break config validation

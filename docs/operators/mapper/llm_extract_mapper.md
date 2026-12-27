@@ -13,8 +13,8 @@ Tags 标签: gpu, vllm, hf, api
 ## 🔧 Parameter Configuration 参数配置
 | name 参数名 | type 类型 | default 默认值 | desc 说明 |
 |--------|------|--------|------|
-| `input_keys` | list | required | Sample keys to build input text (e.g. `["text"]` or `["query","response"]`). |
-| `output_schema` | dict | required | `{output_key: "extraction instruction"}`. |
+| `input_keys` | list | `['text']` | Sample keys to build input text (e.g. `["text"]` or `["query","response"]`). |
+| `output_schema` | dict | `None` | `{output_key: "extraction instruction"}`. Must be set to a non-empty dict. |
 | `api_or_hf_model` | str | `'gpt-4o'` | Model name for API or HuggingFace. |
 | `meta_output_key` | str, optional | `'llm_extract'` | If set, write full result to `meta[meta_output_key]`. |
 | `knowledge_grounding_key` | str, optional | `None` | Optional sample key for per-sample grounding. |

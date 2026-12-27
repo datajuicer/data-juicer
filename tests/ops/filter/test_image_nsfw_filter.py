@@ -2,12 +2,15 @@
 
 import os
 import unittest
+from unittest.mock import Mock, patch
+
+import torch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.utils.resource_utils import cuda_device_count
 from data_juicer.ops.filter.image_nsfw_filter import ImageNSFWFilter
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class ImageNSFWFilterTest(DataJuicerTestCaseBase):
@@ -121,6 +124,56 @@ class ImageNSFWFilterTest(DataJuicerTestCaseBase):
         op = ImageNSFWFilter(hf_nsfw_model=self.hf_nsfw_model,
                             max_score=0.0005)
         self._run_filter(dataset, tgt_list, op, num_proc=num_proc)
+
+
+class ImageNSFWFilterDuplicatePathTest(unittest.TestCase):
+
+    def setUp(self):
+        logits = {'img:a.png': [2.0, 0.0], 'img:b.png': [0.0, 2.0]}
+        self.low, self.high = torch.softmax(
+            torch.tensor(list(logits.values())), dim=-1)[:, 1].tolist()
+
+        def process_images(images, return_tensors):
+            batch = Mock()
+            batch.to.return_value = {'pixel_values': list(images)}
+            return batch
+
+        def predict(pixel_values):
+            return Mock(logits=torch.tensor(
+                [logits[image] for image in pixel_values]))
+
+        self.processor = Mock(side_effect=process_images)
+        self.model = Mock(device='cpu', side_effect=predict)
+        patches = patch.multiple(
+            'data_juicer.ops.filter.image_nsfw_filter',
+            prepare_model=Mock(return_value='stub'),
+            get_model=Mock(return_value=(self.model, self.processor)),
+            load_image=Mock(side_effect=lambda key: f'img:{key}'),
+        )
+        patches.start()
+        self.addCleanup(patches.stop)
+        self.op = ImageNSFWFilter(max_score=0.5)
+
+    def test_repeated_path(self):
+        sample = {'images': ['a.png', 'b.png', 'a.png'], Fields.stats: {}}
+        result = self.op.compute_stats_single(sample)
+        self.assertEqual(result[Fields.stats][StatsKeys.image_nsfw_score],
+                         [self.low, self.high, self.low])
+
+    def test_leading_duplicate(self):
+        sample = {'images': ['a.png', 'a.png', 'b.png'], Fields.stats: {}}
+        result = self.op.compute_stats_single(sample)
+        self.assertEqual(result[Fields.stats][StatsKeys.image_nsfw_score],
+                         [self.low, self.low, self.high])
+
+    def test_all_duplicates_keep(self):
+        sample = {'images': ['b.png', 'a.png', 'a.png'], Fields.stats: {}}
+        sample = self.op.compute_stats_single(sample)
+        self.assertEqual(len(sample[Fields.stats][StatsKeys.image_nsfw_score]), 3)
+        all_op = ImageNSFWFilter(max_score=0.5, any_or_all='all')
+        self.assertTrue(self.op.process_single(sample))
+        self.assertFalse(all_op.process_single(sample))
+
 
 if __name__ == '__main__':
     unittest.main()

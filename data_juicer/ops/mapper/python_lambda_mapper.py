@@ -29,6 +29,9 @@ class PythonLambdaMapper(Mapper):
         self._batched_op = bool(batched)
         super().__init__(**kwargs)
 
+        # The cache fingerprint of an OP leaves out functions, but not this string
+        self.lambda_str = lambda_str
+
         # Parse and validate the lambda function
         if not lambda_str:
             self.lambda_func = lambda sample: sample

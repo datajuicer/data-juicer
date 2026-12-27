@@ -9,6 +9,7 @@ from datasets import disable_caching, enable_caching, is_caching_enabled
 from data_juicer.core import NestedDataset
 from data_juicer.ops.filter.text_length_filter import TextLengthFilter
 from data_juicer.ops.load import load_ops
+from data_juicer.ops.mapper.python_lambda_mapper import PythonLambdaMapper
 from data_juicer.utils.fingerprint_utils import (
     Hasher,
     generate_fingerprint,
@@ -162,6 +163,38 @@ class WrappedFunctionFingerprintTest(DataJuicerTestCaseBase):
         self.assertNotEqual(Hasher.hash(first), Hasher.hash(changed))
         self.assertEqual(first._op_cfg["text_length_filter"]["work_dir"], "job-a")
         self.assertEqual(dill.loads(dill.dumps(first))._op_cfg, first._op_cfg)
+
+
+class UserFunctionFingerprintTest(DataJuicerTestCaseBase):
+    """Tests that changing the function of a python mapper invalidates its cache."""
+
+    def setUp(self):
+        super().setUp()
+        if not is_caching_enabled():
+            enable_caching()
+            self.addCleanup(disable_caching)
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        NestedDataset.from_dict({"text": ["hello"]}).save_to_disk(self.root / "source")
+        self.dataset = NestedDataset.load_from_disk(self.root / "source")
+
+    def test_changed_lambda_is_not_served_from_cache(self):
+        upper = PythonLambdaMapper("lambda s: {'text': s['text'].upper()}")
+        double = PythonLambdaMapper("lambda s: {'text': s['text'] * 2}")
+        self.assertEqual(upper.run(self.dataset).to_list(), [{"text": "HELLO"}])
+        self.assertEqual(double.run(self.dataset).to_list(), [{"text": "hellohello"}])
+
+    def test_edited_python_file_is_not_served_from_cache(self):
+        path = self.root / "user_func.py"
+
+        def run(expression):
+            path.write_text(f"def process_single(sample):\n    return {{'text': {expression}}}\n")
+            recipe = [{"python_file_mapper": {"file_path": str(path)}}]
+            return load_ops(recipe)[0].run(self.dataset).to_list()
+
+        self.assertEqual(run("sample['text'].upper()"), [{"text": "HELLO"}])
+        self.assertEqual(run("sample['text'][::-1]"), [{"text": "olleh"}])
 
 
 class HasherBasicTest(DataJuicerTestCaseBase):

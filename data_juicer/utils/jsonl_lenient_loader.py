@@ -8,11 +8,11 @@ so downstream operators behave the same as with the default JSONL loader.
 
 from __future__ import annotations
 
+import codecs
 import gzip
-import io
 import json
 import os
-from typing import Any, Dict, Iterator, List, Tuple
+from typing import Any, BinaryIO, Dict, Iterator, List, Tuple
 
 import zstandard as zstd
 from datasets import Dataset
@@ -23,24 +23,68 @@ from data_juicer.utils.constant import Fields
 JSONL_LENIENT_EXTENSIONS = frozenset({".jsonl", ".jsonl.gz", ".jsonl.zst"})
 
 
-def _iter_text_lines(path: str) -> Iterator[str]:
+_READ_SIZE = 64 * 1024
+
+
+def _decode_block(block: bytearray, *, first: bool) -> Iterator[str | None]:
+    """Decode complete lines together. Retry per line only if the block contains invalid UTF-8."""
+    if first and block.startswith(codecs.BOM_UTF8):
+        del block[: len(codecs.BOM_UTF8)]
+    try:
+        text = block.decode("utf-8")
+    except UnicodeDecodeError:
+        # Split on CR, LF or CRLF before decoding so one bad line cannot hide its neighbors.
+        for raw in block.splitlines():
+            try:
+                line = raw.decode("utf-8")
+            except UnicodeDecodeError:
+                line = None
+            yield line
+        return
+
+    # str.splitlines() would also split valid JSON strings containing e.g. U+2028.
+    if "\r" in text:
+        text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    if not lines[-1]:
+        lines.pop()
+    yield from lines
+
+
+def _decode_lines(stream: BinaryIO) -> Iterator[str | None]:
+    """Buffer a partial line without rescanning it. Yield None for each invalid line."""
+    pending = bytearray()
+    first = True
+    after_cr = False
+    while block := stream.read(_READ_SIZE):
+        if after_cr and block.startswith(b"\n"):
+            block = block[1:]
+        after_cr = block.endswith(b"\r")
+        end = max(block.rfind(b"\n"), block.rfind(b"\r")) + 1
+        if not end:
+            pending.extend(block)
+            continue
+        pending.extend(block[:end])
+        yield from _decode_block(pending, first=first)
+        first = False
+        pending = bytearray(block[end:])
+    if pending:
+        yield from _decode_block(pending, first=first)
+
+
+def _iter_text_lines(path: str) -> Iterator[str | None]:
     lower_path = path.lower()
     if lower_path.endswith(".jsonl.gz"):
-        with gzip.open(path, "rt", encoding="utf-8-sig", newline="") as handle:
-            yield from handle
+        with gzip.open(path, "rb") as handle:
+            yield from _decode_lines(handle)
     elif lower_path.endswith(".jsonl.zst"):
         with open(path, "rb") as compressed:
             dctx = zstd.ZstdDecompressor()
             with dctx.stream_reader(compressed) as reader:
-                text_stream = io.TextIOWrapper(
-                    reader,
-                    encoding="utf-8-sig",
-                    newline="",
-                )
-                yield from text_stream
+                yield from _decode_lines(reader)
     else:
-        with open(path, "r", encoding="utf-8-sig", newline="") as handle:
-            yield from handle
+        with open(path, "rb") as handle:
+            yield from _decode_lines(handle)
 
 
 def iter_lenient_jsonl_records(
@@ -74,6 +118,10 @@ def iter_lenient_jsonl_records(
             _logger.error(f"[lenient jsonl] cannot open {path}: {exc}")
             continue
         for lineno, line in enumerate(line_iter, 1):
+            if line is None:
+                skipped += 1
+                _logger.warning(f"[lenient jsonl] skip {path}:{lineno}: invalid UTF-8")
+                continue
             chunk = line.strip()
             if not chunk:
                 continue

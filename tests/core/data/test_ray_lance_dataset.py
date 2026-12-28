@@ -20,6 +20,7 @@ from data_juicer.core.data.ray_dataset import RayDataset  # noqa: E402
 from data_juicer.core.data.ray_lance import (  # noqa: E402
     RayLanceDatasink,
     RayLanceDatasource,
+    _scan,
 )
 from data_juicer.core.ray_exporter import RayExporter  # noqa: E402
 from data_juicer.utils.constant import Fields, HashKeys  # noqa: E402
@@ -98,6 +99,42 @@ def test_projection_filter_and_snapshot(lance, cluster, table, tmp_path):
         RayDataset.read_lance(path, columns=["absent"])
 
 
+def test_count_from_fragment_metadata(lance, cluster, table, tmp_path):
+    path = tmp_path / "count.lance"
+    ds = lance.write_dataset(table, path, max_rows_per_file=2, max_rows_per_group=2)
+    ds.delete("id = 1")
+    tasks = RayLanceDatasource(path).get_read_tasks(2)
+    assert len(tasks) == 2
+    counts = [task.metadata.num_rows for task in tasks]
+
+    # Ray workers run in separate processes, so a driver-only mock would miss scans.
+    calls = tmp_path / "scan_calls"
+    calls.touch()
+
+    def track_scan(*args, **kwargs):
+        with calls.open("a") as log:
+            log.write("scan\n")
+        return _scan(*args, **kwargs)
+
+    with patch("data_juicer.core.data.ray_lance._scan", track_scan):
+        assert RayDataset.read_lance(path).count() == 7
+    call_count = len(calls.read_text().splitlines())
+    assert call_count == 0, f"{call_count} scans with task row counts {counts}"
+    assert sum(counts) == 7
+
+
+@pytest.mark.parametrize(
+    "options, expected",
+    [({"filter": "id >= 2"}, 6), ({"limit": 3}, 3), ({"offset": 2}, 6), ({"limit": 3, "offset": 2}, 3)],
+)
+def test_count_with_scanner_options(lance, cluster, table, tmp_path, options, expected):
+    path = tmp_path / "count.lance"
+    lance.write_dataset(table, path, max_rows_per_file=2, max_rows_per_group=2)
+    tasks = RayLanceDatasource(path, scanner_options=options).get_read_tasks(2)
+    assert all(task.metadata.num_rows is None for task in tasks)
+    assert RayDataset.read_lance(path, scanner_options=options).count() == expected
+
+
 def test_retry(lance, table, tmp_path):
     path = str(tmp_path / "retry.lance")
     ds = lance.write_dataset(table, path)
@@ -153,7 +190,7 @@ def test_file_uri_media_paths(lance, cluster, tmp_path, source_type, prefix):
     assert read_lance_table(path).equals(table)
     cfg = Namespace(dataset={"configs": [dict(type=source_type, path=uri)]})
     data = DatasetBuilder(cfg, "ray").load_dataset().data
-    expected = [None, [str(path.parent / "a.jpg"), None], [], [None, str(path.parent / "b.jpg")]]
+    expected = [None, [str(path / "a.jpg"), None], [], [None, str(path / "b.jpg")]]
     resolved = collect(data)
     assert resolved.schema.equals(table.schema)
     for key in ("images", "videos"):
@@ -167,7 +204,24 @@ def test_media_paths(cluster, table, tmp_path):
     assert RayDataset(ds, path, Namespace()).data is ds
     paths = pa.table({"images": pa.array([["image.jpg", None]], type=pa.large_list(pa.large_string()))})
     resolved = RayDataset(ray.data.from_arrow(paths), path, Namespace()).data
-    assert resolved.take(1)[0]["images"] == [str(tmp_path / "image.jpg"), None]
+    assert resolved.take(1)[0]["images"] == [os.path.join(path, "image.jpg"), None]
+
+
+@pytest.mark.parametrize(
+    "path, expected",
+    [
+        ("/data/shards/", "/data/shards/a.jpg"),
+        ("s3://bucket/shards/", "s3://bucket/shards/a.jpg"),
+        ("/data/input.jsonl", "/data/a.jpg"),
+        ("/tmp/dir/data.lance/", "/tmp/dir/data.lance/a.jpg"),
+        ("s3://bucket/data.lance", "s3://bucket/data.lance/a.jpg"),
+        ("s3://bucket/data.lance/", "s3://bucket/data.lance/a.jpg"),
+    ],
+)
+def test_media_path_roots(cluster, path, expected):
+    data = ray.data.from_arrow(pa.table({"images": [["a.jpg"]]}))
+    resolved = RayDataset(data, path, Namespace()).data
+    assert resolved.take(1)[0]["images"] == [expected]
 
 
 @pytest.mark.parametrize("image", ["image.jpg", b"\xff\x00"])

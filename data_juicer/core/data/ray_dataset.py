@@ -128,16 +128,17 @@ def set_dataset_to_absolute_path(dataset, dataset_path, cfg):
             if pyarrow.types.is_string(dtype) or pyarrow.types.is_large_string(dtype):
                 path_keys.append(key)
     if len(path_keys) > 0:
-        dataset_path = os.fspath(dataset_path).rstrip("/\\")
-        if dataset_path.lower().startswith("file://"):
-            from data_juicer.utils.lance_utils import local_lance_path
+        from data_juicer.utils.lance_utils import is_lance_path, local_lance_path
 
-            dataset_path = local_lance_path(dataset_path)
-        if is_remote_path(dataset_path):
-            scheme, remote_path = dataset_path.split("://", 1)
+        raw_path = os.fspath(dataset_path)
+        if is_lance_path(raw_path):
+            local = local_lance_path(raw_path)
+            dataset_dir = local if local is not None else raw_path.rstrip("/\\")
+        elif is_remote_path(raw_path):
+            scheme, remote_path = raw_path.split("://", 1)
             dataset_dir = f"{scheme}://{posixpath.dirname(remote_path) or remote_path}"
         else:
-            dataset_dir = os.path.dirname(dataset_path)
+            dataset_dir = os.path.dirname(raw_path)
         logger.info(f"dataset_dir: {dataset_dir}")
         dataset = dataset.map_batches(
             partial(convert_to_absolute_paths, dataset_dir=dataset_dir, path_keys=path_keys),

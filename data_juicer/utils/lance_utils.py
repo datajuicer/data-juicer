@@ -53,6 +53,11 @@ def normalize_lance_path(path: Union[str, os.PathLike]) -> str:
     return stripped
 
 
+def is_lance_path(path: Union[str, os.PathLike]) -> bool:
+    """Check the Lance suffix without requiring the dataset to exist."""
+    return normalize_lance_path(path).lower().endswith(LANCE_SUFFIX)
+
+
 def is_remote_lance_uri(path: Union[str, os.PathLike]) -> bool:
     path = os.fspath(path)
     scheme = urlparse(path).scheme if "://" in path else ""

@@ -83,7 +83,13 @@ class RayLanceDatasource(Datasource):
         self.scanner_options = _supported_options(ds.scanner, scan)
         self.schema = ds.scanner(**scan).projected_schema
         self.global_scan = "offset" in scan or "limit" in scan
-        self.fragment_ids = () if self.global_scan else tuple(f.metadata.id for f in ds.get_fragments())
+        fragments = () if self.global_scan else tuple(ds.get_fragments())
+        self.fragment_ids = tuple(f.metadata.id for f in fragments)
+        self.fragment_row_counts = (
+            None
+            if self.global_scan or self.scanner_options.get("filter") is not None
+            else {f.metadata.id: f.count_rows() for f in fragments}
+        )
 
     def estimate_inmemory_data_size(self):
         return None
@@ -98,9 +104,13 @@ class RayLanceDatasource(Datasource):
             read = partial(
                 _scan, self.uri, self.resolved_version, self.storage_options, self.scanner_options, ids, self.schema
             )
-            metadata = BlockMetadata(
-                num_rows=0 if ids == () else None, size_bytes=None, input_files=[self.uri], exec_stats=None
-            )
+            if ids == ():
+                num_rows = 0
+            elif self.fragment_row_counts is not None:
+                num_rows = sum(self.fragment_row_counts[fid] for fid in ids)
+            else:
+                num_rows = None
+            metadata = BlockMetadata(num_rows=num_rows, size_bytes=None, input_files=[self.uri], exec_stats=None)
             tasks.append(ReadTask(read, metadata, schema=self.schema, per_task_row_limit=per_task_row_limit))
         return tasks
 

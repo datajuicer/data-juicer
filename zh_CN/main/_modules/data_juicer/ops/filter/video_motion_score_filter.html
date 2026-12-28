@@ -660,6 +660,14 @@
         <span class="k">return</span> <span class="n">flow</span><span class="p">,</span> <span class="n">curr_frame</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_resize_frame</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">frame</span><span class="p">):</span>
+        <span class="n">size</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>
+        <span class="n">new_size</span> <span class="o">=</span> <span class="n">calculate_resized_dimensions</span><span class="p">(</span><span class="n">size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">divisible</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">new_size</span> <span class="o">!=</span> <span class="n">size</span><span class="p">:</span>
+            <span class="c1"># the sizes are (height, width), but cv2.resize takes (width, height)</span>
+            <span class="n">frame</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">resize</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">new_size</span><span class="p">[::</span><span class="o">-</span><span class="mi">1</span><span class="p">],</span> <span class="n">interpolation</span><span class="o">=</span><span class="n">cv2</span><span class="o">.</span><span class="n">INTER_AREA</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">frame</span>
+
 <div class="viewcode-block" id="VideoMotionScoreFilter.compute_stats_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.video_motion_score_filter.html#data_juicer.ops.filter.video_motion_score_filter.VideoMotionScoreFilter.compute_stats_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_stats_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
@@ -739,11 +747,7 @@
                 <span class="n">frame</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imdecode</span><span class="p">(</span><span class="n">image_array</span><span class="p">,</span> <span class="n">cv2</span><span class="o">.</span><span class="n">IMREAD_COLOR</span><span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">frame</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">imread</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
-            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">size</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_size</span><span class="p">:</span>
-                <span class="n">height</span><span class="p">,</span> <span class="n">width</span> <span class="o">=</span> <span class="n">frame</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">]</span>
-                <span class="n">new_size</span> <span class="o">=</span> <span class="n">calculate_resized_dimensions</span><span class="p">((</span><span class="n">height</span><span class="p">,</span> <span class="n">width</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">divisible</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">new_size</span> <span class="o">!=</span> <span class="p">(</span><span class="n">height</span><span class="p">,</span> <span class="n">width</span><span class="p">):</span>
-                    <span class="n">frame</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">resize</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">new_size</span><span class="p">,</span> <span class="n">interpolation</span><span class="o">=</span><span class="n">cv2</span><span class="o">.</span><span class="n">INTER_AREA</span><span class="p">)</span>
+            <span class="n">frame</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resize_frame</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
 
             <span class="c1"># Compute optical flow</span>
             <span class="n">flow</span><span class="p">,</span> <span class="n">prev_frame</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">compute_flow</span><span class="p">(</span><span class="n">prev_frame</span><span class="p">,</span> <span class="n">frame</span><span class="p">)</span>
@@ -773,21 +777,23 @@
                 <span class="n">total_frames</span> <span class="o">=</span> <span class="nb">int</span><span class="p">(</span><span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_COUNT</span><span class="p">))</span>
                 <span class="c1"># at least two frames for computing optical flow</span>
                 <span class="n">sampling_step</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="nb">min</span><span class="p">(</span><span class="n">sampling_step</span><span class="p">,</span> <span class="n">total_frames</span> <span class="o">-</span> <span class="mi">1</span><span class="p">),</span> <span class="mi">1</span><span class="p">)</span>
-                <span class="n">height</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_HEIGHT</span><span class="p">)</span>
-                <span class="n">width</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">cv2</span><span class="o">.</span><span class="n">CAP_PROP_FRAME_WIDTH</span><span class="p">)</span>
-                <span class="n">new_size</span> <span class="o">=</span> <span class="n">calculate_resized_dimensions</span><span class="p">((</span><span class="n">height</span><span class="p">,</span> <span class="n">width</span><span class="p">),</span> <span class="bp">self</span><span class="o">.</span><span class="n">size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_size</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">divisible</span><span class="p">)</span>
 
             <span class="n">prev_frame</span> <span class="o">=</span> <span class="kc">None</span>
             <span class="n">frame_count</span> <span class="o">=</span> <span class="mi">0</span>
             <span class="k">while</span> <span class="n">cap</span><span class="o">.</span><span class="n">isOpened</span><span class="p">():</span>
+                <span class="c1"># Keep the sampling positions while avoiding short FFmpeg seeks.</span>
+                <span class="k">if</span> <span class="n">frame_count</span> <span class="ow">and</span> <span class="ow">not</span> <span class="n">_position_video_capture</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">frame_count</span><span class="p">,</span> <span class="n">ffmpeg</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">prefer_sequential_decode</span><span class="p">):</span>
+                    <span class="k">break</span>
+
                 <span class="n">ret</span><span class="p">,</span> <span class="n">frame</span> <span class="o">=</span> <span class="n">cap</span><span class="o">.</span><span class="n">read</span><span class="p">()</span>
                 <span class="k">if</span> <span class="ow">not</span> <span class="n">ret</span><span class="p">:</span>
                     <span class="c1"># If the frame can't be read, it could be due to</span>
                     <span class="c1"># a corrupt frame or reaching the end of the video.</span>
                     <span class="k">break</span>
 
-                <span class="k">if</span> <span class="n">new_size</span> <span class="o">!=</span> <span class="p">(</span><span class="n">height</span><span class="p">,</span> <span class="n">width</span><span class="p">):</span>
-                    <span class="n">frame</span> <span class="o">=</span> <span class="n">cv2</span><span class="o">.</span><span class="n">resize</span><span class="p">(</span><span class="n">frame</span><span class="p">,</span> <span class="n">new_size</span><span class="p">,</span> <span class="n">interpolation</span><span class="o">=</span><span class="n">cv2</span><span class="o">.</span><span class="n">INTER_AREA</span><span class="p">)</span>
+                <span class="c1"># advance here, as the first frame has no flow and skips the rest of the loop</span>
+                <span class="n">frame_count</span> <span class="o">+=</span> <span class="n">sampling_step</span>
+                <span class="n">frame</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_resize_frame</span><span class="p">(</span><span class="n">frame</span><span class="p">)</span>
 
                 <span class="c1"># return flow of shape (H, W, 2) and transformed frame</span>
                 <span class="c1"># of shape (H, W, 3) in BGR mode</span>
@@ -801,11 +807,6 @@
                 <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">relative</span><span class="p">:</span>
                     <span class="n">frame_motion_score</span> <span class="o">/=</span> <span class="n">np</span><span class="o">.</span><span class="n">hypot</span><span class="p">(</span><span class="o">*</span><span class="n">frame</span><span class="o">.</span><span class="n">shape</span><span class="p">[:</span><span class="mi">2</span><span class="p">])</span>
                 <span class="n">video_motion_scores</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="nb">float</span><span class="p">(</span><span class="n">frame_motion_score</span><span class="p">))</span>
-
-                <span class="c1"># Keep the sampling positions while avoiding short FFmpeg seeks.</span>
-                <span class="n">frame_count</span> <span class="o">+=</span> <span class="n">sampling_step</span>
-                <span class="k">if</span> <span class="ow">not</span> <span class="n">_position_video_capture</span><span class="p">(</span><span class="n">cap</span><span class="p">,</span> <span class="n">frame_count</span><span class="p">,</span> <span class="n">ffmpeg</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">prefer_sequential_decode</span><span class="p">):</span>
-                    <span class="k">break</span>
 
         <span class="n">res_optical_flow</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">stack</span><span class="p">(</span><span class="n">optical_flows</span><span class="p">)</span><span class="o">.</span><span class="n">tolist</span><span class="p">()</span> <span class="k">if</span> <span class="n">optical_flows</span> <span class="k">else</span> <span class="p">[]</span>
 

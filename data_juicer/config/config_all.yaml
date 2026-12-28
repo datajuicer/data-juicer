@@ -644,6 +644,16 @@ process:
       text_key_second: null                                   # the key name used to store the second sentence in the text pair
   - sentence_split_mapper:                                  # split text to multiple sentences and join them with '\n'
       lang: 'en'                                              # split text in what language
+  - sequence_packing_mapper:                                # Pack token sequences. Training must isolate attention using cu_seqlens.
+      input_ids_key: 'input_ids'                              # Column containing token ID lists.
+      labels_key: null                                        # Optional aligned labels. Use 'input_ids' for causal LM pretraining.
+      source_id_key: null                                     # Optional string or integer ID column. Defaults to dataset indices.
+      max_seq_len: 4096                                       # Maximum number of tokens per pack, without padding.
+      pack_strategy: 'bfd'                                    # bfd, ffd, or next_fit.
+      window_size: null                                       # Rows to pack together. Defaults to batch_size.
+      ignore_index: -100                                      # Label ignored by the loss function.
+      mask_segment_first_label: true                          # Prevent shifted loss across document boundaries.
+      oversize_policy: 'raise'                                # raise, drop, or truncate oversized sequences.
   - text_chunk_mapper:                                      # Split input text to chunks.
       max_len: 2000                                           # Split text into multi texts with this max len if not None.
       split_pattern: '\n\n'                                   # Make sure split in this pattern if it is not None and force cut if the length exceeds max_len.

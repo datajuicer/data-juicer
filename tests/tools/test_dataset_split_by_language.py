@@ -47,10 +47,14 @@ class DatasetSplitByLanguageTest(DataJuicerTestCaseBase):
         self.src = Path(tmp.name, "src")
         self.target = Path(tmp.name, "target")
         self.src.mkdir()
+
+    @staticmethod
+    def split(*args, **kwargs):
+        # Spawned workers need the module path when they unpickle the batch encoder.
         with patch.object(sys, "path", [str(TOOL_DIR), *sys.path]):
             import dataset_split_by_language
 
-        self.split = dataset_split_by_language.main
+            return dataset_split_by_language.main(*args, **kwargs)
 
     def test_subsets_keep_input_columns(self):
         write_jsonl(self.src / "part.jsonl", SAMPLES)

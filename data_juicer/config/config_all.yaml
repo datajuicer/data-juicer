@@ -270,6 +270,29 @@ process:
       try_num: 3                                              # The number of retry attempts when there is an API call error or output parsing error.
       model_params: {}                                        # Parameters for initializing the API model.
       sampling_params: {}                                     # Extra parameters passed to the API call. e.g {'temperature': 0.9, 'top_p': 0.95}
+  - dpo_reference_logps_mapper:                            # Score pretokenized preference pairs with a frozen causal LM.
+      hf_model: Qwen/Qwen2.5-0.5B                          # Hugging Face model ID or checkpoint directory.
+      model_revision: null                                 # Pinned revision or a ref resolvable to a commit.
+      model_params: null                                   # Extra Hugging Face loading arguments.
+      torch_dtype: null                                    # auto, float32, float16 or bfloat16 for the forward pass.
+      padding_side: right                                  # right or left.
+      pad_token_id: null                                   # Infer from the model or processor by default.
+      micro_batch_size: 8                                  # Pairs per forward pass.
+      max_length: null                                     # Reject longer inputs without truncation.
+      vocab_size: null                                     # Exclusive token ID bound, inferred when available.
+      tokenization_settings: null                          # JSON metadata bound to the scores.
+      strict_provenance_revision: true                     # Reject unresolved floating model revisions.
+      logit_chunk_size: 1024                               # Positions per sequence in each FP32 logit chunk.
+      chosen_input_ids_key: chosen_input_ids               # Preferred token IDs including prompt.
+      rejected_input_ids_key: rejected_input_ids           # Rejected token IDs including prompt.
+      chosen_completion_mask_key: chosen_completion_mask   # Binary preferred completion mask.
+      rejected_completion_mask_key: rejected_completion_mask  # Binary rejected completion mask.
+      ref_chosen_logps_key: ref_chosen_logps               # Preferred completion log-probability sum.
+      ref_rejected_logps_key: ref_rejected_logps           # Rejected completion log-probability sum.
+      ref_chosen_target_tokens_key: ref_chosen_target_tokens  # Preferred shifted target count.
+      ref_rejected_target_tokens_key: ref_rejected_target_tokens  # Rejected shifted target count.
+      ref_length_asymmetry_key: ref_length_asymmetry       # Normalized difference in target counts.
+      ref_logps_provenance_key: ref_logps_provenance_key   # Per-pair SHA-256 digest.
   - expand_macro_mapper:                                    # expand macro definitions in Latex text.
   - latex_figure_context_extractor_mapper:                  # Extract figures and their citing context from LaTeX source.
       citation_commands: ['\ref', '\cref', '\Cref', '\autoref']  # LaTeX reference commands to search for citing paragraphs.

@@ -140,6 +140,18 @@ class LanceHydrateTest(DataJuicerTestCaseBase):
             take.assert_called_once_with([ids[22], ids[0], ids[11]], columns=["image_bytes"])
         self.assertTrue(actual.data.table.equals(self.table.select(LIGHT + ["image_bytes"]).take(order)))
 
+    def test_hydration_windows_split_physical_chunks(self):
+        ids = list(self.light()[ROW_ID])[:9]
+        chunks = pa.chunked_array([ids[:3], ids[3:7], ids[7:]], type=pa.uint64())
+        subset = Dataset(pa.table({"id": range(9), ROW_ID: chunks}))
+        with (
+            patch("data_juicer.ops.mapper.lance_hydrate_mapper.open_lance_dataset", return_value=self.ds),
+            patch.object(self.ds, "_take_rows", wraps=self.ds._take_rows) as take,
+        ):
+            actual = LanceHydrateMapper(self.path, ["image_bytes"], batch_size=4).run(subset)
+            self.assertEqual([call.args[0] for call in take.call_args_list], [ids[:4], ids[4:8], ids[8:]])
+        self.assertTrue(actual.data.table.equals(self.table.select(["id", "image_bytes"]).slice(0, 9)))
+
     def test_snapshot_and_stale_ids(self):
         import lance
 

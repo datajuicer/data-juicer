@@ -100,11 +100,28 @@ class LanceHydrateMapper(Mapper):
                 return version
         return None
 
+    def _hydration_windows(self, reader):
+        """Group lightweight Arrow runs so row IDs are deduplicated across chunk boundaries."""
+        parts = []
+        remaining = self.batch_size
+        for chunk in reader:
+            offset = 0
+            while offset < chunk.num_rows:
+                size = min(remaining, chunk.num_rows - offset)
+                parts.append(chunk.slice(offset, size))
+                offset += size
+                remaining -= size
+                if not remaining:
+                    yield parts
+                    parts = []
+                    remaining = self.batch_size
+        if parts:
+            yield parts
+
     def _hydrate_batches(self, dataset, ds, schema, media_columns, anchor):
         reader, _ = dataset_to_record_batch_reader(dataset, batch_size=self.batch_size)
-        for batch in reader:
-            if not batch.num_rows:
-                continue
+        for parts in self._hydration_windows(reader):
+            batch = parts[0] if len(parts) == 1 else pa.Table.from_batches(parts).combine_chunks().to_batches()[0]
             hydrated = take_lance_rows_by_id(
                 ds, batch.column(self.row_id_column), columns=self.columns
             ).combine_chunks()
@@ -115,7 +132,7 @@ class LanceHydrateMapper(Mapper):
             yield pa.RecordBatch.from_arrays(
                 [arrays[name] if name in arrays else batch.column(name) for name in schema.names], schema=schema
             )
-            del arrays, hydrated, batch
+            del arrays, hydrated, batch, parts
 
     def run(self, dataset, *, exporter=None, tracer=None):
         source = getattr(dataset, "_lance_source", None)

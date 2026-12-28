@@ -162,7 +162,7 @@ class CorrelationAnalysis:
                 continue
             elif is_numeric_list_series(self.stats[col_name]):
                 self.stats[col_name] = self.stats[col_name].apply(
-                    lambda x: np.mean(x) if isinstance(x, list) and len(x) > 0 else 0
+                    lambda x: np.mean(x) if isinstance(x, list) and len(x) > 0 else np.nan
                 )
             else:
                 self.stats = self.stats.drop(col_name, axis=1)

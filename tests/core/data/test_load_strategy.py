@@ -1096,7 +1096,9 @@ class CompressedDatasetRoutingTest(DataJuicerTestCaseBase):
 
     def setUp(self):
         super().setUp()
-        self.cfg, self.tmp_dir = Namespace(text_keys=["text"], process=[]), tempfile.mkdtemp()
+        self.cfg = Namespace(text_keys=["text"], process=[])
+        # Ray CI mounts the checkout on both containers, but each has its own /tmp.
+        self.tmp_dir = tempfile.mkdtemp(dir=Path(__file__).resolve().parent)
         self.root = Path(self.tmp_dir)
 
     def tearDown(self):

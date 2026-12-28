@@ -272,6 +272,46 @@ def test_pandas_media_lists(cluster, tmp_path, image):
         assert ds.data.take(1)[0]["images"] == [expected, None]
 
 
+@pytest.mark.parametrize(
+    "dtype, image",
+    [
+        (pa.list_(pa.string(), 2), ["a.jpg", None]),
+        (pa.dictionary(pa.int32(), pa.string()), "a.jpg"),
+        (pa.list_(pa.dictionary(pa.int32(), pa.string())), ["a.jpg", None]),
+        (pa.list_(pa.binary(), 2), [b"\xff", None]),
+        (pa.dictionary(pa.int32(), pa.binary()), b"\xff"),
+    ],
+)
+def test_parquet_media_paths(cluster, tmp_path, dtype, image):
+    import pyarrow.parquet as pq
+
+    path = str(tmp_path / "input.parquet")
+    # Older Parquet readers cannot round-trip null fixed-size list rows.
+    rows = [image] if pa.types.is_fixed_size_list(dtype) else [image, None]
+    pq.write_table(pa.table({"images": pa.array(rows, type=dtype)}), path)
+    data = ray.data.read_parquet(path, override_num_blocks=1)
+    resolved = RayDataset(data, path, Namespace()).data
+    images = pa.concat_tables(list(resolved.iter_batches(batch_format="pyarrow")))["images"]
+    assert images.type == dtype
+    if pa.types.is_binary(dtype.value_type):
+        assert resolved is data
+        expected = image
+    else:
+        absolute = str(tmp_path / "a.jpg")
+        expected = [absolute, None] if isinstance(image, list) else absolute
+    assert images.to_pylist() == [expected, *rows[1:]]
+
+
+def test_sliced_nested_write(lance, cluster, tmp_path):
+    path = tmp_path / "slice.lance"
+    table = pa.table({"id": range(8), "meta": [{"nested": {"tags": [str(i)]}} for i in range(8)]})
+    data = ray.data.from_arrow(table).map_batches(
+        lambda batch: batch.slice(5, 1), batch_format="pyarrow", zero_copy_batch=True, batch_size=None
+    )
+    RayDataset(data).to_lance(path)
+    assert read_lance_table(path).equals(table.slice(5, 1))
+
+
 def test_cross_engine_versions(lance, cluster, table, tmp_path):
     from datasets import Dataset
 

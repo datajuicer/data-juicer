@@ -245,20 +245,33 @@ def take_lance_rows(path, indices, *, columns=None, version=None, storage_option
     return ds.take(list(indices), columns=columns)
 
 
+def _has_nonzero_offset(array: pa.Array) -> bool:
+    if array.offset:
+        return True
+    if isinstance(array, pa.StructArray):
+        return any(_has_nonzero_offset(array.field(i)) for i in range(array.type.num_fields))
+    if isinstance(array, (pa.ListArray, pa.LargeListArray, pa.FixedSizeListArray, pa.MapArray)):
+        return _has_nonzero_offset(array.values)
+    return False
+
+
+def zero_offset_batch(rb: pa.RecordBatch) -> pa.RecordBatch:
+    """Copy only sliced columns, since Lance can panic on nonzero nested offsets."""
+    columns = rb.columns
+    sliced = [i for i, col in enumerate(columns) if _has_nonzero_offset(col)]
+    if not sliced:
+        return rb
+    rows = pa.array(np.arange(rb.num_rows, dtype=np.int64))
+    for i in sliced:
+        columns[i] = columns[i].take(rows)
+    return pa.RecordBatch.from_arrays(columns, schema=rb.schema)
+
+
 def dataset_to_record_batch_reader(dataset, batch_size: int = 65536) -> Tuple[pa.RecordBatchReader, pa.Schema]:
     """Stream physical Arrow buffers or gather logical HF rows one window at a time."""
     _check_int("batch_size", batch_size)
     table = dataset.data.table
     indices = getattr(dataset, "_indices", None)
-
-    def zero_offset_batch(rb):
-        # Pylance 15 can panic on sliced nested arrays. HF physical selections and
-        # alignment of differently chunked columns can leave offsets even at row zero.
-        columns = rb.columns
-        if not any(col.offset for col in columns):
-            return rb
-        rows = pa.array(np.arange(rb.num_rows, dtype=np.int64))
-        return pa.RecordBatch.from_arrays([col.take(rows) if col.offset else col for col in columns], schema=rb.schema)
 
     if indices is None:
         chunks = (zero_offset_batch(rb) for rb in table.to_batches(max_chunksize=batch_size))

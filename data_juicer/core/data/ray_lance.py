@@ -19,6 +19,7 @@ from data_juicer.utils.lance_utils import (
     open_lance_dataset,
     validate_lance_read_options,
     validate_lance_write_options,
+    zero_offset_batch,
 )
 
 
@@ -247,7 +248,8 @@ class RayLanceDatasink(Datasink):
                 if len(table):
                     if not table.schema.equals(schema):
                         table = table.cast(schema)
-                    yield from table.to_batches()
+                    for batch in table.to_batches():
+                        yield zero_offset_batch(batch)
 
         reader = pa.RecordBatchReader.from_batches(schema, batches())
         writer = lance.fragment.write_fragments

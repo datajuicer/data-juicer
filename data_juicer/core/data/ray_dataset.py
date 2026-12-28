@@ -80,13 +80,35 @@ def get_abs_path(path, dataset_dir):
         return path
 
 
+def _is_media_path_arrow_type(dtype: pyarrow.DataType) -> bool:
+    """Accept string paths and single-level lists of paths, including dictionary encoding."""
+    types = pyarrow.types
+    if types.is_dictionary(dtype):
+        dtype = dtype.value_type
+    if (
+        types.is_list(dtype)
+        or types.is_large_list(dtype)
+        or types.is_fixed_size_list(dtype)
+        or (hasattr(types, "is_list_view") and types.is_list_view(dtype))
+        or (hasattr(types, "is_large_list_view") and types.is_large_list_view(dtype))
+    ):
+        dtype = dtype.value_type
+        if types.is_dictionary(dtype):
+            dtype = dtype.value_type
+    return (
+        types.is_string(dtype)
+        or types.is_large_string(dtype)
+        or (hasattr(types, "is_string_view") and types.is_string_view(dtype))
+    )
+
+
 def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):
     for key in path_keys:
         col_idx = samples.schema.get_field_index(key)
         cols = samples.column(col_idx)
 
-        def _process_paths():
-            for col in cols:
+        def _process_paths(values):
+            for col in values:
                 path = col.as_py()
                 if isinstance(path, str):
                     yield get_abs_path(path, dataset_dir)
@@ -95,7 +117,20 @@ def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):
                 else:
                     yield path
 
-        samples = samples.set_column(col_idx, key, pyarrow.array(_process_paths(), type=cols.type))
+        if pyarrow.types.is_dictionary(cols.type):
+            # Arrow cannot construct dictionaries of lists directly from Python rows.
+            converted = [
+                pyarrow.DictionaryArray.from_arrays(
+                    chunk.indices,
+                    pyarrow.array(_process_paths(chunk.dictionary), type=cols.type.value_type),
+                    ordered=cols.type.ordered,
+                )
+                for chunk in cols.chunks
+            ]
+            paths = pyarrow.chunked_array(converted, type=cols.type)
+        else:
+            paths = pyarrow.array(_process_paths(cols), type=cols.type)
+        samples = samples.set_column(col_idx, key, paths)
     return samples
 
 
@@ -123,9 +158,7 @@ def set_dataset_to_absolute_path(dataset, dataset_path, cfg):
                 # Pandas object columns only reveal their media types at batch conversion.
                 path_keys.append(key)
                 continue
-            if pyarrow.types.is_list(dtype) or pyarrow.types.is_large_list(dtype):
-                dtype = dtype.value_type
-            if pyarrow.types.is_string(dtype) or pyarrow.types.is_large_string(dtype):
+            if _is_media_path_arrow_type(dtype):
                 path_keys.append(key)
     if len(path_keys) > 0:
         from data_juicer.utils.lance_utils import is_lance_path, local_lance_path

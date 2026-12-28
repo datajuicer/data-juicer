@@ -188,6 +188,7 @@ class ImageDiffusionMapper(Mapper):
 
         for aug_id in range(self.aug_num):
             diffusion_image_keys = []
+            img_bytes_list = generated_samples[aug_id].get(self.image_bytes_key)
             for index, value in enumerate(loaded_image_keys):
                 related_parameters = self.add_parameters(self._init_parameters, caption=captions[index])
                 diffusion_image_key = transfer_filename(value, OP_NAME, self.save_dir, **related_parameters)
@@ -204,10 +205,8 @@ class ImageDiffusionMapper(Mapper):
                     images[diffusion_image_key] = diffusion_image
                     if context:
                         generated_samples[aug_id][Fields.context][diffusion_image_key] = diffusion_image
-                if self.image_bytes_key in generated_samples[aug_id] and index < len(
-                    generated_samples[aug_id][self.image_bytes_key]
-                ):
-                    generated_samples[aug_id][self.image_bytes_key][index] = image_to_bytes(images[diffusion_image_key])
+                if isinstance(img_bytes_list, list) and index < len(img_bytes_list):
+                    img_bytes_list[index] = image_to_bytes(images[diffusion_image_key])
             generated_samples[aug_id][self.image_key] = diffusion_image_keys
 
         return generated_samples

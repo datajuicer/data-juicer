@@ -226,6 +226,18 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
             op = BenchmarkContaminationFilter(benchmark_path=path)
             self.assertEqual(self._run_filter([{"text": BENCH_EN}], op), [])
 
+    def test_txt_preserves_whitespace_when_normalization_is_disabled(self):
+        records = ["    return value", "yield result\t"]
+        for suffix, opener in [(".txt", open), (".txt.gz", gzip.open)]:
+            with self.subTest(suffix=suffix):
+                path = os.path.join(self.tmp_dir, "bench" + suffix)
+                with opener(path, "wt", encoding="utf-8", newline="") as fout:
+                    fout.write("\r\n \t\r\n".join(records))
+                op = BenchmarkContaminationFilter(benchmark_path=path, normalize_whitespace=False)
+                self.assertEqual(list(op._iter_benchmark_texts(path)), records)
+                samples = [{"text": text} for text in records + [UNRELATED_EN]]
+                self.assertEqual(self._run_filter(samples, op), [{"text": UNRELATED_EN}])
+
     def test_parquet_reference_projects_question_across_row_groups(self):
         path = os.path.join(self.tmp_dir, "bench.parquet")
         table = pa.table({"question": [BENCH_EN, "", BENCH_ZH], "answer": [UNRELATED_EN] * 3})
@@ -252,6 +264,18 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         pq.write_table(pa.table({"text": [None]}), path)
         with self.assertRaisesRegex(ValueError, "benchmark_text_key"):
             BenchmarkContaminationFilter(benchmark_path=path)
+
+    def test_parquet_matches_indented_plain_text_without_whitespace_normalization(self):
+        records = ["    return value", "yield result\t"]
+        txt = os.path.join(self.tmp_dir, "bench.txt")
+        parquet = os.path.join(self.tmp_dir, "bench.parquet")
+        with open(txt, "w", encoding="utf-8") as fout:
+            fout.write("\n".join(records))
+        pq.write_table(pa.table({"text": records}), parquet)
+        reference = BenchmarkContaminationFilter(benchmark_path=txt, normalize_whitespace=False)
+        op = BenchmarkContaminationFilter(benchmark_path=parquet, normalize_whitespace=False)
+        self.assertEqual(list(op._iter_benchmark_texts(parquet)), records)
+        np.testing.assert_array_equal(op._index, reference._index)
 
     def test_json_wrapper_metadata_does_not_contaminate_samples(self):
         path = os.path.join(self.tmp_dir, "wrapped.json")

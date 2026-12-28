@@ -1,0 +1,10 @@
+{
+  "include": ["data_juicer/**/*.py"],
+  "rules": [
+    {
+      "path": "data_juicer/**/*.py",
+      "merge_system_rule": false,
+      "rule": "correctness.md"
+    }
+  ]
+}

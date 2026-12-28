@@ -1,0 +1,23 @@
+# Advisory Python review
+
+`ai-review.yml` runs OpenCodeReview v1.15.3 on non-draft, non-bot PRs to `datajuicer/data-juicer:main`. Opening, reopening, marking ready or pushing schedules a review. It is meant to be **non-required** in branch protection. An incomplete review fails visibly instead of claiming the diff is clean.
+
+## Rollout
+
+1. Confirm the approved OpenAI-compatible provider is reachable from GitHub-hosted runners and accepts public PR data, including fork contributions. Both diff and supporting code may be sent. Use a dedicated, quota-limited account, not a maintainer's personal key. Configure repository secrets `OCR_BASE_URL` (HTTPS API root, typically ending in `/v1`) and `OCR_API_KEY`. No local shell settings carry over to Actions. Optional variable `OCR_MODEL` overrides `deepseek-v4.1-flash-1214`.
+2. Leave `OCR_MODE` unset for a trial. Read the Actions summaries; these are visible to readers of the public repo. No PR comment is posted. Record missed regressions, useful vs. incorrect comments, incomplete coverage, time and provider usage on a representative set of PRs. Check at least one fork and one synchronize event.
+3. Set repository variable `OCR_MODE=comment` only after reviewing those results. This enables one sticky advisory comment on eligible PRs, no approval or change request. No initial clean comment. A subsequent completed clean run updates a prior advisory; aborted/skipped runs leave the old SHA visible. `OCR_MODE=off` skips future runs. Cancel any active runs separately.
+
+## Boundaries
+
+The workflow uses `pull_request_target` to load trusted base automation, including on fork PRs. It checks out only the event base SHA. The PR head is fetched as Git objects, never checked out, built, imported or tested. Do not install PR dependencies or run PR scripts here. The release executable must match the pinned GitHub SHA-256. Only the OCR step gets model credentials. A separate job without checkout or model secrets gets PR write permission in comment mode. It checks the current PR before posting. No raw JSON, provider errors, tool traces or suggested patches are uploaded.
+
+At most four production Python files under `data_juicer/` and 800 added plus deleted lines, serial low-effort review, native filtering enabled. The 130,000-token budget is soft: the current round, a final submission round and filtering can exceed it. Use provider quotas for actual cost control. Any change author can trigger runs, including on forks. Review-limit warnings suppress publication even when OCR reports `complete`. Without such warnings, over-budget results can surface findings but cannot produce an empty summary.
+
+## Rules and evidence
+
+`scope.py` combines `correctness.md` with the `project` section of `profiles.md` and matching operator, library and intent sections for each file. For example, `fix(mapper): ...` changing a regular expression selects `project`, `mapper`, `fix` and `text`. Only predefined tags are selected, not arbitrary title text. Keep section headings in the form `## tag` (lowercase letters), add a routing test in `test_scope.py`, and phrase checks as questions to verify against existing behavior. The OCR preview and completed file set must match the intended scope.
+
+`report.py` shows at most three `bug` findings overlapping added lines. Each must include `Trigger:`, `Expected:` and `Actual:` in that order; `Fix:` is optional. Low-impact discrepancies are welcome. Severity only ranks candidates and is not displayed. These checks validate structure and location, not factual accuracy. Maintainers decide whether the example is valid and whether a fix is warranted. No findings does not mean the PR is correct.
+
+Local checks from the repository root (no credentials): `python3 -B -m unittest discover -s .github/review` and `actionlint .github/workflows/ai-review.yml`.

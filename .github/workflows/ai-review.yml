@@ -1,0 +1,120 @@
+name: AI correctness review
+
+on:
+  pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+
+permissions: {}
+concurrency:
+  group: ai-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: >-
+      github.repository == 'datajuicer/data-juicer' && !github.event.pull_request.draft &&
+      github.event.pull_request.user.type != 'Bot' && vars.OCR_MODE != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+    outputs:
+      review: ${{ steps.report.outputs.review }}
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      OCR_HOME: ${{ github.workspace }}/../ocr-state
+      REVIEW_BUDGET: '130000'
+      OCR_RAW_LOGGING: '0'
+      OCR_NO_UPDATE: '1'
+      OCR_ENABLE_TELEMETRY: '0'
+    steps:
+      # Only trusted base files can be checked out or executed, including the review policy.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Fetch the public PR as Git objects only
+        id: range
+        run: |
+          git fetch --quiet --no-tags --no-recurse-submodules origin "refs/pull/$PR_NUMBER/head"
+          if [[ $(git rev-parse FETCH_HEAD) != "$PR_HEAD" ]]; then
+            echo 'Superseded by a newer push.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          base=$(git merge-base HEAD "$PR_HEAD")
+          if git diff --quiet "$base" "$PR_HEAD" -- ':(glob)data_juicer/**/*.py'; then
+            echo 'No production Python changes.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "MERGE_BASE=$base" >> "$GITHUB_ENV"
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Verify OpenCodeReview v1.15.3 and check scope
+        if: steps.range.outputs.ready == 'true'
+        id: scope
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
+        run: |
+          curl -fsS --max-time 90 https://registry.npmjs.org/@alibaba-group/ocr-linux-x64/-/ocr-linux-x64-1.15.3.tgz |
+            tar -xzO package/bin/opencodereview > "$RUNNER_TEMP/ocr"
+          echo "ca3f77c790137bfd1bd0488c945540162f35c236ef6a433e205b93c9da57aef4  $RUNNER_TEMP/ocr" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/ocr"
+          python3 -I .github/review/scope.py
+      - name: Review without executing PR code
+        if: steps.scope.outputs.ready == 'true'
+        id: run
+        env:
+          OCR_LLM_URL: ${{ secrets.OCR_BASE_URL }}
+          OCR_LLM_TOKEN: ${{ secrets.OCR_API_KEY }}
+          OCR_LLM_MODEL: ${{ vars.OCR_MODEL || 'deepseek-v4.1-flash-1214' }}
+          OCR_LLM_PROTOCOL: openai
+          OCR_USE_ANTHROPIC: 'false'
+          OCR_LANGUAGE: English
+          OCR_LLM_TIMEOUT: '115'
+        run: |
+          if [[ -z "$OCR_LLM_TOKEN" || "$OCR_LLM_URL" != https://* ]]; then
+            echo 'Skipped: configure OCR_API_KEY and an HTTPS OCR_BASE_URL.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          umask 077
+          if ! "$RUNNER_TEMP/ocr" review --from "$MERGE_BASE" --to "$PR_HEAD" --format json --audience agent \
+            --rule "$RUNNER_TEMP/policy.json" --effort low --concurrency 1 --timeout 5 --max-tokens-budget "$REVIEW_BUDGET" \
+            > "$RUNNER_TEMP/review.json" 2>/dev/null; then
+            echo '::error::OCR failed; no comments published. Check provider availability and budget.'
+            exit 1
+          fi
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Prepare advisory summary
+        if: steps.run.outputs.ready == 'true'
+        id: report
+        run: python3 -I .github/review/report.py
+
+  publish:
+    needs: review
+    if: vars.OCR_MODE == 'comment' && needs.review.outputs.review != ''
+    permissions:
+      pull-requests: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          REVIEW: ${{ needs.review.outputs.review }}
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const pr = context.payload.pull_request;
+            const marker = '<!-- dj-ocr-v1 -->';
+            const review = JSON.parse(process.env.REVIEW);
+            const body = marker + '\n' + review.body;
+            const issue = {owner, repo, issue_number: pr.number};
+            const comments = await github.paginate(github.rest.issues.listComments, {...issue, per_page: 100});
+            const prior = comments.find(c => c.user.login === 'github-actions[bot]' && c.body?.startsWith(marker));
+            if ((!prior && !review.count) || prior?.body === body) return;
+            const {data} = await github.rest.pulls.get({owner, repo, pull_number: pr.number});
+            if (data.state !== 'open' || data.draft || data.head.sha !== pr.head.sha || data.base.ref !== 'main') return;
+            if (prior) await github.rest.issues.updateComment({owner, repo, comment_id: prior.id, body});
+            else await github.rest.issues.createComment({...issue, body});

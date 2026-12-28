@@ -92,6 +92,7 @@ class WordRepetitionFilter(Filter):
         """
         super().__init__(*args, **kwargs)
         self.n = rep_len
+        self._stat_source = (StatsKeys.word_rep_ratio, (self.text_key, self.n, lang if tokenization else None))
         self.min_ratio = min_ratio
         self.max_ratio = max_ratio
         self.model_key = None
@@ -106,8 +107,7 @@ class WordRepetitionFilter(Filter):
         words_key = f"{InterVars.words}-{self.model_key}-{self.text_key}"
 
         for idx, stat in enumerate(samples_stats):
-            # check if it's computed already
-            if StatsKeys.word_rep_ratio in stat:
+            if not self._recompute_stats and StatsKeys.word_rep_ratio in stat:
                 continue
             text = samples_list[idx]
             if not context and self.model_key is None and len(text) >= _STREAM_PLAIN_TEXT_AT:

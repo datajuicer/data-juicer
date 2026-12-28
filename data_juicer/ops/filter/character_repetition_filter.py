@@ -40,6 +40,7 @@ class CharacterRepetitionFilter(Filter):
         """
         super().__init__(*args, **kwargs)
         self.n = rep_len
+        self._stat_source = (StatsKeys.char_rep_ratio, (self.text_key, self.n))
         self.min_ratio = min_ratio
         self.max_ratio = max_ratio
 
@@ -48,8 +49,7 @@ class CharacterRepetitionFilter(Filter):
         samples_stats = samples[Fields.stats]
 
         for idx, stat in enumerate(samples_stats):
-            # check if it's computed already
-            if StatsKeys.char_rep_ratio in stat:
+            if not self._recompute_stats and StatsKeys.char_rep_ratio in stat:
                 continue
 
             cur_text = samples_list[idx]

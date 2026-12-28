@@ -54,6 +54,7 @@ class AlphanumericFilter(Filter):
                 model_type="huggingface",
                 pretrained_model_name_or_path="EleutherAI/pythia-6.9b-deduped",
                 return_model=False,
+                allow_tokenizer_only=True,
             )
 
     def compute_stats_batched(self, samples):

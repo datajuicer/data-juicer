@@ -1,4 +1,8 @@
+import json
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
@@ -8,6 +12,52 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
 class TokenNumFilterTest(DataJuicerTestCaseBase):
+
+    def test_local_tokenizer_without_model_config(self):
+        from transformers import AutoProcessor, BertTokenizerFast
+
+        with (
+            TemporaryDirectory() as temp_dir,
+            patch.object(AutoProcessor, "from_pretrained", wraps=AutoProcessor.from_pretrained) as load_processor,
+        ):
+            vocab = Path(temp_dir) / "vocab.txt"
+            vocab.write_text("[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nlocal\ncache\n!\n")
+            tokenizer = BertTokenizerFast(vocab_file=str(vocab))
+            for name in ("media", "git", "training", "adapter", "processor"):
+                with self.subTest(name=name):
+                    path = Path(temp_dir) / name
+                    tokenizer.save_pretrained(path)
+                    if name == "training":
+                        (path / "training_args.bin").touch()
+                    elif name == "adapter":
+                        (path / "adapter_model.safetensors").touch()
+                    elif name == "processor":
+                        config = path / "tokenizer_config.json"
+                        settings = json.loads(config.read_text())
+                        settings["processor_class"] = "SmolVLMProcessor"
+                        config.write_text(json.dumps(settings))
+
+                    dataset = Dataset.from_list([{"text": "Local cache!"}, {"text": "Cache"}])
+                    op = TokenNumFilter(hf_tokenizer=str(path), min_num=3, max_num=3, num_proc=1)
+                    result = dataset.process(op)
+                    load_processor.assert_not_called()
+                    self.assertEqual(list(result["text"]), ["Local cache!"])
+                    self.assertEqual(result[0][Fields.stats][StatsKeys.num_token], 3)
+
+    def test_invalid_local_tokenizer_still_raises(self):
+        with TemporaryDirectory() as temp_dir:
+            op = TokenNumFilter(hf_tokenizer=temp_dir, skip_op_error=False)
+            with self.assertRaises((ValueError, OSError)):
+                op.compute_stats({"text": ["Cache"], Fields.stats: [{}]})
+
+    def test_corrupt_local_tokenizer_still_raises(self):
+        with TemporaryDirectory() as temp_dir:
+            path = Path(temp_dir) / "media"
+            path.mkdir()
+            (path / "tokenizer_config.json").write_text("{")
+            op = TokenNumFilter(hf_tokenizer=str(path), skip_op_error=False)
+            with self.assertRaises(json.JSONDecodeError):
+                op.compute_stats({"text": ["Cache"], Fields.stats: [{}]})
 
     def test_token_num(self):
         ds_list = [

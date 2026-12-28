@@ -4,7 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import pyarrow as pa
 import yaml
@@ -272,6 +272,59 @@ class LanceHydrateTest(DataJuicerTestCaseBase):
         self.assertTrue(
             second.data.table.equals(expected.data.table.take([i for i in range(30) if i % 6 not in (2, 3)]))
         )
+
+    def test_progressive_hydration_split_batches(self):
+        light = LanceFormatter(self.path, columns=["id"], keep_row_id=True).load_dataset()
+        first = LanceHydrateMapper(self.path, ["image_bytes"], batch_size=10, drop_row_id=False).run(light)
+        self.assertEqual(first.data.column("image_bytes").num_chunks, 3)
+
+        # Simulate Arrow retaining chunks at the binary offset limit without allocating 2 GiB.
+        def keep_chunks(table):
+            self.assertGreater(len(table.to_batches()), 1)
+            return Mock(wraps=table, combine_chunks=lambda: table)
+
+        def split_take(*args, **kwargs):
+            table = lu.take_lance_rows_by_id(*args, **kwargs)
+            return keep_chunks(pa.Table.from_batches(table.to_batches(max_chunksize=6)))
+
+        module = "data_juicer.ops.mapper.lance_hydrate_mapper"
+        with patch(f"{module}.pa", wraps=pa) as arrow, patch(f"{module}.take_lance_rows_by_id", side_effect=split_take):
+            arrow.Table.from_batches.side_effect = lambda parts: keep_chunks(pa.Table.from_batches(parts))
+            arrow.Table.from_arrays.side_effect = lambda *a, **kw: keep_chunks(pa.Table.from_arrays(*a, **kw))
+            late = LanceHydrateMapper(self.path, ["score", "images"]).run(first)
+
+        eager = LanceFormatter(self.path, columns=["id", "image_bytes", "score", "images"]).load_dataset(
+            global_cfg={"dataset_path": self.path}
+        )
+        self.assertEqual([b.num_rows for b in late.data.table.to_batches()], [6, 4] * 3)
+        self.assertTrue(late.data.table.equals(eager.data.table))
+
+    def test_blob_v2_hydration(self):
+        import lance
+
+        path = str(self.root / "blob.lance")
+        blob = pa.field("blob", pa.large_binary(), metadata={"lance-encoding:blob": "true"})
+        table = pa.table(
+            {"id": [0, 1], "blob": [b"abc", b"defgh"]}, schema=pa.schema([pa.field("id", pa.int64()), blob])
+        )
+        try:
+            ds = lance.write_dataset(table, path, data_storage_version="2.2")
+        except ValueError as exc:
+            if "Unknown Lance storage version: 2.2" in str(exc):
+                self.skipTest("requires Lance storage version 2.2")
+            raise
+
+        for predicate in (None, "id < 0"):
+            with self.subTest(predicate=predicate):
+                eager = LanceFormatter(path, filter=predicate).load_dataset()
+                light = LanceFormatter(path, columns=["id"], keep_row_id=True, filter=predicate).load_dataset()
+                late = LanceHydrateMapper(path, ["blob"]).run(light)
+                self.assertIsInstance(late.data, InMemoryTable if predicate else MemoryMappedTable)
+                self.assertEqual(late.data.schema, eager.data.schema)
+                self.assertTrue(late.data.table.equals(eager.data.table))
+
+        empty = lu.take_lance_rows_by_id(ds, [], columns=["blob"])
+        self.assertEqual(empty.schema, ds.scanner(columns=["blob"]).projected_schema)
 
     def test_media_paths(self):
         for path in (self.path, Path(self.path).as_uri()):

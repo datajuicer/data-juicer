@@ -372,6 +372,16 @@ def lance_hydrate_schema(schema, columns) -> pa.Schema:
     return pa.schema([schema.field(name) for name in columns])
 
 
+def projected_lance_schema(ds, columns) -> pa.Schema:
+    """Validate source names and use the physical types returned by Lance scans and row takes."""
+    schema = lance_hydrate_schema(ds.schema, columns)
+    if not hasattr(ds, "scanner"):
+        return schema
+    # Native Blob v2 is a logical extension in ds.schema but projects to a descriptor struct.
+    projected = ds.scanner(columns=list(columns)).projected_schema
+    return lance_hydrate_schema(projected, columns)
+
+
 def take_lance_rows_by_id(source, row_ids, *, columns, version=None, storage_options=None) -> pa.Table:
     """Fetch snapshot row IDs (not positional offsets) once each, then restore logical order."""
     columns = validate_lance_hydrate_columns(columns)
@@ -379,7 +389,7 @@ def take_lance_rows_by_id(source, row_ids, *, columns, version=None, storage_opt
         ds = source
     else:
         ds = open_lance_dataset(source, version=version, storage_options=storage_options)
-    schema = lance_hydrate_schema(ds.schema, columns)
+    schema = projected_lance_schema(ds, columns)
     if isinstance(row_ids, (pa.Array, pa.ChunkedArray)):
         if row_ids.null_count:
             raise ValueError("Lance row IDs must not contain nulls")

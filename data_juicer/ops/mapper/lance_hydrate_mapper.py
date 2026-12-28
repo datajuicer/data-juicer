@@ -10,10 +10,10 @@ from data_juicer.utils.lance_utils import (
     cache_lance_batches,
     dataset_to_record_batch_reader,
     find_string_list_media_columns,
-    lance_hydrate_schema,
     lance_paths_equal,
     normalize_media_path_array,
     open_lance_dataset,
+    projected_lance_schema,
     resolve_lance_media_anchor,
     take_lance_rows_by_id,
     validate_lance_hydrate_columns,
@@ -141,18 +141,26 @@ class LanceHydrateMapper(Mapper):
     def _hydrate_batches(self, dataset, ds, schema, media_columns, anchor):
         reader, _ = dataset_to_record_batch_reader(dataset, batch_size=self.batch_size)
         for parts in self._hydration_windows(reader):
-            batch = parts[0] if len(parts) == 1 else pa.Table.from_batches(parts).combine_chunks().to_batches()[0]
-            hydrated = take_lance_rows_by_id(
-                ds, batch.column(self.row_id_column), columns=self.columns
-            ).combine_chunks()
-            arrays = {name: hydrated.column(name).chunk(0) for name in self.columns}
-            for index in media_columns:
-                name = self.columns[index]
-                arrays[name] = normalize_media_path_array(arrays[name], anchor)
-            yield pa.RecordBatch.from_arrays(
-                [arrays[name] if name in arrays else batch.column(name) for name in schema.names], schema=schema
-            )
-            del arrays, hydrated, batch, parts
+            # Binary offset limits can leave multiple chunks in either the input or the fetched columns.
+            batches = parts if len(parts) == 1 else pa.Table.from_batches(parts).combine_chunks().to_batches()
+            for batch in batches:
+                if not batch.num_rows:
+                    continue
+                hydrated = take_lance_rows_by_id(ds, batch.column(self.row_id_column), columns=self.columns)
+                arrays = {name: hydrated.column(name) for name in self.columns}
+                for index in media_columns:
+                    name = self.columns[index]
+                    col = arrays[name]
+                    arrays[name] = pa.chunked_array(
+                        [normalize_media_path_array(chunk, anchor) for chunk in col.chunks], type=col.type
+                    )
+                    del col
+                out_table = pa.Table.from_arrays(
+                    [arrays[name] if name in arrays else batch.column(name) for name in schema.names], schema=schema
+                )
+                yield from out_table.combine_chunks().to_batches()
+                del out_table, arrays, hydrated, batch
+            del batches, parts
 
     def run(self, dataset, *, exporter=None, tracer=None):
         source = getattr(dataset, "_lance_source", None)
@@ -169,7 +177,7 @@ class LanceHydrateMapper(Mapper):
             self.dataset_path, version=self._effective_version(source), storage_options=self.storage_options
         )
         resolved_version = int(ds.version)
-        hydrated = lance_hydrate_schema(ds.schema, self.columns)
+        hydrated = projected_lance_schema(ds, self.columns)
         fields = {field.name: field for field in dataset.data.schema}
         if self.drop_row_id:
             del fields[self.row_id_column]

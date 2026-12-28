@@ -492,8 +492,8 @@
 <span class="sd">    factuality, or stance to the original response. The generated response and the reason</span>
 <span class="sd">    for its generation are stored in the sample. The default system prompt and input</span>
 <span class="sd">    template are provided, but can be customized. The output is parsed using a regular</span>
-<span class="sd">    expression to extract the new response and the reason. If parsing fails, the operator</span>
-<span class="sd">    retries up to a specified number of times. The generated response and reason are stored</span>
+<span class="sd">    expression to extract the new response and the reason. Incomplete pairs and unchanged</span>
+<span class="sd">    answers are retried. If all attempts fail, both outputs are empty strings. Results are stored</span>
 <span class="sd">    in the sample under the keys 'rejected_response' and 'reason', respectively."""</span>
 
     <span class="c1"># avoid leading whitespace</span>
@@ -599,15 +599,20 @@
             <span class="p">{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">build_input</span><span class="p">(</span><span class="n">sample</span><span class="p">)},</span>
         <span class="p">]</span>
 
-        <span class="n">parsed_rejected</span><span class="p">,</span> <span class="n">parsed_reason</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span>
+        <span class="n">original</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">response_key</span><span class="p">]</span>
         <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">try_num</span><span class="p">):</span>
             <span class="k">try</span><span class="p">:</span>
                 <span class="n">output</span> <span class="o">=</span> <span class="n">client</span><span class="p">(</span><span class="n">messages</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">sampling_params</span><span class="p">)</span>
                 <span class="n">parsed_rejected</span><span class="p">,</span> <span class="n">parsed_reason</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parse_output</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">parsed_rejected</span> <span class="ow">and</span> <span class="n">parsed_reason</span><span class="p">:</span>
-                    <span class="k">break</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">parsed_rejected</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">parsed_reason</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">parsed_rejected</span> <span class="o">==</span> <span class="n">original</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
+                    <span class="k">continue</span>
+                <span class="k">break</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Exception: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">parsed_rejected</span><span class="p">,</span> <span class="n">parsed_reason</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span>
         <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">rejected_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">parsed_rejected</span>
         <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">reason_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">parsed_reason</span>
 

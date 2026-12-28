@@ -490,7 +490,7 @@
 
 <span class="c1"># TODO: Extend LLM-based OPs into API-based implementation.</span>
 <div class="viewcode-block" id="PairPreferenceMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.pair_preference_mapper.html#data_juicer.ops.mapper.pair_preference_mapper.PairPreferenceMapper">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.PairPreferenceMapper">[文档]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">PairPreferenceMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Mapper to construct paired preference samples by generating a rejected response and its</span>
@@ -500,8 +500,8 @@
 <span class="sd">    factuality, or stance to the original response. The generated response and the reason</span>
 <span class="sd">    for its generation are stored in the sample. The default system prompt and input</span>
 <span class="sd">    template are provided, but can be customized. The output is parsed using a regular</span>
-<span class="sd">    expression to extract the new response and the reason. If parsing fails, the operator</span>
-<span class="sd">    retries up to a specified number of times. The generated response and reason are stored</span>
+<span class="sd">    expression to extract the new response and the reason. Incomplete pairs and unchanged</span>
+<span class="sd">    answers are retried. If all attempts fail, both outputs are empty strings. Results are stored</span>
 <span class="sd">    in the sample under the keys 'rejected_response' and 'reason', respectively."""</span>
 
     <span class="c1"># avoid leading whitespace</span>
@@ -519,7 +519,7 @@
     <span class="n">DEFAULT_OUTPUT_PATTERN</span> <span class="o">=</span> <span class="sa">r</span><span class="s2">".*?【回答】\s*(.*?)\s*【原因】\s*(.*)"</span>
 
 <div class="viewcode-block" id="PairPreferenceMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.pair_preference_mapper.html#data_juicer.ops.mapper.pair_preference_mapper.PairPreferenceMapper.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.PairPreferenceMapper.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">api_model</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"gpt-4o"</span><span class="p">,</span>
@@ -576,7 +576,7 @@
 
 
 <div class="viewcode-block" id="PairPreferenceMapper.build_input">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.pair_preference_mapper.html#data_juicer.ops.mapper.pair_preference_mapper.PairPreferenceMapper.build_input">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.PairPreferenceMapper.build_input">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">build_input</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
         <span class="n">mapping</span> <span class="o">=</span> <span class="p">{</span>
             <span class="s2">"query"</span><span class="p">:</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">query_key</span><span class="p">],</span>
@@ -587,7 +587,7 @@
 
 
 <div class="viewcode-block" id="PairPreferenceMapper.parse_output">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.pair_preference_mapper.html#data_juicer.ops.mapper.pair_preference_mapper.PairPreferenceMapper.parse_output">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.PairPreferenceMapper.parse_output">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">parse_output</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">raw_output</span><span class="p">):</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">debug</span><span class="p">(</span><span class="n">raw_output</span><span class="p">)</span>
         <span class="n">match</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">match</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_pattern</span><span class="p">,</span> <span class="n">raw_output</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">DOTALL</span><span class="p">)</span>
@@ -598,7 +598,7 @@
 
 
 <div class="viewcode-block" id="PairPreferenceMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.pair_preference_mapper.html#data_juicer.ops.mapper.pair_preference_mapper.PairPreferenceMapper.process_single">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.PairPreferenceMapper.process_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">client</span> <span class="o">=</span> <span class="n">get_model</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">model_key</span><span class="p">,</span> <span class="n">rank</span><span class="o">=</span><span class="n">rank</span><span class="p">)</span>
 
@@ -607,15 +607,20 @@
             <span class="p">{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">build_input</span><span class="p">(</span><span class="n">sample</span><span class="p">)},</span>
         <span class="p">]</span>
 
-        <span class="n">parsed_rejected</span><span class="p">,</span> <span class="n">parsed_reason</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span>
+        <span class="n">original</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">response_key</span><span class="p">]</span>
         <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">try_num</span><span class="p">):</span>
             <span class="k">try</span><span class="p">:</span>
                 <span class="n">output</span> <span class="o">=</span> <span class="n">client</span><span class="p">(</span><span class="n">messages</span><span class="p">,</span> <span class="o">**</span><span class="bp">self</span><span class="o">.</span><span class="n">sampling_params</span><span class="p">)</span>
                 <span class="n">parsed_rejected</span><span class="p">,</span> <span class="n">parsed_reason</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">parse_output</span><span class="p">(</span><span class="n">output</span><span class="p">)</span>
-                <span class="k">if</span> <span class="n">parsed_rejected</span> <span class="ow">and</span> <span class="n">parsed_reason</span><span class="p">:</span>
-                    <span class="k">break</span>
+                <span class="k">if</span> <span class="ow">not</span> <span class="n">parsed_rejected</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">parsed_reason</span><span class="p">:</span>
+                    <span class="k">continue</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">original</span><span class="p">,</span> <span class="nb">str</span><span class="p">)</span> <span class="ow">and</span> <span class="n">parsed_rejected</span> <span class="o">==</span> <span class="n">original</span><span class="o">.</span><span class="n">strip</span><span class="p">():</span>
+                    <span class="k">continue</span>
+                <span class="k">break</span>
             <span class="k">except</span> <span class="ne">Exception</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
                 <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Exception: </span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="n">parsed_rejected</span><span class="p">,</span> <span class="n">parsed_reason</span> <span class="o">=</span> <span class="s2">""</span><span class="p">,</span> <span class="s2">""</span>
         <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">rejected_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">parsed_rejected</span>
         <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">reason_key</span><span class="p">]</span> <span class="o">=</span> <span class="n">parsed_reason</span>
 

@@ -488,8 +488,8 @@ reason.</p>
 factuality, or stance to the original response. The generated response and the reason
 for its generation are stored in the sample. The default system prompt and input
 template are provided, but can be customized. The output is parsed using a regular
-expression to extract the new response and the reason. If parsing fails, the operator
-retries up to a specified number of times. The generated response and reason are stored
+expression to extract the new response and the reason. Incomplete pairs and unchanged
+answers are retried. If all attempts fail, both outputs are empty strings. Results are stored
 in the sample under the keys 'rejected_response' and 'reason', respectively.</p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.pair_preference_mapper.PairPreferenceMapper.DEFAULT_SYSTEM_PROMPT">

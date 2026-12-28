@@ -26,13 +26,13 @@ class CheckpointManagerBase(ABC):
         os.makedirs(self.ckpt_dir, exist_ok=True)
 
     @abstractmethod
-    def save_checkpoint(self, dataset: Any, **kwargs) -> str:
+    def save_checkpoint(self, dataset: Any, **kwargs) -> Optional[str]:
         """
         Save a dataset checkpoint.
 
         :param dataset: Dataset to save
         :param kwargs: Additional arguments specific to the implementation
-        :return: Path to saved checkpoint
+        :return: Path to saved checkpoint, or None if the save was skipped
         """
         pass
 
@@ -172,7 +172,7 @@ class CheckpointManager(CheckpointManagerBase):
             self.op_record = []
             return False
 
-    def save_ckpt(self, ds):
+    def save_ckpt(self, ds) -> Optional[str]:
         """
         Save dataset to checkpoint directory and dump processed ops list.
         Alias for save_checkpoint for backward compatibility.
@@ -181,16 +181,22 @@ class CheckpointManager(CheckpointManagerBase):
         """
         return self.save_checkpoint(ds)
 
-    def save_checkpoint(self, ds, **kwargs):
+    def save_checkpoint(self, ds, **kwargs) -> Optional[str]:
         """
         Save dataset to checkpoint directory and dump processed ops list.
 
         :param ds: input dataset to save
         :param kwargs: Additional arguments (not used, kept for interface compatibility)
-        :return: Path to checkpoint directory
+        :return: Path to checkpoint directory, or None if the dataset still uses its files
         """
         left_sample_num = len(ds)
         if left_sample_num > 0:
+            # A selection can still map the previous checkpoint's Arrow files.
+            # Keep both the files and the matching op record so it can be replayed.
+            latest = os.path.realpath(self.ckpt_ds_dir)
+            if any(os.path.dirname(os.path.realpath(f["filename"])) == latest for f in ds.cache_files):
+                logger.warning("Checkpoint skipped: dataset still uses the previous checkpoint files.")
+                return None
             ds.save_to_disk(self.ckpt_ds_dir, num_proc=min(self.num_proc, left_sample_num))
         else:
             # Empty dataset: skip save_to_disk to avoid ZeroDivisionError in

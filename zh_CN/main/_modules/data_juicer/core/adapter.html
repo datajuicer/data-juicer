@@ -720,8 +720,9 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">insight_mining</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">pval_th</span><span class="o">=</span><span class="mf">0.05</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Mining the insights from the OP-wise analysis results. For now, we use</span>
-<span class="sd">        T-Test to check the significance of stats/meta changes before and after</span>
-<span class="sd">        each OP processing. If the p-value is less than a given threshold</span>
+<span class="sd">        Welch's t-test for stats and the chi-square test for tags/categories</span>
+<span class="sd">        to check the significance of stats/meta changes before and after each</span>
+<span class="sd">        OP processing. If the p-value is less than a given threshold</span>
 <span class="sd">        (usually 0.05), we think the stats/meta changes are significant. The</span>
 <span class="sd">        insight mining results will be stored in the file</span>
 <span class="sd">        `{work_dir}/insight_mining/insight_mining.json`.</span>

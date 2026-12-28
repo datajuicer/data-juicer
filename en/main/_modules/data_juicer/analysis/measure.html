@@ -467,7 +467,9 @@
       <div class="content-wrapper">
         <article class="article" role="main">
   <h1>Source code for data_juicer.analysis.measure</h1><div class="highlight"><pre>
-<span></span><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+<span></span><span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">namedtuple</span>
+
+<span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
 
 <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.utils.lazy_loader</span><span class="w"> </span><span class="kn">import</span> <span class="n">LazyLoader</span>
 
@@ -475,6 +477,10 @@
 <span class="n">td</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"torch.distributions"</span><span class="p">)</span>
 <span class="n">F</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"torch.nn.functional"</span><span class="p">)</span>
 <span class="n">stats</span> <span class="o">=</span> <span class="n">LazyLoader</span><span class="p">(</span><span class="s2">"scipy.stats"</span><span class="p">)</span>
+
+<span class="c1"># result of a significance test that found no evidence of a difference, used</span>
+<span class="c1"># when the test is undefined (empty inputs, or two identical constant inputs)</span>
+<span class="n">NoEvidenceResult</span> <span class="o">=</span> <span class="n">namedtuple</span><span class="p">(</span><span class="s2">"NoEvidenceResult"</span><span class="p">,</span> <span class="p">[</span><span class="s2">"statistic"</span><span class="p">,</span> <span class="s2">"pvalue"</span><span class="p">])</span>
 
 
 <div class="viewcode-block" id="Measure">
@@ -627,16 +633,19 @@
 <a class="viewcode-back" href="../../../api/data_juicer.analysis.measure.html#data_juicer.analysis.measure.RelatedTTestMeasure">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">RelatedTTestMeasure</span><span class="p">(</span><span class="n">Measure</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
-<span class="sd">    Measure T-Test for two related distributions on their histogram of the same</span>
-<span class="sd">    bins.</span>
+<span class="sd">    Measure whether two distributions differ significantly, e.g. the stats or</span>
+<span class="sd">    tags of a dataset before and after an OP.</span>
+
+<span class="sd">    For continuous features or distributions, the inputs are the dataset stats</span>
+<span class="sd">    lists, and Welch's t-test compares their means on the raw values. The two</span>
+<span class="sd">    lists may have different lengths.</span>
+<span class="sd">    For discrete features or distributions, the inputs are the tags or the</span>
+<span class="sd">    categories lists, and the chi-square test of homogeneity compares the</span>
+<span class="sd">    category proportions.</span>
 
 <span class="sd">    Ref:</span>
-<span class="sd">    https://en.wikipedia.org/wiki/Student%27s_t-test</span>
-
-<span class="sd">    For continuous features or distributions, the input could be dataset stats</span>
-<span class="sd">    list.</span>
-<span class="sd">    For discrete features or distributions, the input could be the tags or the</span>
-<span class="sd">    categories list.</span>
+<span class="sd">    https://en.wikipedia.org/wiki/Welch%27s_t-test</span>
+<span class="sd">    https://en.wikipedia.org/wiki/Chi-squared_test</span>
 <span class="sd">    """</span>
 
     <span class="n">name</span> <span class="o">=</span> <span class="s2">"t-test"</span>
@@ -667,22 +676,26 @@
         <span class="k">return</span> <span class="n">hist_p</span><span class="p">,</span> <span class="n">hist_q</span><span class="p">,</span> <span class="n">bin_edges</span></div>
 
 
+<div class="viewcode-block" id="RelatedTTestMeasure.flatten_list">
+<a class="viewcode-back" href="../../../api/data_juicer.analysis.measure.html#data_juicer.analysis.measure.RelatedTTestMeasure.flatten_list">[docs]</a>
+    <span class="nd">@staticmethod</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">flatten_list</span><span class="p">(</span><span class="n">lst</span><span class="p">):</span>
+        <span class="n">res</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">lst</span><span class="p">:</span>
+            <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
+                <span class="n">res</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">RelatedTTestMeasure</span><span class="o">.</span><span class="n">flatten_list</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">res</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
+        <span class="k">return</span> <span class="n">res</span></div>
+
+
 <div class="viewcode-block" id="RelatedTTestMeasure.category_to_hist">
 <a class="viewcode-back" href="../../../api/data_juicer.analysis.measure.html#data_juicer.analysis.measure.RelatedTTestMeasure.category_to_hist">[docs]</a>
     <span class="nd">@staticmethod</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">category_to_hist</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">q</span><span class="p">):</span>
-        <span class="k">def</span><span class="w"> </span><span class="nf">flatten_list</span><span class="p">(</span><span class="n">lst</span><span class="p">):</span>
-            <span class="n">res</span> <span class="o">=</span> <span class="p">[]</span>
-            <span class="k">for</span> <span class="n">s</span> <span class="ow">in</span> <span class="n">lst</span><span class="p">:</span>
-                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">s</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
-                    <span class="n">res</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">flatten_list</span><span class="p">(</span><span class="n">s</span><span class="p">))</span>
-                <span class="k">else</span><span class="p">:</span>
-                    <span class="n">res</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">s</span><span class="p">)</span>
-            <span class="k">return</span> <span class="n">res</span>
-
         <span class="c1"># flatten the list</span>
-        <span class="n">p</span> <span class="o">=</span> <span class="n">flatten_list</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
-        <span class="n">q</span> <span class="o">=</span> <span class="n">flatten_list</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
+        <span class="n">p</span> <span class="o">=</span> <span class="n">RelatedTTestMeasure</span><span class="o">.</span><span class="n">flatten_list</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="n">RelatedTTestMeasure</span><span class="o">.</span><span class="n">flatten_list</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
 
         <span class="c1"># get the common categories</span>
         <span class="n">cat_p</span> <span class="o">=</span> <span class="nb">set</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
@@ -714,20 +727,28 @@
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        :param p: the first feature or distribution. (stats/tags/categories)</span>
 <span class="sd">        :param q: the second feature or distribution. (stats/tags/categories)</span>
-<span class="sd">        :return: the T-Test results object -- ([ref](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.TtestResult.html#scipy.stats._result_classes.TtestResult))  # noqa: E501</span>
+<span class="sd">        :return: the test result, with the `statistic` and `pvalue`</span>
+<span class="sd">            attributes. For stats, it's the result of Welch's t-test</span>
+<span class="sd">            (`TtestResult`); for tags or categories, it's the result of the</span>
+<span class="sd">            chi-square test (`Chi2ContingencyResult`). If the test is</span>
+<span class="sd">            undefined, e.g. an input is empty or both inputs are the same</span>
+<span class="sd">            constant, it's a `NoEvidenceResult` with statistic 0 and pvalue 1.</span>
 <span class="sd">        """</span>
-        <span class="n">ele</span> <span class="o">=</span> <span class="n">p</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-        <span class="k">while</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ele</span><span class="p">,</span> <span class="nb">list</span><span class="p">):</span>
-            <span class="n">ele</span> <span class="o">=</span> <span class="n">ele</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>
-        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">ele</span><span class="p">,</span> <span class="nb">str</span><span class="p">):</span>
-            <span class="c1"># discrete tags or categories</span>
-            <span class="n">hist_p</span><span class="p">,</span> <span class="n">hist_q</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">category_to_hist</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">q</span><span class="p">)[:</span><span class="mi">2</span><span class="p">]</span>
-        <span class="k">else</span><span class="p">:</span>
-            <span class="c1"># continuous stats</span>
-            <span class="n">hist_p</span><span class="p">,</span> <span class="n">hist_q</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">stats_to_hist</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">q</span><span class="p">)[:</span><span class="mi">2</span><span class="p">]</span>
+        <span class="n">p</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">flatten_list</span><span class="p">(</span><span class="n">p</span><span class="p">)</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">flatten_list</span><span class="p">(</span><span class="n">q</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">p</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">q</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="k">return</span> <span class="n">NoEvidenceResult</span><span class="p">(</span><span class="n">statistic</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">pvalue</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)</span>
 
-        <span class="c1"># compute the t-test and pval for hist_p and hist_q</span>
-        <span class="n">ttest_res</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">ttest_rel</span><span class="p">(</span><span class="n">hist_p</span><span class="p">,</span> <span class="n">hist_q</span><span class="p">)</span>
+        <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">p</span><span class="p">[</span><span class="mi">0</span><span class="p">],</span> <span class="nb">str</span><span class="p">):</span>
+            <span class="c1"># discrete tags or categories: chi-square test of homogeneity on</span>
+            <span class="c1"># the category counts</span>
+            <span class="n">hist_p</span><span class="p">,</span> <span class="n">hist_q</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">category_to_hist</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">q</span><span class="p">)[:</span><span class="mi">2</span><span class="p">]</span>
+            <span class="k">return</span> <span class="n">stats</span><span class="o">.</span><span class="n">chi2_contingency</span><span class="p">([</span><span class="n">hist_p</span><span class="p">,</span> <span class="n">hist_q</span><span class="p">])</span>
+
+        <span class="c1"># continuous stats: Welch's t-test on the raw values</span>
+        <span class="n">ttest_res</span> <span class="o">=</span> <span class="n">stats</span><span class="o">.</span><span class="n">ttest_ind</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span> <span class="n">np</span><span class="o">.</span><span class="n">asarray</span><span class="p">(</span><span class="n">q</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="nb">float</span><span class="p">),</span> <span class="n">equal_var</span><span class="o">=</span><span class="kc">False</span><span class="p">)</span>
+        <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">isnan</span><span class="p">(</span><span class="n">ttest_res</span><span class="o">.</span><span class="n">pvalue</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">NoEvidenceResult</span><span class="p">(</span><span class="n">statistic</span><span class="o">=</span><span class="mf">0.0</span><span class="p">,</span> <span class="n">pvalue</span><span class="o">=</span><span class="mf">1.0</span><span class="p">)</span>
         <span class="k">return</span> <span class="n">ttest_res</span></div>
 </div>
 

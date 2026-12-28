@@ -470,6 +470,24 @@
   <section id="module-data_juicer.analysis.measure">
 <span id="data-juicer-analysis-measure-module"></span><h1>data_juicer.analysis.measure module<a class="headerlink" href="#module-data_juicer.analysis.measure" title="Link to this heading">¶</a></h1>
 <dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.analysis.measure.NoEvidenceResult">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.analysis.measure.</span></span><span class="sig-name descname"><span class="pre">NoEvidenceResult</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">statistic</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pvalue</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#data_juicer.analysis.measure.NoEvidenceResult" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">tuple</span></code></p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.analysis.measure.NoEvidenceResult.pvalue">
+<span class="sig-name descname"><span class="pre">pvalue</span></span><a class="headerlink" href="#data_juicer.analysis.measure.NoEvidenceResult.pvalue" title="Link to this definition">¶</a></dt>
+<dd><p>Alias for field number 1</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.analysis.measure.NoEvidenceResult.statistic">
+<span class="sig-name descname"><span class="pre">statistic</span></span><a class="headerlink" href="#data_juicer.analysis.measure.NoEvidenceResult.statistic" title="Link to this definition">¶</a></dt>
+<dd><p>Alias for field number 0</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="data_juicer.analysis.measure.Measure">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.analysis.measure.</span></span><span class="sig-name descname"><span class="pre">Measure</span></span><a class="reference internal" href="../_modules/data_juicer/analysis/measure.html#Measure"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.analysis.measure.Measure" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
@@ -558,14 +576,17 @@
 <dt class="sig sig-object py" id="data_juicer.analysis.measure.RelatedTTestMeasure">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.analysis.measure.</span></span><span class="sig-name descname"><span class="pre">RelatedTTestMeasure</span></span><a class="reference internal" href="../_modules/data_juicer/analysis/measure.html#RelatedTTestMeasure"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.analysis.measure.RelatedTTestMeasure" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="#data_juicer.analysis.measure.Measure" title="data_juicer.analysis.measure.Measure"><code class="xref py py-class docutils literal notranslate"><span class="pre">Measure</span></code></a></p>
-<p>Measure T-Test for two related distributions on their histogram of the same
-bins.</p>
+<p>Measure whether two distributions differ significantly, e.g. the stats or
+tags of a dataset before and after an OP.</p>
+<p>For continuous features or distributions, the inputs are the dataset stats
+lists, and Welch’s t-test compares their means on the raw values. The two
+lists may have different lengths.
+For discrete features or distributions, the inputs are the tags or the
+categories lists, and the chi-square test of homogeneity compares the
+category proportions.</p>
 <p>Ref:
-<a class="reference external" href="https://en.wikipedia.org/wiki/Student%27s_t-test">https://en.wikipedia.org/wiki/Student%27s_t-test</a></p>
-<p>For continuous features or distributions, the input could be dataset stats
-list.
-For discrete features or distributions, the input could be the tags or the
-categories list.</p>
+<a class="reference external" href="https://en.wikipedia.org/wiki/Welch%27s_t-test">https://en.wikipedia.org/wiki/Welch%27s_t-test</a>
+<a class="reference external" href="https://en.wikipedia.org/wiki/Chi-squared_test">https://en.wikipedia.org/wiki/Chi-squared_test</a></p>
 <dl class="py attribute">
 <dt class="sig sig-object py" id="data_juicer.analysis.measure.RelatedTTestMeasure.name">
 <span class="sig-name descname"><span class="pre">name</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'t-test'</span></span><a class="headerlink" href="#data_juicer.analysis.measure.RelatedTTestMeasure.name" title="Link to this definition">¶</a></dt>
@@ -574,6 +595,11 @@ categories list.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.analysis.measure.RelatedTTestMeasure.stats_to_hist">
 <span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">stats_to_hist</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">p</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">q</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/analysis/measure.html#RelatedTTestMeasure.stats_to_hist"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.analysis.measure.RelatedTTestMeasure.stats_to_hist" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.analysis.measure.RelatedTTestMeasure.flatten_list">
+<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">flatten_list</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">lst</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/analysis/measure.html#RelatedTTestMeasure.flatten_list"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.analysis.measure.RelatedTTestMeasure.flatten_list" title="Link to this definition">¶</a></dt>
 <dd></dd></dl>
 
 <dl class="py method">
@@ -592,7 +618,12 @@ categories list.</p>
 </ul>
 </dd>
 <dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>the T-Test results object – ([ref](<a class="reference external" href="https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.TtestResult.html#scipy.stats._result_classes.TtestResult">https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.TtestResult.html#scipy.stats._result_classes.TtestResult</a>))  # noqa: E501</p>
+<dd class="field-even"><p>the test result, with the <cite>statistic</cite> and <cite>pvalue</cite>
+attributes. For stats, it’s the result of Welch’s t-test
+(<cite>TtestResult</cite>); for tags or categories, it’s the result of the
+chi-square test (<cite>Chi2ContingencyResult</cite>). If the test is
+undefined, e.g. an input is empty or both inputs are the same
+constant, it’s a <cite>NoEvidenceResult</cite> with statistic 0 and pvalue 1.</p>
 </dd>
 </dl>
 </dd></dl>
@@ -608,6 +639,11 @@ categories list.</p>
             <p class="toc-title">On this page</p>
             <ul>
 <li><a class="reference internal" href="#">data_juicer.analysis.measure module</a><ul>
+<li><a class="reference internal" href="#data_juicer.analysis.measure.NoEvidenceResult"><code class="docutils literal notranslate"><span class="pre">NoEvidenceResult</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.analysis.measure.NoEvidenceResult.pvalue"><code class="docutils literal notranslate"><span class="pre">NoEvidenceResult.pvalue</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.analysis.measure.NoEvidenceResult.statistic"><code class="docutils literal notranslate"><span class="pre">NoEvidenceResult.statistic</span></code></a></li>
+</ul>
+</li>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.Measure"><code class="docutils literal notranslate"><span class="pre">Measure</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.Measure.name"><code class="docutils literal notranslate"><span class="pre">Measure.name</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.Measure.measure"><code class="docutils literal notranslate"><span class="pre">Measure.measure()</span></code></a></li>
@@ -636,6 +672,7 @@ categories list.</p>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.RelatedTTestMeasure"><code class="docutils literal notranslate"><span class="pre">RelatedTTestMeasure</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.RelatedTTestMeasure.name"><code class="docutils literal notranslate"><span class="pre">RelatedTTestMeasure.name</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.RelatedTTestMeasure.stats_to_hist"><code class="docutils literal notranslate"><span class="pre">RelatedTTestMeasure.stats_to_hist()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.analysis.measure.RelatedTTestMeasure.flatten_list"><code class="docutils literal notranslate"><span class="pre">RelatedTTestMeasure.flatten_list()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.RelatedTTestMeasure.category_to_hist"><code class="docutils literal notranslate"><span class="pre">RelatedTTestMeasure.category_to_hist()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.analysis.measure.RelatedTTestMeasure.measure"><code class="docutils literal notranslate"><span class="pre">RelatedTTestMeasure.measure()</span></code></a></li>
 </ul>

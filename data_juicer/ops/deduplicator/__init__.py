@@ -7,6 +7,7 @@ from .document_minhash_deduplicator import (
 )
 from .document_simhash_deduplicator import DocumentSimhashDeduplicator
 from .image_deduplicator import ImageDeduplicator
+from .ray_audio_overlap_deduplicator import RayAudioOverlapDeduplicator
 from .ray_basic_deduplicator import RayBasicDeduplicator
 from .ray_bts_image_minhash_deduplicator import (
     RayImageBTSMinhashDeduplicator,
@@ -30,6 +31,7 @@ __all__ = [
     "DocumentMinhashDeduplicatorWithUid",
     "DocumentSimhashDeduplicator",
     "ImageDeduplicator",
+    "RayAudioOverlapDeduplicator",
     "RayBasicDeduplicator",
     "RayDocumentDeduplicator",
     "RayImageDeduplicator",

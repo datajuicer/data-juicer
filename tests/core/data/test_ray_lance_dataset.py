@@ -2,7 +2,7 @@
 
 import importlib.util
 import os
-from unittest.mock import MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock, patch
 
 import pyarrow as pa
 import pytest
@@ -27,6 +27,7 @@ from data_juicer.utils.constant import Fields, HashKeys  # noqa: E402
 from data_juicer.utils.file_utils import byte_size_to_size_str  # noqa: E402
 from data_juicer.utils.lance_utils import (  # noqa: E402
     load_lance_module,
+    open_lance_dataset,
     read_lance_table,
     write_lance_dataset,
 )
@@ -68,6 +69,42 @@ def table():
 
 def collect(dataset):
     return pa.concat_tables(list(dataset.iter_batches(batch_format="pyarrow", batch_size=None))).sort_by("id")
+
+
+@pytest.mark.parametrize(
+    "get_tasks",
+    [
+        lambda source: source.get_read_tasks(2),
+        lambda source: source.get_read_tasks(2, None, ray.data.DataContext.get_current()),
+        lambda source: source.get_read_tasks(2, data_context=ray.data.DataContext.get_current()),
+    ],
+    ids=["no-context", "positional-context", "keyword-context"],
+)
+def test_read_task_callbacks(lance, table, tmp_path, get_tasks):
+    path = tmp_path / "read.lance"
+    lance.write_dataset(table, path, max_rows_per_file=4, max_rows_per_group=4)
+    tasks = get_tasks(RayLanceDatasource(path))
+    assert pa.concat_tables([block for task in tasks for block in task()]).equals(table)
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        lambda sink, schema: sink.on_write_start(),
+        lambda sink, schema: sink.on_write_start(schema),
+        lambda sink, schema: sink.on_write_start(schema=schema),
+        lambda sink, schema: sink.on_write_start(data_context=ray.data.DataContext.get_current()),
+    ],
+    ids=["no-args", "positional-schema", "keyword-schema", "keyword-context"],
+)
+def test_write_start_callbacks(lance, table, tmp_path, start):
+    path = tmp_path / "write.lance"
+    explicit = table.schema.with_metadata({"source": "user"})
+    sink = RayLanceDatasink(path, schema=explicit)
+    start(sink, table.schema)
+    assert sink.schema.equals(explicit, check_metadata=True)
+    sink.on_write_complete([sink.write([table], None)])
+    assert read_lance_table(path).equals(table)
 
 
 def test_projection_filter_and_snapshot(lance, cluster, table, tmp_path):
@@ -276,6 +313,54 @@ def test_staging_and_commit(lance, tmp_path):
     overwrite.on_write_complete([pending])
     assert read_lance_table(path).equals(table.slice(0, 1))
     assert read_lance_table(path, version=1).equals(table)
+
+
+def _stage_concurrent_writes(path, mode, first_table, second_table):
+    first = RayLanceDatasink(path, mode=mode)
+    second = RayLanceDatasink(path, mode=mode)
+    first.on_write_start()
+    second.on_write_start()
+    first_result = first.write([first_table], None)
+    second_result = second.write([second_table], None)
+    first.on_write_complete([first_result])
+    assert first.committed_dataset.version == 1
+    return second, second_result
+
+
+@pytest.mark.parametrize("mode", ["create", "append"])
+@pytest.mark.parametrize("stale_probe", [False, True])
+def test_concurrent_initial_writes(lance, table, tmp_path, mode, stale_probe):
+    path = tmp_path / "race.lance"
+    first = table.slice(0, 4)
+    second, result = _stage_concurrent_writes(path, mode, first, table.slice(4))
+    with patch("data_juicer.core.data.ray_lance.open_lance_dataset", wraps=open_lance_dataset) as probe:
+        if stale_probe:
+            # Hide v1 only for the pre-check. Let Lance reject the real conflicting commit.
+            probe.side_effect = [FileNotFoundError, DEFAULT]
+        if mode == "create":
+            with pytest.raises(FileExistsError) as error:
+                second.on_write_complete([result])
+            assert lance.dataset(path).version == 1
+            assert read_lance_table(path).equals(first)
+            if stale_probe:
+                assert error.value.__cause__ is not None
+        else:
+            second.on_write_complete([result])
+            assert second.committed_dataset.version == 2
+            assert read_lance_table(path).equals(table)
+        if stale_probe:
+            assert probe.call_count == 2
+    assert read_lance_table(path, version=1).equals(first)
+
+
+def test_concurrent_initial_append_schema_mismatch(lance, table, tmp_path):
+    path = tmp_path / "race.lance"
+    first = table.slice(0, 4)
+    second, result = _stage_concurrent_writes(path, "append", first, table.slice(4).select(["id"]))
+    with pytest.raises(ValueError, match="Lance append schema differs from existing dataset"):
+        second.on_write_complete([result])
+    assert lance.dataset(path).version == 1
+    assert read_lance_table(path).equals(first)
 
 
 @pytest.mark.parametrize("export_type", ["lance", "LANCE"])

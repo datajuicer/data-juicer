@@ -31,6 +31,18 @@ def _uri(path):
     return os.path.abspath(local) if local is not None else normalize_lance_path(path)
 
 
+def _try_open_lance_dataset(uri, storage_options):
+    try:
+        return open_lance_dataset(uri, storage_options=storage_options)
+    except FileNotFoundError:
+        return None
+    except ValueError as exc:
+        # Lance can report a missing manifest as a ValueError after staging fragments.
+        if "Dataset at path" in str(exc) and "was not found" in str(exc):
+            return None
+        raise
+
+
 def _scan(uri, version, storage_options, options, fragment_ids, schema):
     if fragment_ids == ():
         yield schema.empty_table()
@@ -94,7 +106,7 @@ class RayLanceDatasource(Datasource):
     def estimate_inmemory_data_size(self):
         return None
 
-    def get_read_tasks(self, parallelism, per_task_row_limit=None):
+    def get_read_tasks(self, parallelism, per_task_row_limit=None, data_context=None):
         # A fragment-local limit/offset would be applied once per partition.
         n = len(self.fragment_ids)
         count = max(1, min(n, parallelism))
@@ -197,7 +209,7 @@ class RayLanceDatasink(Datasink):
     def min_rows_per_write(self):
         return self.min_rows_per_file
 
-    def on_write_start(self):
+    def on_write_start(self, schema=None, **kwargs):
         load_lance_module()
         local = local_lance_path(self.uri)
         if local is not None:
@@ -208,15 +220,9 @@ class RayLanceDatasink(Datasink):
                 return
             if self.mode == "create":
                 raise FileExistsError(self.uri)
-        try:
-            ds = open_lance_dataset(self.uri, storage_options=self.storage_options)
-        except FileNotFoundError:
+        ds = _try_open_lance_dataset(self.uri, self.storage_options)
+        if ds is None:
             return
-        except ValueError as exc:
-            # Both tested pylance versions use ValueError for absent manifests.
-            if "Dataset at path" in str(exc) and "was not found" in str(exc):
-                return
-            raise
         if self.mode == "create":
             raise FileExistsError(self.uri)
         self.read_version = ds.version
@@ -264,13 +270,40 @@ class RayLanceDatasink(Datasink):
         schema = pa.unify_schemas(schemas)
         if any(not s.equals(schema) for s in schemas):
             raise ValueError("Incompatible schemas across Lance fragments")
-        if self.mode == "append" and self.read_version is not None:
+        self.committed_dataset = self._commit(lance, schema, fragments)
+
+    def _commit(self, lance, schema, fragments):
+        read_version = self.read_version
+        if read_version is None:
+            existing = _try_open_lance_dataset(self.uri, self.storage_options)
+            if existing is None and self.mode != "overwrite":
+                # Never let Lance rebase an initial overwrite onto a concurrent writer's v1.
+                try:
+                    return lance.LanceDataset.commit(
+                        self.uri,
+                        lance.LanceOperation.Overwrite(schema, fragments),
+                        read_version=0,
+                        max_retries=0,
+                        storage_options=self.storage_options,
+                    )
+                except Exception as exc:
+                    existing = _try_open_lance_dataset(self.uri, self.storage_options)
+                    if existing is None:
+                        raise
+                    if self.mode == "create":
+                        raise FileExistsError(self.uri) from exc
+            if existing is not None:
+                if self.mode == "create":
+                    raise FileExistsError(self.uri)
+                if self.mode == "append" and not schema.equals(existing.schema):
+                    raise ValueError("Lance append schema differs from existing dataset")
+                read_version = existing.version
+
+        if self.mode == "append":
             op = lance.LanceOperation.Append(fragments)
         else:
             op = lance.LanceOperation.Overwrite(schema, fragments)
-        self.committed_dataset = lance.LanceDataset.commit(
-            self.uri, op, read_version=self.read_version, storage_options=self.storage_options
-        )
+        return lance.LanceDataset.commit(self.uri, op, read_version=read_version, storage_options=self.storage_options)
 
 
 def write_lance_ray_dataset(

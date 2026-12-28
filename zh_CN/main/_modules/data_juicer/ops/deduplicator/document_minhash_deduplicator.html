@@ -695,7 +695,9 @@
 <span class="sd">      or the first sample in a cluster are retained.</span>
 <span class="sd">    - Shingle hashes are folded in bounded blocks instead of materializing every shingle</span>
 <span class="sd">      and every hash. Shingle hash and permutation buffers are bounded by the block</span>
-<span class="sd">      size. Tokenization may still materialize all tokens for a document."""</span>
+<span class="sd">      size. Tokenization may still materialize all tokens for a document.</span>
+<span class="sd">    - LSH band collisions are only candidates. Set `check_false_positive` to merge a</span>
+<span class="sd">      candidate pair only when its estimated Jaccard similarity reaches the threshold."""</span>
 
 <div class="viewcode-block" id="DocumentMinhashDeduplicator.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_minhash_deduplicator.html#data_juicer.ops.deduplicator.DocumentMinhashDeduplicator.__init__">[文档]</a>
@@ -710,6 +712,7 @@
         <span class="n">num_bands</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">PositiveInt</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">num_rows_per_band</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="n">PositiveInt</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
         <span class="n">tokenizer_model</span><span class="p">:</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
+        <span class="n">check_false_positive</span><span class="p">:</span> <span class="nb">bool</span> <span class="o">=</span> <span class="kc">False</span><span class="p">,</span>
         <span class="o">*</span><span class="n">args</span><span class="p">,</span>
         <span class="o">**</span><span class="n">kwargs</span><span class="p">,</span>
     <span class="p">):</span>
@@ -746,6 +749,13 @@
 <span class="sd">            with num_bands.</span>
 <span class="sd">        :param tokenizer_model: path for the sentencepiece model, used for</span>
 <span class="sd">            sentencepiece tokenization.</span>
+<span class="sd">        :param check_false_positive: whether to verify LSH candidates before</span>
+<span class="sd">            merging them. Samples that share a band hash are compared by the</span>
+<span class="sd">            fraction of equal MinHash values over all bands, an estimate of</span>
+<span class="sd">            their Jaccard similarity, and are merged only when it is &gt;=</span>
+<span class="sd">            jaccard_threshold. Distinct signatures are kept for candidate</span>
+<span class="sd">            checks. Comparing many distinct signatures in one bucket can</span>
+<span class="sd">            take quadratic time. Defaults to False (merge on any shared band).</span>
 <span class="sd">        """</span>
         <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__init__</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
         <span class="c1"># about minhash computation</span>
@@ -777,6 +787,7 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">jaccard_threshold</span> <span class="o">=</span> <span class="n">jaccard_threshold</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_bands</span> <span class="o">=</span> <span class="n">num_bands</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">num_rows_per_band</span> <span class="o">=</span> <span class="n">num_rows_per_band</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">check_false_positive</span> <span class="o">=</span> <span class="n">check_false_positive</span>
 
         <span class="c1"># initialize deduplication parameters</span>
         <span class="c1"># check number of bands and rows</span>
@@ -901,6 +912,32 @@
         <span class="c1"># set per hash would be allocated for every sample in every band</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">hash_tables</span> <span class="o">=</span> <span class="p">[{}</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nb">range</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">num_bands</span><span class="p">)]</span>
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_union_verified_candidates</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">batch</span><span class="p">,</span> <span class="n">keys</span><span class="p">,</span> <span class="n">signatures</span><span class="p">,</span> <span class="n">union_find</span><span class="p">):</span>
+<span class="w">        </span><span class="sd">"""Keep all distinct signatures: a matching row can bridge two components."""</span>
+        <span class="k">for</span> <span class="n">key</span><span class="p">,</span> <span class="n">bands</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">keys</span><span class="p">,</span> <span class="n">batch</span><span class="p">):</span>
+            <span class="n">raw</span> <span class="o">=</span> <span class="sa">b</span><span class="s2">""</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">bands</span><span class="p">)</span>
+            <span class="k">if</span> <span class="n">raw</span> <span class="ow">in</span> <span class="n">signatures</span><span class="p">:</span>
+                <span class="n">union_find</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">signatures</span><span class="p">[</span><span class="n">raw</span><span class="p">])</span>
+                <span class="k">continue</span>
+            <span class="n">signatures</span><span class="p">[</span><span class="n">raw</span><span class="p">]</span> <span class="o">=</span> <span class="n">key</span>
+            <span class="n">signature</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="n">raw</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">)</span>
+            <span class="n">seen</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+            <span class="k">for</span> <span class="n">band</span><span class="p">,</span> <span class="n">table</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">bands</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_tables</span><span class="p">):</span>
+                <span class="n">bucket</span> <span class="o">=</span> <span class="n">table</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">band</span><span class="p">)</span>
+                <span class="k">if</span> <span class="n">bucket</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+                    <span class="n">table</span><span class="p">[</span><span class="n">band</span><span class="p">]</span> <span class="o">=</span> <span class="n">raw</span>
+                    <span class="k">continue</span>
+                <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">bucket</span><span class="p">,</span> <span class="nb">bytes</span><span class="p">):</span>
+                    <span class="n">bucket</span> <span class="o">=</span> <span class="n">table</span><span class="p">[</span><span class="n">band</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">bucket</span><span class="p">]</span>
+                <span class="k">for</span> <span class="n">other</span> <span class="ow">in</span> <span class="n">bucket</span><span class="p">:</span>
+                    <span class="k">if</span> <span class="n">other</span> <span class="ow">in</span> <span class="n">seen</span><span class="p">:</span>
+                        <span class="k">continue</span>
+                    <span class="n">seen</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">other</span><span class="p">)</span>
+                    <span class="n">values</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">frombuffer</span><span class="p">(</span><span class="n">other</span><span class="p">,</span> <span class="n">dtype</span><span class="o">=</span><span class="n">np</span><span class="o">.</span><span class="n">uint64</span><span class="p">)</span>
+                    <span class="k">if</span> <span class="n">np</span><span class="o">.</span><span class="n">count_nonzero</span><span class="p">(</span><span class="n">values</span> <span class="o">==</span> <span class="n">signature</span><span class="p">)</span> <span class="o">/</span> <span class="n">signature</span><span class="o">.</span><span class="n">size</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">jaccard_threshold</span><span class="p">:</span>
+                        <span class="n">union_find</span><span class="o">.</span><span class="n">union</span><span class="p">(</span><span class="n">key</span><span class="p">,</span> <span class="n">signatures</span><span class="p">[</span><span class="n">other</span><span class="p">])</span>
+                <span class="n">bucket</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">raw</span><span class="p">)</span>
+
 <div class="viewcode-block" id="DocumentMinhashDeduplicator.process">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.deduplicator.document_minhash_deduplicator.html#data_juicer.ops.deduplicator.DocumentMinhashDeduplicator.process">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">show_num</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
@@ -933,10 +970,14 @@
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Start clustering for </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span><span class="si">}</span><span class="s2"> samples..."</span><span class="p">)</span>
         <span class="n">union_find</span> <span class="o">=</span> <span class="n">UnionFind</span><span class="p">()</span>
         <span class="n">batch_size</span> <span class="o">=</span> <span class="mi">10000</span>
+        <span class="n">signatures</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">tqdm</span><span class="p">(</span>
             <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">minhashes</span><span class="p">),</span> <span class="n">batch_size</span><span class="p">),</span> <span class="n">dynamic_ncols</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">desc</span><span class="o">=</span><span class="s2">"Iterating MinHashes of samples..."</span>
         <span class="p">):</span>
             <span class="n">batch</span> <span class="o">=</span> <span class="n">minhashes</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">batch_size</span><span class="p">]</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">check_false_positive</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_union_verified_candidates</span><span class="p">(</span><span class="n">batch</span><span class="p">,</span> <span class="nb">range</span><span class="p">(</span><span class="n">i</span><span class="p">,</span> <span class="n">i</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">batch</span><span class="p">)),</span> <span class="n">signatures</span><span class="p">,</span> <span class="n">union_find</span><span class="p">)</span>
+                <span class="k">continue</span>
             <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">hs</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">batch</span><span class="p">,</span> <span class="n">start</span><span class="o">=</span><span class="n">i</span><span class="p">):</span>
                 <span class="k">for</span> <span class="n">h</span><span class="p">,</span> <span class="n">hashtable</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">hs</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_tables</span><span class="p">):</span>
                     <span class="n">first</span> <span class="o">=</span> <span class="n">hashtable</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">idx</span><span class="p">)</span>
@@ -1023,11 +1064,15 @@
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Start clustering for </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span><span class="si">}</span><span class="s2"> samples..."</span><span class="p">)</span>
         <span class="n">union_find</span> <span class="o">=</span> <span class="n">UnionFind</span><span class="p">()</span>
         <span class="n">batch_size</span> <span class="o">=</span> <span class="mi">10000</span>
+        <span class="n">signatures</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">tqdm</span><span class="p">(</span>
             <span class="nb">range</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="nb">len</span><span class="p">(</span><span class="n">minhashes</span><span class="p">),</span> <span class="n">batch_size</span><span class="p">),</span> <span class="n">dynamic_ncols</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">desc</span><span class="o">=</span><span class="s2">"Iterating MinHashes of samples..."</span>
         <span class="p">):</span>
             <span class="n">batch</span> <span class="o">=</span> <span class="n">minhashes</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">batch_size</span><span class="p">]</span>
             <span class="n">batch_uid</span> <span class="o">=</span> <span class="n">uids</span><span class="p">[</span><span class="n">i</span> <span class="p">:</span> <span class="n">i</span> <span class="o">+</span> <span class="n">batch_size</span><span class="p">]</span>
+            <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">check_false_positive</span><span class="p">:</span>
+                <span class="bp">self</span><span class="o">.</span><span class="n">_union_verified_candidates</span><span class="p">(</span><span class="n">batch</span><span class="p">,</span> <span class="n">batch_uid</span><span class="p">,</span> <span class="n">signatures</span><span class="p">,</span> <span class="n">union_find</span><span class="p">)</span>
+                <span class="k">continue</span>
             <span class="k">for</span> <span class="n">uid</span><span class="p">,</span> <span class="n">hs</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">batch_uid</span><span class="p">,</span> <span class="n">batch</span><span class="p">):</span>
                 <span class="k">for</span> <span class="n">h</span><span class="p">,</span> <span class="n">hashtable</span> <span class="ow">in</span> <span class="nb">zip</span><span class="p">(</span><span class="n">hs</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">hash_tables</span><span class="p">):</span>
                     <span class="n">first</span> <span class="o">=</span> <span class="n">hashtable</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">h</span><span class="p">,</span> <span class="n">uid</span><span class="p">)</span>

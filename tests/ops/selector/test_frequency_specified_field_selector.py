@@ -9,6 +9,18 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
 
+    def test_null_parent_counts_with_null_leaf(self):
+        dataset = Dataset.from_list([
+            {"id": 0, "meta": {"domain": "news"}},
+            {"id": 1, "meta": None},
+            {"id": 2, "meta": {"domain": None}},
+            {"id": 3, "meta": {"domain": "books"}},
+        ])
+        for reverse, expected in ((True, [1, 2]), (False, [0])):
+            with self.subTest(reverse=reverse):
+                op = FrequencySpecifiedFieldSelector(field_key="meta.domain", topk=1, reverse=reverse)
+                self.assertEqual(list(op.process(dataset)["id"]), expected)
+
     def test_topk_above_sys_maxsize_keeps_all_unique_groups(self):
         import sys
 

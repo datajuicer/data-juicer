@@ -44,7 +44,14 @@ class RemoveBibliographyMapper(Mapper):
             line_start = max(pos, text.rfind("\n", pos, start) + 1, text.rfind("\r", pos, start) + 1)
             # A percent after an even number of backslashes starts a TeX comment.
             if not self.comment_pattern.search(text, line_start, start):
-                return text[:start]
+                # An even run of backslashes represents only TeX line breaks.
+                slash_start = start
+                while slash_start > line_start and text[slash_start - 1] == "\\":
+                    slash_start -= 1
+                if (start - slash_start + 1) % 2 == 1:
+                    return text[:start]
+                pos = start + 1
+                continue
             newline = re.search(r"[\r\n]", text, pos=start)
             if newline is None:
                 break

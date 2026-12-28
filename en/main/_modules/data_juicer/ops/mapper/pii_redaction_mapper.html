@@ -746,10 +746,12 @@
 
         <span class="bp">self</span><span class="o">.</span><span class="n">_extra_compiled</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">pat_str</span><span class="p">,</span> <span class="n">repl</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">extra_patterns</span><span class="p">:</span>
+            <span class="c1"># fail at setup: dropping a broken pattern would leave the data</span>
+            <span class="c1"># it was meant to hide readable without any sign of it</span>
             <span class="k">try</span><span class="p">:</span>
                 <span class="bp">self</span><span class="o">.</span><span class="n">_extra_compiled</span><span class="o">.</span><span class="n">append</span><span class="p">((</span><span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="n">pat_str</span><span class="p">),</span> <span class="n">repl</span><span class="p">))</span>
-            <span class="k">except</span> <span class="n">re</span><span class="o">.</span><span class="n">error</span><span class="p">:</span>
-                <span class="k">pass</span></div>
+            <span class="k">except</span> <span class="n">re</span><span class="o">.</span><span class="n">error</span> <span class="k">as</span> <span class="n">e</span><span class="p">:</span>
+                <span class="k">raise</span> <span class="ne">ValueError</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Invalid regex in extra_patterns: </span><span class="si">{</span><span class="n">pat_str</span><span class="si">!r}</span><span class="s2"> (</span><span class="si">{</span><span class="n">e</span><span class="si">}</span><span class="s2">)"</span><span class="p">)</span> <span class="kn">from</span><span class="w"> </span><span class="nn">e</span></div>
 
 
     <span class="k">def</span><span class="w"> </span><span class="nf">_redact_text</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">text</span><span class="p">:</span> <span class="nb">str</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>

@@ -1,4 +1,4 @@
-name: AI correctness review
+name: AI PR triage and correctness review
 
 on:
   pull_request_target:
@@ -11,6 +11,82 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  triage:
+    if: github.repository == 'datajuicer/data-juicer' && vars.OCR_MODE != 'off'
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    permissions:
+      contents: read
+    outputs:
+      labels: ${{ steps.classify.outputs.labels }}
+      triage: ${{ steps.classify.outputs.triage }}
+    env:
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PR_DRAFT: ${{ github.event.pull_request.draft }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Collect base-to-head evidence without checking out PR code
+        id: collect
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          git fetch --quiet --no-tags --no-recurse-submodules origin "refs/pull/$PR_NUMBER/head"
+          if [[ $(git rev-parse FETCH_HEAD) != "$PR_HEAD" ]]; then exit 0; fi
+          MERGE_BASE=$(git merge-base HEAD "$PR_HEAD")
+          export MERGE_BASE
+          python3 -I .github/review/triage.py collect
+          echo 'ready=true' >> "$GITHUB_OUTPUT"
+      - name: Classify and enforce deterministic floors
+        if: steps.collect.outputs.ready == 'true'
+        id: classify
+        env:
+          OCR_LLM_URL: ${{ secrets.OCR_BASE_URL }}
+          OCR_LLM_TOKEN: ${{ secrets.OCR_API_KEY }}
+          OCR_LLM_MODEL: ${{ vars.OCR_TRIAGE_MODEL || 'deepseek-v4-pro' }}
+        run: python3 -I .github/review/triage.py classify
+
+  labels:
+    needs: triage
+    if: vars.OCR_LABELS == 'on' && needs.triage.outputs.labels != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      pull-requests: write
+    steps:
+      - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
+        env:
+          LABELS: ${{ needs.triage.outputs.labels }}
+        with:
+          script: |
+            const {owner, repo} = context.repo;
+            const pr = context.payload.pull_request;
+            const issue = {owner, repo, issue_number: pr.number};
+            const levels = [
+              'L1: Small change',
+              'L2: Operator or feature',
+              'L3: Core framework',
+              'L4: Architecture or dependency'
+            ];
+            const labels = JSON.parse(process.env.LABELS);
+            if (!Array.isArray(labels) || !levels.includes(labels[0]) ||
+                !(labels.length === 1 || (labels.length === 2 && labels[1] === 'security'))) {
+              throw Error('Invalid triage labels');
+            }
+            const {data} = await github.rest.pulls.get({owner, repo, pull_number: pr.number});
+            if (data.state !== 'open' || data.head.sha !== pr.head.sha || data.base.ref !== 'main') return;
+            const managed = new Set([...levels, 'security']);
+            for (const {name} of data.labels) {
+              if (managed.has(name) && !labels.includes(name)) {
+                await github.rest.issues.removeLabel({...issue, name});
+              }
+            }
+            await github.rest.issues.addLabels({...issue, labels});
+
   review:
     if: >-
       github.repository == 'datajuicer/data-juicer' && !github.event.pull_request.draft &&
@@ -69,7 +145,7 @@ jobs:
         env:
           OCR_LLM_URL: ${{ secrets.OCR_BASE_URL }}
           OCR_LLM_TOKEN: ${{ secrets.OCR_API_KEY }}
-          OCR_LLM_MODEL: ${{ vars.OCR_MODEL || 'deepseek-v4.1-flash-1214' }}
+          OCR_LLM_MODEL: ${{ vars.OCR_MODEL || 'deepseek-v4-pro' }}
           OCR_LLM_PROTOCOL: openai
           OCR_USE_ANTHROPIC: 'false'
           OCR_LANGUAGE: English

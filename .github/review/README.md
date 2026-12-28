@@ -1,16 +1,24 @@
-# Advisory Python review
+# Advisory PR triage and Python review
+
+The independent triage job covers drafts, bots, non-Python changes and oversized PRs. It uses the same provider with OCR_TRIAGE_MODEL (default deepseek-v4-pro). Allow the provider to receive public titles, paths and bounded excerpts beyond production Python before enabling the workflow. OCR_MODE=off disables both jobs.
+
+Read the summary or consume needs.triage.outputs.triage as JSON. L1 routes local fixes to batch review, L2 covers isolated features, L3 covers shared framework changes, L4 covers architecture and runtime dependencies. Workflow and credential changes require specialist review. Every path is checked locally. The model sees up to 250 paths and 6000 diff characters. Larger file lists have an L3 floor. Missing or malformed model results produce rules_only and at least L3. Findings are null until separately reviewed. Model flags are estimates. Batch candidates still need Codex review and CI. No job approves or merges.
+
+Labels are disabled by default. Before setting OCR_LABELS=on, create and reserve `L1: Small change`, `L2: Operator or feature`, `L3: Core framework`, `L4: Architecture or dependency` and `security` for this workflow. Each run sets one level and adds security for specialist review. It removes obsolete levels and removes security when specialist review no longer applies, even if added manually. Type, risk and recommendation remain in the JSON output. Unrelated labels are preserved. This is independent of comment mode.
+
+## Python correctness review
 
 `ai-review.yml` runs OpenCodeReview v1.15.3 on non-draft, non-bot PRs to `datajuicer/data-juicer:main`. Opening, reopening, marking ready or pushing schedules a review. It is meant to be **non-required** in branch protection. An incomplete review fails visibly instead of claiming the diff is clean.
 
 ## Rollout
 
-1. Confirm the approved OpenAI-compatible provider is reachable from GitHub-hosted runners and accepts public PR data, including fork contributions. Both diff and supporting code may be sent. Use a dedicated, quota-limited account, not a maintainer's personal key. Configure repository secrets `OCR_BASE_URL` (HTTPS API root, typically ending in `/v1`) and `OCR_API_KEY`. No local shell settings carry over to Actions. Optional variable `OCR_MODEL` overrides `deepseek-v4.1-flash-1214`.
+1. Confirm the approved OpenAI-compatible provider is reachable from GitHub-hosted runners and accepts public PR data, including fork contributions. Both diff and supporting code may be sent. Use a dedicated, quota-limited account, not a maintainer's personal key. Configure repository secrets `OCR_BASE_URL` (HTTPS API root, typically ending in `/v1`) and `OCR_API_KEY`. No local shell settings carry over to Actions. Optional variable `OCR_MODEL` overrides `deepseek-v4-pro`.
 2. Leave `OCR_MODE` unset for a trial. Read the Actions summaries; these are visible to readers of the public repo. No PR comment is posted. Record missed regressions, useful vs. incorrect comments, incomplete coverage, time and provider usage on a representative set of PRs. Check at least one fork and one synchronize event.
 3. Set repository variable `OCR_MODE=comment` only after reviewing those results. This enables one sticky advisory comment on eligible PRs, no approval or change request. No initial clean comment. A subsequent completed clean run updates a prior advisory; aborted/skipped runs leave the old SHA visible. `OCR_MODE=off` skips future runs. Cancel any active runs separately.
 
 ## Boundaries
 
-The workflow uses `pull_request_target` to load trusted base automation, including on fork PRs. It checks out only the event base SHA. The PR head is fetched as Git objects, never checked out, built, imported or tested. Do not install PR dependencies or run PR scripts here. The release executable must match the pinned GitHub SHA-256. Only the OCR step gets model credentials. A separate job without checkout or model secrets gets PR write permission in comment mode. It checks the current PR before posting. No raw JSON, provider errors, tool traces or suggested patches are uploaded.
+The workflow uses `pull_request_target` to load trusted base automation, including on fork PRs. It checks out only the event base SHA. The PR head is fetched as Git objects, never checked out, built, imported or tested. Do not install PR dependencies or run PR scripts here. The release executable must match the pinned GitHub SHA-256. Only the OCR and triage inference steps get model credentials. A separate job without checkout or model secrets gets PR write permission in comment mode. It checks the current PR before posting. No raw JSON, provider errors, tool traces or suggested patches are uploaded.
 
 At most four production Python files under `data_juicer/` and 800 added plus deleted lines, serial low-effort review, native filtering enabled. The 130,000-token budget is soft: the current round, a final submission round and filtering can exceed it. Use provider quotas for actual cost control. Any change author can trigger runs, including on forks. Review-limit warnings suppress publication even when OCR reports `complete`. Without such warnings, over-budget results can surface findings but cannot produce an empty summary.
 

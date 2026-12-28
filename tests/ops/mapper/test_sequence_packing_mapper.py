@@ -556,14 +556,8 @@ def test_direct_call_rejects_misaligned_columns_even_beyond_first_window():
         op.process_batched({"input_ids": [[1]], "targets": [[1]]}, indices=[0, 1])
 
 
-def test_ray_rejected_before_scheduling():
-    pytest.importorskip("ray")
-    from data_juicer.core.data.ray_dataset import RayDataset
-
-    op = SequencePackingMapper()
-    assert op._supported_exec_modes == ("default",)
-    with pytest.raises(NotImplementedError, match="Ray mode"):
-        RayDataset(None)._run_single_op(op, cached_columns={"input_ids"})
+def test_supported_execution_modes():
+    assert SequencePackingMapper()._supported_exec_modes == ("default", "ray", "ray_partitioned")
 
 
 def test_yaml_recipe_processes_dataset(tmp_path, monkeypatch):

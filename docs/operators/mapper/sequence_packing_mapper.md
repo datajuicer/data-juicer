@@ -2,12 +2,12 @@
 
 Pack pretokenized documents into unpadded rows for causal language model training.
 Each input row becomes one segment. The mapper adds no separator or end-of-sequence
-tokens. Run it as the final step of a local (`default`) pipeline because it
-replaces all input columns. Ray execution is unsupported.
+tokens. Run it as the final step of a `default`, `ray` or `ray_partitioned`
+pipeline because it replaces all input columns.
 
 将已分词的文档打包成不带填充的训练序列，供因果语言模型使用。每条输入对应一个片段。
-算子不会插入分隔符或结束符，并会替换所有输入列。请将其放在本地（`default`）流程的
-最后一步。目前不支持 Ray 执行模式。
+算子不会插入分隔符或结束符，并会替换所有输入列。请将其放在 `default`、`ray`
+或 `ray_partitioned` 流程的最后一步。
 
 ## Attention and loss isolation 注意力与损失隔离
 
@@ -64,6 +64,34 @@ cause its entire window to be skipped. Use `false` to fail on invalid input.
 启用 `skip_op_error: true` 时，一条非法输入可能导致整个窗口被跳过。若要在遇到非法输入
 时立即报错，请设为 `false`。
 
+## Ray execution 执行方式
+
+Ray selects only the token, label and source ID columns before packing.
+Workers pack each Arrow batch in independent windows and share no packing state.
+Given the same ordered windows and options, each window produces exactly the
+same packs as `default`. Ray block and partition boundaries can shorten a window
+and change grouping, fill and output order. With valid input and the default
+oversize policy, every token and source ID is preserved across blocks.
+
+Ray 在打包前仅选取词元、标签和来源标识列。各工作进程独立处理 Arrow 批次中的
+每个窗口，不共享打包状态。若各窗口内的输入及顺序和参数相同，则每个窗口的输出与
+`default` 完全一致。数据块和分区边界可能使窗口变短，影响分组、填充率和输出顺序。
+输入合法且使用默认超长策略时，跨块处理会保留所有词元和来源标识。
+
+Set `source_id_key` to a globally unique string or integer column for stable
+document IDs across changes in input order. Ray preserves the supplied values
+and type, and `ray_partitioned` can pack partitions independently. If omitted,
+Ray materializes the projected input and uses block row counts to assign unique
+`int64` indices from 0 to N − 1 in dataset order before packing. Partitioned
+execution merges the partitions first so numbering never restarts in a new
+partition. These indices refer to the rows entering the mapper.
+
+若输入顺序变化后仍需使用相同的文档标识，请将 `source_id_key` 设为全局唯一的
+字符串或整数列。Ray 保留原值和类型，`ray_partitioned` 可在各分区独立打包。
+省略该参数时，Ray 会先物化所选列，再按各块的行数计算起始偏移，依照数据集顺序
+为进入算子的 N 行数据分配从 0 到 N − 1 的全局唯一 `int64` 行号。分区执行时会先
+合并各分区，避免每个分区从零重新编号。
+
 ## Example 示例
 
 ```yaml
@@ -112,4 +140,5 @@ Masked labels stay masked. Discarded or truncated tokens cannot be recovered.
 
 [Source code 源代码](../../../data_juicer/ops/mapper/sequence_packing_mapper.py) ·
 [Tests 单元测试](../../../tests/ops/mapper/test_sequence_packing_mapper.py) ·
+[Ray tests 分布式测试](../../../tests/ops/mapper/test_ray_sequence_packing_mapper.py) ·
 [Operator list 算子列表](../../Operators.md)

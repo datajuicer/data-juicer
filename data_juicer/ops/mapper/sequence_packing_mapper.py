@@ -6,6 +6,7 @@ from numbers import Integral
 from typing import Any, Dict, List, NamedTuple, Optional, Sequence, Tuple
 
 import numpy as np
+import pyarrow as pa
 from pydantic import PositiveInt
 
 from data_juicer.utils.model_utils import free_models
@@ -345,6 +346,93 @@ def unpack_packed_sequence(pack: Dict[str, Any]) -> List[Dict[str, Any]]:
     return segments
 
 
+def _arrow_sequences(column):
+    # The kernel accepts ragged NumPy vectors. Avoid boxing every token via
+    # Arrow scalars, but never let NumPy cast nullable integers to floats.
+    if (
+        (pa.types.is_list(column.type) or pa.types.is_large_list(column.type))
+        and pa.types.is_integer(column.type.value_type)
+        and all(chunk.values.null_count == 0 for chunk in column.chunks)
+    ):
+        return column.to_numpy()
+    return column.to_pylist()
+
+
+def _pack_arrow_batch(
+    batch: pa.Table,
+    indices=None,
+    *,
+    input_ids_key,
+    labels_key,
+    source_id_key,
+    window_size,
+    skip_op_error,
+    output_schema,
+    **packing_options,
+) -> pa.Table:
+    """Convert only the required columns of one window at a time."""
+    if source_id_key is None and indices is not None and len(indices) != batch.num_rows:
+        raise ValueError("indices must have the same number of rows as input_ids")
+    tables = []
+    for start in range(0, batch.num_rows, window_size):
+        window = batch.slice(start, window_size)
+        try:
+            ids = _arrow_sequences(window[input_ids_key])
+            labels = None
+            if labels_key is not None:
+                labels = ids if labels_key == input_ids_key else _arrow_sequences(window[labels_key])
+            if source_id_key is not None:
+                sources = window[source_id_key].to_pylist()
+            else:
+                end = start + window.num_rows
+                sources = range(start, end) if indices is None else indices[start:end]
+            packed = pack_token_sequences(ids, labels, sources, **packing_options)
+            if packed["num_segments"]:
+                tables.append(pa.Table.from_pydict(packed, schema=output_schema))
+        except Exception as exc:
+            if not skip_op_error:
+                raise
+            from loguru import logger
+
+            logger.error(f"Skipping {OP_NAME} window at batch offset {start}: {exc}")
+    return pa.concat_tables(tables) if tables else output_schema.empty_table()
+
+
+class _RaySequencePackingBatchFn:
+    """Ray actor pools require a callable class."""
+
+    def __call__(self, batch, **kwargs):
+        return _pack_arrow_batch(batch, **kwargs)
+
+
+def _append_row_index_column(block, start, name):
+    if not isinstance(block, pa.Table):
+        from ray.data.block import BlockAccessor
+
+        block = BlockAccessor.for_block(block).to_arrow()
+    return block.append_column(name, pa.array(range(start, start + block.num_rows), type=pa.int64()))
+
+
+def _attach_global_row_indices(dataset, index_col, *, runtime_env=None):
+    """Assign fixed offsets from block metadata. Only workers access the rows."""
+    import ray
+
+    # Preserve source order through projection without changing the caller's context.
+    ordered = ray.data.Dataset.copy(dataset, _deep_copy=True)
+    ordered.context.execution_options.preserve_order = True
+    materialized = ordered.materialize()
+    append = ray.remote(_append_row_index_column).options(runtime_env=runtime_env)
+    indexed = []
+    offset = 0
+    for bundle in materialized.iter_internal_ref_bundles():
+        for ref, metadata in bundle.blocks:
+            if metadata.num_rows == 0:
+                continue
+            indexed.append(append.remote(ref, offset, index_col))
+            offset += metadata.num_rows
+    return (ray.data.from_arrow_refs(indexed) if indexed else None), offset
+
+
 @OPERATORS.register_module(OP_NAME)
 class SequencePackingMapper(Mapper):
     """Pack token sequences into bounded rows with segment boundaries for isolated causal attention.
@@ -363,7 +451,7 @@ class SequencePackingMapper(Mapper):
     """
 
     _batched_op = True
-    _supported_exec_modes = ("default",)
+    _supported_exec_modes = ("default", "ray", "ray_partitioned")
 
     def __init__(
         self,
@@ -404,6 +492,8 @@ class SequencePackingMapper(Mapper):
         self.input_ids_key = input_ids_key
         self.labels_key = labels_key
         self.source_id_key = source_id_key
+        # Partitioned execution must converge before assigning global indices.
+        self._requires_shared_arrow_schema = self.source_id_key is None
         self.max_seq_len = max_seq_len
         self.pack_strategy = pack_strategy
         self.window_size = window_size
@@ -442,6 +532,95 @@ class SequencePackingMapper(Mapper):
         if missing:
             raise ValueError(f"Missing required columns: {missing}")
         return needed
+
+    def _terminal_output_columns(self) -> Tuple[str, ...]:
+        return tuple(_empty_output(self.labels_key is not None))
+
+    def _get_arrow_output_schema(self, input_schema: pa.Schema) -> pa.Schema:
+        self._required_columns(input_schema.names)
+        source_type = pa.int64()
+        if self.source_id_key is not None:
+            source_type = input_schema.types[input_schema.names.index(self.source_id_key)]
+            if not isinstance(source_type, pa.DataType) or not (
+                pa.types.is_string(source_type)
+                or pa.types.is_large_string(source_type)
+                or pa.types.is_integer(source_type)
+            ):
+                raise ValueError(f"{self.source_id_key} must be a scalar string or integer source ID column")
+        fields = dict.fromkeys(self._terminal_output_columns(), pa.list_(pa.int64()))
+        fields["num_segments"] = pa.int64()
+        fields["source_ids"] = pa.list_(source_type)
+        return pa.schema(fields)
+
+    def _arrow_batch_options(self, output_schema, source_id_key):
+        return dict(
+            input_ids_key=self.input_ids_key,
+            labels_key=self.labels_key,
+            source_id_key=source_id_key,
+            window_size=self.effective_window_size,
+            skip_op_error=self.skip_op_error,
+            output_schema=output_schema,
+            max_seq_len=self.max_seq_len,
+            pack_strategy=self.pack_strategy,
+            ignore_index=self.ignore_index,
+            mask_segment_first_label=self.mask_segment_first_label,
+            oversize_policy=self.oversize_policy,
+        )
+
+    def _preserve_arrow_schema(self, process):
+        @wraps(process)
+        def wrapped(sample, *args, _output_schema=None, **kwargs):
+            if not isinstance(sample, pa.Table):
+                return process(sample, *args, **kwargs)
+            schema = self._get_arrow_output_schema(sample.schema)
+            projected = sample.select(self._required_columns(sample.column_names))
+            return _pack_arrow_batch(
+                projected, *args, **kwargs, **self._arrow_batch_options(schema, self.source_id_key)
+            )
+
+        return wrapped
+
+    def run_ray(self, dataset):
+        """Pack stateless Arrow windows, replacing the entire input schema."""
+        import ray
+        from ray.data import TaskPoolStrategy
+
+        from data_juicer.core.data.ray_dataset import (
+            _build_actor_pool_strategy,
+            _build_ray_resource_kwargs,
+        )
+
+        schema = dataset.schema()
+        if schema is None:
+            schema = pa.schema([])
+        output_schema = self._get_arrow_output_schema(schema)
+        needed = self._required_columns(schema.names)
+        if list(schema.names) != needed:
+            dataset = dataset.select_columns(needed)
+
+        source_key = self.source_id_key
+        if source_key is None:
+            source_key = "__dj_sequence_packing_source_id__"
+            while source_key in needed:
+                source_key += "_"
+            dataset, count = _attach_global_row_indices(dataset, source_key, runtime_env=self.runtime_env)
+            if not count:
+                return ray.data.from_arrow(output_schema.empty_table())
+        elif not dataset.take(1):
+            # Ray skips the UDF on empty inputs, losing the terminal schema.
+            return ray.data.from_arrow(output_schema.empty_table())
+
+        concurrency = None if self.num_proc == -1 else self.num_proc
+        actor = self.use_ray_actor()
+        compute = _build_actor_pool_strategy(concurrency) if actor else TaskPoolStrategy(size=concurrency)
+        return dataset.map_batches(
+            _RaySequencePackingBatchFn if actor else _pack_arrow_batch,
+            fn_kwargs=self._arrow_batch_options(output_schema, source_key),
+            batch_size=self.effective_window_size,
+            batch_format="pyarrow",
+            compute=compute,
+            **_build_ray_resource_kwargs(self),
+        )
 
     def process_batched(self, samples, indices=None):
         needed = self._required_columns(samples)

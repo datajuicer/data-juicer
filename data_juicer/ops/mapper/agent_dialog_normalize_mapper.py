@@ -52,7 +52,9 @@ def _content_to_text(content: Any) -> str:
                 btype = block.get("type")
                 if btype == "text":
                     parts.append(_coerce_content_fragment(block.get("text")))
-                elif btype == "input_text" or (btype not in ("thinking", "reasoning") and "text" in block):
+                elif btype == "input_text" or (
+                    btype not in ("thinking", "reasoning") and block.get("text") is not None
+                ):
                     parts.append(_coerce_content_fragment(block.get("text")))
                 elif btype in ("thinking", "reasoning") or "thinking" in block or "reasoning_content" in block:
                     # Qwen / DeepSeek / DashScope style reasoning (may omit type)

@@ -2,8 +2,12 @@
 """
 Operator Searcher - A tool for filtering and searching Data-Juicer operators
 """
+
 import inspect
 import re
+from collections import Counter
+from copy import deepcopy
+from math import log1p
 from pathlib import Path
 from typing import Dict, List, Optional
 
@@ -129,7 +133,10 @@ def analyze_tag_from_cls(op_cls, op_name):
     tags = []
     op_prefix = op_name.split("_")[0]
 
-    content = inspect.getsource(op_cls)
+    try:
+        content = inspect.getsource(op_cls)
+    except (OSError, TypeError):
+        content = ""
 
     # Try to find from the inheritance chain
     resource_tags = analyze_tag_with_inheritance(op_cls, analyze_resource_tag, default_tags=["cpu"])
@@ -157,9 +164,11 @@ def extract_param_docstring(docstring):
 class OPRecord:
     """A record class for storing operator metadata"""
 
-    def __init__(self, name: str, op_cls: type, op_type: Optional[str] = None):
+    def __init__(self, name: str, op_cls: type, op_type: Optional[str] = None, include_paths: bool = True):
         self.name = name
-        self.type = op_type or op_cls.__module__.split(".")[2].lower()
+        self._op_cls = op_cls
+        module_parts = op_cls.__module__.split(".")
+        self.type = op_type or (module_parts[2].lower() if len(module_parts) > 2 else None)
         if self.type not in op_type_list:
             self.type = self._search_mro_for_type(op_cls)
         self.desc = op_cls.__doc__ or ""
@@ -168,8 +177,11 @@ class OPRecord:
         self.init_func = op_cls.__init__
         self.param_desc = extract_param_docstring(op_cls.__init__.__doc__ or "")
         self.param_desc_map = self._parse_param_desc()
-        self.source_path = str(get_source_path(op_cls))
+        self.source_path = None
         self.test_path = None
+        if not include_paths:
+            return
+        self.source_path = str(get_source_path(op_cls))
 
         test_path = f"tests/ops/{self.type}/test_{self.name}.py"
         if not (PROJECT_ROOT / test_path).exists():
@@ -201,7 +213,53 @@ class OPRecord:
         Return a dict {param_name: description}.
         """
         docstring = parse(self.param_desc)
-        return {p.arg_name: p.description.replace("\n", " ") for p in docstring.params}
+        return {p.arg_name: (p.description or "").replace("\n", " ") for p in docstring.params}
+
+    def describe(self, *, include_common=False):
+        """Return JSON-ready metadata and recipe parameters for this record on demand."""
+        from data_juicer.config.operator_parameters import describe_operator_parameters
+        from data_juicer.ops.base_op import (
+            ATTRIBUTION_FILTERS,
+            OP,
+            UNFORKABLE,
+            produces_meta,
+            produces_stats,
+        )
+
+        detail = {
+            "name": self.name,
+            "type": self.type,
+            "tags": self.tags.copy(),
+            "description": inspect.cleandoc(self.desc) if self.desc else inspect.getdoc(self._op_cls) or "",
+            "signature": str(self.sig),
+            "parameter_help": inspect.getdoc(self.init_func) or "",
+            "parameters": describe_operator_parameters(self.name, self._op_cls, include_common=include_common),
+        }
+        cls = self._op_cls
+        detail["accepts_kwargs"] = any(p.kind == p.VAR_KEYWORD for p in self.sig.parameters.values())
+        if issubclass(cls, OP):
+            from data_juicer.ops.op_fusion import _filter_fusion_group
+
+            try:
+                inferred = cls._infer_requirements()
+            except (OSError, TypeError, ValueError, SyntaxError, KeyError):
+                # Dynamically registered classes need not have a readable Python source file.
+                inferred = None
+            detail["capabilities"] = {
+                "produces_stats": produces_stats(cls),
+                "produces_meta": produces_meta(cls),
+                "executors": list(cls._supported_exec_modes),
+                "filter_fusion_key": getattr(_filter_fusion_group(cls), "name", None),
+                "attribution_filter": self.name in ATTRIBUTION_FILTERS.modules,
+                "unforkable": self.name in UNFORKABLE.modules,
+                "accelerator": cls._accelerator,
+                "batched": cls._batched_op,
+                "requirements": deepcopy(cls._requirements),
+                "inferred_requirements": inferred,
+                "input_columns": None if cls._input_columns is None else sorted(cls._input_columns),
+                "output_columns": None if cls._output_columns is None else sorted(cls._output_columns),
+            }
+        return detail
 
     def to_dict(self):
         return {
@@ -221,7 +279,14 @@ class OPRecord:
 class OPSearcher:
     """Operator search engine"""
 
-    def __init__(self, specified_op_list: Optional[List[str]] = None, include_formatter: bool = False):
+    def __init__(
+        self,
+        specified_op_list: Optional[List[str]] = None,
+        include_formatter: bool = False,
+        *,
+        include_paths: bool = True,
+    ):
+        self.include_paths = include_paths
         self.all_ops = {}
         if specified_op_list:
             self.op_records = self._scan_specified_ops(specified_op_list)
@@ -231,14 +296,14 @@ class OPSearcher:
     def _scan_specified_ops(self, specified_op_list: List[str]) -> List[OPRecord]:
         """Scan specified operators"""
         records = []
-        op_type = None
         for op_name in specified_op_list:
+            op_type = None
             if op_name in FORMATTERS.modules:
                 op_type = "formatter"
                 op_cls = FORMATTERS.modules[op_name]
             else:
                 op_cls = OPERATORS.modules[op_name]
-            record = OPRecord(name=op_name, op_cls=op_cls, op_type=op_type)
+            record = OPRecord(name=op_name, op_cls=op_cls, op_type=op_type, include_paths=self.include_paths)
             records.append(record)
             self.all_ops[op_name] = record
         return records
@@ -365,7 +430,16 @@ class OPSearcher:
             corpus_tokens.append(self._tokenize(text))
 
         rank_bm25 = LazyLoader("rank_bm25", "rank-bm25")
+        if not any(corpus_tokens):
+            self._bm25_index = None
+            return
         self._bm25_index = rank_bm25.BM25Okapi(corpus_tokens)
+        # On tiny filtered sets (e.g. an MCP list of one operator), Okapi's
+        # average IDF can be nonpositive, dropping even exact matches at zero.
+        if self._bm25_index.average_idf <= 0:
+            frequencies = Counter(word for doc in corpus_tokens for word in set(doc))
+            for word, count in frequencies.items():
+                self._bm25_index.idf[word] = log1p((len(records) - count + 0.5) / (count + 0.5))
         self._bm25_records = records
         self._bm25_fields_key = tuple(fields)
 
@@ -398,7 +472,7 @@ class OPSearcher:
         :param op_type: Optional type filter applied before BM25 ranking
         :param match_all: Tag matching mode (all vs any)
         :return: List of matched operator record dicts, sorted by
-            BM25 score descending
+            full multi-token name match first, then descending BM25 score
         """
         if fields is None:
             fields = ["name", "desc", "param_desc"]
@@ -419,6 +493,8 @@ class OPSearcher:
         )
         if need_rebuild:
             self._build_bm25_index(candidates, fields)
+            if self._bm25_index is None:
+                return []
             self._bm25_candidate_ids = candidate_ids
 
         query_tokens = self._tokenize(query)
@@ -427,12 +503,20 @@ class OPSearcher:
 
         scores = self._bm25_index.get_scores(query_tokens)
 
-        ranked_indices = sorted(range(len(scores)), key=lambda i: scores[i], reverse=True)
+        # Favor full name-token matches before truncation, preserving BM25 order within each group.
+        words = set(query_tokens)
+        prefer_names = "name" in fields and len(words) > 1
+
+        def rank(i):
+            matches = prefer_names and words.issubset(self._tokenize(self._bm25_records[i].name))
+            return matches, scores[i]
+
+        ranked_indices = sorted(
+            (i for i, score in enumerate(scores) if score > score_threshold), key=rank, reverse=True
+        )
 
         results = []
         for idx in ranked_indices[:top_k]:
-            if scores[idx] <= score_threshold:
-                break
             results.append(self._bm25_records[idx].to_dict())
 
         return results

@@ -147,6 +147,20 @@ class VideoHandReconstructionMapper(Mapper):
         V_2d = (K @ points.T).T
         return V_2d[..., :-1]
 
+    def _resolve_model_device(self, wilor_model, rank=None):
+        param = next(wilor_model.parameters(), None)
+        if param is not None:
+            return param.device
+        buf = next(wilor_model.buffers(), None)
+        if buf is not None:
+            return buf.device
+        if self.use_cuda():
+            device_count = torch.cuda.device_count()
+            if device_count > 0:
+                resolved_rank = 0 if rank is None else rank % device_count
+                return torch.device(f"cuda:{resolved_rank}")
+        return torch.device("cpu")
+
     def process_single(self, sample=None, rank=None):
 
         # check if it's generated already
@@ -169,10 +183,7 @@ class VideoHandReconstructionMapper(Mapper):
         frames_path = sorted([os.path.join(frames_root, frame_name) for frame_name in frame_names])
 
         wilor_model, detector, model_cfg, renderer = get_model(self.model_key, rank, self.use_cuda())
-        if rank is not None:
-            device = f"cuda:{rank}" if self.use_cuda() else "cpu"
-        else:
-            device = "cuda" if self.use_cuda() else "cpu"
+        device = self._resolve_model_device(wilor_model, rank=rank)
 
         if self.if_save_visualization:
             visualization_frame_dir = os.path.join(self.save_visualization_dir, temp_frame_name)

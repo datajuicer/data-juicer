@@ -82,6 +82,31 @@ class RemoveBibliographyMapperTest(DataJuicerTestCaseBase):
         }]
         self._run_remove_bibliography(samples)
 
+    def test_commented_commands_do_not_truncate_the_document(self):
+        body = ('Introduction.\n% \\appendix\n'
+                'Methods. % \\bibliography{old}\r\n'
+                'Results.\\\\% \\begin{thebibliography}{9}\n'
+                'Conclusion.\n')
+        samples = [
+            {'text': body, 'target': body},
+            {'text': body + '\\bibliography{final}\n', 'target': body},
+            {'text': r'Accuracy 90\%. \appendix Proof.', 'target': r'Accuracy 90\%. '},
+            {'text': '% \\appendix\n\\bibliography{real}', 'target': '% \\appendix\n'},
+            {'text': '% \\appendix\r\\appendix', 'target': '% \\appendix\r'},
+        ]
+        self._run_remove_bibliography(samples)
+
+    def test_line_break_before_literal_command_name(self):
+        body = r'First row\\appendix' + '\nResults.\n'
+        samples = [
+            {'text': body, 'target': body},
+            {'text': body + r'\bibliography{refs}', 'target': body},
+            {'text': r'Row\\begin{references} text.', 'target': r'Row\\begin{references} text.'},
+            {'text': r'Row\\\appendix Proof.', 'target': r'Row\\'},
+            {'text': r'Row\\appendix text \appendix Proof.', 'target': r'Row\\appendix text '},
+        ]
+        self._run_remove_bibliography(samples)
+
     def test_other_trigger_variants(self):
         samples = [{
             # uppercase REFERENCES

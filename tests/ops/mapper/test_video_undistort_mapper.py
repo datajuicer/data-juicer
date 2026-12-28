@@ -84,10 +84,17 @@ class VideoUndistortMapperTest(DataJuicerTestCaseBase):
             container.mux(stream.encode())
 
     def _make_mapper(self, output_dir):
-        import cv2
+        return VideoUndistortMapper(output_video_dir=str(output_dir), batch_size_each_video=2)
 
-        with patch("importlib.metadata.version", return_value=cv2.__version__), patch("subprocess.run"):
-            return VideoUndistortMapper(output_video_dir=str(output_dir), batch_size_each_video=2)
+    def test_missing_omnidir_fails_before_processing_without_installing(self):
+        from types import SimpleNamespace
+
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict("sys.modules", {"cv2": SimpleNamespace(omnidir=SimpleNamespace())}):
+                with patch("subprocess.run") as run:
+                    with self.assertRaisesRegex(ImportError, "opencv-contrib-python"):
+                        self._make_mapper(Path(directory) / "output")
+                    run.assert_not_called()
 
     def _sample(self, *sources):
         calibration = {

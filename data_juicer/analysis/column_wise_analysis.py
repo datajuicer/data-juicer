@@ -3,6 +3,7 @@ import math
 import os
 
 import pandas as pd
+from loguru import logger
 from tqdm import tqdm
 
 from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
@@ -120,6 +121,10 @@ class ColumnWiseAnalysis:
             col_name for col_name in stats_and_meta.columns.to_list() if col_name in self.overall_result.columns
         ]
         num = len(all_columns)
+        if num == 0:
+            # e.g. only tagging OPs whose meta fields are not analyzed
+            logger.warning("There is no stats or meta column to plot, so the column-wise analysis is skipped.")
+            return
 
         # get the recommended "best" number of columns and rows
         rec_row, rec_col, grid_indexes = get_row_col(num, num_subcol)
@@ -133,8 +138,9 @@ class ColumnWiseAnalysis:
             subfigs = fig.subfigures(rec_row, rec_col, wspace=0.01)
         for i, column_name in enumerate(tqdm(all_columns, desc="Column")):
             data = stats_and_meta[column_name]
-            # explode data to flatten inner list
-            data = data.explode().infer_objects()
+            # explode data to flatten inner list. Samples without a value (None or
+            # an empty list) become NaN, which matplotlib and wordcloud can't handle
+            data = data.explode().infer_objects().dropna()
             grid = grid_indexes[i]
             if self.save_stats_in_one_file:
                 if rec_col == 1:

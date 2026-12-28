@@ -42,17 +42,35 @@ class TestPreflightPreInstantiation(unittest.TestCase):
 
     def test_unknown_param_name_detected(self):
         """Should catch typos in parameter names."""
-        from data_juicer.core.preflight import (
-            PipelineConfigError,
-            pre_instantiation_check,
-        )
+        from unittest.mock import patch
 
-        with self.assertRaises(PipelineConfigError) as ctx:
+        from data_juicer.core.preflight import pre_instantiation_check
+
+        with patch("data_juicer.core.preflight.logger.warning") as warn:
             pre_instantiation_check([{"remove_long_words_mapper": {"min_length": 1}}])
+        warn.assert_called_once()
+        _, path, message = warn.call_args.args
+        self.assertEqual(path, "process[0].remove_long_words_mapper.min_length")
+        self.assertIn("min_len", message)
+        self.assertIn("passed to the operator unchanged", message)
+        self.assertIn("default or inherited value", message)
+        self.assertIn("unexpected results", message)
 
-        error = ctx.exception
-        self.assertIn("min_length", str(error))
-        self.assertIn("min_len", str(error))  # suggestion
+    def test_extract_mapper_requires_nonempty_output_schema(self):
+        from data_juicer.core.preflight import process_issues
+
+        name = "llm_extract_mapper"
+        for params, code in (
+            ({}, "missing_parameter"),
+            ({"output_schema": None}, "missing_parameter"),
+            ({"output_schema": {}}, "invalid_value"),
+        ):
+            with self.subTest(params=params):
+                (issue,) = process_issues([{name: params}])
+                self.assertEqual(issue.code, code)
+                self.assertEqual(issue.path, f"process[0].{name}.output_schema")
+        overrides = {name: {"output_schema": {"label": "topic"}}}
+        self.assertEqual(process_issues([{name: {}}], overrides=overrides), [])
 
     def test_wrong_param_type_detected(self):
         """Should catch type mismatches based on annotations."""
@@ -101,7 +119,7 @@ class TestPreflightPreInstantiation(unittest.TestCase):
 
         with self.assertRaises(PipelineConfigError) as ctx:
             pre_instantiation_check([
-                {"remove_long_words_mapper": {"min_length": 1}},  # typo param
+                {"remove_long_words_mapper": {"min_len": "ten"}},  # bad parameter type
                 {"fake_op_xyz": None},  # bad op name
             ])
 

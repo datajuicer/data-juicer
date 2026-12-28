@@ -100,10 +100,12 @@ from .replace_content_mapper import ReplaceContentMapper
 from .robot_depth_estimation_mapper import RobotDepthEstimationMapper
 from .robot_destination_grounding_mapper import RobotDestinationGroundingMapper
 from .robot_episode_alignment_mapper import RobotEpisodeAlignmentMapper
+from .robot_episode_quality_mapper import RobotEpisodeQualityMapper
 from .robot_gripper_anchor_mapper import RobotGripperAnchorMapper
 from .robot_gripper_tracking_mapper import RobotGripperTrackingMapper
 from .robot_interaction_geometry_mapper import RobotInteractionGeometryMapper
 from .robot_object_tracking_mapper import RobotObjectTrackingMapper
+from .robot_valid_segment_mapper import RobotValidSegmentMapper
 from .s3_download_file_mapper import S3DownloadFileMapper
 from .s3_upload_file_mapper import S3UploadFileMapper
 from .scaffold_question_mapper import ScaffoldQuestionMapper
@@ -331,4 +333,6 @@ __all__ = [
     "VideoHumanTracksExtractionMapper",
     "VideoHumantrackFaceDemographicMapper",
     "AgentToolLatencyMapper",
+    "RobotValidSegmentMapper",
+    "RobotEpisodeQualityMapper",
 ]

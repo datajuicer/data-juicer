@@ -76,17 +76,12 @@ def get_diversity(dataset, top_k_verbs=20, top_k_nouns=4, **kwargs):
     top_verbs = phrases.groupby(["verb"]).size().nlargest(top_k_verbs).reset_index()
 
     df = phrases[phrases["verb"].isin(top_verbs["verb"].tolist())]
-    df = (
-        df.groupby(["verb", "noun"])
-        .size()
-        .reset_index()
-        .rename(columns={0: "count"})
-        .sort_values(by=["count"], ascending=False)
-    )
+    df = df.groupby(["verb", "noun"]).size().reset_index().rename(columns={0: "count"})
 
     df = (
-        df.groupby("verb")
-        .apply(lambda x: x.sort_values("count", ascending=False).head(top_k_nouns))
+        df.sort_values(["verb", "count"], ascending=[True, False])
+        .groupby("verb")
+        .head(top_k_nouns)
         .reset_index(drop=True)
     )
     return df

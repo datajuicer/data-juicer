@@ -2,11 +2,11 @@ import numpy as np
 
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import load_data_with_context, load_image
 from data_juicer.utils.model_utils import get_model, prepare_model
 
 from ..base_op import OPERATORS, TAGGING_OPS, UNFORKABLE, Mapper
 from ..op_fusion import LOADED_IMAGES
+from .image_detection_yolo_mapper import _load_image_slots
 
 OP_NAME = "image_segment_mapper"
 
@@ -62,19 +62,12 @@ class ImageSegmentMapper(Mapper):
         if MetaKeys.bbox_tag in sample[Fields.meta]:
             return sample
 
-        loaded_image_keys = sample[self.image_key]
-        sample, images = load_data_with_context(
-            sample, context, loaded_image_keys, load_image, mm_bytes_key=self.image_bytes_key
-        )
+        with _load_image_slots(sample, context, self.image_key, self.image_bytes_key) as (keys, images):
+            model = get_model(self.model_key, rank=rank, use_cuda=self.use_cuda())
+            boxes = {}
+            for key, image in images.items():
+                results = model(image, retina_masks=True, imgsz=self.imgsz, conf=self.conf, iou=self.iou, verbose=False)
+                boxes[key] = results[0].boxes.xywh.cpu().numpy()
 
-        model = get_model(self.model_key, rank=rank, use_cuda=self.use_cuda())
-        sample[Fields.meta][MetaKeys.bbox_tag] = []
-
-        for image in images:
-            masks = model(image, retina_masks=True, imgsz=self.imgsz, conf=self.conf, iou=self.iou, verbose=False)[0]
-            sample[Fields.meta][MetaKeys.bbox_tag].append(masks.boxes.xywh.cpu().numpy())
-
-        # match schema
-        if len(sample[Fields.meta][MetaKeys.bbox_tag]) == 0:
-            sample[Fields.meta][MetaKeys.bbox_tag] = np.empty((0, 0, 4), dtype=np.float32)
+            sample[Fields.meta][MetaKeys.bbox_tag] = [boxes[key].copy() for key in keys]
         return sample

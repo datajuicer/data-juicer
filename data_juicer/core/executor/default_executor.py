@@ -16,7 +16,8 @@ from data_juicer.core.data.dataset_builder import (
 )
 from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
-from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
+from data_juicer.core.executor.event_logging_mixin import EventType
+from data_juicer.core.executor.local_observation import LocalObservationMixin
 from data_juicer.core.exporter import Exporter
 from data_juicer.core.tracer import Tracer
 from data_juicer.ops import load_ops
@@ -30,7 +31,7 @@ from data_juicer.utils.ckpt_utils import CheckpointManager
 from data_juicer.utils.sample import random_sample
 
 
-class DefaultExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
+class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
     """
     This Executor class is used to process a specific dataset.
 
@@ -48,8 +49,8 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         # If work_dir contains job_id, all outputs go under it
         self.work_dir = self.cfg.work_dir
 
-        # Initialize EventLoggingMixin for job management and event logging
-        EventLoggingMixin.__init__(self, cfg)
+        # Keep event logging and host sampling on the driver.
+        LocalObservationMixin.__init__(self, cfg)
 
         # Initialize DAGExecutionMixin for AST/DAG functionality
         DAGExecutionMixin.__init__(self)
@@ -155,11 +156,15 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         :param skip_return: skip return for API called.
         :return: processed dataset.
         """
+        with self._observe_run("process") as result:
+            return self._run(dataset, load_data_np, skip_export, skip_return, result)
+
+    def _run(self, dataset, load_data_np, skip_export, skip_return, result):
         # Preflight stage 1: validate config before instantiation
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process)
+            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type)
 
         # 1. format data
         if dataset is not None:
@@ -167,11 +172,18 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         elif self.cfg.use_checkpoint and self.ckpt_manager.ckpt_available:
             logger.info("Loading dataset from checkpoint...")
             dataset = self.ckpt_manager.load_ckpt()
+            self._log_event(
+                EventType.CHECKPOINT_LOAD,
+                "Loaded local checkpoint",
+                checkpoint_path=os.path.abspath(self.ckpt_manager.ckpt_ds_dir),
+            )
         else:
             logger.info("Loading dataset from dataset builder...")
             dataset = self.dataset_builder.load_dataset(
                 **deprecated_load_data_np_kwargs(load_data_np, self.dataset_builder.executor_type)
             )
+
+        result["input_rows"] = len(dataset)
 
         # 2. extract processes and optimize their orders
         logger.info("Preparing process operators...")
@@ -211,7 +223,7 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
             "dag_edge_count": len(self.pipeline_dag.edges) if self.pipeline_dag else 0,
             "parallel_groups_count": len(self.pipeline_dag.parallel_groups) if self.pipeline_dag else 0,
         }
-        self.log_job_start(job_config, len(ops))
+        self.log_job_start(job_config, total_partitions=1)
 
         # OP fusion
         if self.cfg.op_fusion:
@@ -245,10 +257,10 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         logger.info("Processing data with DAG monitoring...")
         tstart = time()
 
-        # Pre-execute DAG monitoring (log operation start events)
-        if self.pipeline_dag:
-            self._pre_execute_operations_with_dag_monitoring(ops)
+        def checkpoint_saved(path):
+            self._log_event(EventType.CHECKPOINT_SAVE, "Saved local checkpoint", checkpoint_path=os.path.abspath(path))
 
+        result["total_operators"] = len(ops)
         # Execute operations with executor-specific parameters
         dataset = dataset.process(
             ops,
@@ -258,28 +270,27 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
             tracer=self.tracer if self.cfg.open_tracer else None,
             adapter=self.adapter,
             open_monitor=self.cfg.open_monitor,
+            observe_op=self._observe_op if self.event_logger or self.pipeline_dag else None,
+            metrics_path=self.metrics_path,
+            on_checkpoint=checkpoint_saved,
         )
-
-        # Post-execute DAG monitoring (log operation completion events)
-        if self.pipeline_dag:
-            self._post_execute_operations_with_dag_monitoring(ops)
+        result["output_rows"] = len(dataset)
 
         tend = time()
         logger.info(f"All OPs are done in {tend - tstart:.3f}s.")
 
         # 4. data export
         if not skip_export:
-            logger.info("Exporting dataset to disk...")
+            self._log_event(EventType.EXPORT_START, "Exporting dataset to disk...")
             self.exporter.export(dataset)
+            result["artifacts"] = self.exporter.artifacts
+            if self.cfg.export_shard_size <= 0:
+                result["output_path"] = self.cfg.export_path
         # compress the last dataset after exporting
         if self.cfg.use_cache and self.cfg.cache_compress:
             from data_juicer.utils.compress import compress
 
             compress(dataset)
-
-        # Log job completion with DAG context
-        job_duration = time() - tstart
-        self.log_job_complete(job_duration, self.cfg.export_path)
 
         if not skip_return:
             return dataset

@@ -36,6 +36,11 @@ class Schema:
         column_types = {k: Schema.map_ray_type_to_python(v) for k, v in zip(schema.names, schema.types)}
         return Schema(column_types=column_types, columns=list(column_types.keys()))
 
+    @staticmethod
+    def _list_type(element):
+        # Nested structs map to Schema instances, which are not valid typing arguments.
+        return List[Dict[str, Any]] if isinstance(element, Schema) else List[element]
+
     @classmethod
     def map_hf_type_to_python(cls, feature):
         """Map HuggingFace feature type to Python type.
@@ -67,7 +72,7 @@ class Schema:
             return type_mapping.get(feature.dtype, Any)
 
         elif isinstance(feature, Sequence):
-            return List[Schema.map_hf_type_to_python(feature.feature)]
+            return cls._list_type(cls.map_hf_type_to_python(feature.feature))
         elif isinstance(feature, (Array2D, Array3D)):
             # Handle sequences/lists
             return List[type_mapping.get(feature.dtype, Any)]
@@ -112,8 +117,8 @@ class Schema:
             return bool
 
         # List/Array types
-        if pa.types.is_list(ray_type):
-            return List[Schema.map_ray_type_to_python(ray_type.value_type)]
+        if pa.types.is_list(ray_type) or pa.types.is_large_list(ray_type):
+            return cls._list_type(cls.map_ray_type_to_python(ray_type.value_type))
 
         # Dictionary/Struct types
         if pa.types.is_struct(ray_type):

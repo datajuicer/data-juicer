@@ -2,11 +2,11 @@
 
 Keep data samples based on the size of their audio files.
 
-This operator filters data samples by checking if the size of their audio files falls within a specified range. The size can be in bytes, kilobytes, megabytes, or any other unit. The key metric used is 'audio_sizes', which is an array of file sizes in bytes. If no audio files are present, the 'audio_sizes' field will be an empty array. The operator supports two strategies for keeping samples: 'any' and 'all'. In 'any' mode, a sample is kept if at least one of its audio files meets the size criteria. In 'all' mode, all audio files must meet the size criteria for the sample to be kept.
+This operator filters data samples by checking if the size of their audio files falls within a specified range. The size can be in bytes, kilobytes, megabytes, or any other unit. The key metric used is 'audio_sizes', which is an array of file sizes in bytes. Encoded audio bytes are measured directly without decoding. If no audio files are present, the 'audio_sizes' field will be an empty array. The operator supports two strategies for keeping samples: 'any' and 'all'. In 'any' mode, a sample is kept if at least one of its audio files meets the size criteria. In 'all' mode, all audio files must meet the size criteria for the sample to be kept.
 
 根据音频文件大小保留数据样本。
 
-该算子通过检查音频文件的大小是否在指定范围内来过滤数据样本。文件大小可以是字节、千字节、兆字节或其他任何单位。使用的关键指标是'audio_sizes'，这是一个以字节为单位的文件大小数组。如果没有音频文件，则'audio_sizes'字段将是一个空数组。该算子支持两种保留样本的策略：'any'和'all'。在'any'模式下，只要有至少一个音频文件满足大小条件，样本就会被保留。在'all'模式下，所有音频文件都必须满足大小条件，样本才会被保留。
+该算子通过检查音频文件的大小是否在指定范围内来过滤数据样本。文件大小可以是字节、千字节、兆字节或其他任何单位。使用的关键指标是'audio_sizes'，这是一个以字节为单位的文件大小数组。音频也可直接以编码后的 bytes 输入，其大小无需解码即可计算。如果没有音频文件，则'audio_sizes'字段将是一个空数组。该算子支持两种保留样本的策略：'any'和'all'。在'any'模式下，只要有至少一个音频文件满足大小条件，样本就会被保留。在'all'模式下，所有音频文件都必须满足大小条件，样本才会被保留。
 
 Type 算子类型: **filter**
 

@@ -309,3 +309,13 @@ class TestSchema(DataJuicerTestCaseBase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def test_list_of_structs():
+    from typing import Dict
+
+    import pyarrow as pa
+
+    features = Dataset.from_list([{"answers": [{"text": "hello", "answer_start": 0}]}]).features
+    assert Schema.from_hf_features(features).column_types["answers"] == List[Dict[str, Any]]
+    assert Schema.map_ray_type_to_python(pa.list_(pa.struct({"text": pa.string()}))) == List[Dict[str, Any]]

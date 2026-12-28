@@ -101,6 +101,13 @@ class VideoAspectRatioFilterTest(DataJuicerTestCaseBase):
         op = VideoAspectRatioFilter(min_ratio='3/4', max_ratio='16/9')
         self._run_op(dataset, tgt_list, op, np=2)
 
+    def test_exact_fraction_boundary(self):
+        rows = [{'videos': [self.vid1_path]}, {'videos': [self.vid2_path]}]
+        for bound in ('16/9', '16:9'):
+            with self.subTest(bound=bound):
+                op = VideoAspectRatioFilter(min_ratio=bound, max_ratio=bound)
+                self._run_op(Dataset.from_list(rows), rows[:1], op)
+
 
 if __name__ == '__main__':
     unittest.main()

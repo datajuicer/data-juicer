@@ -1,12 +1,94 @@
 import os
 import unittest
+from unittest.mock import MagicMock, call, patch
 
 from datasets import Dataset
 
+from data_juicer.ops.filter import video_motion_score_raft_filter as raft
 from data_juicer.ops.filter.video_motion_score_raft_filter import \
     VideoMotionScoreRaftFilter
-from data_juicer.utils.constant import Fields, MetaKeys
+from data_juicer.utils.constant import Fields, MetaKeys, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
+
+
+class RaftModelSetupTest(unittest.TestCase):
+    def setUp(self):
+        models = MagicMock()
+        self.factory = models.optical_flow.raft_large
+        self.transforms = MagicMock()
+        self.cuda = MagicMock(return_value=False)
+        for patcher in (
+            patch.object(raft, "tvm", models),
+            patch.object(raft, "tvt", self.transforms),
+            patch.object(raft, "cuda_device_count", return_value=4),
+            patch.object(VideoMotionScoreRaftFilter, "use_cuda", self.cuda),
+            patch.object(VideoMotionScoreRaftFilter, "_compute_motion_scores_from_frames", return_value=(1.0, [])),
+        ):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.op = VideoMotionScoreRaftFilter(frame_field="frames")
+
+    def _score(self, rank=None):
+        sample = {"frames": [["a", "b"]], Fields.stats: {}}
+        result = self.op.compute_stats_single(sample, rank=rank)
+        self.assertEqual(result[Fields.stats][StatsKeys.video_motion_score], [1.0])
+
+    def test_lazy_cpu_reuse(self):
+        self.factory.assert_not_called()
+        for _ in range(3):
+            self._score()
+        self.assertEqual(self.factory.call_count, 1)
+        self.factory.return_value.to.assert_called_once_with("cpu")
+        self.factory.return_value.eval.assert_called_once_with()
+        self.transforms.Compose.assert_called_once()
+        self.assertEqual(self.op.device, "cpu")
+
+    def test_reuse_by_resolved_device(self):
+        self.cuda.return_value = True
+        for rank in (1, 5, 2, 6):
+            self._score(rank)
+            self.assertEqual(self.op.device, f"cuda:{rank % 4}")
+        self.assertEqual(self.factory.call_count, 2)
+        self.assertEqual(self.factory.return_value.to.call_args_list, [call("cuda:1"), call("cuda:2")])
+        self._score()
+        self.assertEqual(self.op.device, "cuda:0")
+
+    def test_skip_empty_and_cached_samples(self):
+        empty = self.op.compute_stats_single({Fields.stats: {}})
+        self.assertEqual(empty[Fields.stats][StatsKeys.video_motion_score].size, 0)
+        cached = {"frames": [["a", "b"]], Fields.stats: {StatsKeys.video_motion_score: [3.0]}}
+        result = self.op.compute_stats_single(cached)
+        self.assertEqual(result[Fields.stats][StatsKeys.video_motion_score], [3.0])
+        self.factory.assert_not_called()
+
+    def test_retry_after_failed_transfer(self):
+        self.factory.return_value.to.side_effect = [RuntimeError("transfer failed"), None]
+        with self.assertRaisesRegex(RuntimeError, "transfer failed"):
+            self._score()
+        self.assertIsNone(self.op.model)
+        self.assertIsNone(self.op.device)
+        self.assertIsNone(self.op.transforms)
+        self._score()
+        self._score()
+        self.assertEqual(self.factory.call_count, 2)
+
+    def test_failed_switch_preserves_previous_device(self):
+        self.cuda.return_value = True
+        first, failed, retry = MagicMock(), MagicMock(), MagicMock()
+        failed.to.side_effect = RuntimeError("transfer failed")
+        self.factory.side_effect = [first, failed, retry]
+        self._score(0)
+        transforms = self.op.transforms
+        with self.assertRaisesRegex(RuntimeError, "transfer failed"):
+            self._score(1)
+        self.assertIs(self.op.model, first)
+        self.assertIs(self.op.transforms, transforms)
+        self.assertEqual(self.op.device, "cuda:0")
+        self._score(1)
+        self.assertIs(self.op.model, retry)
+        self.assertEqual(self.op.device, "cuda:1")
+
+
 class VideoMotionScoreRaftFilterTest(DataJuicerTestCaseBase):
 
     data_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..',

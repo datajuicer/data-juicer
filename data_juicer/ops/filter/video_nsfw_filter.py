@@ -16,7 +16,6 @@ from data_juicer.utils.model_utils import get_model, prepare_model
 from data_juicer.utils.video_utils import create_video_reader
 
 from ..base_op import OPERATORS, Filter
-from ..op_fusion import INTER_SAMPLED_FRAMES, LOADED_VIDEOS
 
 torch = LazyLoader("torch")
 cv2 = LazyLoader("cv2", "opencv-contrib-python")
@@ -24,9 +23,9 @@ cv2 = LazyLoader("cv2", "opencv-contrib-python")
 OP_NAME = "video_nsfw_filter"
 
 
+# Not registered for OP fusion: the fused video cache holds PyAV containers,
+# while this filter reads videos through a VideoReader wrapper.
 @OPERATORS.register_module(OP_NAME)
-@LOADED_VIDEOS.register_module(OP_NAME)
-@INTER_SAMPLED_FRAMES.register_module(OP_NAME)
 class VideoNSFWFilter(Filter):
     """Filter to keep samples whose videos have nsfw scores in a specified range.
 
@@ -176,6 +175,7 @@ class VideoNSFWFilter(Filter):
                 nsfw_scores.append(cur_score)
         else:
             # extract frames from videos
+            key_to_score = {}
             for video_key, video in videos.items():
                 sampled_frames_key = video_key + self.sampled_frames_key_suffix
 
@@ -198,8 +198,10 @@ class VideoNSFWFilter(Filter):
                     if context:
                         sample[Fields.context][sampled_frames_key] = frame_images
 
-                cur_score = self._calculate_score(frame_images, model, processor)
-                nsfw_scores.append(cur_score)
+                key_to_score[video_key] = self._calculate_score(frame_images, model, processor)
+
+            # map scores back to the original video order, including repeated paths
+            nsfw_scores = [key_to_score[key] for key in loaded_video_keys]
 
             if not context:
                 for vid_key in videos:

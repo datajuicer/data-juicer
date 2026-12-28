@@ -14,6 +14,33 @@ class TopkSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_nan_scores_follow_ordered_scores_in_both_directions(self):
+        dataset = Dataset.from_dict({
+            'id': ['nan-first', 'low', 'nan-second', 'high'],
+            'score': [float('nan'), float('-inf'), float('nan'), float('inf')],
+        })
+        for reverse, ordered in ((True, ['high', 'low']), (False, ['low', 'high'])):
+            for topk in (1, 3, 4):
+                with self.subTest(reverse=reverse, topk=topk):
+                    op = TopkSpecifiedFieldSelector(field_key='score', topk=topk, reverse=reverse)
+                    result = op.run(dataset).to_list()
+                    self.assertEqual([row['id'] for row in result], (ordered + ['nan-first', 'nan-second'])[:topk])
+
+    def test_nan_scores_from_string_conversion_are_ranked_last(self):
+        dataset = Dataset.from_dict({'score': ['nan', '0.1', '0.9']})
+        for reverse, expected in ((True, '0.9'), (False, '0.1')):
+            with self.subTest(reverse=reverse):
+                op = TopkSpecifiedFieldSelector(field_key='score', topk=1, reverse=reverse)
+                self._run_topk_selector(dataset, [{'score': expected}], op)
+
+    def test_integer_strings_do_not_tie_at_float_precision_limit(self):
+        t = 1_700_000_000_000_000_000
+        for reverse, scores in ((False, [t + 1, t]), (True, [t, t + 1])):
+            with self.subTest(reverse=reverse):
+                dataset = Dataset.from_dict({'score': [str(x) for x in scores]})
+                op = TopkSpecifiedFieldSelector(field_key='score', topk=1, reverse=reverse)
+                self._run_topk_selector(dataset, [{'score': str(scores[1])}], op)
+
     def test_topratio_select(self):
         ds_list = [{
             'text': 'Today is Sun',
@@ -677,6 +704,129 @@ class TopkSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                                         topk=3,
                                         reverse=False)
         self._run_topk_selector(dataset, tgt_list, op)
+
+    def test_top_level_str_select(self):
+        ds_list = [{
+            'text': 'a',
+            'score': '9'
+        }, {
+            'text': 'b',
+            'score': '10'
+        }, {
+            'text': 'c',
+            'score': '2.5'
+        }, {
+            'text': 'd',
+            'score': '100'
+        }]
+        tgt_list = [{
+            'text': 'd',
+            'score': '100'
+        }, {
+            'text': 'b',
+            'score': '10'
+        }]
+        dataset = Dataset.from_list(ds_list)
+        op = TopkSpecifiedFieldSelector(field_key='score', topk=2)
+        self._run_topk_selector(dataset, tgt_list, op)
+
+    def test_top_level_none_select(self):
+        ds_list = [{
+            'text': 'a',
+            'score': 3.0
+        }, {
+            'text': 'b',
+            'score': None
+        }, {
+            'text': 'c',
+            'score': 7.0
+        }]
+        dataset = Dataset.from_list(ds_list)
+
+        op = TopkSpecifiedFieldSelector(field_key='score', topk=2)
+        self._run_topk_selector(dataset, [{
+            'text': 'c',
+            'score': 7.0
+        }, {
+            'text': 'a',
+            'score': 3.0
+        }], op)
+
+        op = TopkSpecifiedFieldSelector(field_key='score',
+                                        topk=2,
+                                        reverse=False)
+        self._run_topk_selector(dataset, [{
+            'text': 'a',
+            'score': 3.0
+        }, {
+            'text': 'c',
+            'score': 7.0
+        }], op)
+
+    def test_top_level_large_int_select(self):
+        # 2**53 and 2**53 + 1 collapse to the same float
+        small, large = 2**53, 2**53 + 1
+        for a, b in [(small, large), (-large, -small)]:
+            ds_list = [{'text': 'a', 'score': a}, {'text': 'b', 'score': b}]
+            dataset = Dataset.from_list(ds_list)
+
+            op = TopkSpecifiedFieldSelector(field_key='score', topk=1)
+            self._run_topk_selector(dataset, [{'text': 'b', 'score': b}], op)
+
+            op = TopkSpecifiedFieldSelector(field_key='score',
+                                            topk=1,
+                                            reverse=False)
+            self._run_topk_selector(dataset, [{'text': 'a', 'score': a}], op)
+
+    def test_top_ratio_and_topk_options(self):
+        dataset = Dataset.from_list([{
+            'text': text,
+            'score': score
+        } for text, score in [('a', 1), ('b', 2), ('c', 3), ('d', 4)]])
+        for kwargs, expected_rows in [
+            ({}, 4),
+            ({'topk': 1}, 1),
+            ({'top_ratio': 0.5}, 2),
+            ({'top_ratio': 0.5, 'topk': 1}, 1),
+            ({'top_ratio': 0.0}, 0),
+            ({'top_ratio': 0.0, 'topk': 1}, 0),
+            ({'top_ratio': 0.1}, 0),
+        ]:
+            with self.subTest(**kwargs):
+                op = TopkSpecifiedFieldSelector(field_key='score', **kwargs)
+                result = op.process(dataset)
+                self.assertEqual(len(result), expected_rows)
+                self.assertEqual(result.features, dataset.features)
+
+    def test_explicit_zero_ratio_drops_a_single_row(self):
+        dataset = Dataset.from_list([{'score': 1}])
+        for options in ({}, {'topk': 1}):
+            with self.subTest(**options):
+                op = TopkSpecifiedFieldSelector(field_key='score', top_ratio=0.0, **options)
+                result = op.run(dataset)
+                self.assertEqual(len(result), 0)
+                self.assertEqual(result.features, dataset.features)
+
+    def test_single_row_honors_the_selection_count(self):
+        single = Dataset.from_list([{'text': 'a', 'score': 1}])
+        # a ratio that rounds down to zero rows selects nothing, as it does
+        # for larger datasets
+        result = TopkSpecifiedFieldSelector(field_key='score', top_ratio=0.5).process(single)
+        self.assertEqual(len(result), 0)
+        self.assertEqual(result.features, single.features)
+        for kwargs in [{}, {'top_ratio': 1.0}, {'topk': 1}]:
+            with self.subTest(**kwargs):
+                op = TopkSpecifiedFieldSelector(field_key='score', **kwargs)
+                self.assertEqual(op.process(single).to_list(), single.to_list())
+
+    def test_empty_datasets_are_returned_unchanged(self):
+        empty = Dataset.from_dict({'text': [], 'score': []})
+        for kwargs in [{}, {'top_ratio': 0.5}, {'topk': 1}]:
+            with self.subTest(**kwargs):
+                op = TopkSpecifiedFieldSelector(field_key='score', **kwargs)
+                result = op.process(empty)
+                self.assertEqual(result.to_list(), [])
+                self.assertEqual(result.features, empty.features)
 
 
 if __name__ == '__main__':

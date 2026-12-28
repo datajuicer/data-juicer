@@ -323,6 +323,7 @@ class VideoTrajectoryOverlayMapper(Mapper):
 
         seg_id = segment.get("segment_id", 0)
         overlay_paths = []
+        sampled_frame_indices = []
 
         for local_idx in sample_indices:
             fid = valid_fids[local_idx]
@@ -372,11 +373,12 @@ class VideoTrajectoryOverlayMapper(Mapper):
             # Save overlay frame (prefix avoids collisions across videos)
             fname = (f"{file_prefix}_" if file_prefix else "") + f"seg{seg_id}_{hand_type}_f{fid:06d}_overlay.jpg"
             out_path = os.path.join(save_dir, fname)
-            cv2.imwrite(out_path, frame)
-            overlay_paths.append(out_path)
+            if cv2.imwrite(out_path, frame):
+                overlay_paths.append(out_path)
+                sampled_frame_indices.append(fid)
 
         segment["overlay_frames"] = overlay_paths
-        segment["sampled_frame_indices"] = [valid_fids[i] for i in sample_indices if i < len(valid_fids)]
+        segment["sampled_frame_indices"] = sampled_frame_indices
         return segment
 
     # ------------------------------------------------------------------

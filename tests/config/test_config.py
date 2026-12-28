@@ -572,6 +572,26 @@ class ConfigTest(DataJuicerTestCaseBase):
             first_op_name = list(first_op.keys())[0]
             self.assertEqual(first_op[first_op_name]['text_key'], 'text1')
 
+    def test_empty_text_keys_preserves_operator_defaults(self):
+        config_path = os.path.join(self.tmp_dir, 'no_text.yaml')
+        with open(config_path, 'w') as file:
+            yaml.safe_dump({
+                'text_keys': [],
+                'export_path': os.path.join(self.tmp_dir, 'result.jsonl'),
+                'process': [
+                    {'video_duration_filter': {}},
+                    {'whitespace_normalization_mapper': {'text_key': 'caption'}},
+                ],
+            }, file)
+        with redirect_stdout(StringIO()):
+            cfg = init_configs(args=[
+                '--config', config_path,
+            ])
+
+        self.assertEqual(cfg.text_keys, [])
+        self.assertEqual(cfg.process[0]['video_duration_filter']['text_key'], 'text')
+        self.assertEqual(cfg.process[1]['whitespace_normalization_mapper']['text_key'], 'caption')
+
     def test_update_op_attr(self):
         ori_ops = [
             {'text_mapper': {'text_key': 'text'}},
@@ -1498,6 +1518,27 @@ class PartitionTargetSizeConfigTest(DataJuicerTestCaseBase):
         self.assertEqual(cfg.partition.size, 500)
         self.assertIsNone(cfg.partition.num_of_partitions)
         self.assertEqual(len(warnings), 1)
+
+
+class LLMSemanticRecipeTest(DataJuicerTestCaseBase):
+
+    def test_bundled_recipe_loads_ops(self):
+        recipe = os.path.join(os.path.dirname(__file__), '..', '..', 'data_juicer',
+                              'config', 'recipe_llm_semantic.yaml')
+        cfg = init_configs(['--config', recipe], load_configs_only=True)
+        extract, condition = load_ops(cfg.process)
+
+        with open(recipe) as f:
+            process = yaml.safe_load(f)['process']
+        self.assertEqual(extract._name, 'llm_extract_mapper')
+        self.assertEqual(extract.input_keys, process[0]['llm_extract_mapper']['input_keys'])
+        self.assertEqual(extract.output_schema, process[0]['llm_extract_mapper']['output_schema'])
+        self.assertEqual(condition._name, 'llm_condition_filter')
+        self.assertEqual(condition.condition, process[1]['llm_condition_filter']['condition'])
+
+    def test_extract_mapper_requires_output_schema(self):
+        with self.assertRaisesRegex(ValueError, 'output_schema'):
+            load_ops([{'llm_extract_mapper': {}}])
 
 
 if __name__ == '__main__':

@@ -111,6 +111,41 @@ class LLMAnalysisFilterParseOutputTest(DataJuicerTestCaseBase):
         # Only clarity(5) + fluency(5) => 10/2/5 = 1.0
         self.assertAlmostEqual(score, 1.0)
 
+    def test_parse_output_braces_in_strings_and_nested_tags(self):
+        op = self._make_op()
+        scores = {'clarity': 5, 'relevance': 5, 'usefulness': 4, 'fluency': 5}
+        cases = [
+            {'rationale': 'the reply omits { after main()'},
+            {'rationale': 'there is an extra } at the end'},
+            {'tags': {'topic': {'name': {'en': 'AI'}}}},
+        ]
+        for extra in cases:
+            with self.subTest(extra=extra):
+                data = {'dimension_scores': scores, **extra}
+                score, record, _ = op.parse_output(json.dumps(data))
+                self.assertAlmostEqual(score, 0.95)
+                self.assertEqual(record['dimension_scores'], scores)
+
+    def test_parse_output_prefers_object_with_scores(self):
+        op = self._make_op()
+        result = json.dumps({'dimension_scores': dict.fromkeys(op.dim_required_keys, 5)})
+        for prefix in ['The input {"x": 1} is flawed. ', 'The input { is flawed. ']:
+            with self.subTest(prefix=prefix):
+                score, _, _ = op.parse_output(prefix + result)
+                self.assertAlmostEqual(score, 1.0)
+
+    def test_parse_output_result_in_outer_object(self):
+        op = self._make_op()
+        data = {'result': {'dimension_scores': dict.fromkeys(op.dim_required_keys, 5)}}
+        score, _, _ = op.parse_output(json.dumps(data))
+        self.assertAlmostEqual(score, 1.0)
+
+    def test_parse_output_malformed_result_can_be_retried(self):
+        """Inner objects of a malformed result must not be taken as the result."""
+        op = self._make_op()
+        raw = '{"dimension_scores": {"clarity": 5}, "flags": [],}'
+        self.assertEqual(op.parse_output(raw), (0.0, None, None))
+
     # -- _normalize_recommendation_to_str_list ---
 
     def test_normalize_recommendation_none(self):

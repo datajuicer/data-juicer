@@ -124,6 +124,10 @@ class MostRelevantEntitiesAggregator(Aggregator):
             result = matches[0].strip()
         else:
             result = ""
+        # no entity list in the response: return nothing so that the caller
+        # retries, since split_text_by_punctuation("") returns [""]
+        if not result:
+            return []
         result = split_text_by_punctuation(result)
 
         return result
@@ -168,14 +172,15 @@ class MostRelevantEntitiesAggregator(Aggregator):
         if self.output_key in sample[Fields.batch_meta]:
             return sample
 
-        if Fields.meta not in sample or self.input_key not in sample[Fields.meta][0]:
-            logger.warning("The input key does not exist in the sample!")
+        metas = sample.get(Fields.meta)
+        if not isinstance(metas, list):
+            logger.warning("Require a list of metadata as input!")
             return sample
 
-        sub_docs = [d[self.input_key] for d in sample[Fields.meta]]
-
-        # if not batched sample
-        if not is_string_list(sub_docs):
+        sub_docs = [
+            meta[self.input_key] for meta in metas if isinstance(meta, dict) and meta.get(self.input_key) is not None
+        ]
+        if not sub_docs or not is_string_list(sub_docs):
             return sample
 
         sample[Fields.batch_meta][self.output_key] = self.query_most_relevant_entities(sub_docs, rank=rank)

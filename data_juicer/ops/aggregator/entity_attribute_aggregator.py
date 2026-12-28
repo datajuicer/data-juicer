@@ -126,7 +126,9 @@ class EntityAttributeAggregator(Aggregator):
         self.system_prompt = system_prompt_template.format(
             entity=self.entity, attribute=self.attribute, word_limit=self.word_limit, example=self.example_prompt
         )
-        self.output_pattern = output_pattern_template.format(entity=entity, attribute=attribute)
+        # escape them so spaces (dropped by re.VERBOSE) and characters such
+        # as '+' or '.' in the names are matched literally
+        self.output_pattern = output_pattern_template.format(entity=re.escape(entity), attribute=re.escape(attribute))
 
         self.sampling_params = sampling_params
         self.model_key = prepare_model(
@@ -188,13 +190,15 @@ class EntityAttributeAggregator(Aggregator):
         if self.output_key in sample[Fields.batch_meta]:
             return sample
 
-        if Fields.meta not in sample or self.input_key not in sample[Fields.meta][0]:
-            logger.warning("The input key does not exist in the sample!")
+        metas = sample.get(Fields.meta)
+        if not isinstance(metas, list):
+            logger.warning("Require a list of metadata as input!")
             return sample
 
-        sub_docs = [d[self.input_key] for d in sample[Fields.meta]]
-        # if not batched sample
-        if not is_string_list(sub_docs):
+        sub_docs = [
+            meta[self.input_key] for meta in metas if isinstance(meta, dict) and meta.get(self.input_key) is not None
+        ]
+        if not sub_docs or not is_string_list(sub_docs):
             logger.warning("Require string meta as input!")
             return sample
 

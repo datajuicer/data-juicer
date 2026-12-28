@@ -33,6 +33,19 @@ class DocumentLineDeduplicatorTest(DataJuicerTestCaseBase):
         op = DocumentLineDeduplicator(frequency_threshold=2)
         self._run_line_dedup(dataset, tgt_list, op)
 
+    def test_document_frequency_across_batches(self):
+        """Count a repeated line once per document, including across batches."""
+        rows = [{"text": f"body {i}"} for i in range(513)]
+        expected = [row.copy() for row in rows]
+        for i in (0, 256, 512):
+            rows[i]["text"] += "\nboilerplate"
+        for i in (0, 512):
+            rows[i]["text"] += "\nkeep\nkeep"
+            expected[i]["text"] += "\nkeep\nkeep"
+
+        op = DocumentLineDeduplicator(frequency_threshold=2)
+        self._run_line_dedup(Dataset.from_list(rows), expected, op)
+
     def test_below_threshold(self):
         """Lines under the frequency threshold are not removed."""
         ds_list = [
@@ -171,6 +184,14 @@ class DocumentLineDeduplicatorTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = DocumentLineDeduplicator(frequency_threshold=2)
         self._run_line_dedup(dataset, tgt_list, op)
+
+    def test_single_document_drops_line_hashes_column(self):
+        """The temporary hash column is removed for a single document too."""
+        dataset = Dataset.from_list([{"text": "Hello\nWorld"}])
+        op = DocumentLineDeduplicator(frequency_threshold=2)
+        result = op.run(dataset)
+        self.assertEqual(result.column_names, ["text"])
+        self.assertEqual(result.to_list(), [{"text": "Hello\nWorld"}])
 
     def test_compute_hash_skips_existing(self):
         """compute_hash does not overwrite pre-existing line_hashes."""

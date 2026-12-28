@@ -24,10 +24,6 @@ Data-Juicer (DJ) 将原始数据转化为 AI 就绪的智能。它将数据处�
 
 无论您是在去重网络规模的预训练语料库、整理智能体交互轨迹，还是准备特定领域的 RAG 索引，DJ 都可以从您的笔记本电脑无缝扩展到数千节点的集群——无需编写胶水代码。
 
-> **阿里云 PAI** 已深度集成 Data-Juicer 到其数据处理产品中。请参阅 **[快速提交 DataJuicer 任务](https://www.alibabacloud.com/help/zh/pai/user-guide/quickly-submit-a-datajuicer-task)**。
-
-> 🧃 **Juicer** 是我们的自然语言数据精炼模型，可将清洗指令、过滤规则和语义标注需求转化为结构化输出。欢迎在 [HuggingFace](https://huggingface.co/datajuicer/Juicer-35B-A3B) 或 [ModelScope](https://www.modelscope.cn/models/Data-Juicer/Juicer-35B-A3B) 上试用，或查阅 **[Juicer 文档](docs/Juicer_ZH.md)**。
-
 ---
 
 ## 🚀 快速开始
@@ -60,6 +56,38 @@ for s in res_ds:
     print(s)
 ```
 
+**探索当前环境并检查配方**
+
+```python
+import data_juicer as dj
+
+dj.overview()
+dj.ops.search("text length")
+dj.ops.describe("text_length_filter")
+dj.config.describe("dataset")
+dj.recipe.validate("demos/process_simple/process.yaml")
+```
+
+用 `dj.recipe.run(source)` 执行处理，`dj.recipe.analyze(source)` 做分析，`dj.job.status(work_dir)` 查看作业状态。
+
+**让 Agent 使用本地安装的 DJ**
+
+在项目根目录运行 `dj-skill install`，将安装包内的 [Skill](.agents/skills/data-juicer/SKILL.md) 写入 `.agents/skills/data-juicer/`。新会话即可发现它。Skill 默认通过 Python API 处理配方，包括 YAML 文件。需要编写 Shell 脚本时，可参考其中的 CLI 对照表。远端服务可用 [`dj-mcp`](docs/DJ_service_ZH.md#mcp服务器)。
+
+```bash
+dj-skill preview                    # 查看随包发布的说明
+dj-skill install --global           # 安装到用户目录
+dj-skill install --agent claude     # 使用项目的 .claude/skills
+dj-skill install --dest DIR         # 写入 DIR/data-juicer/SKILL.md
+dj-skill status                     # 比较当前项目与安装包中的内容
+```
+
+升级后用相同的目标参数检查状态。若内容不同，先核对本地修改，再用 `install --force` 更新。安装 Skill 无需联网。
+
+**检查配方依赖**
+
+`dj.recipe.dependencies(source)` 接收字典或 YAML 路径，报告当前解释器中可推断的直接算子依赖。检查 `missing`、`conflicts` 和 `unresolved`。对于可信配方，确认可以修改当前环境后，用 `dj.recipe.install(source)` 或 `dj-install --config recipe.yaml` 安装缺失的包。CLI 会加载配方指定的插件。版本冲突、额外依赖组和直接 URL 需人工处理。检查范围不含模型、硬件或远端 worker。
+
 ---
 
 ## ✨ 为什么选择 Data-Juicer？
@@ -88,6 +116,53 @@ for s in res_ds:
 ## 📰 动态
 
 <details open>
+<summary>[2026-12-10] Release v1.6.4: <b>机器人与视频算子；Ray 图像去重；MinHash 原生 wheel</b></summary>
+
+* **机器人与视频算子** — 新增 6 个 DROID 算子，支持跟踪、深度估计和交互几何；新增 4 个视频算子，支持法向图、光流、分割和三维人体姿态。
+* **Ray 支持** — 新增图像 MinHash 去重和 `key_value_grouper` 支持，修复多次 MinHash 运行之间的状态共享。
+* **处理优化** — 减少文本清洗、去重、选择器、加载和导出中的中间内存分配与重复扫描。
+* **算子修复** — 修正抽帧缓存、图像方向、音轨保留、工具调用 PII 脱敏及选择器与过滤器的边界处理。旧抽帧缓存会重新生成。
+* **原生 wheel** — 为 Linux x86_64 的 Python 3.10–3.13 提供 MinHash 扩展，其他平台保留纯 Python wheel。
+</details>
+
+<details open>
+<summary>[2026-11-24] Piccolo 模型发布：<b>多模态数据决策；数据驱动的递归自我改进</b></summary>
+
+团队推出 **Piccolo**，一个通过**数据驱动的递归自我改进（RSI）** 迭代训练的高性能 System-1 决策模型系列，其 27B 模型在 [Decision Index 多模态榜单](https://huggingface.co/spaces/multimodalart/jev-decision-index)的 Private 评分中***排名第一***（截至 2026 年 11 月 24 日），并在团队自建的、面向数据处理决策的评测基准 [DataJevBench](https://github.com/datajuicer/DataJevBench) 上表现出色。欢迎阅读[技术报告](https://arxiv.org/abs/2611.24651v1)、[体验演示](https://decisionplayground.agentscope.io/blog.html)、使用[开源模型](https://huggingface.co/collections/agentscope-ai/piccolo)，并访问 [GitHub 仓库](https://github.com/agentscope-ai/Piccolo)！
+
+</details>
+
+<details open>
+<summary>[2026-11-24] Release v1.6.3: <b>基准污染过滤器；降低处理内存开销；导出与算子修复</b></summary>
+
+* 🧪 基准污染过滤器 — 新增 `benchmark_contamination_filter`，按字符或词的 n-gram 检查样本与参考基准的重叠。参考文件支持 JSONL、JSON、TXT 及其 gzip 压缩格式。设置 `benchmark_path` 后启用。默认 `threshold: 0.0` 会丢弃含任一匹配 n-gram 的样本，同领域数据需调整阈值。串联多个基准过滤器时，各自使用独立的统计字段名。
+* 📝 LLM 抽取输出 — 七个抽取算子在 `drop_text: true` 时统一删除配置的源字段，覆盖嵌套路径、带点的字面键、已有结果及批处理输出。源文本位于 metadata 中时，属性和事件抽取会保留新生成的结果。删除源字段后移除空父结构，保证 Parquet 可导出；保留同级字段及 `drop_text: false` 的行为。
+* 🧮 降低处理内存开销 — Top-k 和范围选择器使用有界堆；频率选择器先计数，再收集选中行的索引；图像 OHEM 减少一次重复扫描。MinHash 分块处理 shingle 和置换矩阵；`words_num_filter` 的默认路径分块计数。分词仍可能保留整个文档的 token 列表。
+* 🗄️ 导出与加载修复 — 本地分片名称保留完整文件主名，统计文件与数据导出分开，分片写入失败会传给调用方。`dataset_path` 支持 Hugging Face 数据集 ID。LeRobot 导出使用连续的全局行索引，不再依赖源视频帧编号。
+* 🛡️ PII 与文本修复 — PII 脱敏保留普通列表中的媒体路径，识别更多带前缀的秘密与 ID 键名，并在缺少必要标记时跳过正则扫描。文本处理保留全角数字及词内句点，支持跨文字系统比较重复句子，避免递归分块，并按完整 LaTeX 附录命令截断。
+* 🔧 去重、视频与诊断 — 无效的 MinHash 分带配置和 SimHash 分块、距离配置会提前报错。Ray 图像与视频去重保留无媒体样本。视频描述算子按后端传入生成参数，并正确返回生成批次。Mapper 改变批次行数时，Tracer 跳过按位置配对；日志摘要可统计当前格式的算子错误。MinHash 扩展以 C++17 和 GCC/MSVC 对应的 OpenMP 参数构建。
+</details>
+
+<details>
+<summary>[2026-11-03] Release v1.6.2: <b>选择器与过滤器边界修复；PII 脱敏覆盖更全；去重与字段选择器提速</b></summary>
+
+* 🎯 选择器与过滤器边界修复 — 显式设置 `top_ratio: 0` 和随机选择得到零行时，现在保留零条样本；`range_specified_field_selector` 只设置单侧边界时按该边界生效，不再返回整个数据集；`topk_specified_field_selector` 对顶层数值字符串按数值排序，并可容忍 `None`；`specified_numeric_field_filter` 保留 `0` 和 `0.0`；`suffix_filter` 统一归一化 `txt`、`.TXT` 与 `.txt`。
+* 🛡️ PII 脱敏覆盖更全 — `pii_redaction_mapper` 新增对 JWT、国际电话、MAC 地址、飞书/钉钉 open ID 及方括号 IPv6 地址的脱敏；紧邻中文的手机号、身份证号及上述 token 也能识别；秘密值和 ID 值（`user_id: 42`、`{"user_id": "u-123"}`、`Authorization: Bearer ...`）整体脱敏并保留键名、分隔符和引号，支持全角 `：`，且值不会误吞下一行（缩进换行除外）；`clean_email_mapper` 匹配大写域名；`clean_ip_mapper` 匹配压缩写法的 IPv6 及内嵌 IPv4 的 IPv6 地址。
+* ⚡ 去重、加载与字段选择器提速 — 精确去重、simhash 去重、图像去重和视频去重只读取哈希列来计算保留行，不再解码其他列；行去重只从哈希列统计行哈希；MinHash 分带冲突在扫描过程中直接合并；`unify_format` 在所有文本列都无空值时跳过 None 过滤；四个字段选择器按每批 1 万行读取目标列。
+* 🔧 媒体、加载与作业修复 — 图像算子将结果回写为 PNG 字节，后续图像算子可正常读取；视频逐帧处理保留音轨；宽松 JSONL 保留带 BOM 的首条记录，并支持大写或大小写混合后缀的 `.jsonl.gz`/`.jsonl.zst` 分片；行内 LaTeX 注释不再吞掉前一个字符；`expand_macro_mapper` 可展开文本末尾或紧邻另一个宏的宏；作业进度从完成事件的 metadata 读取指标；`nltk` 升级至 3.10.4，GitPython 升级至 3.2.1。
+</details>
+
+<details>
+<summary>[2026-10-19] Release v1.6.1: <b>吞吐感知的 GPU Actor 规划；自适应 GPU 微批；更省内存的 Ray MinHash 去重</b></summary>
+
+* 🎛️ 吞吐感知的 GPU Actor 规划 — `ray_partitioned` 在正式执行前进行 GPU 预检，测量各 GPU 算子的显存、稳态吞吐和输出比例，并独立于分区数规划 actor 数量；同一执行组内的分区共用 actor pool，避免重复加载模型。默认开启，设置 `partition.gpu_preflight_enabled: false` 可沿用显式配置的 GPU 资源。
+* 🪄 自适应 GPU 微批（需手动开启）— 设置 `elastic_juicer_adaptive_batching: true` 后，符合条件的 CUDA Mapper 在 OOM 时以更小的微批重试同一批数据，输入压力缓解后再谨慎恢复批大小；`elastic_juicer_profile_seed: true` 可在同一次 `ray_partitioned` 运行中，将兼容的批大小边界复用到后续执行组和替换的 actor。两项默认关闭。
+* 🧮 更省内存的 Ray MinHash 去重 — `ray_bts_minhash_deduplicator` 改用紧凑的 NumPy 数组保存边缓冲区和哈希键，代替 Python 对象，降低内存开销，配置和结果不变。
+* 🔧 算子修复 — `clean_html_mapper` 兼容 selectolax 1.0；`remove_specific_chars_mapper` 转义正则字符，不再误删 `|`；`remove_header_mapper` 的默认参数 `drop_no_head=True` 开始生效，会清空不含 LaTeX 头部的文本；实体关系与支撑文本抽取算子正确处理 `drop_text`；`general_field_filter` 条件支持负数；`text_embd_similarity_filter` 使用本地 Hugging Face embedding 时，输入文本不再混入模型对象的 repr。
+* 🗂️ 加载、分析与工具修复 — HuggingFace 加载策略改为加载后再应用 `limit`；设置 `max_sample_num` 时跳过分得 0 条样本的数据集；宽松 JSONL 加载在源文件变化后刷新缓存；整体分析不再因首个值为空而丢弃统计列；可视化应用在没有可调统计量的过滤器时不再报 `KeyError`；GPT 评估器从均值中排除失败的评审调用并报告其数量。
+</details>
+
+<details>
 <summary>[2026-09-08] Release v1.6.0: <b>Juicer 模型发布；集群感知分区；配置校验；LiteLLM 后端</b></summary>
 
 * 🧮 集群感知分区 — 自动分区数量根据实时 Ray 集群资源确定；手动 `partition.size` 按样本行切分，在输入 block 数少于分区数时也能正确划分数据。
@@ -100,7 +175,7 @@ for s in res_ds:
 * 🔧 健壮性修复 — 修复融合过滤器缓存隔离、MinHash 状态复用与空输入、去重器执行模式声明、文本空分块、gzip JSONL 的 HPO 采样及 pandas 扩展 dtype 处理；导入 HPO 模块不再启动 sweep。
 </details>
 
-<details open>
+<details>
 <summary>[2026-08-25] Juicer 模型发布：<b>自然语言数据精炼；本地部署；Playground</b></summary>
 
 * 🧃 自然语言数据精炼 — [Juicer](docs/Juicer_ZH.md) 可遵循自然语言指令完成文本清洗、过滤与语义标注。
@@ -108,7 +183,7 @@ for s in res_ds:
 * 🧪 Playground — 在 [Juicer Playground](https://github.com/datajuicer/data-juicer-hub/tree/main/juicer_playground) 中体验数据精炼配方。
 </details>
 
-<details open>
+<details>
 <summary>[2026-08-07] Release v1.5.5: <b>外部算子插件；HDFS I/O 与 Ray Data 优化；多节点弹性分片</b></summary>
 
 * 🧩 外部算子插件 — 第三方算子现在可作为独立 pip 包分发，并通过 Python entry points 自动注册。
@@ -149,34 +224,6 @@ for s in res_ds:
 - 🧠 新增语义化 LLM 算子：引入 llm_extract_mapper、llm_condition_filter 和 llm_structured_ops，统一 llm_* 命名规范，并支持可配置的推理策略（join/agg/top-k 等能力规划中）。
 </details>
 
-<details>
-<summary>[2026-03-17] Release v1.5.1: <b>LaTeX 算子上线；压缩格式支持；算子健壮性修复</b></summary>
-
-- 📄 新增两个面向 LaTeX 的 Mapper 算子，将 data-juicer 的文档处理能力延伸至 .tex 压缩包和图片上下文的提取与处理。
-- 🗜️ 支持压缩数据集格式：现在可以直接加载 json[l].gz 文件，Ray 数据集也同步支持读取压缩 JSON 文件。
-- 📚 新增文档，覆盖缓存、导出和执行追踪等工作流，帮助用户更好地理解和调试数据处理流水线。
-- 🤖 对 data-juicer-agents 的重大重构与升级已经完成：项目架构及 CLI/会话能力经过全面重新设计，以提升可维护性与可扩展性。详情请参阅 [date-juicer-agents](https://github.com/datajuicer/data-juicer-agents).
-</details>
-
-<details>
-<summary>[2026-02-12] Release v1.5.0: <b>分区Ray执行器，OP级环境隔离，以及更多具身算子</b></summary>
-
-- 🚀 *分布式执行框架升级* — 新增分区Ray执行器与OP级隔离环境，强化容错性、可扩展性及依赖冲突管理。
-- 🤖 *具身AI视频处理能力扩展* — 集成相机校准、视频去畸变、手部重建、位姿估计等专用操作符，提升多视角视频处理能力。
-- 💪🏻 *系统性能与开发体验优化* — 支持批处理推理、内存/日志精简、关键逻辑重构，并更新文档与问题模板。
-- 🐳 *关键问题修复与稳定性提升* — 修复重复项追踪、参数冲突、首页渲染等缺陷，增强系统可靠性。
-</details>
-
-<details>
-<summary>[2026-02-02] Release v1.4.6: <b>Copilot、视频字节 I/O 与 Ray 追踪</b></summary>
-
-- 🤖 *Q&A Copilot* — 现已上线我们的[文档站点](https://datajuicer.github.io/data-juicer/zh_CN/main/index_ZH.html) | [钉钉](https://qr.dingtalk.com/action/joingroup?code=v1,k1,N78tgW54U447gJP5aMC95B6qgQhlkVQS4+dp7qQq6MpuRVJIwrSsXmL8oFqU5ajJ&_dt_no_comment=1&origin=11?) | [Discord](https://discord.gg/ngQbB9hEVK)。欢迎询问任何与 Data-Juicer 生态系统相关的问题！
-    - 查看 🤖 [Data-Juicer Agents](https://github.com/datajuicer/data-juicer-agents/blob/main) | 📃 [部署就绪代码](https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot) | 🎬[更多演示](https://github.com/datajuicer/data-juicer-agents/blob/main/qa-copilot/DEMO.md) 了解更多详情。
-- 🎬 *视频字节 I/O* — 视频管道的直接字节处理
-- 🫆 *Ray 模式追踪器* — 在分布式处理中追踪变更的样本
-- 🐳 *增强与修复* — 刷新 Docker 镜像、小幅性能提升、GitHub Insights 流量工作流、Ray 兼容性更新以及 Bug/文档修复。
-</details>
-
 查看 [所有发布](https://github.com/datajuicer/data-juicer/releases) 和 [动态归档](docs/news_zh.md)
 
 ---
@@ -191,6 +238,7 @@ Data-Juicer 可无缝集成到您现有的技术栈，并随着社区贡献而�
 - **[data-juicer-agents](https://github.com/datajuicer/data-juicer-agents)** — DJ Copilot 和智能体工作流
 - **[data-juicer-hub](https://github.com/datajuicer/data-juicer-hub)** — 社区配方和最佳实践
 - **[data-juicer-sandbox](https://github.com/datajuicer/data-juicer-sandbox)** — 带反馈循环的数据-模型协同开发
+- **[piccolo-models](https://github.com/agentscope-ai/Piccolo)** — 面向多模态与数据处理决策的开源 System-1 模型，通过数据驱动的递归自我改进（RSI）训练；另见[开源模型](https://huggingface.co/agentscope-ai/models)、[体验演示](https://decisionplayground.agentscope.io/blog.html)与[技术报告](https://arxiv.org/abs/2611.24651v1)
 
 ### 框架与平台
 [阿里云 PAI](https://www.alibabacloud.com/zh/product/machine-learning?_p_lc=1) · [Delta Lake](https://delta.io/)[AgentScope](https://github.com/agentscope-ai/agentscope) · [Apache Arrow](https://github.com/apache/arrow) · [Apache HDFS](https://hadoop.apache.org/docs/stable/hadoop-project-dist/hadoop-hdfs/HdfsUserGuide.html) · [Apache Hudi](https://hudi.apache.org/) · [Apache Iceberg](https://iceberg.apache.org/) · [Apache Paimon](https://paimon.apache.org/) · [DiffSynth-Studio](https://github.com/modelscope/DiffSynth-Studio) · [EasyAnimate](https://github.com/aigc-apps/EasyAnimate) · [Eval-Scope](https://github.com/modelscope/evalscope) · [华为昇腾](https://www.huawei.com/en/products/cloud-computing-dc/atlas/ascend) · [Hugging Face](https://huggingface.co/) · [LanceDB](https://lancedb.github.io/lance/) · [LLaMA-Factory](https://github.com/hiyouga/LLaMA-Factory) · [ModelScope](https://modelscope.cn/) · [ModelScope Swift](https://github.com/modelscope/ms-swift) · [NVIDIA NeMo](https://github.com/NVIDIA/NeMo) · [Ray](https://docs.ray.io/) · [RM-Gallery](https://github.com/modelscope/RM-Gallery) · [Trinity-RFT](https://github.com/modelscope/Trinity-RFT) · [火山引擎](https://www.volcengine.com/)
@@ -208,11 +256,11 @@ Data-Juicer 可无缝集成到您现有的技术栈，并随着社区贡献而�
 - **[Good First Issues](https://github.com/datajuicer/data-juicer/labels/good%20first%20issue)** — 添加算子、改进文档、报告问题或修复 Bug
 - **[开发者指南](https://datajuicer.github.io/data-juicer/en/main/docs/DeveloperGuide.html)** — 优化引擎、添加功能或增强核心基础设施
 - **[DJ-Hub](https://github.com/datajuicer/data-juicer-hub)** — 分享知识：配方、论文和最佳实践
-- **联系**：[Slack](https://join.slack.com/t/data-juicer/shared_invite/zt-23zxltg9d-Z4d3EJuhZbCLGwtnLWWUDg) · [钉钉](https://qr.dingtalk.com/action/joingroup?code=v1,k1,N78tgW54U447gJP5aMC95B6qgQhlkVQS4+dp7qQq6MpuRVJIwrSsXmL8oFqU5ajJ&_dt_no_comment=1&origin=11?) · [Discord](https://discord.gg/ngQbB9hEVK)
+- **联系**：[Slack](https://join.slack.com/t/data-juicer/shared_invite/zt-23zxltg9d-Z4d3EJuhZbCLGwtnLWWUDg) · [钉钉](https://qr.dingtalk.com/action/joingroup?code=v1,k1,QPUAIQ6cNI07gJP5aMC95EtT1/pmbvYSIgTzX+gf52g=&_dt_no_comment=1&origin=11) · [Discord](https://discord.gg/ngQbB9hEVK)
 
 | Discord | 钉钉 |
 |:---:|:---:|
-| <img src="https://gw.alicdn.com/imgextra/i1/O1CN011Oj8CB1f8Bw5JpgJA_!!6000000003961-0-tps-762-769.jpg" width="100"> | <img src="https://gw.alicdn.com/imgextra/i3/O1CN01bBPoaX1EwZsiYudtd_!!6000000000416-2-tps-656-660.png" width="100"> |
+| <img src="https://gw.alicdn.com/imgextra/i1/O1CN011Oj8CB1f8Bw5JpgJA_!!6000000003961-0-tps-762-769.jpg" width="100"> | <img src="https://github.com/user-attachments/assets/3a378106-c99a-4242-8bfb-6759dbd077ff" width="100" alt="Data-Juicer 钉钉群二维码"> |
 
 Data-Juicer 由用户和社区共同打造：
 - **发起方**：阿里巴巴通义实验室

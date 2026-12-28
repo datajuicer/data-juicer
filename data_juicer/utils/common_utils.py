@@ -3,19 +3,20 @@ import hashlib
 import inspect
 import sys
 import warnings
+from collections.abc import Mapping
 
 import numpy as np
 from loguru import logger
 
 
 def stats_to_number(s, reverse=True):
-    """
-    convert a stats value which can be string
-    of list to a float.
-    """
+    """Convert a statistic to a ranking value, preserving exact integer strings."""
     try:
         if isinstance(s, str):
-            return float(s)
+            try:
+                return int(s)
+            except ValueError:
+                return float(s)
         if s is None or (isinstance(s, list) and len(s) == 0):
             raise ValueError("empty value")
         return float(np.asarray(s).mean())
@@ -24,6 +25,19 @@ def stats_to_number(s, reverse=True):
             return -sys.maxsize
         else:
             return sys.maxsize
+
+
+def iter_column(dataset, column_name, batch_size=10000):
+    """
+    Iterate over the values of a dataset column in batches.
+
+    Iterating ``dataset[column_name]`` directly decodes the column one row
+    at a time. Slicing it decodes a whole batch at once, and reading one
+    batch at a time keeps the decoded rows from piling up in memory.
+    """
+    column = dataset[column_name]
+    for start in range(0, len(column), batch_size):
+        yield from column[start : start + batch_size]
 
 
 def dict_to_hash(input_dict: dict, hash_length=None):
@@ -56,9 +70,15 @@ def nested_access(data, path, digit_allowed=True):
     """
     keys = path.split(".")
     for key in keys:
-        # Convert string keys to integers if they are numeric
-        key = int(key) if key.isdigit() and digit_allowed else key
+        # A dict key is taken as it is, even when it is numeric (JSON keys are
+        # always strings, e.g. a year under "stats"); only otherwise is a
+        # numeric key converted to an integer index.
+        if isinstance(data, Mapping) and key in data:
+            data = data[key]
+            continue
         try:
+            if digit_allowed and key.isdigit():
+                key = int(key)
             data = data[key]
         except Exception:
             logger.warning(f"Unaccessible dot-separated path: {path}!")

@@ -6,6 +6,8 @@
 
 from collections import Counter
 
+from datasets import List, Value
+
 from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
 from data_juicer.utils.constant import Fields, MetaKeys
 
@@ -31,15 +33,29 @@ class AgentToolTypeMapper(Mapper):
         self.dominant_key = dominant_key
         self.top_k_dominant = top_k_dominant
 
+    def _get_output_features(self, input_features):
+        meta = input_features.get(Fields.meta)
+        if meta is None or meta == Value("null"):
+            meta = {}
+        if not isinstance(meta, dict):
+            return {}
+        return {
+            Fields.meta: {
+                **meta,
+                self.primary_key: Value("string"),
+                self.dominant_key: List(Value("string")),
+            }
+        }
+
     def process_single(self, sample):
-        if Fields.meta not in sample:
+        if sample.get(Fields.meta) is None:
             sample[Fields.meta] = {}
         meta = sample[Fields.meta]
 
         tool_list = meta.get(self.tool_types_meta_key)
         if not isinstance(tool_list, list):
             tool_list = []
-        tool_list = [str(t).strip() for t in tool_list if str(t).strip()]
+        tool_list = [str(t).strip() for t in tool_list if t is not None and str(t).strip()]
 
         if not tool_list:
             meta[self.primary_key] = None

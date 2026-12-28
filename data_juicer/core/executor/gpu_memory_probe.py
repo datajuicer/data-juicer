@@ -1,4 +1,4 @@
-"""Small-sample GPU memory preflight for partitioned Ray execution."""
+"""Small-sample GPU memory preflight for Ray execution."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import math
 import os
 import tempfile
 import time
-from copy import deepcopy
+from copy import copy, deepcopy
 from fnmatch import fnmatchcase
 from itertools import cycle, islice
 from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Set, Tuple
@@ -20,7 +20,7 @@ from data_juicer.utils.lazy_loader import LazyLoader
 
 ray = LazyLoader("ray")
 
-_REPORT_VERSION = 7
+_REPORT_VERSION = 8
 _OBSERVABILITY_VERSION = 5
 _REPORT_NAME = "gpu_probe_results.json"
 _MEMORY_HEADROOM = 1.10
@@ -358,7 +358,9 @@ def scheduling_num_gpus(op_name: str, num_gpus: float, memory_fraction: float) -
 
 
 def _config_hash(op) -> str:
-    config = getattr(op, "_op_cfg", {getattr(op, "_name", type(op).__name__): {}})
+    from data_juicer.core.executor.probe_fingerprint import normalized_config
+
+    config = normalized_config(getattr(op, "_op_cfg", {getattr(op, "_name", type(op).__name__): {}}))
     payload = json.dumps(config, sort_keys=True, ensure_ascii=False, default=str, separators=(",", ":"))
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
@@ -820,7 +822,7 @@ def _run_probe_stage(
 
 
 class GPUMemoryProbe:
-    """Resolve missing GPU resources before formal partitioned execution."""
+    """Resolve GPU resources before running a Ray operator interval."""
 
     def __init__(
         self,
@@ -829,11 +831,17 @@ class GPUMemoryProbe:
         max_gpu_workers_per_device: int = _DEFAULT_MAX_GPU_WORKERS_PER_DEVICE,
         max_concurrent_probes: Optional[int] = None,
         probe_timeout_seconds: Optional[float] = None,
+        reuse_report: bool = True,
+        strict_cache: bool = False,
+        oom_policy: str = "fail",
+        profile_configured_ops: bool = True,
         warmup_batches: int = 1,
         steady_batches: int = 3,
         sample_offset: int = 0,
         sample_shuffle: bool = False,
         sample_seed: Optional[int] = None,
+        resident_tuning: Optional[Dict] = None,
+        profile_cache_dir: Optional[str] = None,
         stage_runner: Optional[Callable] = None,
         parallel_runner: Optional[Callable] = None,
         hardware_reader: Optional[Callable] = None,
@@ -845,7 +853,9 @@ class GPUMemoryProbe:
         ):
             raise ValueError("max_concurrent_probes must be a positive integer or None")
         if probe_timeout_seconds is not None and (
-            isinstance(probe_timeout_seconds, bool) or float(probe_timeout_seconds) <= 0
+            isinstance(probe_timeout_seconds, bool)
+            or not math.isfinite(float(probe_timeout_seconds))
+            or float(probe_timeout_seconds) <= 0
         ):
             raise ValueError("probe_timeout_seconds must be a positive number or None")
         if isinstance(warmup_batches, bool) or int(warmup_batches) < 0:
@@ -856,6 +866,19 @@ class GPUMemoryProbe:
             raise ValueError("sample_offset must be a non-negative integer")
         if sample_seed is not None and isinstance(sample_seed, bool):
             raise ValueError("sample_seed must be an integer or None")
+        if oom_policy not in ("fail", "adaptive"):
+            raise ValueError("gpu_probe_oom_policy must be fail or adaptive")
+        if type(profile_configured_ops) is not bool:
+            raise ValueError("gpu_probe_profile_configured_ops must be a boolean")
+        self.reuse_report = reuse_report
+        # Shared resident measurements must never rely on a job-local config match.
+        self.strict_cache = strict_cache or resident_tuning is not None
+        self.resident_tuning = resident_tuning
+        self.profile_cache_dir = profile_cache_dir or os.path.join(os.path.dirname(work_dir), ".ej-resident-profiles")
+        self.shared_report = None
+        self.reused_stages = 0
+        self.profile_configured_ops = profile_configured_ops
+        self.oom_policy = oom_policy
         self.work_dir = work_dir
         self.report_path = os.path.join(work_dir, _REPORT_NAME)
         self.max_gpu_workers_per_device = int(max_gpu_workers_per_device)
@@ -873,9 +896,116 @@ class GPUMemoryProbe:
         self._parallel_runner = parallel_runner or self._run_parallel_jobs_with_ray
         self._hardware_reader = hardware_reader or self._read_hardware_with_ray
 
+    def resolve_admission(self, dataset, ops, *, allow_measurement):
+        """Skip performance sampling, retaining the resident pool's memory admission contract."""
+        from .resident_probe import run_resident_probe
+
+        candidates = {i: op for i, op in enumerate(ops) if getattr(op, "accelerator", None) == "cuda"}
+        if not candidates or not all(needs_gpu_profile(op) for op in candidates.values()):
+            raise ValueError("auto_plan requires single-device CUDA mapper stages")
+        for op in candidates.values():
+            # A public caller may reuse an operator from an earlier profiled job.
+            # Its input mix and rate are specific to that job.
+            op._ej_resident_profile = None
+            op._gpu_rows_per_second = 0.0
+        unknown = [op for op in candidates.values() if not _positive_number(getattr(op, "_gpu_memory_fraction", None))]
+        density = self.resident_tuning["actors_per_gpu"]
+        if not unknown or density == 1:
+            for op in unknown:
+                # The actor has an entire GPU and loads at most one model. Check
+                # its real work in-band instead of running a duplicate input.
+                op._ej_runtime_memory_limit = self.resident_tuning["memory_fraction_limit"]
+                op._ej_runtime_batch_ceiling = getattr(op, "_ej_runtime_batch_ceiling", op.batch_size)
+                op.batch_size = 1
+                op._init_kwargs["batch_size"] = 1
+            for op in candidates.values():
+                if not op.num_gpus:
+                    op.num_gpus = 1 / density
+                    op._init_kwargs["num_gpus"] = op.num_gpus
+            return []
+        if not allow_measurement:
+            raise ValueError("GPU preflight is disabled and a resident stage has no calibrated memory fraction")
+        rows, _ = self._collect_probe_rows(dataset, self.resident_tuning["probe_rows"])
+        if not rows:
+            raise ValueError("Cannot determine GPU memory admission on empty input")
+        records = run_resident_probe(self, ops, candidates, rows, admission_only=True)
+        for record in records:
+            self._accept_record(ops[record["op_index"]], record)
+        self._save_report(records)
+        return records
+
+    def _probe_input(self, dataset, ops, targets):
+        barriers = [
+            getattr(op, "_name", type(op).__name__) for op in ops[: max(targets) + 1] if isinstance(op, Pipeline)
+        ]
+        if barriers:
+            raise RuntimeError(
+                "GPU preflight cannot replay recipe stages across Pipeline operator(s): "
+                f"{', '.join(barriers)}. Configure downstream GPU operators' memory and num_gpus "
+                "explicitly and set partition.gpu_probe_profile_configured_ops=false. "
+                "To disable all probing instead, also configure actor counts and set "
+                "partition.gpu_preflight_enabled=false. Explicit resources alone do not disable profiling."
+            )
+
+        count = (
+            self.resident_tuning["probe_rows"] if self.resident_tuning else probe_sample_count(list(targets.values()))
+        )
+        rows, source = self._collect_probe_rows(dataset, count)
+        if not rows:
+            raise RuntimeError("GPU preflight cannot run because the input dataset is empty.")
+        return rows, source
+
+    def _strict_records(self, dataset, ops, candidates, rows):
+        """Validate expensive identities only for explicitly requested, reusable measurements."""
+        from data_juicer.core.executor.probe_fingerprint import cache_contexts
+
+        try:
+            self._cache_contexts = cache_contexts(
+                dataset, ops, rows, extra_runtime=("resident_probe.py",) if self.resident_tuning else ()
+            )
+        except Exception as error:
+            logger.warning(f"GPU probe cache disabled: input/dependency identity unavailable: {error}")
+            return {}
+        if not set(candidates) <= self._cache_contexts.keys():
+            return {}
+        if not self.resident_tuning:
+            return self._select_reusable_records(candidates, self._load_report())
+
+        # The job report may describe a different interval. Look up the shared
+        # report by identity even when a previous interval wrote a local report.
+        identity = [self._cache_contexts[i] for i in candidates]
+        key = json.dumps(
+            [
+                identity,
+                self.resident_tuning,
+                self._sample_policy(),
+                self.warmup_batches,
+                self.steady_batches,
+                self.max_gpu_workers_per_device,
+                self.oom_policy,
+            ],
+            sort_keys=True,
+        )
+        self.shared_report = os.path.join(self.profile_cache_dir, hashlib.sha256(key.encode()).hexdigest() + ".json")
+        for path in (self.report_path, self.shared_report):
+            matches = self._select_reusable_records(candidates, self._load_report(path))
+            if set(matches) == set(candidates) and all(
+                (r.get("resident_profile") or {}).get("trials") for r in matches.values()
+            ):
+                return matches
+        return {}
+
     def resolve(self, dataset, ops: Sequence) -> List[Dict[str, Any]]:
         """Load reusable measurements, then probe all remaining target ops."""
-        candidates = {index: op for index, op in enumerate(ops) if needs_gpu_probe(op) or needs_gpu_profile(op)}
+        candidates = {
+            index: op
+            for index, op in enumerate(ops)
+            if needs_gpu_probe(op) or (self.profile_configured_ops and needs_gpu_profile(op))
+        }
+        if self.resident_tuning:
+            gpu_indices = {i for i, op in enumerate(ops) if getattr(op, "accelerator", None) == "cuda"}
+            if not candidates or set(candidates) != gpu_indices:
+                raise ValueError("auto_plan requires all CUDA stages to support single-device profiling")
         if not candidates:
             return []
 
@@ -887,35 +1017,43 @@ class GPUMemoryProbe:
                 "Configure their memory and num_gpus explicitly."
             )
 
-        existing_records = self._load_report()
-        reusable = self._select_reusable_records(candidates, existing_records)
-        for index, record in reusable.items():
-            self._apply_record(ops[index], record)
-            logger.info(
-                f"Reusing GPU preflight result for Op[{record['op_name']}]: "
-                f"memory={record['memory']:.4f} GB, num_gpus={record['num_gpus']:.2f}"
-            )
+        self._cache_contexts = {}
+        self.shared_report = None
+        self.reused_stages = 0
+        rows = None
+        reusable = {}
+        if self.reuse_report and self._sample_is_reproducible():
+            if self.strict_cache:
+                # Use the same snapshot for sampling and validation.
+                if callable(getattr(getattr(dataset, "data", None), "materialize", None)):
+                    dataset.data = dataset.data.materialize()
+                rows, sample_source = self._probe_input(dataset, ops, candidates)
+                reusable = self._strict_records(dataset, ops, candidates, rows)
+            else:
+                # Preserve ordinary preflight: a local hit needs no dataset reads.
+                reusable = self._select_reusable_records(candidates, self._load_report())
 
         pending = {index: op for index, op in candidates.items() if index not in reusable}
+        if pending and rows is None:
+            rows, sample_source = self._probe_input(dataset, ops, pending)
+        if self.resident_tuning and pending:
+            from .resident_probe import run_resident_probe
+
+            records = run_resident_probe(self, ops, candidates, rows)
+            for record in records:
+                self._accept_record(ops[record["op_index"]], record)
+            self._save_report(records)
+            return records
+        self.reused_stages = len(reusable)
+        if self.resident_tuning and reusable:
+            self._save_report(list(reusable.values()))
+        for index, record in reusable.items():
+            self._apply_record(ops[index], record)
+            logger.info(f"Reusing GPU preflight result for Op[{record['op_name']}]")
         if not pending:
             return [reusable[index] for index in sorted(reusable)]
 
         last_target = max(pending)
-        barriers = [
-            getattr(op, "_name", type(op).__name__) for op in ops[: last_target + 1] if isinstance(op, Pipeline)
-        ]
-        if barriers:
-            raise RuntimeError(
-                "GPU preflight cannot replay recipe stages across Pipeline operator(s): "
-                f"{', '.join(barriers)}. Configure downstream GPU operators' memory "
-                "and num_gpus explicitly."
-            )
-
-        sample_count = probe_sample_count(list(pending.values()))
-        rows, sample_source = self._collect_probe_rows(dataset, sample_count)
-        if not rows:
-            raise RuntimeError("GPU preflight cannot run because the input dataset is empty.")
-
         logger.info(
             f"Running GPU memory preflight for {len(pending)} operator(s) "
             f"with {len(rows)} sample(s) taken from {sample_source}."
@@ -923,6 +1061,10 @@ class GPUMemoryProbe:
         new_records: Dict[int, Dict[str, Any]] = {}
 
         parallel_jobs, fallback_reasons = plan_parallel_probe_jobs(ops[: last_target + 1], pending)
+        if self.oom_policy == "adaptive":
+            # Each retry uses a fresh disposable worker. Keep ordered lineage
+            # and prevent concurrent failed attempts from retaining GPU state.
+            parallel_jobs = []
         parallel_indices = {job["op_index"] for job in parallel_jobs}
         for index, reason in fallback_reasons.items():
             logger.info(
@@ -990,8 +1132,15 @@ class GPUMemoryProbe:
                 stage_rows = (
                     [deepcopy(row) for row in fill_to_batch(serial_rows, batch_size)] if is_target else serial_rows
                 )
+                if is_target and self.oom_policy == "adaptive":
+                    stage_rows = deepcopy(fill_to_batch(serial_rows, max(batch_size, len(serial_rows))))
+                    replay_rows = deepcopy(serial_rows) if len(serial_rows) < batch_size else None
                 try:
-                    result = self._stage_runner(op, stage_rows, is_target)
+                    result = (
+                        self._run_target_with_backoff(op, stage_rows)
+                        if is_target
+                        else self._stage_runner(op, stage_rows, False)
+                    )
                 except Exception as error:
                     name = getattr(op, "_name", type(op).__name__)
                     raise RuntimeError(
@@ -1011,6 +1160,11 @@ class GPUMemoryProbe:
                         dependencies=[getattr(item, "_name", type(item).__name__) for item in ops[:index]],
                         profile=result.get("profile"),
                     )
+                    if "probe_batch_size" in result:
+                        record["requested_batch_size"] = batch_size
+                        record["batch_size"] = result["probe_batch_size"]
+                        record["probe_attempts"] = result["probe_attempts"]
+                        record["batch_limited_by_probe"] = result["probe_batch_size"] < batch_size
                     self._accept_record(op, record)
                     new_records[index] = record
 
@@ -1035,6 +1189,52 @@ class GPUMemoryProbe:
         merged = {**reusable, **new_records}
         self._save_report([merged[index] for index in sorted(merged)])
         return [merged[index] for index in sorted(merged)]
+
+    def _run_target_with_backoff(self, op, rows):
+        from data_juicer.core.elasticjuicer.oom import is_oom_error
+        from data_juicer.core.elasticjuicer.ray_adaptive_mapper import (
+            adaptive_batching_enabled,
+        )
+
+        eligible = (
+            self.oom_policy == "adaptive"
+            and adaptive_batching_enabled(op, True)
+            and not getattr(op, "skip_op_error", False)
+        )
+        if not eligible:
+            return self._stage_runner(op, rows, True)
+        requested = _normalized_batch_size(op)
+        size, attempts = requested, []
+        while True:
+            attempts.append(size)
+            trial = copy(op)
+            trial.batch_size = size
+            trial._init_kwargs = deepcopy(getattr(op, "_init_kwargs", {}))
+            trial._init_kwargs.update(batch_size=size, skip_op_error=False)
+            try:
+                # Re-measure the same complete window at the smaller physical
+                # batch size. Failed mutations cannot enter the next attempt.
+                result = self._stage_runner(trial, deepcopy(rows), True)
+                if len(result["rows"]) != len(rows):
+                    raise RuntimeError("Adaptive GPU probe requires row-preserving results")
+                result["probe_batch_size"] = size
+                result["probe_attempts"] = attempts
+                if isinstance(result.get("profile"), Mapping):
+                    result["profile"] = dict(result["profile"])
+                    seconds = result["profile"].get("steady_batch_seconds")
+                    if seconds is not None:
+                        result["profile"]["steady_batch_seconds"] = seconds / math.ceil(len(rows) / size)
+                return result
+            except Exception as error:
+                cause = getattr(error, "cause", None)
+                oom = is_oom_error(error) or (isinstance(cause, BaseException) and is_oom_error(cause))
+                if not oom or size == 1 or len(attempts) >= 16:
+                    raise
+                import traceback
+
+                traceback.clear_frames(error.__traceback__)
+                size = max(1, size // 2)
+                logger.warning(f"GPU preflight Op[{op._name}] OOM; retrying unchanged sample with batch_size={size}")
 
     def _collect_probe_rows(self, dataset, sample_count: int) -> Tuple[List[Dict], str]:
         """Collect the preflight sample under the configured sampling policy.
@@ -1191,6 +1391,7 @@ class GPUMemoryProbe:
             "op_name": getattr(op, "_name", type(op).__name__),
             "op_class": f"{type(op).__module__}.{type(op).__qualname__}",
             "config_hash": _config_hash(op),
+            "cache_context": getattr(self, "_cache_contexts", {}).get(index),
             "batch_size": _normalized_batch_size(op),
             "sample_count": sample_count,
             "probe_mode": probe_mode,
@@ -1404,12 +1605,76 @@ class GPUMemoryProbe:
             self.steady_batches if measure_memory else 1,
             getattr(op, "_name", None) or type(op).__name__,
         )
-        return ray.get(future)
+        return self._get_probe_result(future, getattr(op, "_name", None) or type(op).__name__)
+
+    def _get_probe_result(self, future, label):
+        """Bound queueing and execution, including ordered replay and cache checks."""
+        started = time.monotonic()
+        try:
+            while True:
+                elapsed = time.monotonic() - started
+                remaining = None if self.probe_timeout_seconds is None else self.probe_timeout_seconds - elapsed
+                if remaining is not None and remaining <= 0:
+                    raise TimeoutError(
+                        f"GPU preflight {label!r} exceeded its {self.probe_timeout_seconds:g}s timeout "
+                        "including resource wait. Check available resources and model loading, or adjust "
+                        "partition.gpu_probe_timeout_seconds."
+                    )
+                try:
+                    return ray.get(future, timeout=30 if remaining is None else min(30, remaining))
+                except ray.exceptions.GetTimeoutError:
+                    logger.info(f"GPU preflight {label!r} still waiting after {time.monotonic() - started:.1f}s")
+        except BaseException:
+            # This is a disposable max_calls=1 task owned by this probe only.
+            try:
+                ray.cancel(future, force=True)
+            except Exception:
+                pass
+            raise
+
+    def _read_hardware_with_ray(self) -> Dict[str, Any]:
+        remote_reader = ray.remote(max_calls=1)(_read_gpu_hardware)
+        return self._get_probe_result(
+            remote_reader.options(num_cpus=0, num_gpus=1).remote(), "cache hardware verification"
+        )
 
     @staticmethod
-    def _read_hardware_with_ray() -> Dict[str, Any]:
-        remote_reader = ray.remote(max_calls=1)(_read_gpu_hardware)
-        return ray.get(remote_reader.options(num_cpus=0, num_gpus=1).remote())
+    def _valid_cached_record(record):
+        try:
+            for name in ("memory", "num_gpus", "gpu_total_mb", "measured_memory_mb", "memory_fraction"):
+                value = float(record[name])
+                if not math.isfinite(value) or value <= 0:
+                    return False
+            resident = record.get("resident_profile")
+            if resident is not None or record.get("batch_limited_by_probe"):
+                if (
+                    type(record.get("batch_size")) is not int
+                    or type(record.get("requested_batch_size")) is not int
+                    or not 1 <= record["batch_size"] <= record["requested_batch_size"]
+                ):
+                    return False
+            if resident is not None:
+                if not 0 < float(resident["input_share"]) <= 1:
+                    return False
+                if any(
+                    not math.isfinite(float(resident[k])) or float(resident[k]) < 0
+                    for k in ("cold", "release", "reload")
+                ):
+                    return False
+                rate = float(record["profile"]["steady_rows_per_second"])
+                if rate <= 0 or not any(
+                    t["status"] == "eligible"
+                    and t["batch"] == record["batch_size"]
+                    and float(t["rows_per_second"]) == rate
+                    for t in resident["trials"]
+                ):
+                    return False
+            for value in (record.get("profile") or {}).values():
+                if not math.isfinite(float(value)) or float(value) < 0:
+                    return False
+            return True
+        except (KeyError, TypeError, ValueError, AttributeError):
+            return False
 
     def _select_reusable_records(self, candidates, records) -> Dict[int, Dict[str, Any]]:
         if not records:
@@ -1422,12 +1687,23 @@ class GPUMemoryProbe:
             and by_index[index].get("op_name") == getattr(op, "_name", type(op).__name__)
             and by_index[index].get("op_class") == f"{type(op).__module__}.{type(op).__qualname__}"
             and by_index[index].get("config_hash") == _config_hash(op)
+            and (
+                not self.strict_cache
+                or (
+                    isinstance(by_index[index].get("cache_context"), str)
+                    and by_index[index]["cache_context"] == self._cache_contexts.get(index)
+                )
+            )
+            and self._valid_cached_record(by_index[index])
         }
         if not matches:
             return {}
 
         try:
             hardware = self._hardware_reader()
+            total_mb = float(hardware["total_mb"])
+            if not math.isfinite(total_mb) or total_mb <= 0:
+                raise ValueError("invalid device memory capacity")
         except Exception as error:
             logger.warning(f"Could not validate cached GPU preflight hardware; re-probing: {error}")
             return {}
@@ -1441,6 +1717,19 @@ class GPUMemoryProbe:
 
     @staticmethod
     def _apply_record(op, record: Mapping[str, Any]) -> None:
+        if record.get("resident_profile") or record.get("probe_mode") == "resident_admission":
+            op._ej_runtime_memory_limit = None
+        if record.get("resident_profile"):
+            op._ej_resident_profile = record["resident_profile"]
+            op.batch_size = int(record["batch_size"])
+            op._init_kwargs["batch_size"] = op.batch_size
+        if record.get("batch_limited_by_probe"):
+            op.batch_size = int(record["batch_size"])
+            logger.warning(
+                f"Op[{record['op_name']}] runtime batch cap reduced from "
+                f"{record['requested_batch_size']} to measured-safe {op.batch_size}; "
+                "larger batches require a new probe"
+            )
         op.memory = float(record["memory"])
         op._gpu_memory_fraction = float(record.get("memory_fraction", record["num_gpus"]))
         # A cached record carries the num_gpus it was saved with, and an explicit
@@ -1464,6 +1753,8 @@ class GPUMemoryProbe:
         init_kwargs = getattr(op, "_init_kwargs", None)
         if isinstance(init_kwargs, dict):
             init_kwargs.update(memory=op.memory, num_gpus=op.num_gpus)
+            if record.get("batch_limited_by_probe"):
+                init_kwargs["batch_size"] = op.batch_size
 
         op_cfg = getattr(op, "_op_cfg", None)
         if isinstance(op_cfg, Mapping) and len(op_cfg) == 1:
@@ -1471,12 +1762,17 @@ class GPUMemoryProbe:
             try:
                 args["memory"] = op.memory
                 args["num_gpus"] = op.num_gpus
+                if record.get("batch_limited_by_probe"):
+                    args["batch_size"] = op.batch_size
             except TypeError:
                 setattr(args, "memory", op.memory)
                 setattr(args, "num_gpus", op.num_gpus)
+                if record.get("batch_limited_by_probe"):
+                    setattr(args, "batch_size", op.batch_size)
 
-    def _load_report(self) -> List[Dict[str, Any]]:
-        if not os.path.exists(self.report_path):
+    def _load_report(self, path=None) -> List[Dict[str, Any]]:
+        path = path or self.report_path
+        if not os.path.exists(path):
             return []
         if not self._sample_is_reproducible():
             logger.info(
@@ -1487,12 +1783,16 @@ class GPUMemoryProbe:
             )
             return []
         try:
-            with open(self.report_path, "r", encoding="utf-8") as stream:
+            with open(path, "r", encoding="utf-8") as stream:
                 report = json.load(stream)
             if (
                 report.get("version") != _REPORT_VERSION
+                or report.get("strict_cache") is not self.strict_cache
+                or report.get("resident_tuning") != self.resident_tuning
                 or report.get("memory_headroom") != _MEMORY_HEADROOM
                 or report.get("max_gpu_workers_per_device") != self.max_gpu_workers_per_device
+                or report.get("profile_configured_ops", True) != self.profile_configured_ops
+                or report.get("oom_policy", "fail") != self.oom_policy
                 or report.get("warmup_batches") != self.warmup_batches
                 or report.get("steady_batches") != self.steady_batches
                 # Measurements taken from a different part of the dataset are not
@@ -1500,9 +1800,13 @@ class GPUMemoryProbe:
                 or report.get("sample_policy") != self._sample_policy()
             ):
                 return []
-            return list(report.get("operators", []))
+            return [
+                record
+                for record in report.get("operators", [])
+                if isinstance(record, dict) and type(record.get("op_index")) is int
+            ]
         except Exception as error:
-            logger.warning(f"Ignoring invalid GPU preflight report {self.report_path}: {error}")
+            logger.warning(f"Ignoring invalid GPU preflight report {path}: {error}")
             return []
 
     def _save_report(self, records: List[Dict[str, Any]]) -> None:
@@ -1510,6 +1814,10 @@ class GPUMemoryProbe:
         report = {
             "version": _REPORT_VERSION,
             "observability_version": _OBSERVABILITY_VERSION,
+            "strict_cache": self.strict_cache,
+            "resident_tuning": self.resident_tuning,
+            "profile_configured_ops": self.profile_configured_ops,
+            "oom_policy": self.oom_policy,
             "memory_headroom": _MEMORY_HEADROOM,
             "max_gpu_workers_per_device": self.max_gpu_workers_per_device,
             "warmup_batches": self.warmup_batches,
@@ -1520,10 +1828,20 @@ class GPUMemoryProbe:
             "sample_source": self._sample_source,
             "operators": records,
         }
-        with tempfile.NamedTemporaryFile(
-            mode="w", encoding="utf-8", dir=self.work_dir, prefix=f".{_REPORT_NAME}.", delete=False
-        ) as stream:
-            json.dump(report, stream, ensure_ascii=False, indent=2, sort_keys=True)
-            temp_path = stream.name
-        os.replace(temp_path, self.report_path)
+        paths = [self.report_path]
+        if self.shared_report:
+            paths.append(self.shared_report)
+        for path in paths:
+            try:
+                directory = os.path.dirname(path)
+                os.makedirs(directory, exist_ok=True)
+                with tempfile.NamedTemporaryFile(
+                    mode="w", encoding="utf-8", dir=directory, prefix=f".{_REPORT_NAME}.", delete=False
+                ) as stream:
+                    json.dump(report, stream, ensure_ascii=False, indent=2, sort_keys=True)
+                os.replace(stream.name, path)
+            except OSError as error:
+                if path == self.report_path:
+                    raise
+                logger.warning(f"Could not publish reusable resident profile at {path}: {error}")
         logger.info(f"Saved GPU preflight results to {self.report_path}")

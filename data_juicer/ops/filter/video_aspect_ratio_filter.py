@@ -38,8 +38,8 @@ class VideoAspectRatioFilter(Filter):
         :param kwargs: extra args
         """
         super().__init__(*args, **kwargs)
-        self.min_ratio = Fraction(str(min_ratio).replace(":", "/"))
-        self.max_ratio = Fraction(str(max_ratio).replace(":", "/"))
+        self.min_ratio = float(Fraction(str(min_ratio).replace(":", "/")))
+        self.max_ratio = float(Fraction(str(max_ratio).replace(":", "/")))
         if any_or_all not in ["any", "all"]:
             raise ValueError(f"Keep strategy [{any_or_all}] is not supported. " f'Can only be one of ["any", "all"].')
         self.any = any_or_all == "any"

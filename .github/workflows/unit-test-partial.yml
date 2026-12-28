@@ -32,6 +32,7 @@ jobs:
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
         docker compose exec ray-head bash -c 'UV_HTTP_TIMEOUT=3600 uv pip install --system -e .\[all\]'
+        docker compose exec ray-head python scripts/ci/prepare_opencv.py
 
     - name: Print Pip Dependency Tree
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
@@ -91,7 +92,9 @@ jobs:
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
         docker compose exec ray-head bash -c 'UV_HTTP_TIMEOUT=3600 uv pip install --system -e .\[all\]'
+        docker compose exec ray-head python scripts/ci/prepare_opencv.py
         docker compose exec ray-worker bash -c 'UV_HTTP_TIMEOUT=3600 uv pip install --system -e .\[all\]'
+        docker compose exec ray-worker python scripts/ci/prepare_opencv.py
 
     - name: Clean dataset cache
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
@@ -112,7 +115,7 @@ jobs:
     - name: Run ElasticJuicer pytest contracts and local Ray recovery
       working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
-        docker compose exec -e PYTHONPATH=.:tests -e RAY_ADDRESS=local -e CUDA_VISIBLE_DEVICES=0 -e COVERAGE_FILE=.coverage.ray ray-head python -m pytest -q --cov=data_juicer --cov-append --cov-report= tests/core/elasticjuicer
+        docker compose exec -e PYTHONPATH=.:tests -e RAY_ADDRESS=local -e CUDA_VISIBLE_DEVICES=0,1 -e COVERAGE_FILE=.coverage.ray ray-head python -m pytest -q --cov=data_juicer --cov-append --cov-report= tests/core/elasticjuicer
 
     - name: Upload coverage report of ray
       uses: actions/upload-artifact@v4

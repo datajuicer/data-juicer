@@ -54,7 +54,7 @@ class CleanEmailMapperTest(DataJuicerTestCaseBase):
     def test_custom_pattern(self):
         """Custom pattern must produce different results from default pattern.
 
-        Default pattern: [A-Za-z0-9.\\-+_]+@[a-z0-9.\\-+_]+\\.[a-z]+
+        Default pattern: [A-Za-z0-9.\\-+_]+@[A-Za-z0-9.\\-+_]+\\.[A-Za-z]+
         Custom pattern below also matches {user}@host forms (curly braces).
         The input '{admin}@srv.co' does NOT match the default pattern (because
         '{' and '}' are not in the default character class), but DOES match
@@ -80,6 +80,17 @@ class CleanEmailMapperTest(DataJuicerTestCaseBase):
         )
         self._run_clean_email(custom_op, samples)
 
+    def test_uppercase_domain(self):
+        samples = [{
+            'text': 'write to Jane.Doe@Gmail.com today',
+            'target': 'write to  today',
+        }, {
+            'text': 'write to JANE@EXAMPLE.ORG today',
+            'target': 'write to  today',
+        }]
+        op = CleanEmailMapper()
+        self._run_clean_email(op, samples)
+
     def test_no_email_unchanged(self):
         samples = [{
             'text': 'No emails here!',
@@ -102,6 +113,31 @@ class CleanEmailMapperTest(DataJuicerTestCaseBase):
         op = CleanEmailMapper(batch_size=2)
         result = self.run_single_op(dataset, op, ['text'])
         self.assertDatasetEqual(result, tgt_list)
+
+
+    def test_multiple_emails_and_plus_tags(self):
+        samples = [{
+            'text': 'ping a.b+c_d-e@sub.example.co.uk and x@y.org now',
+            'target': 'ping  and  now',
+        }, {
+            'text': '',
+            'target': '',
+        }, {
+            'text': 'mail me at USER@HOST.DEV',
+            'target': 'mail me at ',
+        }]
+        op = CleanEmailMapper()
+        self._run_clean_email(op, samples)
+
+
+    def test_custom_pattern_not_matching(self):
+        input_text = 'Contact: admin@srv.co today'
+        op = CleanEmailMapper(pattern=r"r'{admin}@[a-z]+\.[a-z]+'", repl='<MAIL>')
+        samples = [{
+            'text': input_text,
+            'target': input_text,
+        }]
+        self._run_clean_email(op, samples)
 
 
 if __name__ == '__main__':

@@ -118,6 +118,29 @@ class AudioSizeFilterTest(DataJuicerTestCaseBase):
         op = AudioSizeFilter(min_size='800kb', max_size='1MB')
         self._run_audio_size_filter(dataset, tgt_list, op, np=2)
 
+    def test_encoded_audio_bytes(self):
+        import tempfile
+        import wave
+        from data_juicer.utils.constant import StatsKeys
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = os.path.join(directory, 'audio.wav')
+            with wave.open(path, 'wb') as stream:
+                stream.setnchannels(1)
+                stream.setsampwidth(2)
+                stream.setframerate(8000)
+                stream.writeframes(b'\x00\x00' * 80)
+            with open(path, 'rb') as stream:
+                data = stream.read()
+            op = AudioSizeFilter(min_size=str(len(data)), max_size=str(len(data)))
+            for audio in (path, data):
+                sample = {'audios': [audio], Fields.stats: {}}
+                op.compute_stats_single(sample)
+                self.assertEqual(sample[Fields.stats][StatsKeys.audio_sizes], [len(data)])
+                self.assertTrue(op.process_single(sample))
+                rows = [{'audios': [audio]}]
+                self._run_audio_size_filter(Dataset.from_list(rows), rows, op)
+
 
 if __name__ == '__main__':
     unittest.main()

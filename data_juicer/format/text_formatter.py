@@ -1,4 +1,6 @@
 import os
+import tempfile
+from contextlib import ExitStack
 from multiprocessing import Pool
 from typing import Optional
 
@@ -21,11 +23,7 @@ def _decrypt_and_extract(data_file, fernet_key_bytes, extracted_filetype_path, f
     be dispatched to a :class:`multiprocessing.Pool`.
 
     :param data_file: path to the encrypted source file.
-    :param fernet_key_bytes: the raw Fernet key as :class:`bytes` (obtained
-        from ``fernet._signing_key`` + ``fernet._encryption_key`` is NOT
-        used here; instead we pass the original base-64 key bytes so that the
-        child process can reconstruct the :class:`~cryptography.fernet.Fernet`
-        instance independently).
+    :param fernet_key_bytes: the original Base64-encoded Fernet key bytes.
     :param extracted_filetype_path: directory where the extracted .txt file
         will be written.
     :param file_type: ``".docx"`` or ``".pdf"``.
@@ -204,10 +202,19 @@ class TextFormatter(LocalFormatter):
         """
         Load a dataset from local text-type files.
 
+        :raises RuntimeError: if a DOCX or PDF worker reports an extraction error.
+
         :param num_proc: number of processes when loading the dataset
         :param global_cfg: the global cfg used in consequent processes,
         :return: unified_format_dataset.
         """
+        with ExitStack() as extracts:
+            return self._load_dataset(num_proc, global_cfg, extracts)
+
+    def _load_dataset(self, num_proc, global_cfg, extracts):
+        # Keep source paths intact for a retry if a later extraction fails.
+        data_files = self.data_files.copy()
+        kwargs = self.kwargs.copy()
         # extract text to cache directory
         extracted_dataset_path = os.path.join(
             DATA_JUICER_CACHE_HOME, os.path.basename(os.path.abspath(self.dataset_path))
@@ -217,59 +224,56 @@ class TextFormatter(LocalFormatter):
         decrypt = global_cfg is not None and getattr(global_cfg, "decrypt_after_reading", False)
         fernet = None
         if decrypt:
-            from data_juicer.utils.encryption_utils import load_fernet_key
+            from cryptography.fernet import Fernet
 
-            fernet = load_fernet_key(getattr(global_cfg, "encryption_key_path", None))
+            from data_juicer.utils.encryption_utils import load_fernet_key_bytes
+
+            fernet_key_bytes = load_fernet_key_bytes(getattr(global_cfg, "encryption_key_path", None))
+            fernet = Fernet(fernet_key_bytes)
 
         # Resolve num_proc early so Pool() calls below use the correct value.
-        _num_proc = self.kwargs.pop("num_proc", 1)
+        _num_proc = kwargs.pop("num_proc", 1)
         num_proc = num_proc or _num_proc
 
-        for file_type in self.data_files:
+        for file_type in data_files:
             # extract text from docx or pdf files, and save as txt type
             if file_type == ".docx" or file_type == ".pdf":
-                extracted_filetype_path = os.path.join(extracted_dataset_path, file_type.strip("."))
-                if not os.path.exists(extracted_filetype_path):
-                    os.makedirs(extracted_filetype_path)
+                # Extracted files are named after their source's basename and
+                # collected by listing the directory, so use a new directory
+                # for each load (the cache path is shared by every dataset with
+                # the same directory name) and a sub-directory per source file
+                # (same-named files would overwrite each other).
+                os.makedirs(extracted_dataset_path, exist_ok=True)
+                extracted_filetype_path = extracts.enter_context(
+                    tempfile.TemporaryDirectory(prefix=file_type.strip(".") + "_", dir=extracted_dataset_path)
+                )
                 logger.info("Extracting text from {} files...".format(file_type.strip(".")))
 
                 extract_func = extract_txt_from_docx if file_type == ".docx" else extract_txt_from_pdf
+                with Pool(num_proc) as pool:
+                    pending = []
+                    for idx, data_file in enumerate(data_files[file_type]):
+                        file_out_dir = os.path.join(extracted_filetype_path, str(idx))
+                        os.makedirs(file_out_dir)
+                        if decrypt and fernet is not None:
+                            result = pool.apply_async(
+                                _decrypt_and_extract,
+                                (data_file, fernet_key_bytes, file_out_dir, file_type),
+                            )
+                        else:
+                            result = pool.apply_async(extract_func, (data_file, file_out_dir))
+                        pending.append((data_file, result))
 
-                if decrypt and fernet is not None:
-                    # Decrypt each file in-memory and extract text in parallel.
-                    # BytesIO objects are not picklable, so we pass the raw
-                    # Fernet key bytes to each worker; the worker reconstructs
-                    # its own Fernet instance and decrypts independently.
-                    fernet_key_bytes = fernet._signing_key + fernet._encryption_key
-                    pool = Pool(num_proc)
-                    for data_file in self.data_files[file_type]:
-                        pool.apply_async(
-                            func=_decrypt_and_extract,
-                            args=(
-                                data_file,
-                                fernet_key_bytes,
-                                extracted_filetype_path,
-                                file_type,
-                            ),
-                        )
-                    pool.close()
-                    pool.join()
-                else:
-                    pool = Pool(num_proc)
-                    for data_file in self.data_files[file_type]:
-                        pool.apply_async(
-                            func=extract_func,
-                            args=(
-                                data_file,
-                                extracted_filetype_path,
-                            ),
-                        )
-                    pool.close()
-                    pool.join()
+                    # Waiting for workers alone silently drops documents whose extraction failed.
+                    for data_file, result in pending:
+                        try:
+                            result.get()
+                        except Exception as exc:
+                            raise RuntimeError(f"Failed to extract text from {data_file}") from exc
                 logger.info(f"Extracted text files are stored in directory " f"{extracted_filetype_path}")
 
                 # look for extracted txt files
-                self.data_files[file_type] = find_files_with_suffix(extracted_filetype_path, ".txt")[".txt"]
+                data_files[file_type] = find_files_with_suffix(extracted_filetype_path, ".txt")[".txt"]
 
         # load text dataset, one text file as one sample
         logger.info(f"Loading dataset with num_proc: {num_proc}")
@@ -277,8 +281,6 @@ class TextFormatter(LocalFormatter):
         # For plain text files (not PDF/DOCX), apply in-memory decryption via
         # temporary files: decrypt to a NamedTemporaryFile, load, then delete.
         if decrypt and fernet is not None:
-            import tempfile
-
             from data_juicer.utils.encryption_utils import (
                 decrypt_file_to_bytes,
                 get_secure_tmpdir,
@@ -287,9 +289,11 @@ class TextFormatter(LocalFormatter):
             decrypted_data_files = {}
             tmp_paths = []
             tmp_dir = get_secure_tmpdir()
-            for ext, paths in self.data_files.items():
-                # PDF/DOCX files have already been extracted to .txt above;
-                # the remaining types need decryption here.
+            for ext, paths in data_files.items():
+                # PDF/DOCX paths now point to plaintext extracted above.
+                if ext in (".docx", ".pdf"):
+                    decrypted_data_files[ext.strip(".")] = paths
+                    continue
                 tmp_file_paths = []
                 for p in paths:
                     data = decrypt_file_to_bytes(p, fernet)
@@ -305,7 +309,7 @@ class TextFormatter(LocalFormatter):
                     data_files=decrypted_data_files,
                     sample_by="document",
                     num_proc=num_proc,
-                    **self.kwargs,
+                    **kwargs,
                 )
             finally:
                 for tp in tmp_paths:
@@ -316,10 +320,10 @@ class TextFormatter(LocalFormatter):
         else:
             datasets = load_dataset(
                 "text",
-                data_files={key.strip("."): self.data_files[key] for key in self.data_files},
+                data_files={key.strip("."): paths for key, paths in data_files.items()},
                 sample_by="document",
                 num_proc=num_proc,
-                **self.kwargs,
+                **kwargs,
             )
         # whether to add file suffix to dataset meta info
         if self.add_suffix:

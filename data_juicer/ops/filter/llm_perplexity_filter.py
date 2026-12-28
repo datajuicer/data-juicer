@@ -114,7 +114,7 @@ class LLMPerplexityFilter(Filter):
 
         sample_w_msgs = self.sample_with_messages(sample)
 
-        sample[Fields.stats][StatsKeys.llm_perplexity] = np.exp(self._loss(sample_w_msgs, rank))
+        sample[Fields.stats][StatsKeys.llm_perplexity] = np.exp(self._loss(sample_w_msgs, rank=rank))
 
         return sample
 

@@ -1,3 +1,4 @@
+from fractions import Fraction
 import unittest
 
 from datasets import Dataset
@@ -15,6 +16,52 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         res_list = sorted(res_list, key=lambda x: x['text'])
         target_list = sorted(target_list, key=lambda x: x['text'])
         self.assertEqual(res_list, target_list)
+
+    def test_adjacent_large_integers_keep_their_ranks(self):
+        for low in (2**53, -(2**53) - 1):
+            dataset = Dataset.from_list([
+                {"score": value, "meta": {"score": value}} for value in (low + 1, low)
+            ])
+            for key in ("score", "meta.score"):
+                with self.subTest(low=low, key=key):
+                    first = RangeSpecifiedFieldSelector(field_key=key, upper_rank=1)
+                    second = RangeSpecifiedFieldSelector(field_key=key, lower_rank=1)
+                    self.assertEqual(first.process(dataset)[0]["score"], low)
+                    self.assertEqual(second.process(dataset)[0]["score"], low + 1)
+
+    def test_integer_strings_keep_distinct_ranks_and_stable_ties(self):
+        for low in (2**53, -(2**53) - 1):
+            scores = [str(low + 1), str(low), str(low)]
+            dataset = Dataset.from_dict({"id": [0, 1, 2], "meta": [{"score": s} for s in scores]})
+            first = RangeSpecifiedFieldSelector(field_key="meta.score", upper_rank=1)
+            rest = RangeSpecifiedFieldSelector(field_key="meta.score", lower_rank=1)
+            self.assertEqual(list(first.process(dataset)["id"]), [1])
+            self.assertEqual(list(rest.process(dataset)["id"]), [0, 2])
+
+    def test_single_bound_select(self):
+        samples = [{"text": str(score), "score": score, "meta": {"quality": score}} for score in (4, 1, 3, 2, 0)]
+        dataset = Dataset.from_list(samples)
+        cases = (
+            ({"upper_rank": 2}, [0, 1]),
+            ({"lower_rank": 2}, [2, 3, 4]),
+            ({"upper_percentile": 0.4}, [0, 1]),
+            ({"lower_percentile": 0.4}, [2, 3, 4]),
+            ({"upper_percentile": 0.0}, []),
+            ({"lower_percentile": 0.0}, [0, 1, 2, 3, 4]),
+            ({"upper_percentile": 1.0}, [0, 1, 2, 3, 4]),
+            ({"lower_percentile": 1.0}, []),
+        )
+        for field_key in ("score", "meta.quality"):
+            for bounds, expected_scores in cases:
+                with self.subTest(field_key=field_key, bounds=bounds):
+                    op = RangeSpecifiedFieldSelector(field_key=field_key, **bounds)
+                    expected = [sample for sample in samples if sample["score"] in expected_scores]
+                    self._run_range_selector(dataset, expected, op)
+
+    def test_no_bounds_keeps_dataset(self):
+        dataset = Dataset.from_list([{"score": 2}, {"score": 0}, {"score": 1}])
+        op = RangeSpecifiedFieldSelector(field_key="score")
+        self.assertEqual(op.process(dataset).to_list(), dataset.to_list())
 
     def test_percentile_select(self):
         ds_list = [{
@@ -635,6 +682,79 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                                         lower_rank=2,
                                         upper_rank=4)
         self._run_range_selector(dataset, tgt_list, op)
+
+    def test_reject_invalid_bounds_before_processing(self):
+        invalid_values = {
+            "lower_rank": (
+                "1", "invalid", 0, -1, True, 1.5,
+                float("nan"), float("inf"), float("-inf"),
+                Fraction(3, 2),
+            ),
+            "upper_rank": (
+                "3", "invalid", 0, -1, True, 2.5,
+                float("nan"), float("inf"), float("-inf"),
+                Fraction(3, 2),
+            ),
+            "lower_percentile": (
+                "0.5", "invalid", True, -0.1, 1.1,
+                float("nan"), float("inf"), float("-inf"),
+            ),
+            "upper_percentile": (
+                "0.5", "invalid", True, -0.1, 1.1,
+                float("nan"), float("inf"), float("-inf"),
+            ),
+        }
+
+        for key, values in invalid_values.items():
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    with self.assertRaisesRegex(ValueError, key):
+                        RangeSpecifiedFieldSelector(
+                            field_key="score", **{key: value}
+                        )
+
+    def test_accept_valid_numeric_bounds(self):
+        op = RangeSpecifiedFieldSelector(
+            field_key="score",
+            lower_rank=Fraction(1, 1),
+            upper_rank=3.0,
+            lower_percentile=Fraction(0, 1),
+            upper_percentile=Fraction(1, 1),
+        )
+
+        self.assertEqual(op.lower_rank, 1)
+        self.assertEqual(op.upper_rank, 3)
+        self.assertEqual(op.lower_percentile, 0)
+        self.assertEqual(op.upper_percentile, 1)
+
+    def test_equal_values_at_lower_bound_select_the_requested_ranks(self):
+        # Ranked by score, then by row: b, c, d, e (score 1), a (3), f (5).
+        scores = {'a': 3, 'b': 1, 'c': 1, 'd': 1, 'e': 1, 'f': 5}
+        dataset = Dataset.from_list(
+            [{'text': text, 'score': score} for text, score in scores.items()])
+
+        cases = [
+            (dict(upper_rank=2), ['b', 'c']),
+            (dict(lower_rank=2, upper_rank=4), ['d', 'e']),
+            (dict(lower_rank=4), ['a', 'f']),
+            (dict(upper_percentile=0.5), ['b', 'c', 'd']),
+            (dict(lower_percentile=0.5), ['a', 'e', 'f']),
+        ]
+        for kwargs, expected in cases:
+            with self.subTest(**kwargs):
+                op = RangeSpecifiedFieldSelector(field_key='score', **kwargs)
+                self.assertEqual(sorted(op.process(dataset)['text']), expected)
+
+    def test_complementary_ranges_split_equal_values(self):
+        dataset = Dataset.from_list(
+            [{'text': text, 'score': 1} for text in 'abcd'])
+        lower = RangeSpecifiedFieldSelector(
+            field_key='score', upper_percentile=0.5).process(dataset)
+        upper = RangeSpecifiedFieldSelector(
+            field_key='score', lower_percentile=0.5).process(dataset)
+
+        self.assertEqual(sorted(lower['text']), ['a', 'b'])
+        self.assertEqual(sorted(upper['text']), ['c', 'd'])
 
 
 if __name__ == '__main__':

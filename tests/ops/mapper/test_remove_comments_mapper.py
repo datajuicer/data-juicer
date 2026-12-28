@@ -14,6 +14,84 @@ class RemoveCommentsMapperTest(DataJuicerTestCaseBase):
         for data in dataset:
             self.assertEqual(data['text'], data['target'])
 
+    def test_inline_comments_preserve_preceding_text(self):
+        samples = [
+            {'text': 'Hello%comment', 'target': 'Hello'},
+            {'text': 'A%comment\nB', 'target': 'A\nB'},
+            {'text': r'\textbf{Title}%comment', 'target': r'\textbf{Title}'},
+            {'text': 'Text %comment', 'target': 'Text '},
+            {'text': r'50\% and text%comment', 'target': r'50\% and text'},
+            {'text': r'50\% done', 'target': r'50\% done'},
+            {'text': 'a\n%full line\nb', 'target': 'a\nb'},
+        ]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_inline_comment_after_line_break(self):
+        # `\\` is a LaTeX line break, so the `%` after it starts a comment;
+        # an odd number of backslashes still escapes the percent sign.
+        samples = [
+            {'text': r'MIT \\%22.7 & 3.0 \\', 'target': r'MIT \\'},
+            {'text': 'x\n\\\\% c\ny', 'target': 'x\n\\\\\ny'},
+            {'text': r'x \\\\% c', 'target': r'x \\\\'},
+            {'text': r'x \\\% y', 'target': r'x \\\% y'},
+        ]
+        self._run_remove_comments(samples, RemoveCommentsMapper())
+
+    def test_inline_only_preserves_full_line_comments(self):
+        samples = [{
+            'text': '%first\n%second\nBody%inline',
+            'target': '%first\n%second\nBody',
+        }, {
+            'text': 'Head\r\n%comment\r\nTail%inline',
+            'target': 'Head\r\n%comment\r\nTail',
+        }]
+        self._run_remove_comments(samples, RemoveCommentsMapper(multiline=False))
+
+    def test_multiline_only_preserves_inline_comments(self):
+        samples = [{
+            'text': '%first\n%second\nBody%inline',
+            'target': 'Body%inline',
+        }]
+        self._run_remove_comments(samples, RemoveCommentsMapper(inline=False))
+
+    def test_no_percent_keeps_text_unchanged(self):
+        # Neither pattern can match without a '%', so the text must pass
+        # through untouched for every switch combination.
+        samples = [
+            {'text': 'Plain text without comments.',
+             'target': 'Plain text without comments.'},
+            {'text': '', 'target': ''},
+            {'text': '中文 and emoji \U0001F600 stay',
+             'target': '中文 and emoji \U0001F600 stay'},
+            {'text': 'a\\b#c{d}\n e', 'target': 'a\\b#c{d}\n e'},
+        ]
+        for op in (RemoveCommentsMapper(),
+                   RemoveCommentsMapper(multiline=False),
+                   RemoveCommentsMapper(inline=False),
+                   RemoveCommentsMapper(inline=False, multiline=False)):
+            self._run_remove_comments(samples, op)
+
+    def test_disabled_options_preserve_null_and_valid_rows(self):
+        samples = [
+            {'text': None, 'id': 0},
+            {'text': 'Body%inline\n%full line', 'id': 1},
+            {'text': 'Plain text', 'id': 2},
+            {'text': '', 'id': 3},
+        ]
+        for skip_op_error in (False, True):
+            with self.subTest(skip_op_error=skip_op_error):
+                op = RemoveCommentsMapper(
+                    inline=False, multiline=False,
+                    skip_op_error=skip_op_error)
+                batch = {'text': [row['text'] for row in samples],
+                         'id': [row['id'] for row in samples]}
+                self.assertIs(op.process_batched(batch), batch)
+                self.assertEqual(batch['text'], [row['text'] for row in samples])
+                dataset = Dataset.from_list(samples)
+                result = dataset.map(op.process, batch_size=2)
+                self.assertEqual(len(result), len(samples))
+                self.assertEqual(result.to_list(), samples)
+
     def test_tex_case(self):
 
         samples = [{

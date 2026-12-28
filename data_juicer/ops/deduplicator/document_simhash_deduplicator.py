@@ -2,8 +2,11 @@
 # https://github.com/bigscience-workshop/data-preparation
 # --------------------------------------------------------
 
-from collections import defaultdict, deque
-from typing import Dict, Optional, Set
+from collections import deque
+from hashlib import md5
+from itertools import islice
+from struct import Struct
+from typing import Dict, Optional
 
 import numpy as np
 import regex
@@ -19,6 +22,25 @@ from ..common.helper_func import split_on_whitespace
 simhash = LazyLoader("simhash", "simhash-pybind")
 
 OP_NAME = "document_simhash_deduplicator"
+
+_HASH_BATCH_SIZE = 8192
+_HASH_PREFIX = Struct(">Q")
+
+
+def _stream_simhash(shingles):
+    # simhash.compute materializes both a Python list and a C++ vector.
+    # Read the same first eight MD5 bytes as simhash.unsigned_hash, in
+    # big-endian order, without creating a Python integer per shingle.
+    digests = (md5(shingle).digest() for shingle in shingles)
+    ones = np.zeros(64, dtype=np.uint64)
+    count = 0
+    while (batch := np.fromiter(islice(digests, _HASH_BATCH_SIZE), dtype="V8")).size:
+        bits = np.unpackbits(batch.view(np.uint8)).reshape(-1, 64)
+        ones += bits.sum(axis=0)
+        count += batch.size
+
+    # Only a strict majority sets a bit, including across batch boundaries.
+    return int.from_bytes(np.packbits(ones > count // 2).tobytes(), "big")
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -90,6 +112,14 @@ class DocumentSimhashDeduplicator(Deduplicator):
         self.punctuation_pattern = regex.compile(r"\p{P}")
 
         # about deduplication
+        if num_blocks > 64:
+            raise ValueError(f"num_blocks must be at most 64 for a 64-bit SimHash, got {num_blocks}.")
+        if hamming_distance >= num_blocks:
+            raise ValueError(
+                f"hamming_distance ({hamming_distance}) must be less than "
+                f"num_blocks ({num_blocks}); otherwise a block-level match "
+                f"cannot bound the Hamming distance."
+            )
         self.num_blocks = num_blocks
         self.hamming_distance = hamming_distance
 
@@ -111,28 +141,42 @@ class DocumentSimhashDeduplicator(Deduplicator):
         if self.ignore_pattern:
             text = self.ignore_pattern.sub("", text)
 
-        # get tokens for different tokenization method
-        tokens = []
+        shingles = self._shingles(text)
+        if len(text) <= _HASH_BATCH_SIZE:
+            # For small documents the native reduction avoids NumPy setup.
+            unpack = _HASH_PREFIX.unpack_from
+            value = simhash.compute([unpack(md5(shingle).digest())[0] for shingle in shingles])
+        else:
+            value = _stream_simhash(shingles)
+        sample[HashKeys.simhash] = str(np.uint64(value))
+        return sample
+
+    def _shingles(self, text):
+        # Always emit one shingle for a short document, even when it is empty.
+        size = self.window_size
         if self.tokenization == "character":
-            tokens = [str.encode(text[i : i + self.window_size]) for i in range(len(text) - self.window_size + 1)]
-        elif self.tokenization == "punctuation":
-            tokens = self.punctuation_pattern.split(text)
-            tokens = [
-                str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
-            ]
+            for start in range(max(len(text) - size + 1, 1)):
+                end = start + size
+                yield text[start:end].encode()
+            return
+
+        if self.tokenization == "punctuation":
+            # Keep empty fields at the edges and between adjacent marks.
+            tokens = self.punctuation_pattern.splititer(text, concurrent=False)
         elif self.tokenization == "space":
-            tokens = split_on_whitespace(text)
-            tokens = [
-                str.encode(" ".join(tokens[i : i + self.window_size]))
-                for i in range(len(tokens) - self.window_size + 1)
-            ]
+            # split_on_whitespace only splits on ASCII spaces by default.
+            if len(text) <= _HASH_BATCH_SIZE:
+                tokens = iter(split_on_whitespace(text))
+            else:
+                tokens = filter(None, regex.splititer(" ", text, concurrent=False))
         else:
             raise NotImplementedError(f"Unimplemented tokenization method [{self.tokenization}]")
 
-        # compute simhash
-        sample[HashKeys.simhash] = str(np.uint64(simhash.compute(map(simhash.unsigned_hash, tokens))))
-        return sample
+        window = deque(islice(tokens, size), maxlen=size)
+        yield " ".join(window).encode()
+        for token in tokens:
+            window.append(token)
+            yield " ".join(window).encode()
 
     def process(self, dataset, show_num=0):
         """
@@ -147,92 +191,97 @@ class DocumentSimhashDeduplicator(Deduplicator):
         if len(dataset) <= 1:
             return dataset, {}
 
+        # read the hash column once: iterating dataset[column] decodes it
+        # row by row
+        simhashes_str = dataset[HashKeys.simhash][:]
+        # convert to uint64 for faster integer-keyed dicts
+        simhashes = np.uint64(simhashes_str)
+
         # find matches
         logger.info(f"Start querying {len(dataset)} samples.")
         matches = simhash.find_all(
-            np.uint64(dataset[HashKeys.simhash]),
+            simhashes,
             self.num_blocks,
             self.hamming_distance,
         )
         logger.info(f"Querying done, found {len(matches)} matches.")
 
-        # compute hash diff distribution
-        graph = defaultdict(dict)
+        # Merge matches directly instead of storing both directions of every
+        # edge in an adjacency graph. Dense duplicate clusters need O(V) extra
+        # clustering state rather than O(V + E), excluding find_all's output.
+        parent = {}
+        sizes = {}
+
+        def find_root(value):
+            while parent[value] != value:
+                parent[value] = parent[parent[value]]
+                value = parent[value]
+            return value
+
         for x, y in matches:
-            x = str(x)
-            y = str(y)
-            graph[x][y] = graph[y][x] = True
-
-        hash2ids: Dict[str, Set[str]] = defaultdict(set)
-        hashes: Set[str] = set(dataset[HashKeys.simhash])
-        hash2cluster: Dict[str, int] = {}
-        visited: Set[str] = set()
-        cluster_id: int = 0
-
-        for sid, hash_val in enumerate(dataset[HashKeys.simhash]):
-            hash2ids[hash_val].add(str(sid))
-
-        # clustering
-        dup_pairs = {}  # store duplicate pairs when show_num > 0
-        while hashes:
-            hash_val = hashes.pop()
-            if hash_val in visited:
+            px = parent.setdefault(x, x)
+            py = parent.setdefault(y, y)
+            # Most edges in a dense cluster join already merged nodes.
+            if px == py:
                 continue
-
-            # if this hash value is not in the matches list, it's regarded as a
-            # single cluster
-            if hash_val not in graph:
+            if parent[px] != px:
+                px = find_root(px)
+            if parent[py] != py:
+                py = find_root(py)
+            if px == py:
                 continue
+            sx, sy = sizes.get(px, 1), sizes.get(py, 1)
+            if sx < sy:
+                px, py = py, px
+            parent[py] = px
+            sizes[px] = sx + sy
+        del matches, sizes
 
-            # Otherwise, BFS to find the cluster
-            q = deque([hash_val])
-            visited.add(hash_val)
-            hash2cluster[hash_val] = cluster_id
-            if show_num > 0 and len(dup_pairs) < show_num:
-                dup_pairs[cluster_id] = []
-
-            while q:
-                curr = q.popleft()
-                for neighbor in graph[curr]:
-                    if neighbor in visited:
-                        continue
-                    visited.add(neighbor)
-                    q.append(neighbor)
-                    hash2cluster[neighbor] = cluster_id
-
-            cluster_id += 1
-        logger.info(f"Found {cluster_id} clusters and {len(graph)} hashes.")
+        # Keep the previous set-pop traversal order for cluster numbering and
+        # show_num sampling; union roots must not determine which traces win.
+        unique_hashes = set(simhashes.tolist())
+        hash2cluster: Dict[int, int] = {}
+        root2cluster = {}
+        dup_pairs = {}
+        while unique_hashes:
+            hash_val = unique_hashes.pop()
+            if hash_val not in parent:
+                continue
+            root = parent[hash_val]
+            if parent[root] != root:
+                root = find_root(root)
+            if root not in root2cluster:
+                cluster_id = len(root2cluster)
+                root2cluster[root] = cluster_id
+                if show_num > 0 and len(dup_pairs) < show_num:
+                    dup_pairs[cluster_id] = []
+            hash2cluster[hash_val] = root2cluster[root]
+        logger.info(f"Found {len(root2cluster)} clusters and {len(parent)} hashes.")
 
         # filter duplicated samples
         # NOTICE: For now, we only keep the first sample in a cluster. Maybe
         # there are some better strategies later.
-        def _filter_simhash_dup_helper(sample, visited_clusters, visited_hashes):
-            sample_hash_val = sample[HashKeys.simhash]
+        # The kept indices are computed from the hash column alone, so the
+        # other columns are never decoded.
+        visited_clusters = set()
+        visited_hashes = set()
+        keep = []
+        for idx, sample_hash_val in enumerate(simhashes):
             if sample_hash_val not in hash2cluster:
                 # single-sample cluster, we need to check hash value still.
-                if sample_hash_val in visited_hashes:
-                    return False
-                else:
+                if sample_hash_val not in visited_hashes:
                     visited_hashes.add(sample_hash_val)
-                    return True
+                    keep.append(idx)
             else:
                 cluster_num = hash2cluster[sample_hash_val]
                 if show_num > 0 and cluster_num in dup_pairs and len(dup_pairs[cluster_num]) < 2:
-                    dup_pairs[cluster_num].append(sample)
+                    dup_pairs[cluster_num].append(dataset[idx])
                 # regular cluster, check cluster number.
-                if cluster_num in visited_clusters:
-                    return False
-                else:
+                if cluster_num not in visited_clusters:
                     visited_clusters.add(cluster_num)
-                    return True
+                    keep.append(idx)
 
-        cluster_record = set()
-        hash_record = set()
-        dataset = dataset.filter(
-            _filter_simhash_dup_helper,
-            fn_kwargs=dict(visited_clusters=cluster_record, visited_hashes=hash_record),
-            load_from_cache_file=False if show_num > 0 else True,
-        )
+        dataset = dataset.select(keep)
         logger.info(f"Keep {len(dataset)} samples after SimHash dedup.")
 
         return dataset, dup_pairs

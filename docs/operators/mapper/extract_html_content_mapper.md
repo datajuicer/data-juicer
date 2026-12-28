@@ -22,7 +22,7 @@ Tags 标签: cpu, text
 | `include_links` | bool | `False` | Whether to keep link targets as Markdown-style links in both TXT and Markdown output. 是否在 TXT 和 Markdown 输出中以 Markdown 链接形式保留链接地址。 |
 | `include_comments` | bool | `False` | Whether to keep user comments in addition to the main content. 是否在正文之外保留用户评论。 |
 | `fast` | bool | `False` | Skip fallback extraction algorithms for speed. 为提高速度而跳过备用提取算法。 |
-| `url_key` | str or null | `None` | Optional page URL field or dot-separated dictionary path, used to resolve relative links and populate URL metadata. An exact top-level field name takes precedence; missing paths and non-string values are ignored. 可选的页面 URL 字段或以点号分隔的字典路径，用于解析相对链接并填充 URL 元数据。优先匹配完整的顶层字段名；路径缺失或值不是字符串时忽略。 |
+| `url_key` | str or null | `None` | Optional page URL field or dot-separated dictionary path, used to resolve relative links and populate URL metadata. An exact top-level field name takes precedence. Missing paths, non-string values and URLs that cannot be parsed are ignored. 可选的页面 URL 字段或以点号分隔的字典路径，用于解析相对链接并填充 URL 元数据。优先匹配完整的顶层字段名；路径缺失、值不是字符串或 URL 无法解析时忽略。 |
 | `extract_metadata` | bool | `False` | Whether to extract page metadata. 是否提取页面元数据。 |
 | `metadata_field_name` | str | `'html_metadata'` | Field in `meta` used to store metadata. `meta` 中用于保存元数据的字段名。 |
 

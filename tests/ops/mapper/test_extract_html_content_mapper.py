@@ -156,6 +156,15 @@ class ExtractHtmlContentMapperTest(DataJuicerTestCaseBase):
                 self.assertEqual(metadata["url"], "")
                 self.assertEqual(metadata["hostname"], "")
 
+    def test_malformed_page_url_does_not_discard_article(self):
+        op = ExtractHtmlContentMapper(output_format="markdown", include_links=True, extract_metadata=True, url_key="url")
+        dataset = self._run(op, [{"text": self.html, "url": url} for url in ("https://[2001:db8::1", None)])
+        malformed, missing = dataset[0], dataset[1]
+        self.assert_article_kept(malformed["text"])
+        self.assertEqual(malformed["text"], missing["text"])
+        self.assertIn("[vegetation](/plants)", malformed["text"])
+        self.assertEqual(malformed[Fields.meta][MetaKeys.html_metadata], missing[Fields.meta][MetaKeys.html_metadata])
+
     def test_exclude_tables(self):
         text = self._extract_one(ExtractHtmlContentMapper(include_tables=False))["text"]
         self.assert_article_kept(text)

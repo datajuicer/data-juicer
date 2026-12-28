@@ -18,7 +18,7 @@ class EmptyFormatter(BaseFormatter):
 
     SUFFIXES = []
 
-    def __init__(self, length, feature_keys: List[str] = [], *args, **kwargs):
+    def __init__(self, length: int, feature_keys: str | List[str] = [], *args, **kwargs):
         """
         Initialization method.
 
@@ -59,7 +59,7 @@ class RayEmptyFormatter(BaseFormatter):
 
     SUFFIXES = []
 
-    def __init__(self, length, feature_keys: List[str] = [], *args, **kwargs):
+    def __init__(self, length: int, feature_keys: str | List[str] = [], *args, **kwargs):
         """
         Initialization method.
 

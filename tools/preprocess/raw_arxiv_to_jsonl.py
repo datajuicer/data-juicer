@@ -24,6 +24,8 @@ import fire
 import jsonlines as jl
 from loguru import logger
 
+from data_juicer.utils.file_utils import safe_extract_tar
+
 
 @logger.catch(reraise=True)
 def tex_proj_loader(file_or_dir_path: pathlib.Path):
@@ -38,8 +40,11 @@ def tex_proj_loader(file_or_dir_path: pathlib.Path):
         # if it is a directory, open it as a tarfile
         with tarfile.open(file_or_dir_path) as sub_tf:
             for member in sub_tf.getmembers():
-                if member.name.endswith(".tex"):
-                    file_content = sub_tf.extractfile(member).read()
+                if member.isfile() and member.name.endswith(".tex"):
+                    extracted = sub_tf.extractfile(member)
+                    if extracted is None:
+                        continue
+                    file_content = extracted.read()
                     try:
                         file_content = file_content.decode("utf-8")
                     except UnicodeDecodeError:
@@ -83,7 +88,7 @@ def convert_tar_to_jsonl(tar_fp, jsonl_fp, tmp_dir):
     with tempfile.TemporaryDirectory(dir=tmp_dir, prefix=tar_fp.name) as td:
         with jl.open(jsonl_fp, mode="w") as writer:
             with tarfile.open(tar_fp) as tf:
-                tf.extractall(members=tf.getmembers(), path=td)
+                safe_extract_tar(tf, td)
                 for proj_dir_or_file in pathlib.Path(td).rglob("*.gz"):
                     data = tex_proj_loader(proj_dir_or_file)
                     if data is None:

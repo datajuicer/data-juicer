@@ -15,6 +15,7 @@ from data_juicer.utils.model_utils import get_model, prepare_model
 from ...utils.asset_utils import ASSET_DIR, load_words_asset
 from ..base_op import OPERATORS, Filter
 from ..common import SPECIAL_CHARACTERS, get_words_from_document, words_refinement
+from ..common.helper_func import word_list_ratio
 from ..op_fusion import INTER_WORDS
 
 OP_NAME = "flagged_words_filter"
@@ -79,9 +80,12 @@ class FlaggedWordFilter(Filter):
         self.model_key = None
 
         self.FLAGGED_WORDS = load_words_asset(words_dir=flagged_words_dir, words_type="flagged_words")
-        # Convert lists to sets for O(1) membership lookup performance
+        # Convert lists to lowercase sets for O(1) membership lookup performance.
+        # Words are lower-cased before matching in compute_stats, so the entries
+        # in the word list must be lower-cased as well (some entries in the
+        # original list are capitalized, e.g. in es/tr/zh).
         for key in self.FLAGGED_WORDS:
-            self.FLAGGED_WORDS[key] = set(self.FLAGGED_WORDS[key])
+            self.FLAGGED_WORDS[key] = set(word.lower() for word in self.FLAGGED_WORDS[key])
         if "all" not in self.FLAGGED_WORDS:
             self.FLAGGED_WORDS["all"] = set(val for vals in self.FLAGGED_WORDS.values() for val in vals)
         if tokenization:
@@ -95,6 +99,9 @@ class FlaggedWordFilter(Filter):
         tokenizer = get_model(self.model_key)
         for idx, stat in enumerate(samples_stats):
             if StatsKeys.flagged_words_ratio in stat:
+                continue
+            if not context and self.model_key is None and not self.use_words_aug:
+                stat[StatsKeys.flagged_words_ratio] = word_list_ratio(samples_list[idx], self.FLAGGED_WORDS, self.lang)
                 continue
             if context and words_key in samples[Fields.context][idx]:
                 words = samples[Fields.context][idx][words_key]
@@ -128,9 +135,7 @@ class FlaggedWordFilter(Filter):
                     samples[Fields.context][idx][refined_words_key] = words
 
             flagged_words_ratio = (
-                (len([word for word in words if word in self.FLAGGED_WORDS[self.lang]]) / len(words))
-                if len(words) != 0
-                else 0.0
+                (sum(map(self.FLAGGED_WORDS[self.lang].__contains__, words)) / len(words)) if len(words) != 0 else 0.0
             )
 
             if flagged_words_ratio > 1.0:

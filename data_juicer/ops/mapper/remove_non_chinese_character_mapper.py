@@ -29,7 +29,8 @@ class RemoveNonChineseCharacterlMapper(Mapper):
         :param kwargs: extra args
         """
         super().__init__(*args, **kwargs)
-        self.pattern = "[^\u4e00-\u9fa5"
+        # Keep unified and compatibility ideographs, plus the numeral zero (〇).
+        self.pattern = r"[^\p{Unified_Ideograph}\uf900-\ufa6d\ufa70-\ufad9\U0002f800-\U0002fa1d\u3007"
         if keep_alphabet:
             self.pattern += "A-Za-z"
         if keep_number:

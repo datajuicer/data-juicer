@@ -1,3 +1,4 @@
+import numbers
 import sys
 
 from data_juicer.utils.constant import Fields
@@ -6,13 +7,11 @@ from ..base_op import OPERATORS, Filter
 
 
 def is_number(s):
-    if s:
-        try:
-            float(s)
-            return True
-        except ValueError:
-            pass
-    return False
+    try:
+        float(s)
+        return True
+    except (TypeError, ValueError):
+        return False
 
 
 OP_NAME = "specified_numeric_field_filter"
@@ -58,6 +57,10 @@ class SpecifiedNumericFieldFilter(Filter):
         self.max_value = max_value
 
     def compute_stats_single(self, sample):
+        # no field to filter on, so there is nothing to compute
+        if not self.field_key:
+            return sample
+
         # get the value from the original field
         field_value = sample
         for key in self.field_key.split("."):
@@ -75,7 +78,17 @@ class SpecifiedNumericFieldFilter(Filter):
         field_value = sample[Fields.stats][self.field_key]
 
         if is_number(field_value):
-            field_value = float(field_value)
-            return self.get_keep_boolean(field_value, self.min_value, self.max_value)
+            # compare ints as Python ints so large values (e.g. ns timestamps) stay exact
+            if isinstance(field_value, numbers.Integral):
+                value = int(field_value)
+            else:
+                value = float(field_value)
+                # Recover exact integer strings, keeping float semantics for decimals, exponents and infinities.
+                if isinstance(field_value, str) and value.is_integer():
+                    try:
+                        value = int(field_value)
+                    except ValueError:
+                        pass
+            return self.get_keep_boolean(value, self.min_value, self.max_value)
         else:
             return False

@@ -1,10 +1,9 @@
-import numpy as np
-
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import load_data_with_context, load_image
+from data_juicer.utils.mm_utils import load_image
 
 from ..base_op import OPERATORS
 from ..op_fusion import LOADED_IMAGES
+from .image_deduplicator import _hash_images
 from .ray_basic_deduplicator import RayBasicDeduplicator
 
 imgdedup_methods = LazyLoader("imagededup.methods")
@@ -34,7 +33,7 @@ class RayImageDeduplicator(RayBasicDeduplicator):
     duplicates by comparing these hashes. It operates in Ray distributed mode, supporting
     'ray_actor' or 'redis' backends for deduplication. The hash method can be set during
     initialization, with supported methods listed in `HASH_METHOD`. If a sample does not
-    contain an image, it is assigned an empty hash value. The operator loads images from the
+    contain an image, it is always kept. The operator loads images from the
     specified keys and computes their combined hash for comparison."""
 
     def __init__(
@@ -59,18 +58,8 @@ class RayImageDeduplicator(RayBasicDeduplicator):
         self.hasher = get_hash_method(method)()
 
     def calculate_hash(self, sample, context=False):
+        # a sample without images is never a duplicate, as in image_deduplicator
         if self.image_key not in sample or not sample[self.image_key]:
-            return RayBasicDeduplicator.EMPTY_HASH_VALUE
+            return None
 
-        # load images
-        loaded_image_keys = sample[self.image_key]
-        sample, images = load_data_with_context(
-            sample, context, loaded_image_keys, load_image, mm_bytes_key=self.image_bytes_key
-        )
-
-        # compute hash
-        hash_value = ""
-        for key in images:
-            hash_value += self.hasher.encode_image(image_array=np.array(images[key]))
-
-        return hash_value
+        return _hash_images(sample, context, self, load_image)

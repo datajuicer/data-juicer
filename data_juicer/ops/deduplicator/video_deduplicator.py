@@ -1,15 +1,43 @@
 import hashlib
-from collections import defaultdict
-from typing import Dict, Set, Tuple
+from collections import Counter
+from io import BytesIO
 
-from data_juicer.utils.constant import HashKeys
-from data_juicer.utils.mm_utils import close_video, load_data_with_context, load_video
+from data_juicer.utils.constant import Fields, HashKeys
+from data_juicer.utils.mm_utils import av, close_video, load_video
 
 from ..base_op import OPERATORS, Deduplicator
 from ..op_fusion import LOADED_VIDEOS
 from .document_deduplicator import DocumentDeduplicator
+from .image_deduplicator import _load_media_slots, _media_hash_dispatch
 
 OP_NAME = "video_deduplicator"
+
+
+def _hash_videos(sample, context, op, loader):
+    def open_video(source):
+        return av.open(BytesIO(source)) if isinstance(source, bytes) else loader(source)
+
+    with _load_media_slots(sample, context, sample[op.video_key], op.video_bytes_key, open_video, close_video) as (
+        slots,
+        videos,
+    ):
+        hashes = {}
+        for key, video in videos.items():
+            if context and key in sample[Fields.context]:
+                # An upstream operator may have consumed the container.
+                video.seek(0)
+            digest = hashlib.md5()
+            try:
+                for packet in video.demux():
+                    if packet.stream.type == "video":
+                        digest.update(bytes(packet))
+            finally:
+                if context:
+                    video.seek(0)
+            hashes[key] = digest.hexdigest()
+
+        # Separate video boundaries without changing the single-video digest.
+        return ":".join(hashes[key] for key in slots)
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -20,7 +48,8 @@ class VideoDeduplicator(Deduplicator):
     This operator computes a hash for each video in the sample and uses it to identify and
     remove duplicate documents. If `consider_text` is set to True, it also considers the
     text hash alongside the video hash for deduplication. The video hash is computed by
-    hashing the video data, including all video streams in the container. The operator
+    hashing all video streams in each container and joining the per-video digests in
+    slot order, preserving repeated videos. The operator
     supports sampling and tracing of duplicate pairs when the `show_num` parameter is
     greater than 0. Important fields used for caching include 'videohash' and optionally
     'hash' if text is considered."""
@@ -31,10 +60,13 @@ class VideoDeduplicator(Deduplicator):
 
         :param consider_text: whether to consider text hash together with video
             hash when applying deduplication.
+        :param video_bytes_key: optional column of per-slot video bytes (default: "video_bytes").
         :param args: extra args
         :param kwargs: extra args
         """
         super().__init__(*args, **kwargs)
+        self.compute_hash = _media_hash_dispatch(self, self.video_key)
+        self.video_bytes_key = kwargs.get("video_bytes_key", "video_bytes")
         self.consider_text = consider_text
         self.text_dedup_op = None
         if self.consider_text:
@@ -53,22 +85,7 @@ class VideoDeduplicator(Deduplicator):
         if self.video_key not in sample or not sample[self.video_key]:
             return sample
 
-        # load videos
-        loaded_video_keys = sample[self.video_key]
-        sample, videos = load_data_with_context(sample, context, loaded_video_keys, load_video)
-
-        # compute hash
-        md5_hash = hashlib.md5()
-        for key in videos:
-            # consider the multi stream of video in one container
-            for packet in videos[key].demux():
-                if packet.stream.type == "video":
-                    md5_hash.update(bytes(packet))
-
-        for key in videos:
-            close_video(videos[key])
-
-        sample[HashKeys.videohash] = md5_hash.hexdigest()
+        sample[HashKeys.videohash] = _hash_videos(sample, context, self, load_video)
         return sample
 
     def process(self, dataset, show_num=0):
@@ -84,40 +101,35 @@ class VideoDeduplicator(Deduplicator):
         if len(dataset) <= 1:
             return dataset, {}
 
+        # read the hash columns once: iterating dataset[column] decodes it
+        # row by row
+        if self.consider_text:
+            sample_hashes = list(zip(dataset[HashKeys.videohash][:], dataset[HashKeys.hash][:]))
+        else:
+            sample_hashes = dataset[HashKeys.videohash][:]
+
         dup_hashes = None
         if show_num > 0:
-            # sample duplicate pairs
-            if self.consider_text:
-                hash2ids: Dict[Tuple[int, int], Set[int]] = defaultdict(set)
-                hashes = zip(dataset[HashKeys.videohash], dataset[HashKeys.hash])
-            else:
-                hash2ids: Dict[int, Set[int]] = defaultdict(set)
-                hashes = dataset[HashKeys.videohash]
-            for sid, hash_val in enumerate(hashes):
-                if hash_val:
-                    hash2ids[hash_val].add(sid)
-            dup_samples = sorted(list(hash2ids.items()), key=lambda x: len(x[1]), reverse=True)
-            dup_hashes = set([item[0] for item in dup_samples if len(item[1]) > 1][:show_num])
+            # Rank trace groups by frequency without retaining every row ID.
+            # most_common preserves first-seen order for equal counts.
+            counts = Counter(hash_val for hash_val in sample_hashes if hash_val)
+            dup_hashes = {hash_val for hash_val, count in counts.most_common(show_num) if count > 1}
 
-        def _filter_dup_helper(sample, hashes):
-            if self.consider_text:
-                hash = (sample[HashKeys.videohash], sample[HashKeys.hash])
-            else:
-                hash = sample[HashKeys.videohash]
-            if not hash:
-                return True
-            if show_num > 0 and hash in dup_hashes and len(dup_pairs[hash]) < 2:
-                # tracer is open and not enough duplicate sample pairs
-                dup_pairs[hash].append(sample)
-            if hash in hashes:
-                return False
-            else:
-                hashes.add(hash)
-                return True
-
+        # keep the first sample of each hash, and every sample without one;
+        # the kept indices are computed from the hash columns alone, so the
+        # other columns are never decoded
         hashes = set()
         dup_pairs = {hash_v: [] for hash_v in dup_hashes} if dup_hashes else {}
-        dataset = dataset.filter(
-            _filter_dup_helper, fn_kwargs=dict(hashes=hashes), load_from_cache_file=False if show_num > 0 else True
-        )  # num_proc=1
+        keep = []
+        for idx, hash in enumerate(sample_hashes):
+            if not hash:
+                keep.append(idx)
+                continue
+            if show_num > 0 and hash in dup_hashes and len(dup_pairs[hash]) < 2:
+                # tracer is open and not enough duplicate sample pairs
+                dup_pairs[hash].append(dataset[idx])
+            if hash not in hashes:
+                hashes.add(hash)
+                keep.append(idx)
+        dataset = dataset.select(keep)
         return dataset, dup_pairs

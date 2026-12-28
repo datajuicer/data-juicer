@@ -1,10 +1,11 @@
 import os
 import unittest
+from unittest.mock import Mock
 
 from datasets import Dataset
 
 from data_juicer.ops.filter.video_motion_score_filter import \
-    VideoMotionScoreFilter
+    VideoMotionScoreFilter, _position_video_capture, cv2
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -212,6 +213,35 @@ class VideoMotionScoreFilterTest(DataJuicerTestCaseBase):
         dataset = dataset.select_columns(column_names=[op.video_key])
         res_list = dataset.to_list()
         self.assertEqual(res_list, tgt_list)
+
+    def test_short_forward_skips_preserve_sampled_frames(self):
+        for fps in (0.25, 2, 30):
+            with self.subTest(fps=fps):
+                kwargs = {"sampling_fps": fps, "size": (16, 16), "if_output_optical_flow": True}
+                baseline = VideoMotionScoreFilter(**kwargs)
+                baseline.setup_model()
+                expected = baseline._compute_motion_scores_from_video(self.vid1_path)
+                sequential = VideoMotionScoreFilter(prefer_sequential_decode=True, **kwargs)
+                sequential.setup_model()
+                actual = sequential._compute_motion_scores_from_video(self.vid1_path)
+                self.assertTrue(expected[1])
+                self.assertEqual(actual, expected)
+
+    def test_short_grab_failure_falls_back_to_the_requested_frame(self):
+        cap = Mock()
+        cap.get.side_effect = [3.0, 6.0]
+        cap.grab.side_effect = [True, False]
+        self.assertTrue(_position_video_capture(cap, 6, ffmpeg=True, prefer_sequential_decode=True))
+        self.assertEqual(cap.grab.call_count, 2)
+        cap.set.assert_called_once_with(cv2.CAP_PROP_POS_FRAMES, 6)
+
+    def test_clamped_seek_ends_video_sampling(self):
+        cap = Mock()
+        cap.get.return_value = 556.0
+        cap.set.return_value = True
+        self.assertFalse(_position_video_capture(cap, 585, ffmpeg=True, prefer_sequential_decode=False))
+        cap.grab.assert_not_called()
+        cap.set.assert_called_once_with(cv2.CAP_PROP_POS_FRAMES, 585)
 
     def test_frame_field(self):
         ds_list = [{

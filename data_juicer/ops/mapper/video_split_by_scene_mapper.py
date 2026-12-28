@@ -4,6 +4,7 @@ import re
 import shutil
 import tempfile
 import uuid
+from contextlib import nullcontext
 from itertools import chain
 
 from loguru import logger
@@ -19,6 +20,10 @@ from ..base_op import OPERATORS, Mapper
 scenedetect = LazyLoader("scenedetect")
 
 OP_NAME = "video_split_by_scene_mapper"
+
+
+class _SceneSplitError(RuntimeError):
+    """FFmpeg did not finish writing the detected clips."""
 
 
 def replace_func(match, scene_counts_iter):
@@ -57,6 +62,9 @@ class VideoSplitBySceneMapper(Mapper):
         "ThresholdDetector": ["fade_bias", "add_final_scene", "method", "block_size"],
     }
 
+    # These keyword arguments belong to the selected detector.
+    _extra_params_by_value = {"detector": available_detectors}
+
     def __init__(
         self,
         detector: str = "ContentDetector",
@@ -81,6 +89,8 @@ class VideoSplitBySceneMapper(Mapper):
         :param save_dir: The directory where generated video files will be stored.
             If not specified, outputs will be saved in the same directory as their corresponding input files.
             This path can alternatively be defined by setting the `DJ_PRODUCED_DATA_DIR` environment variable.
+            For bytes input, specify `save_dir` for path output. Bytes output uses temporary files
+            when `save_dir` is omitted.
         :param save_field: The new field name to save generated video files path.
             If not specified, will overwrite the original video field.
         :param ffmpeg_extra_args: Extra ffmpeg args for splitting video.
@@ -162,13 +172,15 @@ class VideoSplitBySceneMapper(Mapper):
         output_files = [
             output_template.replace("$SCENE_NUMBER", scene_num_format % (i + 1)) for i in range(len(scene_list))
         ]
-        scenedetect.split_video_ffmpeg(
+        exit_code = scenedetect.split_video_ffmpeg(
             input_video_path=video_path,
             scene_list=scene_list,
             output_file_template=output_template,
             show_progress=self.show_progress,
             arg_override=self.ffmpeg_extra_args,
         )
+        if exit_code:
+            raise _SceneSplitError(f"FFmpeg failed to split {video_path} (exit code {exit_code})")
         return output_files
 
     def process_single(self, sample, context=False):
@@ -177,8 +189,15 @@ class VideoSplitBySceneMapper(Mapper):
             sample[Fields.source_file] = []
             return sample
 
-        # load videos
         loaded_videos = sample[self.video_key]
+        temporary_bytes = self.save_dir is None and any(isinstance(video, bytes) for video in loaded_videos)
+        if temporary_bytes and self.output_format == "path":
+            raise ValueError("save_dir is required for path output from video bytes")
+        directory = tempfile.TemporaryDirectory() if temporary_bytes else nullcontext()
+        with directory as temp_dir:
+            return self._process_videos(sample, loaded_videos, temp_dir)
+
+    def _process_videos(self, sample, loaded_videos, temp_dir):
         output_video_keys = {}
         scene_counts = {}
 
@@ -191,7 +210,7 @@ class VideoSplitBySceneMapper(Mapper):
             redirected_video_key = (
                 transfer_filename(loaded_video, OP_NAME, self.save_dir, **self._init_parameters)
                 if is_video_path
-                else os.path.join(self.save_dir, f"{uuid.uuid4().hex}.mp4")
+                else os.path.join(self.save_dir or temp_dir, f"{uuid.uuid4().hex}.mp4")
             )
             # detect scenes
             detector = self.detector_class(self.threshold, self.min_scene_len, **self.detector_kwargs)
@@ -201,7 +220,11 @@ class VideoSplitBySceneMapper(Mapper):
                 )
                 output_video_keys[video_idx] = output_keys
                 scene_counts[video_idx] = len(scene_list)
+            except _SceneSplitError:
+                raise
             except Exception as e:
+                if temp_dir is not None and not is_video_path:
+                    raise
                 # Log or handle the error gracefully
                 output_video_keys[video_idx] = [redirected_video_key]
                 scene_counts[video_idx] = 0

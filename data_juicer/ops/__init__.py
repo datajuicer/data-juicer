@@ -16,6 +16,7 @@ def timing_context(description):
 # yapf: disable
 with timing_context('Importing operator modules'):
     from . import aggregator, deduplicator, filter, grouper, mapper, pipeline, selector
+    from ._discovery import describe, search
     from .base_op import (
         ATTRIBUTION_FILTERS,
         NON_STATS_FILTERS,
@@ -94,6 +95,8 @@ with timing_context('Discovering operator plugins'):
     load_op_plugins()
 
 __all__ = [
+    'search',
+    'describe',
     'load_ops',
     'load_op_plugins',
     'OP_PLUGIN_ENTRY_POINT_GROUP',

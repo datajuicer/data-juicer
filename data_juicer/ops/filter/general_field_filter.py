@@ -28,9 +28,9 @@ class GeneralFieldFilter(Filter):
         super().__init__(*args, **kwargs)
         self.filter_condition = filter_condition.strip()
         self.ast_tree: ast.Expression = None
-        if filter_condition:
+        if self.filter_condition:
             try:
-                self.ast_tree = ast.parse(filter_condition, mode="eval")
+                self.ast_tree = ast.parse(self.filter_condition, mode="eval")
             except SyntaxError as e:
                 raise ValueError(f"Invalid filter condition: {filter_condition}") from e
 
@@ -79,12 +79,19 @@ class ExpressionTransformer(ast.NodeVisitor):
         left = self.visit(node.left)
         comparators = [self.visit(c) for c in node.comparators]
         ops = node.ops
+        operand_nodes = [node.left, *node.comparators]
 
         result = True
         for i in range(len(ops)):
             op = ops[i]
             right = comparators[i]
-            if left is None or right is None:
+            # "field == None" and "field != None" compare with a literal None, so
+            # they follow Python; a missing field compared with any other value
+            # is still treated as not matching.
+            compares_literal_none = any(
+                isinstance(n, ast.Constant) and n.value is None for n in operand_nodes[i : i + 2]
+            )
+            if (left is None or right is None) and not (compares_literal_none and isinstance(op, (ast.Eq, ast.NotEq))):
                 if isinstance(op, ast.In):
                     return False
                 if isinstance(op, ast.NotIn):

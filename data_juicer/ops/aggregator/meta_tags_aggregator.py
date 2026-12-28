@@ -86,7 +86,9 @@ class MetaTagsAggregator(Aggregator):
     DEFAULT_TARGET_TAG_TEMPLATE = "合并后的标签应限定在[{target_tags}]中。\n"
     DEFAULT_TAG_TEMPLATE = "| {tag} | {cnt} |"
 
-    DEFAULT_OUTPUT_PATTERN = r"\*\*\s*(\w+)归类为(\w+)\s*\*\*"
+    # Allow multi-word labels and joined sentiments such as "压力、疲惫".
+    _LABEL = r"\w+(?:[ \t、-]+\w+)*"
+    DEFAULT_OUTPUT_PATTERN = rf"\*\*\s*({_LABEL})[ \t]*归类为[ \t]*({_LABEL})\s*\*\*"
 
     def __init__(
         self,
@@ -198,6 +200,8 @@ class MetaTagsAggregator(Aggregator):
                 meta_cnts[key] = 1
 
         for meta in metas:
+            if not isinstance(meta, dict) or meta.get(self.meta_tag_key) is None:
+                continue
             tag = meta[self.meta_tag_key]
             if isinstance(tag, str):
                 update_dict(tag)
@@ -208,12 +212,17 @@ class MetaTagsAggregator(Aggregator):
                 logger.warning("Meta tag must be string or list of string!")
                 return sample
 
+        if not meta_cnts:
+            return sample
+
         tag_map = self.meta_map(meta_cnts, rank=rank)
-        for i in range(len(metas)):
-            tag = metas[i][self.meta_tag_key]
+        for meta in metas:
+            if not isinstance(meta, dict):
+                continue
+            tag = meta.get(self.meta_tag_key)
             if isinstance(tag, str) and tag in tag_map:
-                metas[i][self.meta_tag_key] = tag_map[tag]
+                meta[self.meta_tag_key] = tag_map[tag]
             elif is_string_list(tag):
-                metas[i][self.meta_tag_key] = [tag_map[t] if t in tag_map else t for t in tag]
+                meta[self.meta_tag_key] = [tag_map[t] if t in tag_map else t for t in tag]
 
         return sample

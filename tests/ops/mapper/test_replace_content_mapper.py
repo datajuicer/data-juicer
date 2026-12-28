@@ -124,6 +124,46 @@ class ReplaceContentMapperTest(DataJuicerTestCaseBase):
         op = ReplaceContentMapper(pattern=r'\d+', repl='')
         self._run_helper(op, samples)
 
+    def test_mismatched_repl_list_length_cases(self):
+        cases = [
+            (['a', 'b'], ['1', '2', '3'], 'pattern length: 2 must be equal to repl length: 3'),
+            ('hello', ['1', '2'], 'pattern length: 1 must be equal to repl length: 2'),
+            ('hello', [], 'pattern length: 1 must be equal to repl length: 0'),
+            ([], ['1'], 'pattern length: 0 must be equal to repl length: 1'),
+        ]
+        for pattern, repl, expected_msg in cases:
+            with self.subTest(pattern=pattern, repl=repl):
+                op = ReplaceContentMapper(pattern=pattern, repl=repl)
+                dataset = Dataset.from_list([{'text': 'a b hello'}])
+                with self.assertRaises(ValueError) as ctx:
+                    dataset.map(op.process, batch_size=2)
+                self.assertEqual(str(ctx.exception), expected_msg)
+
+    def test_mismatched_length_raises_on_empty_batch(self):
+        op = ReplaceContentMapper(pattern=['a', 'b'], repl=['x'])
+        with self.assertRaises(ValueError) as ctx:
+            op.process_batched({'text': []})
+        self.assertEqual(str(ctx.exception), 'pattern length: 2 must be equal to repl length: 1')
+
+    def test_single_pattern_with_single_element_list_repl(self):
+        samples = [
+            {
+                'text': 'hello world',
+                'target': 'HI world',
+            },
+        ]
+        op = ReplaceContentMapper(pattern='hello', repl=['HI'])
+        self._run_helper(op, samples)
+
+    def test_empty_and_none_pattern_noop_with_list_repl(self):
+        samples = [
+            {'text': 'Hello world', 'target': 'Hello world'},
+        ]
+        for pattern, repl in [([], []), (None, ['x'])]:
+            with self.subTest(pattern=pattern, repl=repl):
+                op = ReplaceContentMapper(pattern=pattern, repl=repl)
+                self._run_helper(op, samples)
+
 
 if __name__ == '__main__':
     unittest.main()

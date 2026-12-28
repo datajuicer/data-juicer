@@ -3,7 +3,9 @@ from .audio_duration_filter import AudioDurationFilter
 from .audio_nmf_snr_filter import AudioNMFSNRFilter
 from .audio_size_filter import AudioSizeFilter
 from .average_line_length_filter import AverageLineLengthFilter
+from .benchmark_contamination_filter import BenchmarkContaminationFilter
 from .character_repetition_filter import CharacterRepetitionFilter
+from .code_structure_filter import CodeStructureFilter
 from .flagged_words_filter import FlaggedWordFilter
 from .general_field_filter import GeneralFieldFilter
 from .image_aesthetics_filter import ImageAestheticsFilter
@@ -65,7 +67,9 @@ __all__ = [
     "AudioNMFSNRFilter",
     "AudioSizeFilter",
     "AverageLineLengthFilter",
+    "BenchmarkContaminationFilter",
     "CharacterRepetitionFilter",
+    "CodeStructureFilter",
     "FlaggedWordFilter",
     "ImageAestheticsFilter",
     "ImageAspectRatioFilter",

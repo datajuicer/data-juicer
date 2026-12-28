@@ -82,6 +82,106 @@ class ExtractTablesFromHtmlMapperTest(DataJuicerTestCaseBase):
         op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=False)
         self._run_mapper(op, ds_list)
 
+    def test_without_header_keeps_rows_with_row_headers(self):
+        html = ("<table>"
+                "<tr><th>Country</th><th>Capital</th></tr>"
+                "<tr><th>France</th><td>Paris</td></tr>"
+                "<tr><th>Japan</th><td>Tokyo</td></tr>"
+                "</table>")
+        op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=False)
+        sample = op.process_single({'text': html, Fields.meta: {}})
+        self.assertEqual(sample[Fields.meta][MetaKeys.html_tables],
+                         [[['France', 'Paris'], ['Japan', 'Tokyo']]])
+
+        op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=True)
+        sample = op.process_single({'text': html, Fields.meta: {}})
+        self.assertEqual(sample[Fields.meta][MetaKeys.html_tables],
+                         [[['Country', 'Capital'], ['France', 'Paris'], ['Japan', 'Tokyo']]])
+
+    def test_without_header_skips_header_row_with_empty_corner_cell(self):
+        html = ("<table>"
+                "<tr><td></td><th>2020</th><th>2021</th></tr>"
+                "<tr><th>Sales</th><td>1</td><td>2</td></tr>"
+                "</table>")
+        op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=False)
+        sample = op.process_single({'text': html, Fields.meta: {}})
+        self.assertEqual(sample[Fields.meta][MetaKeys.html_tables], [[['Sales', '1', '2']]])
+
+    def test_without_header_skips_thead_rows_and_keeps_row_headers(self):
+        html = ("<table>"
+                "<thead><tr><td>Metric</td><th>2024</th></tr></thead>"
+                "<tbody><tr><th>Revenue</th><td>10</td></tr></tbody>"
+                "</table>")
+        for include_header, expected in [(False, [[['Revenue', '10']]]),
+                                         (True, [[['Metric', '2024'], ['Revenue', '10']]])]:
+            op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=include_header)
+            dataset = op.run(Dataset.from_list([{'text': html}]))
+            self.assertEqual(dataset[0][Fields.meta][MetaKeys.html_tables], expected)
+
+    def test_nested_table_rows_stay_in_their_own_table(self):
+        html = ("<table>"
+                "<tr><td>Region</td><td>Detail</td></tr>"
+                "<tr><td>North</td><td><table>"
+                "<tr><td>Q1</td><td>5</td></tr>"
+                "<tr><td>Q2</td><td>7</td></tr>"
+                "</table></td></tr>"
+                "</table>")
+        op = ExtractTablesFromHtmlMapper(retain_html_tags=False, include_header=True)
+        sample = op.process_single({'text': html, Fields.meta: {}})
+        self.assertEqual(sample[Fields.meta][MetaKeys.html_tables], [
+            [['Region', 'Detail'], ['North', 'Q15Q27']],
+            [['Q1', '5'], ['Q2', '7']],
+        ])
+
+    def test_resume_only_extracts_tables_for_missing_rows(self):
+        html = "<table><tr><td>A</td></tr></table>"
+        for raw in (True, False):
+            with self.subTest(retain_html_tags=raw):
+                cached = ["cached"] if raw else [[["cached"]]]
+                expected = [html] if raw else [[["A"]]]
+                rows = [
+                    {"text": html, Fields.meta: {"tables": cached, "id": 1}},
+                    {"text": html, Fields.meta: {"id": 2}},
+                    {"text": html, Fields.meta: {"tables": [], "id": 3}},
+                ]
+                op = ExtractTablesFromHtmlMapper(tables_field_name="tables", retain_html_tags=raw, num_proc=1)
+                results = op.run(Dataset.from_list(rows)).to_list()
+                self.assertEqual([row[Fields.meta]["tables"] for row in results], [cached, expected, []])
+                self.assertEqual([row[Fields.meta]["id"] for row in results], [1, 2, 3])
+
+    def test_first_batch_without_tables_does_not_fix_the_cell_type_to_null(self):
+        html = "<table><tr><td>A</td></tr></table>"
+        dataset = Dataset.from_list(
+            [{"text": "no table", Fields.meta: {"id": 1}}, {"text": html, Fields.meta: {"id": 2}}]
+        )
+        for raw in (True, False):
+            with self.subTest(retain_html_tags=raw):
+                op = ExtractTablesFromHtmlMapper(retain_html_tags=raw, batch_size=1, num_proc=1)
+                results = op.run(dataset)
+                self.assertEqual(results[0][Fields.meta][MetaKeys.html_tables], [])
+                self.assertEqual(results[1][Fields.meta][MetaKeys.html_tables], [html] if raw else [[["A"]]])
+
+    def test_does_not_recast_existing_tables_from_another_mode(self):
+        for raw, cached in ((False, ["<table/>"]), (True, [[["A"]]]), (False, "source")):
+            with self.subTest(cached=cached):
+                rows = [{"text": "", Fields.meta: {"tables": cached}}]
+                dataset = Dataset.from_list(rows)
+                op = ExtractTablesFromHtmlMapper(tables_field_name="tables", retain_html_tags=raw, num_proc=1)
+                self.assertEqual(op.run(dataset).to_list(), rows)
+                batch = op(dataset.data.table)
+                if not isinstance(batch, dict):
+                    batch = batch.to_pydict()
+                self.assertEqual(batch[Fields.meta][0], {"tables": cached})
+
+    def test_all_null_metadata_and_cached_empty_lists(self):
+        html = "<table><tr><td>x</td></tr></table>"
+        op = ExtractTablesFromHtmlMapper(tables_field_name="tables", batch_size=1, num_proc=1)
+        for meta in (None, {"tables": []}):
+            with self.subTest(first=meta):
+                rows = [{"text": "no tables", Fields.meta: meta}, {"text": html, Fields.meta: None}]
+                out = op.run(Dataset.from_list(rows)).to_list()
+                self.assertEqual([row[Fields.meta]["tables"] for row in out], [[], [[["x"]]]])
+
     def test_multiple_tables(self):
         ds_list = [{
             'text': self.raw_html + self.raw_html

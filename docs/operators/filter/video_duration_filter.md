@@ -12,6 +12,10 @@ This operator filters data samples based on the duration of their associated vid
 - 'any': 如果样本中的任何视频满足时长条件，则保留该样本。
 - 'all': 只有当样本中的所有视频都满足时长条件时，才保留该样本。视频时长被计算并存储在样本的 stats 中的 'video_duration' 字段中。如果没有视频存在，则存储一个空数组。
 
+The PyAV backend uses the video stream duration when available and reads the stream's `DURATION` tag as a fallback. It uses the container duration only for single-stream media, where another track cannot extend the measured duration.
+
+PyAV 优先读取视频流时长，缺失时读取该流的 `DURATION` 标签。只有在容器内仅有一个流时，才使用容器时长。
+
 Type 算子类型: **filter**
 
 Tags 标签: cpu, video

@@ -1,4 +1,5 @@
 from typing import Optional
+from urllib.parse import urlsplit
 
 from loguru import logger
 
@@ -70,8 +71,9 @@ class ExtractHtmlContentMapper(Mapper):
             content from unusual page layouts.
         :param url_key: Optional field name or dot-separated dictionary path
             holding the page URL. An exact top-level field name takes precedence
-            over a nested path. Missing paths and non-string values are ignored.
-            The URL helps to resolve relative links and fills URL metadata.
+            over a nested path. Missing paths, non-string values and URLs that
+            cannot be parsed are ignored. The URL helps resolve relative links
+            and fills URL metadata.
         :param extract_metadata: Whether to extract page metadata and store it
             in the sample's meta field.
         :param metadata_field_name: Field name in meta to store the metadata.
@@ -162,7 +164,13 @@ class ExtractHtmlContentMapper(Mapper):
             return sample
 
         url = self._get_page_url(sample)
-        if url is not None and not isinstance(url, str):
+        if isinstance(url, str):
+            try:
+                urlsplit(url)
+            except ValueError:
+                logger.warning("Ignoring a page URL that cannot be parsed.")
+                url = None
+        elif url is not None:
             logger.warning("Invalid page URL! Expected a string.")
             url = None
 

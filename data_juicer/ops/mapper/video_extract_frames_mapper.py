@@ -1,14 +1,16 @@
 import io
 import os
 import os.path as osp
+from contextlib import ExitStack
 from functools import partial
+from tempfile import TemporaryDirectory
 
 from loguru import logger
 from PIL import Image
 from pydantic import PositiveInt
 
 from data_juicer.utils.constant import Fields, MetaKeys
-from data_juicer.utils.file_utils import dict_to_hash
+from data_juicer.utils.file_utils import dict_to_hash, is_remote_path
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.mm_utils import (
     SpecialTokens,
@@ -240,19 +242,35 @@ class VideoExtractFramesMapper(Mapper):
         return frames
 
     def _process_video(self, video, video_key):
-        frames = self.extract_frames(video)
+        if self.frame_sampling_method != "all_frames":
+            return self._save_frames(self.extract_frames(video), video_key)
+
+        # Keep extract_frames() list-valued for callers, but encode each decoded frame here.
+        decoded = video.extract_frames()
+        try:
+            return self._save_frames(map(Image.fromarray, decoded), video_key)
+        finally:
+            # FFmpeg releases its subprocess when the iterator closes, even if saving failed.
+            if hasattr(decoded, "close"):
+                decoded.close()
+
+    def _save_frames(self, frames, video_key):
         if self.output_format in ["path"]:
-            frame_dir = osp.join(self.frame_dir, osp.splitext(osp.basename(video_key))[0])
+            source_path = str(video_key)
+            if not is_remote_path(source_path):
+                source_path = osp.realpath(source_path)
+            frame_hash = dict_to_hash(
+                {
+                    "source_path": source_path,
+                    "frame_sampling_method": self.frame_sampling_method,
+                    "frame_num": self.frame_num,
+                    "duration": float(self.duration),
+                    "video_backend": self.video_backend,
+                }
+            )
+            frame_dir = osp.join(self.frame_dir, frame_hash)
             os.makedirs(frame_dir, exist_ok=True)
-            cur_frames_path = []
-
-            for i, frame in enumerate(frames):
-                frame_path = osp.join(frame_dir, self.frame_fname_template.format(i))
-                if not os.path.exists(frame_path):
-                    frame.save(frame_path)
-                cur_frames_path.append(frame_path)
-
-            return cur_frames_path
+            return self._save_frame_paths(frames, frame_dir)
         else:
             cur_frames_bytes = []
             for i, frame in enumerate(frames):
@@ -261,6 +279,33 @@ class VideoExtractFramesMapper(Mapper):
                 cur_frames_bytes.append(stream.getvalue())
 
             return cur_frames_bytes
+
+    def _save_frame_paths(self, frames, frame_dir):
+        paths = []
+        pending = []
+        with ExitStack() as stack:
+            staging = None
+            for i, frame in enumerate(frames):
+                name = self.frame_fname_template.format(i)
+                path = osp.join(frame_dir, name)
+                paths.append(path)
+                if osp.exists(path):
+                    continue
+                if self.frame_sampling_method != "all_frames":
+                    frame.save(path)
+                    continue
+
+                # A late decode failure must not publish a partially extracted video.
+                if staging is None:
+                    staging = stack.enter_context(TemporaryDirectory(dir=frame_dir))
+                temporary = osp.join(staging, name)
+                frame.save(temporary)
+                pending.append((temporary, path))
+
+            for temporary, path in pending:
+                if not osp.exists(path):
+                    os.replace(temporary, path)
+        return paths
 
     def process_single(self, sample, context=False):
         # check if it's generated already
@@ -277,28 +322,20 @@ class VideoExtractFramesMapper(Mapper):
         sample, videos = load_data_with_context(sample, context, loaded_video_keys, video_reader)
         videos_frames_list = [[] for _ in range(len(loaded_video_keys))]
 
+        video_keys_to_extract = loaded_video_keys
         if self.legacy_split_by_text_token:
-            text = sample[self.text_key]
-            offset = 0
+            chunks = sample[self.text_key].split(SpecialTokens.eoc)
+            video_count = sum(chunk.count(SpecialTokens.video) for chunk in chunks if chunk)
+            video_keys_to_extract = loaded_video_keys[:video_count]
 
-            for chunk in text.split(SpecialTokens.eoc):
-                video_count = chunk.count(SpecialTokens.video)
-                # no video or no text
-                if video_count == 0 or len(chunk) == 0:
-                    continue
-                else:
-                    for video_key in loaded_video_keys[offset : offset + video_count]:
-                        video_idx = loaded_video_keys.index(video_key)
-                        video = videos[video_key]
-                        cur_frames = self._process_video(video, video_key)
-                        videos_frames_list[video_idx] = cur_frames
-                    offset += video_count
-        else:
-            for video_key in loaded_video_keys:
-                video_idx = loaded_video_keys.index(video_key)
-                video = videos[video_key]
-                cur_frames = self._process_video(video, video_key)
-                videos_frames_list[video_idx] = cur_frames
+        frames_by_video = {}
+        for video_idx, video_key in enumerate(video_keys_to_extract):
+            if video_key in frames_by_video:
+                frames = frames_by_video[video_key].copy()
+            else:
+                frames = self._process_video(videos[video_key], video_key)
+                frames_by_video[video_key] = frames
+            videos_frames_list[video_idx] = frames
 
         if not context:
             for vid_key in videos:

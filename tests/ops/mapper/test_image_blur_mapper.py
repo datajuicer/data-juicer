@@ -1,4 +1,5 @@
 import os
+import tempfile
 import unittest
 import numpy as np
 
@@ -86,6 +87,31 @@ class ImageBlurMapperTest(DataJuicerTestCaseBase):
         op = ImageBlurMapper(p=1, blur_type='gaussian', radius=2)
         blur_kernel = self._get_blur_kernel('gaussian', 2)
         self._run_image_blur_mapper(op, ds_list, blur_kernel)
+
+    def test_image_bytes(self):
+        # the image is only in the bytes field, e.g. after download_file_mapper
+        with open(self.img2_path, 'rb') as f:
+            img_bytes = f.read()
+        op = ImageBlurMapper(p=1, blur_type='gaussian', radius=2)
+        res = op.process_single({'images': ['https://example.com/img2.jpg'], 'image_bytes': [img_bytes]})
+        expected = load_image(img_bytes).filter(self._get_blur_kernel('gaussian', 2))
+        np.testing.assert_array_equal(np.array(load_image(res['image_bytes'][0])), np.array(expected))
+
+    def test_null_image_bytes(self):
+        with tempfile.TemporaryDirectory() as save_dir:
+            op = ImageBlurMapper(p=1, blur_type='gaussian', radius=2, save_dir=save_dir)
+            with open(self.img1_path, 'rb') as image:
+                data = image.read()
+            dataset = Dataset.from_list([
+                {'images': [self.img1_path], 'image_bytes': [data]},
+                {'images': [self.img1_path]},
+            ])
+            with_bytes, res = dataset.map(op.process).to_list()
+            self.assertNotEqual(with_bytes['image_bytes'][0], data)
+            self.assertIsNone(res['image_bytes'])
+            self.assertNotEqual(res['images'][0], self.img1_path)
+            expected = load_image(self.img1_path).filter(self._get_blur_kernel('gaussian', 2))
+            np.testing.assert_array_equal(np.array(load_image(res['images'][0])), np.array(expected))
 
 
 if __name__ == '__main__':

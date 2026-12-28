@@ -1,3 +1,6 @@
+import json
+import os
+import tempfile
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -72,6 +75,28 @@ class FlaggedWordFilterTest(DataJuicerTestCaseBase):
                                max_ratio=0.045,
                                use_words_aug=True)
         self._run_flagged_words_filter(dataset, tgt_list, op)
+
+    def test_capitalized_entries_case(self):
+        # Some entries in the flagged words list are capitalized
+        # (e.g. 'Cabrón' in es), while words are lower-cased before
+        # matching. They should still be counted as flagged words.
+        ds_list = [{
+            'text': 'Esto es un Cabrón muy fuerte'
+        }]
+        tgt_list = []
+        dataset = Dataset.from_list(ds_list)
+        # use a minimal fixture instead of the default flagged words
+        # asset, so the test result does not depend on whether that
+        # asset contains 'Cabrón'
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            with open(os.path.join(tmp_dir, 'flagged_words.json'),
+                      'w',
+                      encoding='utf-8') as file:
+                json.dump({'es': ['Cabrón']}, file, ensure_ascii=False)
+            op = FlaggedWordFilter(lang='es',
+                                   max_ratio=0.045,
+                                   flagged_words_dir=tmp_dir)
+            self._run_flagged_words_filter(dataset, tgt_list, op)
 
 
 if __name__ == '__main__':

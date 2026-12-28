@@ -2,6 +2,7 @@ import io
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from PIL import Image
 
@@ -41,6 +42,62 @@ class ImageOHEMSelectorTest(DataJuicerTestCaseBase):
             device="cpu",
         ).process(self._dataset())
         self.assertEqual([sample["id"] for sample in result], [4, 3])
+
+    def test_annotation_uses_effective_retention(self):
+        dataset = Dataset.from_list([{"id": i, "images": []} for i in range(10)])
+        cases = ((1.0, 5, 5, 5), (0.59, None, 5, 5), (0.6, 7, 6, 10), (None, 20, 10, 10))
+        for ratio, topk, selected_rows, annotated_rows in cases:
+            with self.subTest(ratio=ratio, topk=topk):
+                selector = ImageOHEMSelector(
+                    score_fn=lambda model, samples, images, device: [sample["id"] for sample in samples],
+                    top_ratio=ratio,
+                    topk=topk,
+                    device="cpu",
+                )
+                with patch.object(Dataset, "map", autospec=True, side_effect=Dataset.map) as annotate:
+                    result = selector.process(dataset)
+                annotate.assert_called_once()
+                self.assertEqual(len(annotate.call_args.args[0]), annotated_rows)
+                expected_ids = list(range(9, 9 - selected_rows, -1))
+                self.assertEqual(list(result["id"]), expected_ids)
+                self.assertEqual([row["__dj__stats__"]["image_ohem_loss"] for row in result], expected_ids)
+
+    def test_selected_losses_ties_and_existing_stats(self):
+        rows = [{"id": i, "images": [], "__dj__stats__": {"quality": i, "hardness": -99.0}} for i in range(6)]
+        scores = [-3.0, 8.0, 8.0, -1.0, 8.0, 0.0]
+        # A preselected dataset has a different logical row order. Losses and
+        # stable tie-breaking must follow that order, not backing Arrow indices.
+        dataset = Dataset.from_list(rows).select([4, 0, 2, 5, 1, 3])
+        original = dataset.to_list()
+        for topk in (1, 3, 4, 20):
+            with self.subTest(topk=topk):
+                scored = []
+
+                def score_fn(model, samples, images, device):
+                    scored.extend(row["id"] for row in samples)
+                    return [scores[row["id"]] for row in samples]
+
+                result = ImageOHEMSelector(
+                    score_fn=score_fn,
+                    topk=topk,
+                    batch_size=2,
+                    loss_field="hardness",
+                    device="cpu",
+                ).process(dataset)
+                expected = sorted(original, key=lambda row: scores[row["id"]], reverse=True)[:topk]
+                expected = [
+                    dict(
+                        row,
+                        __dj__stats__={
+                            **row["__dj__stats__"],
+                            "hardness": scores[row["id"]],
+                        },
+                    )
+                    for row in expected
+                ]
+                self.assertEqual(result.to_list(), expected)
+                self.assertEqual(scored, [row["id"] for row in original])
+                self.assertEqual(dataset.to_list(), original)
 
     def test_load_functions_from_file(self):
         with tempfile.NamedTemporaryFile(suffix=".py", mode="w+") as score_file:

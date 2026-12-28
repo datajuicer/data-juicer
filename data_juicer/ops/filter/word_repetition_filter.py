@@ -2,6 +2,8 @@
 # https://huggingface.co/spaces/huggingface/text-data-filtering
 # --------------------------------------------------------
 
+import re
+
 from pydantic import PositiveInt
 
 from data_juicer.utils.constant import Fields, InterVars, StatsKeys
@@ -12,6 +14,40 @@ from ..common import SPECIAL_CHARACTERS, get_words_from_document, words_refineme
 from ..op_fusion import INTER_WORDS
 
 OP_NAME = "word_repetition_filter"
+_PLAIN_WORD_CHUNK_CHARS = 256 * 1024
+_STREAM_PLAIN_TEXT_AT = 1024 * 1024
+_WORD_SEPARATOR = re.compile(r"[ \n\t]")
+
+
+def _plain_word_chunks(text):
+    start = 0
+    while start < len(text):
+        end = min(start + _PLAIN_WORD_CHUNK_CHARS, len(text))
+        if end < len(text) and text[end - 1] not in " \n\t" and text[end] not in " \n\t":
+            separator = _WORD_SEPARATOR.search(text, end)
+            end = separator.start() if separator else len(text)
+        words = get_words_from_document(text[start:end])
+        yield words_refinement(words, lower_case=True, strip_chars=SPECIAL_CHARACTERS)
+        start = end
+
+
+def _repetition_ratio(word_chunks, n):
+    frequencies = {}
+    total = 0
+    tail = []
+    for words in word_chunks:
+        if tail:
+            words = tail + words
+        count = len(words) - n + 1
+        for index in range(count):
+            ngram = " ".join(words[index : index + n])
+            frequencies[ngram] = frequencies.get(ngram, 0) + 1
+        total += max(0, count)
+        # These words can begin an n-gram completed in the next chunk.
+        tail = words[count:] if count > 0 else words
+    if total == 0:
+        return 0.0
+    return sum(count for count in frequencies.values() if count > 1) / total
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -73,14 +109,16 @@ class WordRepetitionFilter(Filter):
             # check if it's computed already
             if StatsKeys.word_rep_ratio in stat:
                 continue
+            text = samples_list[idx]
+            if not context and self.model_key is None and len(text) >= _STREAM_PLAIN_TEXT_AT:
+                stat[StatsKeys.word_rep_ratio] = _repetition_ratio(_plain_word_chunks(text), self.n)
+                continue
             # try to get words from context
             if context and words_key in samples[Fields.context][idx]:
                 words = samples[Fields.context][idx][words_key]
             else:
                 tokenizer = get_model(self.model_key)
-                words = get_words_from_document(
-                    samples_list[idx], token_func=tokenizer.encode_as_pieces if tokenizer else None
-                )
+                words = get_words_from_document(text, token_func=tokenizer.encode_as_pieces if tokenizer else None)
                 if context:
                     samples[Fields.context][idx][words_key] = words
 
@@ -94,19 +132,7 @@ class WordRepetitionFilter(Filter):
                 words = words_refinement(words, lower_case=True, strip_chars=SPECIAL_CHARACTERS)
                 if context:
                     samples[Fields.context][idx][refined_words_key] = words
-            freq_word_ngrams = {}
-            for i in range(len(words) - self.n + 1):
-                word_ngram = " ".join(words[i : i + self.n])
-                freq_word_ngrams[word_ngram] = freq_word_ngrams.get(word_ngram, 0) + 1
-
-            if len(freq_word_ngrams) == 0:
-                samples_stats[idx][StatsKeys.word_rep_ratio] = 0.0
-                continue
-
-            freq_word_ngrams = list(freq_word_ngrams.values())
-            rep_more_than_one = [freq for freq in freq_word_ngrams if freq > 1]
-            total = sum(freq_word_ngrams)
-            samples_stats[idx][StatsKeys.word_rep_ratio] = (sum(rep_more_than_one) / total) if total != 0 else 0.0
+            stat[StatsKeys.word_rep_ratio] = _repetition_ratio((words,), self.n)
 
         return samples
 

@@ -1,10 +1,10 @@
 import unittest
 
 from data_juicer.core.data import NestedDataset as Dataset
-
 from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
     DocumentMinhashDeduplicator,
     DocumentMinhashDeduplicatorWithUid,
+    optimal_param,
 )
 from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
@@ -1052,14 +1052,35 @@ class DocumentMinhashDeduplicatorRepeatedCallTest(DataJuicerTestCaseBase):
         self.assertEqual(len(result_b), 2,
                          "UID-based dedup must not carry state between process() calls")
 
+    def test_with_uid_descending_uids_keep_smallest(self):
+        # each sample has a smaller uid than the cluster root so far, which
+        # builds a parent chain as long as the dataset
+        num_samples = 1500
+        ds_list = [{
+            'text': 'the same document text repeated in every sample',
+            HashKeys.uid: num_samples - 1 - i,
+        } for i in range(num_samples)]
+        dataset = Dataset.from_list(ds_list)
+        op = DocumentMinhashDeduplicatorWithUid()
+        dataset = dataset.map(op.compute_hash)
+        result, _ = op.process(dataset)
+        self.assertEqual(result[HashKeys.uid][:], [0])
+
 
 class DocumentMinhashDeduplicatorEmptyInputTest(DataJuicerTestCaseBase):
-    """Tests for samples whose text produces zero tokens.
+    """Empty inputs and nonempty inputs shorter than the configured window."""
 
-    An empty string, or text shorter than window_size, yields no shingles.
-    compute_hash must still produce a well-formed minhash signature for such
-    samples instead of failing on the empty token array.
-    """
+    def test_short_documents_only_deduplicate_matching_content(self):
+        for mode, texts in [
+            ('space', ['hello world', 'goodbye moon', '今天天气很好', '明天下雨']),
+            ('character', ['ab', 'cd']),
+            ('punctuation', ['a,b', 'c,d']),
+        ]:
+            with self.subTest(tokenization=mode):
+                op = DocumentMinhashDeduplicator(tokenization=mode, window_size=5)
+                dataset = Dataset.from_list([{'text': t} for t in texts + [texts[0]]])
+                result, _ = op.process(dataset.map(op.compute_hash))
+                self.assertEqual(result['text'][:], texts)
 
     def test_empty_text_no_crash(self):
         ds_list = [
@@ -1105,6 +1126,49 @@ class DocumentMinhashDeduplicatorEmptyInputTest(DataJuicerTestCaseBase):
         self.assertEqual(
             result.select_columns(column_names=['text']).to_list(),
             [{'text': ''}, {'text': 'hello world this is a normal sentence'}])
+
+
+class DocumentMinhashDeduplicatorBandParamTest(DataJuicerTestCaseBase):
+    def test_automatic_layout_matches_reference(self):
+        for permutations, threshold, layout in (
+            (16, 0.2, (7, 1)),
+            (128, 0.7, (14, 9)),
+            (256, 0.95, (5, 51)),
+            (1024, 0.7, (73, 14)),
+        ):
+            with self.subTest(permutations=permutations, threshold=threshold):
+                self.assertEqual(optimal_param(threshold, permutations), layout)
+
+    def test_automatic_layout_preserves_tie_order(self):
+        for threshold, layout in (
+            (0.5 - 1e-10, (2, 1)),
+            (0.5, (1, 1)),
+            (0.5 + 1e-10, (1, 2)),
+        ):
+            with self.subTest(threshold=threshold):
+                self.assertEqual(optimal_param(threshold, 2), layout)
+
+
+    def test_bands_exceeding_permutations_rejected(self):
+        # 30 bands x 10 rows needs 300 permutations: the bands past 256 are
+        # empty and equal for every sample, so all samples would be merged
+        with self.assertRaises(ValueError):
+            DocumentMinhashDeduplicator(
+                num_permutations=256, num_bands=30, num_rows_per_band=10)
+
+        # using every permutation exactly is still allowed
+        op = DocumentMinhashDeduplicator(
+            num_permutations=256, num_bands=32, num_rows_per_band=8)
+        self.assertEqual(op.hash_ranges[-1], (248, 256))
+
+    def test_only_one_band_param_rejected(self):
+        # a lone num_bands / num_rows_per_band used to be silently ignored
+        # and replaced by the optimal params computation
+        with self.assertRaises(ValueError):
+            DocumentMinhashDeduplicator(num_permutations=256, num_bands=8)
+        with self.assertRaises(ValueError):
+            DocumentMinhashDeduplicator(
+                num_permutations=256, num_rows_per_band=8)
 
 
 if __name__ == '__main__':

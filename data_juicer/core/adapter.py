@@ -218,8 +218,9 @@ class Adapter:
     def insight_mining(self, pval_th=0.05):
         """
         Mining the insights from the OP-wise analysis results. For now, we use
-        T-Test to check the significance of stats/meta changes before and after
-        each OP processing. If the p-value is less than a given threshold
+        Welch's t-test for stats and the chi-square test for tags/categories
+        to check the significance of stats/meta changes before and after each
+        OP processing. If the p-value is less than a given threshold
         (usually 0.05), we think the stats/meta changes are significant. The
         insight mining results will be stored in the file
         `{work_dir}/insight_mining/insight_mining.json`.
@@ -228,13 +229,17 @@ class Adapter:
         """
         work_dir = os.path.join(self.cfg.work_dir, "insight_mining")
         res_order = [d for d in os.listdir(work_dir) if os.path.isdir(os.path.join(work_dir, d))]
-        res_order.sort()
+        # the dirs are named "{op_idx}_{op_name}": sort them by the OP index,
+        # since a string sort puts "10_xxx" before "1_xxx" and "2_xxx"
+        res_order.sort(key=lambda d: int(d.split("_", 1)[0]))
 
         # collect analysis results
         analysis_results = {}
         for res_dir in res_order:
-            res = Dataset.from_json(os.path.join(work_dir, res_dir, f"{res_dir}_stats.jsonl")).flatten()
-            analysis_results[res_dir] = res
+            stats_file = os.path.join(work_dir, res_dir, f"{res_dir}_stats.jsonl")
+            # no stats file when nothing produced stats or meta at this stage,
+            # e.g. a filter removed every sample or no OP produces stats/meta
+            analysis_results[res_dir] = Dataset.from_json(stats_file).flatten() if os.path.exists(stats_file) else None
 
         # distribution change significance analysis
         ttest_measure = RelatedTTestMeasure()
@@ -246,7 +251,10 @@ class Adapter:
             curr_res = analysis_results[res_order[i]]
 
             # only consider common stats and meta
-            common_features = list(set(prev_res.features).intersection(set(curr_res.features)))
+            if prev_res is None or curr_res is None:
+                common_features = []
+            else:
+                common_features = list(set(prev_res.features).intersection(set(curr_res.features)))
             curr_sig_res = {}
             for feat in common_features:
                 ttest_res = ttest_measure(prev_res[feat], curr_res[feat])

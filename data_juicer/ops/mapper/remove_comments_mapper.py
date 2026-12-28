@@ -19,7 +19,7 @@ class RemoveCommentsMapper(Mapper):
     processes each sample in the batch and applies regular expressions to remove comments.
     The processed text is then updated in the original samples.
 
-    - Inline comments are removed using the pattern `[^\\]%.+$`.
+    - Inline comments are removed without consuming the preceding text or line break.
     - Multiline comments are removed using the pattern `^%.*\n?`.
 
     Important notes:
@@ -46,12 +46,23 @@ class RemoveCommentsMapper(Mapper):
         self.multiline = multiline
 
     def process_batched(self, samples):
+        if not self.inline and not self.multiline:
+            return samples
+
         # TODO: remove different comments by sample type
 
         for idx, text in enumerate(samples[self.text_key]):
+            # Both comment patterns require a literal '%', so a text without
+            # one cannot lose anything and both scans can be skipped.
+            if "%" not in text:
+                continue
             if self.inline:
-                # remove all in comments within a line
-                text = re.sub(pattern=r"[^\\]%.+$", repl=r"", string=text, flags=re.MULTILINE)
+                # remove all in comments within a line; a '%' after an even
+                # number of backslashes (e.g. the line break '\\') is a comment; the
+                # repeat is capped so long backslash runs stay linear
+                text = re.sub(
+                    pattern=r"(?<=(?:^|[^\\\r\n])(?:\\\\){0,32})(?<!^)%.+$", repl=r"", string=text, flags=re.MULTILINE
+                )
 
             if self.multiline:
                 text = re.sub(pattern=r"(?m)^%.*\n?", repl=r"", string=text, flags=re.MULTILINE)

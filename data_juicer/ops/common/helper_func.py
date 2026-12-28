@@ -5,6 +5,12 @@ from typing import Dict
 
 import regex as re
 
+from .special_characters import SPECIAL_CHARACTERS
+
+_MAX_NATIVE_SPLIT_NORMALIZATION_CHARS = 1 << 20
+_WORD_LIST_CHUNK_CHARS = 64 * 1024
+_WORD_LIST_SEPARATOR = re.compile(r"[ \n\t]")
+
 
 class UnionFind:
     def __init__(self):
@@ -12,16 +18,30 @@ class UnionFind:
         self.parent: Dict[int, int] = {}
 
     def find(self, x):
-        if x not in self.parent:
-            self.parent[x] = x
-        if self.parent[x] != x:
-            self.parent[x] = self.find(self.parent[x])
-        return self.parent[x]
+        # iterative, as parent chains can be longer than the recursion limit
+        parent = self.parent
+        root = parent.get(x)
+        if root is None:
+            parent[x] = x
+            return x
+        if root == x:
+            return x
+        while parent[root] != root:
+            root = parent[root]
+        # path compression
+        while x != root:
+            next_x = parent[x]
+            parent[x] = root
+            x = next_x
+        return root
 
     def union(self, x, y):
         px = self.find(x)
         py = self.find(y)
-        self.parent[px] = self.parent[py] = min(px, py)
+        if px < py:
+            self.parent[py] = px
+        elif py < px:
+            self.parent[px] = py
 
 
 def strip(document, strip_characters):
@@ -61,11 +81,18 @@ def split_on_whitespace(document, new_line=False, tab=False):
     :param tag: whether to split document with '\\\\t'
     :return: word list obtained after splitting document
     """
-    sep = [" "] + new_line * ["\n"] + tab * ["\t"]
-    sep = "|".join(sep)
-    split_document = re.split(sep, document)
-    split_document = [word for word in split_document if word]
-    return split_document
+    if len(document) >= _MAX_NATIVE_SPLIT_NORMALIZATION_CHARS and (
+        (new_line and "\n" in document) or (tab and "\t" in document)
+    ):
+        # Avoid keeping a full normalized copy alive while splitting long text.
+        separators = [" "] + (["\n"] if new_line else []) + (["\t"] if tab else [])
+        return [word for word in re.split("|".join(separators), document) if word]
+    if new_line:
+        document = document.replace("\n", " ")
+    if tab:
+        document = document.replace("\t", " ")
+    # An explicit delimiter preserves other whitespace (such as CR and NBSP).
+    return [word for word in document.split(" ") if word]
 
 
 def split_on_newline_tab_whitespace(document):
@@ -160,8 +187,9 @@ def words_refinement(
     if lower_case:
         words = [word.lower() for word in words]
     if strip_chars:
-        words = [strip(word, strip_chars) for word in words]
-        words = [word for word in words if word]
+        # Combine strip and non-empty filter into one list comprehension
+        # to avoid creating an intermediate list
+        words = [stripped for word in words if (stripped := strip(word, strip_chars))]
     if use_words_aug:
         augmentation = [
             words_augmentation(words, group_size, words_aug_join_char) for group_size in words_aug_group_sizes
@@ -169,6 +197,27 @@ def words_refinement(
         augmentation = [word for augm in augmentation for word in augm]
         words = words + augmentation
     return words
+
+
+def word_list_ratio(document, word_lists, lang):
+    """Count matching refined words without keeping the whole document's word lists."""
+    total = matched = 0
+    start = 0
+    size = len(document)
+    while start < size:
+        end = min(start + _WORD_LIST_CHUNK_CHARS, size)
+        if end < size:
+            # Split only on separators recognized by get_words_from_document.
+            separator = _WORD_LIST_SEPARATOR.search(document, end)
+            end = separator.start() if separator is not None else size
+        words = words_refinement(
+            get_words_from_document(document[start:end]), lower_case=True, strip_chars=SPECIAL_CHARACTERS
+        )
+        if words:
+            total += len(words)
+            matched += sum(map(word_lists[lang].__contains__, words))
+        start = end
+    return matched / total if total else 0.0
 
 
 def get_sentences_from_document(document, model_func=None):

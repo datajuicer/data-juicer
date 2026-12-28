@@ -33,6 +33,11 @@ class TestNestedDataset(DataJuicerTestCaseBase):
         ]
         self.dataset = NestedDataset(Dataset.from_list(self.data))
 
+    def test_single_process_does_not_request_a_worker_pool(self):
+        for count, ranked, expected in [(1, False, None), (2, False, 2), (1, True, 1)]:
+            _, options = self.dataset.update_args([], {"num_proc": count, "with_rank": ranked})
+            self.assertEqual(options["num_proc"], expected)
+
     def test_get_column_basic(self):
         """Test basic column retrieval"""
         # Test string column

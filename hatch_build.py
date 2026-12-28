@@ -2,6 +2,7 @@
 
 import subprocess
 import sys
+from pathlib import Path
 
 from hatchling.builders.hooks.plugin.interface import BuildHookInterface
 
@@ -16,7 +17,11 @@ class CustomBuildHook(BuildHookInterface):
 
         # Only compile for wheel builds; skip on macOS (C++/OpenMP toolchain issues)
         if self.target_name == "wheel" and sys.platform != "darwin":
-            self._build_extensions()
+            extension_paths = self._build_extensions()
+            build_data["pure_python"] = False
+            build_data["infer_tag"] = True
+            for path in extension_paths:
+                build_data["force_include"][path] = Path(path).relative_to(self.root).as_posix()
 
     def _build_extensions(self):
         """Build C++ extensions using setuptools."""
@@ -31,10 +36,14 @@ class CustomBuildHook(BuildHookInterface):
             def build_extensions(self):
                 ct = self.compiler.compiler_type
                 opts = []
+                link_opts = []
 
                 if ct == "unix":
-                    opts.append("-std=c++11")
+                    opts.append("-std=c++17")
                     opts.append("-fvisibility=hidden")
+                    opts.append("-fopenmp")
+                    opts.append("-O3")
+                    link_opts.append("-fopenmp")
                     # On macOS, ensure clang finds C++ stdlib (fixes 'cstddef' not found)
                     if sys.platform == "darwin":
                         try:
@@ -50,11 +59,13 @@ class CustomBuildHook(BuildHookInterface):
                         except (subprocess.CalledProcessError, FileNotFoundError):
                             pass
                 elif ct == "msvc":
-                    opts.append("/std:c++11")
+                    opts.append("/std:c++17")
+                    opts.append("/openmp")
 
                 for ext in self.extensions:
                     if ext.language == "c++":
                         ext.extra_compile_args = opts
+                        ext.extra_link_args = link_opts
 
                 build_ext.build_extensions(self)
 
@@ -97,3 +108,4 @@ class CustomBuildHook(BuildHookInterface):
         build_ext_cmd.run()
 
         print("C++ extensions built successfully!")
+        return [build_ext_cmd.get_ext_fullpath(ext.name) for ext in ext_modules]

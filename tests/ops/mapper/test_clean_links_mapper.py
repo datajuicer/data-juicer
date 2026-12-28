@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.clean_links_mapper import CleanLinksMapper
@@ -243,6 +244,19 @@ class CleanLinksMapperTest(DataJuicerTestCaseBase):
         ]
         op = CleanLinksMapper(repl='<LINKS>')
         self._run_clean_links(op, samples)
+
+    def test_default_delimiter_prefilter_skips_regex(self):
+        texts = ['word without a link', '全角标点：保留。', '']
+        samples = {'text': texts.copy()}
+        with patch('data_juicer.ops.mapper.clean_links_mapper.re') as regex:
+            self.assertEqual(self.op.process_batched(samples)['text'], texts)
+        regex.search.assert_not_called()
+        regex.sub.assert_not_called()
+
+    def test_custom_pattern_matches_without_url_delimiters(self):
+        op = CleanLinksMapper(pattern=r'\bREMOVE\b', repl='replacement')
+        samples = {'text': ['REMOVE this', 'leave this alone']}
+        self.assertEqual(op.process_batched(samples)['text'], ['replacement this', 'leave this alone'])
 
 
 if __name__ == '__main__':

@@ -66,6 +66,20 @@ class GetDiversityTest(DataJuicerTestCaseBase):
         ]
         df = pd.DataFrame(self.test_data)
         res = get_diversity(df)
+        self.assertEqual(list(res.columns), ['verb', 'noun', 'count'])
+        self.assertTrue(self.list_of_dict_equal(res.to_dict(orient='records'), res_data))
+
+    def test_nulls_in_other_columns_are_ignored(self):
+        # compute() returns the dataset's own columns too; a missing meta value
+        # must not drop the row's verb-noun pair
+        rows = [dict(d, meta=None if i % 2 else 'x') for i, d in enumerate(self.test_data)]
+        res_data = [
+            {'verb': 'play', 'noun': 'basketball', 'count': 1},
+            {'verb': 'play', 'noun': 'football', 'count': 1},
+            {'verb': 'read', 'noun': 'book', 'count': 2},
+            {'verb': 'watch', 'noun': 'movie', 'count': 3},
+        ]
+        res = get_diversity(pd.DataFrame(rows))
         self.assertTrue(self.list_of_dict_equal(res.to_dict(orient='records'), res_data))
 
     def test_top_k_verbs(self):

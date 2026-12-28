@@ -615,8 +615,8 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         content = r'{"x":"A","x":"safe"}'
         out = self._m().process_single({"messages": [{"role": "tool", "content": content}]})
         self.assertEqual(out["messages"][0]["content"], content)
-    
-        def test_bank_card_numbers(self):
+
+    def test_bank_card_numbers(self):
         m = self._m()
         cases = {
             "我的卡号是6222021234567890128，请退款": f"我的卡号是{PLACEHOLDER_BANK_CARD}，请退款",

@@ -96,6 +96,17 @@ class RemoveBibliographyMapperTest(DataJuicerTestCaseBase):
         ]
         self._run_remove_bibliography(samples)
 
+    def test_line_break_before_literal_command_name(self):
+        body = r'First row\\appendix' + '\nResults.\n'
+        samples = [
+            {'text': body, 'target': body},
+            {'text': body + r'\bibliography{refs}', 'target': body},
+            {'text': r'Row\\begin{references} text.', 'target': r'Row\\begin{references} text.'},
+            {'text': r'Row\\\appendix Proof.', 'target': r'Row\\'},
+            {'text': r'Row\\appendix text \appendix Proof.', 'target': r'Row\\appendix text '},
+        ]
+        self._run_remove_bibliography(samples)
+
     def test_other_trigger_variants(self):
         samples = [{
             # uppercase REFERENCES

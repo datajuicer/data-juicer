@@ -87,6 +87,18 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(_content_to_text(None), "")
         self.assertEqual(_content_to_text(7), "7")
 
+    def test_arrow_null_text_does_not_hide_reasoning_blocks(self):
+        blocks = [{"reasoning_content": "plan"}, {"type": "text", "text": "answer"}]
+        row = {
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "question"}]},
+                {"role": "assistant", "content": blocks},
+            ]
+        }
+        dataset = NestedDataset.from_list([row])
+        result = AgentDialogNormalizeMapper().run(dataset)
+        self.assertEqual(result[0]["dialog_history"], [["question", "plan\nanswer"]])
+
     def test_tool_name_and_summary_support_multiple_tool_formats(self):
         calls = [
             {"function": {"name": "search"}},

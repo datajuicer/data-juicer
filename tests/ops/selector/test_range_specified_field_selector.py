@@ -17,6 +17,19 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         target_list = sorted(target_list, key=lambda x: x['text'])
         self.assertEqual(res_list, target_list)
 
+    def test_null_parent_ranks_like_a_null_leaf(self):
+        dataset = Dataset.from_dict({
+            'id': list(range(5)),
+            'score': [None, 2, None, 1, None],
+            'meta': [None, {'stats': {'score': 2}}, {'stats': None},
+                     {'stats': {'score': 1}}, {'stats': {'score': None}}],
+        })
+        for rank in (1, 3, 5):
+            with self.subTest(rank=rank):
+                plain = RangeSpecifiedFieldSelector(field_key='score', upper_rank=rank)
+                nested = RangeSpecifiedFieldSelector(field_key='meta.stats.score', upper_rank=rank)
+                self.assertEqual(list(nested.process(dataset)['id']), list(plain.process(dataset)['id']))
+
     def test_decimal_percentiles_do_not_shift_the_rank_interval(self):
         dataset = Dataset.from_dict({"score": list(reversed(range(100)))})
         op = RangeSpecifiedFieldSelector(field_key="score", lower_percentile=0.29, upper_percentile=0.57)
@@ -33,6 +46,15 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                     second = RangeSpecifiedFieldSelector(field_key=key, lower_rank=1)
                     self.assertEqual(first.process(dataset)[0]["score"], low)
                     self.assertEqual(second.process(dataset)[0]["score"], low + 1)
+
+    def test_integer_strings_keep_distinct_ranks_and_stable_ties(self):
+        for low in (2**53, -(2**53) - 1):
+            scores = [str(low + 1), str(low), str(low)]
+            dataset = Dataset.from_dict({"id": [0, 1, 2], "meta": [{"score": s} for s in scores]})
+            first = RangeSpecifiedFieldSelector(field_key="meta.score", upper_rank=1)
+            rest = RangeSpecifiedFieldSelector(field_key="meta.score", lower_rank=1)
+            self.assertEqual(list(first.process(dataset)["id"]), [1])
+            self.assertEqual(list(rest.process(dataset)["id"]), [0, 2])
 
     def test_single_bound_select(self):
         samples = [{"text": str(score), "score": score, "meta": {"quality": score}} for score in (4, 1, 3, 2, 0)]

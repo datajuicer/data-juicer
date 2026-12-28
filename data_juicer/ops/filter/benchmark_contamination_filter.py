@@ -239,9 +239,8 @@ class BenchmarkContaminationFilter(Filter):
         if lower.endswith(".txt") or lower.endswith(".txt.gz"):
             with opener(path, "rt", encoding="utf-8") as fin:
                 for line in fin:
-                    line = line.strip()
-                    if line:
-                        yield line
+                    if not line.isspace():
+                        yield line.strip() if self.normalize_whitespace else line.rstrip("\r\n")
             return
 
         if lower.endswith(".jsonl") or lower.endswith(".jsonl.gz"):

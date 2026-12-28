@@ -21,6 +21,18 @@ from data_juicer.utils.lance_utils import (
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
+def _large_column_selection(dtype):
+    # Share one 4 MiB buffer across >2 GiB of logical data and only export the small rows.
+    chunk = pa.array([b"ok", b"x" * (4 << 20)], type=dtype)
+    payload = pa.chunked_array([chunk] * 520)
+    table = pa.table({"id": range(len(payload)), "payload": payload})
+    # Avoid hashing the entire logical column when constructing the HF dataset.
+    ds = Dataset(table, fingerprint=f"large-{dtype}")
+    ids = [0, 520, 1038]
+    expected = pa.table({"id": ids, "payload": pa.array([b"ok"] * len(ids), type=dtype)})
+    return ds.select(ids), expected
+
+
 class LanceExporterValidationTest(DataJuicerTestCaseBase):
     def test_s3_credentials_and_native_overrides(self):
         ds = Dataset.from_dict({"text": ["a"]})
@@ -110,6 +122,47 @@ class LanceExporterValidationTest(DataJuicerTestCaseBase):
             self.assertEqual([b.num_rows for b in batches], [2, 1])
             self.assertEqual(pa.Table.from_batches(batches, schema=schema)["id"].to_pylist(), list(data["id"]))
 
+    def test_indexed_reader_over_2gib(self):
+        for dtype in (pa.binary(), pa.string()):
+            with self.subTest(dtype=dtype):
+                ds, expected = _large_column_selection(dtype)
+                self.assertGreater(ds.data.table["payload"].nbytes, 2**31)
+                reader, _ = dataset_to_record_batch_reader(ds, batch_size=1)
+                self.assertTrue(reader.read_all().equals(expected))
+
+    def test_indexed_reader_with_misaligned_chunks(self):
+        table = pa.table(
+            {
+                "id": pa.chunked_array([[0, 1, 2, 3], [4, 5, 6, 7, 8, 9]]),
+                "text": pa.chunked_array([["a", None, "c"], ["d", "e", "f"], ["g", "h", "i", "j"]]),
+            }
+        )
+        ds = Dataset(table)
+        for ids in ([7, 7, 1, 7], [9, 0, 5, 1], [9, 8, 7, 6], [6, 8, 7, 9], [1, 2, 3, 4, 5, 0], []):
+            selected = ds.select(ids)
+            expected = table.take(pa.array(ids, type=pa.int64()))
+            for size in (1, 2, 16):
+                with self.subTest(ids=ids, batch_size=size):
+                    reader, schema = dataset_to_record_batch_reader(selected, batch_size=size)
+                    self.assertTrue(schema.equals(ds.data.table.schema, check_metadata=True))
+                    batches = list(reader)
+                    self.assertTrue(all(0 < batch.num_rows <= size for batch in batches))
+                    self.assertTrue(pa.Table.from_batches(batches, schema=schema).equals(expected))
+
+    def test_reader_filtered_to_zero_rows(self):
+        ds = Dataset.from_dict({"id": [0, 1, 2]})
+        reader, schema = dataset_to_record_batch_reader(ds.filter(lambda row: False))
+        self.assertTrue(schema.equals(ds.data.table.schema, check_metadata=True))
+        self.assertTrue(reader.schema.equals(schema, check_metadata=True))
+        self.assertEqual(list(reader), [])
+
+    def test_indexed_contiguous_run_shares_buffers(self):
+        ds = Dataset.from_dict({"id": [0, 1, 2, 3]}).select([1, 2, 3, 0])
+        reader, _ = dataset_to_record_batch_reader(ds, batch_size=3)
+        batch = reader.read_next_batch()
+        self.assertEqual(batch.column(0).to_pylist(), [1, 2, 3])
+        self.assertEqual(batch.column(0).buffers()[1].address, ds.data.table["id"].chunk(0).buffers()[1].address)
+
 
 @unittest.skipUnless(importlib.util.find_spec("lance"), "requires pylance")
 class LanceExporterTest(DataJuicerTestCaseBase):
@@ -154,6 +207,13 @@ class LanceExporterTest(DataJuicerTestCaseBase):
         self.assertTrue(read_lance_table(out).equals(source))
         Exporter(out).export(ds.select([2, 0, 2]))
         self.assertTrue(read_lance_table(out).equals(source.take([2, 0, 2])))
+
+    def test_indexed_export_over_2gib(self):
+        for dtype in (pa.binary(), pa.string()):
+            with self.subTest(dtype=dtype):
+                ds, expected = _large_column_selection(dtype)
+                write_lance_dataset(ds, self.path, batch_size=1)
+                self.assertTrue(read_lance_table(self.path).equals(expected))
 
     def test_versions(self):
         path = self.path.with_suffix("")

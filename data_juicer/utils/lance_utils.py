@@ -6,6 +6,7 @@ from typing import Any, Dict, Iterator, List, Sequence, Tuple, Union
 from urllib.parse import urlparse
 from urllib.request import url2pathname
 
+import numpy as np
 import pyarrow as pa
 
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -250,8 +251,35 @@ def dataset_to_record_batch_reader(dataset, batch_size: int = 65536) -> Tuple[pa
 
     def batches():
         positions = indices.column(0)
+        if len(positions) == 0:
+            return
+
+        # Table.take can concatenate entire binary/string columns and overflow 32-bit offsets.
+        # Align the column chunks without copying and gather only from each targeted batch.
+        record_batches = table.to_batches()
+        if not record_batches:
+            return
+        lengths = np.array([rb.num_rows for rb in record_batches], dtype=np.int64)
+        ends = np.cumsum(lengths)
+        starts = ends - lengths
+
         for start in range(0, len(positions), batch_size):
-            yield from table.take(positions.slice(start, batch_size)).to_batches(max_chunksize=batch_size)
+            idx = positions.slice(start, batch_size).to_numpy(zero_copy_only=False).astype(np.int64, copy=False)
+            chunk_ids = np.searchsorted(ends, idx, side="right")
+            local_idx = idx - starts[chunk_ids]
+
+            # Split only at batch changes so repeated and out-of-order selections keep their order.
+            splits = np.flatnonzero(chunk_ids[1:] != chunk_ids[:-1]) + 1
+            run_start = 0
+            for run_end in np.append(splits, len(idx)):
+                rb = record_batches[int(chunk_ids[run_start])]
+                sub = local_idx[run_start:run_end]
+                if len(sub) == 1 or (sub[-1] - sub[0] == len(sub) - 1 and np.all(np.diff(sub) == 1)):
+                    yield rb.slice(int(sub[0]), len(sub))
+                else:
+                    sub_arr = pa.array(sub, type=pa.int64())
+                    yield pa.RecordBatch.from_arrays([col.take(sub_arr) for col in rb.columns], schema=table.schema)
+                run_start = run_end
 
     return pa.RecordBatchReader.from_batches(table.schema, batches()), table.schema
 

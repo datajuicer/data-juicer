@@ -583,6 +583,19 @@ class CkptUtilsEdgeCaseTest(DataJuicerTestCaseBase):
             ops = json.load(f)
         self.assertEqual(ops, [{"op_a": {}}])
 
+    def test_empty_save_preserves_previous_checkpoint(self):
+        ops = [{"mapper": {}}, {"filter": {}}]
+        dataset = NestedDataset.from_dict({"text": ["short"]})
+        manager = CheckpointManager(self.tmp_dir, ops)
+        manager.record(ops[0])
+        manager.save_checkpoint(dataset)
+        manager.record(ops[1])
+        manager.save_checkpoint(dataset.select([]))
+
+        resumed = CheckpointManager(self.tmp_dir, ops)
+        self.assertEqual(resumed.get_left_process_list(), ops[1:])
+        self.assertDatasetEqual(resumed.load_checkpoint(), dataset)
+
     def test_should_checkpoint_unknown_strategy(self):
         """Unknown strategy logs warning and defaults to True."""
         mgr = RayCheckpointManager(

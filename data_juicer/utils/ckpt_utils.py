@@ -196,6 +196,9 @@ class CheckpointManager(CheckpointManagerBase):
             # Empty dataset: skip save_to_disk to avoid ZeroDivisionError in
             # datasets._estimate_nbytes when the Arrow table has 0 rows.
             logger.warning("Checkpoint skipped: dataset is empty.")
+            # Don't advance the operation record past the dataset still on disk.
+            if os.path.isdir(self.ckpt_ds_dir):
+                return self.ckpt_ds_dir
 
         with open(self.ckpt_op_record, "w") as fout:
             json.dump(self.op_record, fout)

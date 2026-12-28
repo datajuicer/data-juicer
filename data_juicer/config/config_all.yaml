@@ -1385,6 +1385,20 @@ process:
       temp_dir: null                                          # use the system temporary directory by default
   - video_deduplicator:                                     # deduplicator to deduplicate samples at document-level using exact matching of videos between documents.
       consider_text: false                                    # whether to consider text hash together with video hash when applying deduplication.
+  - ray_substring_deduplicator:                             # find exact text spans repeated across Ray blocks
+      order_key: "__dj__uid"                                  # unique non-null string or integer document order
+      min_length: 50                                          # minimum match length in Unicode code points
+      action: audit                                           # audit or rewrite
+      replacement_separator: ""                               # insert once per merged span in rewrite mode
+      audit_field: substring_dedup_audit                      # output column, or null to disable in rewrite mode
+      source_id_key: null                                     # optional column of non-null string or integer IDs
+      num_partitions: 16                                      # fingerprint range partitions (1 to 256)
+      hot_key_threshold: 1024                                 # use two-pass ownership at this posting count
+      hot_key_salts: 4                                        # shards per hot fingerprint (2 to 64)
+      max_memory_bytes: 67108864                              # working budget per verifier in bytes
+      batch_size: 256                                         # rows per output Arrow chunk
+      num_workers: null                                       # use num_proc or cluster CPU count by default
+      temp_dir: null                                          # optional worker-local parent directory for spills
   - ray_video_deduplicator:                                 # the simple video deduplicator that can run on multi-nodes using md5 hashing exact matching method
       backend: 'ray_actor'                                    # the backend for dedup, either 'ray_actor' or 'redis'
       redis_address: 'redis://localhost:6379'                 # the address of redis server

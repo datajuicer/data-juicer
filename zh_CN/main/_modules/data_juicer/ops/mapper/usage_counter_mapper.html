@@ -535,11 +535,11 @@
 
 <span class="k">def</span><span class="w"> </span><span class="nf">_get_usage_from_obj</span><span class="p">(</span><span class="n">obj</span><span class="p">:</span> <span class="n">Any</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">dict</span><span class="p">:</span>
 <span class="w">    </span><span class="sd">"""Extract prompt_tokens, completion_tokens, total_tokens from a dict.</span>
-<span class="sd">    Supports: nested obj.usage / obj.usage_metadata, or obj as the usage dict.</span>
+<span class="sd">    Supports nested usage, usage_metadata or token_usage, or obj as the usage dict.</span>
 <span class="sd">    """</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">obj</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
         <span class="k">return</span> <span class="p">{}</span>
-    <span class="n">usage</span> <span class="o">=</span> <span class="n">obj</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"usage"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">obj</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"usage_metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
+    <span class="n">usage</span> <span class="o">=</span> <span class="n">obj</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"usage"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">obj</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"usage_metadata"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">obj</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="s2">"token_usage"</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
     <span class="k">if</span> <span class="ow">not</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">usage</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
         <span class="n">usage</span> <span class="o">=</span> <span class="p">{}</span>
     <span class="c1"># Top-level usage (e.g. response_usage with prompt_tokens directly, or an</span>
@@ -612,7 +612,7 @@
             <span class="k">if</span> <span class="n">u</span><span class="p">:</span>
                 <span class="n">usages</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">u</span><span class="p">)</span>
 
-        <span class="c1"># response_metadata.usage</span>
+        <span class="c1"># response_metadata.usage or response_metadata.token_usage</span>
         <span class="n">meta</span> <span class="o">=</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">response_metadata_key</span><span class="p">)</span> <span class="ow">or</span> <span class="p">{}</span>
         <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">meta</span><span class="p">,</span> <span class="nb">dict</span><span class="p">):</span>
             <span class="n">u</span> <span class="o">=</span> <span class="n">_get_usage_from_obj</span><span class="p">(</span><span class="n">meta</span><span class="p">)</span>

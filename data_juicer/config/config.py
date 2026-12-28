@@ -668,6 +668,34 @@ def build_base_parser() -> ArgumentParser:
         help="Percentiles to analyze the dataset distribution. Only used in " "Analysis.",  # noqa: E251
     )
     groups["analysis"].add_argument(
+        "--summary_only",
+        type=bool,
+        default=False,
+        help="Stream numeric summaries with approximate quantiles and skip plots and correlations.",
+    )
+    groups["analysis"].add_argument(
+        "--streaming_quantile_k", type=PositiveInt, default=800, help="KLL sketch size parameter (at least 8)."
+    )
+    groups["analysis"].add_argument(
+        "--streaming_quantile_backend",
+        type=str,
+        default="auto",
+        choices=["auto", "builtin", "datasketches"],
+        help="KLL backend for summary-only analysis.",
+    )
+    groups["analysis"].add_argument(
+        "--streaming_quantile_chunk_size", type=PositiveInt, default=65536, help="Maximum rows per summary chunk."
+    )
+    groups["analysis"].add_argument(
+        "--streaming_quantile_fields",
+        type=Optional[List[str]],
+        default=None,
+        help="Numeric fields to summarize, e.g. stats.text_len or meta.__dj__score.",
+    )
+    groups["analysis"].add_argument(
+        "--streaming_quantile_seed", type=Optional[int], default=42, help="Random seed for the built-in KLL sketch."
+    )
+    groups["analysis"].add_argument(
         "--export_original_dataset",
         type=bool,
         default=False,

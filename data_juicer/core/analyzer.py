@@ -10,6 +10,11 @@ from data_juicer.analysis import (
     ColumnWiseAnalysis,
     CorrelationAnalysis,
     OverallAnalysis,
+    StreamingQuantileAnalysis,
+)
+from data_juicer.analysis.streaming_quantiles import (
+    DEFAULT_STREAMING_QUANTILE_CHUNK_SIZE,
+    DEFAULT_STREAMING_QUANTILE_K,
 )
 from data_juicer.config import init_configs
 from data_juicer.core.data.dataset_builder import (
@@ -78,6 +83,7 @@ class Analyzer(LocalObservationMixin):
 
         # parsed_res
         self.overall_result = None
+        self.streaming_quantile_result = None
         self.overall_single_plot_path = None
         self.analysis_path = os.path.join(self.cfg.work_dir, "analysis")
 
@@ -192,6 +198,26 @@ class Analyzer(LocalObservationMixin):
         # 4.4. Otherwise, DO NOT analyze
 
         self._log_event(EventType.ANALYSIS_START, "Analyzing dataset statistics")
+        if getattr(self.cfg, "summary_only", False):
+            analysis = StreamingQuantileAnalysis(
+                dataset,
+                self.analysis_path,
+                k=getattr(self.cfg, "streaming_quantile_k", DEFAULT_STREAMING_QUANTILE_K),
+                backend=getattr(self.cfg, "streaming_quantile_backend", "auto"),
+                chunk_size=getattr(self.cfg, "streaming_quantile_chunk_size", DEFAULT_STREAMING_QUANTILE_CHUNK_SIZE),
+                fields=getattr(self.cfg, "streaming_quantile_fields", None),
+                seed=getattr(self.cfg, "streaming_quantile_seed", 42),
+            )
+            summary = analysis.analyze(
+                percentiles=getattr(self.cfg, "percentiles", None) or None, skip_export=skip_export
+            )
+            self.streaming_quantile_result = self.overall_result = summary
+            if not skip_export:
+                for extension in ("json", "csv"):
+                    report = os.path.join(self.analysis_path, f"streaming_quantiles_summary.{extension}")
+                    result["artifacts"].append({"kind": "analysis", "path": os.path.abspath(report)})
+            return None if skip_return else dataset
+
         overall_analysis = OverallAnalysis(dataset, self.analysis_path)
         self.overall_result = overall_analysis.analyze(
             percentiles=self.cfg.percentiles, num_proc=self.cfg.np, skip_export=skip_export

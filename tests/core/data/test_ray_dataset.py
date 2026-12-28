@@ -1,7 +1,7 @@
 import json
 import os
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, create_autospec, patch
 
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
 
@@ -224,7 +224,8 @@ class RayDatasetFuncsTest(DataJuicerTestCaseBase):
 
         from data_juicer.core.data.ray_dataset import RayDataset
 
-        with tempfile.TemporaryDirectory() as tmp:
+        # The Ray head and workers share the checkout, but not their system temp directories.
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as tmp:
             root = Path(tmp) / "shards"
             root.mkdir()
             schema = pa.schema([("id", pa.int64()), ("images", pa.list_(pa.string()))])
@@ -833,6 +834,7 @@ class RayFilterBatchTest(DataJuicerTestCaseBase):
 
     @TEST_TAG("ray")
     def test_tracer_sees_full_rejected_sample(self):
+        from data_juicer.core.tracer import Tracer
         from data_juicer.ops.filter.specified_numeric_field_filter import (
             SpecifiedNumericFieldFilter,
         )
@@ -843,8 +845,9 @@ class RayFilterBatchTest(DataJuicerTestCaseBase):
             TextLengthFilter(min_len=2, num_proc=1),
             SpecifiedNumericFieldFilter(field_key=StatsKeys.text_len, min_value=2, num_proc=1),
         ):
-            with self.subTest(op=op._name), patch("data_juicer.core.tracer.is_ray_mode", return_value=False):
-                tracer = MagicMock()
+            with self.subTest(op=op._name):
+                tracer = create_autospec(Tracer, instance=True)
+                tracer.should_trace_op.return_value = True
                 tracer.is_collection_complete.return_value = False
                 decide = self._decision_stage(op, tracer)
                 self.assertTrue(decide(self.batch).equals(self.batch.slice(0, 1)))

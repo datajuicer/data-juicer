@@ -560,16 +560,18 @@
         <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span> <span class="o">&lt;=</span> <span class="mi">1</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">dataset</span><span class="p">,</span> <span class="p">{}</span>
 
-        <span class="c1"># read the hash column once: iterating dataset[column] decodes it</span>
-        <span class="c1"># row by row</span>
-        <span class="n">sample_hashes</span> <span class="o">=</span> <span class="n">dataset</span><span class="p">[</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">hash</span><span class="p">][:]</span>
-
         <span class="n">dup_hashes</span> <span class="o">=</span> <span class="kc">None</span>
         <span class="k">if</span> <span class="n">show_num</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="c1"># Tracing needs a second pass over the same values.</span>
+            <span class="n">sample_hashes</span> <span class="o">=</span> <span class="n">dataset</span><span class="p">[</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">hash</span><span class="p">][:]</span>
             <span class="c1"># Only frequencies are needed to choose trace groups, not row-ID</span>
             <span class="c1"># sets. most_common preserves first-seen order for equal counts.</span>
             <span class="n">counts</span> <span class="o">=</span> <span class="n">Counter</span><span class="p">(</span><span class="n">sample_hashes</span><span class="p">)</span>
             <span class="n">dup_hashes</span> <span class="o">=</span> <span class="p">{</span><span class="n">hash_val</span> <span class="k">for</span> <span class="n">hash_val</span><span class="p">,</span> <span class="n">count</span> <span class="ow">in</span> <span class="n">counts</span><span class="o">.</span><span class="n">most_common</span><span class="p">(</span><span class="n">show_num</span><span class="p">)</span> <span class="k">if</span> <span class="n">count</span> <span class="o">&gt;</span> <span class="mi">1</span><span class="p">}</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># Keep only one decoded batch of duplicate hashes in addition to the unique set.</span>
+            <span class="n">column</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">select_columns</span><span class="p">([</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">hash</span><span class="p">])</span>
+            <span class="n">sample_hashes</span> <span class="o">=</span> <span class="p">(</span><span class="n">h</span> <span class="k">for</span> <span class="n">batch</span> <span class="ow">in</span> <span class="n">column</span><span class="o">.</span><span class="n">iter</span><span class="p">(</span><span class="n">batch_size</span><span class="o">=</span><span class="mi">8192</span><span class="p">)</span> <span class="k">for</span> <span class="n">h</span> <span class="ow">in</span> <span class="n">batch</span><span class="p">[</span><span class="n">HashKeys</span><span class="o">.</span><span class="n">hash</span><span class="p">])</span>
 
         <span class="c1"># keep the first sample of each hash; the kept indices are computed</span>
         <span class="c1"># from the hash column alone, so the other columns are never decoded</span>

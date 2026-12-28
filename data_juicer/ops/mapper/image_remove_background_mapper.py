@@ -30,8 +30,9 @@ class ImageRemoveBackgroundMapper(Mapper):
     are saved in PNG format. The `bgcolor` parameter can be set to specify a custom
     background color for the cutout image. The processed images are stored in the directory
     specified by `save_dir`, or in the same directory as the input files if `save_dir` is
-    not provided. The `source_file` field in the sample is updated to reflect the new file
-    paths."""
+    not provided. For files written to a new path, `source_file` records
+    the input paths. Samples without images are retained with an empty
+    `source_file` list."""
 
     def __init__(
         self,
@@ -79,7 +80,8 @@ class ImageRemoveBackgroundMapper(Mapper):
     def process_single(self, sample, context=False):
         # there is no image in this sample
         if self.image_key not in sample or not sample[self.image_key]:
-            return []
+            sample[Fields.source_file] = []
+            return sample
 
         if Fields.source_file not in sample or not sample[Fields.source_file]:
             sample[Fields.source_file] = sample[self.image_key]
@@ -127,11 +129,11 @@ class ImageRemoveBackgroundMapper(Mapper):
                 if context:
                     sample[Fields.context][image_key] = rembg_image
 
-        # when the file is modified, its source file needs to be updated.
+        img_bytes_list = sample.get(self.image_bytes_key)
         for i, value in enumerate(loaded_image_keys):
             if sample[Fields.source_file][i] != value and processed[value] != value:
-                sample[Fields.source_file][i] = processed[value]
-            if self.image_bytes_key in sample and i < len(sample[self.image_bytes_key]):
-                sample[self.image_bytes_key][i] = image_to_bytes(images[processed[value]])
+                sample[Fields.source_file][i] = value
+            if isinstance(img_bytes_list, list) and i < len(img_bytes_list):
+                img_bytes_list[i] = image_to_bytes(images[processed[value]])
         sample[self.image_key] = [processed[key] for key in loaded_image_keys]
         return sample

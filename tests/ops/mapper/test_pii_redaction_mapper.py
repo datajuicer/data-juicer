@@ -119,9 +119,10 @@ class TestPiiRedactionExtended(DataJuicerTestCaseBase):
         self.assertIn(PLACEHOLDER_JWT, out)
         self.assertIn(PLACEHOLDER_IP, out)
 
-    def test_extra_patterns_ignore_invalid_regex(self):
-        m = self._m(extra_patterns=[(r"ticket-\d+", "[TICKET]"), ("(", "bad")])
-        self.assertEqual(m._redact_text("see ticket-123"), "see [TICKET]")
+    def test_extra_patterns_reject_invalid_regex(self):
+        # a typo in a custom pattern must not silently turn its redaction off
+        with self.assertRaisesRegex(ValueError, r"EMP-"):
+            self._m(extra_patterns=[(r"ticket-\d+", "[TICKET]"), (r"(?P<id>EMP-\d+", "[EMP]")])
 
     def test_redact_text_empty_and_disabled_masks(self):
         m = self._m(mask_emails=False, mask_paths=False, mask_secrets=False)

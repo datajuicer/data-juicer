@@ -696,6 +696,12 @@ def build_base_parser() -> ArgumentParser:
         "--streaming_quantile_seed", type=Optional[int], default=42, help="Random seed for the built-in KLL sketch."
     )
     groups["analysis"].add_argument(
+        "--streaming_quantile_fan_in",
+        type=PositiveInt,
+        default=8,
+        help="Bounded fan-in (>= 2) for distributed Ray quantile tree reduction.",
+    )
+    groups["analysis"].add_argument(
         "--export_original_dataset",
         type=bool,
         default=False,

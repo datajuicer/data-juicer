@@ -577,6 +577,7 @@
 <blockquote>
 <div><p>We use 16 core metrics of HELM as the default leaderboard metrics if the <code class="docutils literal notranslate"><span class="pre">leaderboard_metrics</span></code> field is not provided, the 16 metrics are as same as the default benchmark metrics.</p>
 </div></blockquote>
+<p>Each metric is normalized to 0-1 over all models and iterations, and the score is the sum of the normalized metrics. A metric on which all scores are equal counts as 0. Iterations without a valid score for every metric in <code class="docutils literal notranslate"><span class="pre">leaderboard_metrics</span></code> are skipped and reported on the command line.</p>
 </section>
 </section>
 </section>

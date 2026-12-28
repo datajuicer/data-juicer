@@ -10,9 +10,13 @@ computation begins:
    readiness (runs after load_ops, before dataset.process)
 """
 
-import inspect
+import argparse
+from copy import deepcopy
 from difflib import get_close_matches
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, Type
+from typing import TYPE_CHECKING, Any, Dict, List, Optional
+
+from jsonargparse import Namespace
+from loguru import logger
 
 from data_juicer.ops.base_op import OP, OPERATORS
 
@@ -25,15 +29,29 @@ if TYPE_CHECKING:
 
 
 class PreflightError:
-    """Single preflight error entry."""
+    """A preflight diagnostic with its location and severity."""
 
-    def __init__(self, op_name: str, message: str, suggestions: Optional[List[str]] = None):
+    def __init__(self, op_name: str, message: str, suggestions=None, *, code=None, path=None, severity="error"):
         self.op_name = op_name
         self.message = message
         self.suggestions = suggestions or []
+        self.code = code
+        self.path = path
+        self.severity = severity
+
+    def as_issue(self):
+        issue = {"code": self.code, "path": self.path, "message": self.message}
+        if self.severity == "warning":
+            issue["severity"] = "warning"
+            if self.suggestions:
+                issue["suggestions"] = self.suggestions
+                issue["message"] += f" Similar declared names: {', '.join(self.suggestions)}."
+        elif self.suggestions:
+            issue["message"] += f" Did you mean {self.suggestions[0]!r}?"
+        return issue
 
     def __str__(self):
-        s = f"[{self.op_name}] {self.message}"
+        s = f"[{self.path or self.op_name}] {self.message}"
         if self.suggestions:
             s += f" (did you mean: {', '.join(self.suggestions)}?)"
         return s
@@ -70,157 +88,185 @@ class PipelineRuntimeError(Exception):
 # ---------------------------------------------------------------------------
 
 
-def _get_valid_params(cls: Type[OP]) -> Dict[str, Any]:
-    """
-    Get the set of valid parameter names and their type annotations
-    for an OP class. Merges:
-    1. _BASE_PARAMS from each class in the MRO (OP, Filter, etc.)
-    2. Explicit __init__ signature params from each class in the MRO
-
-    Returns: {param_name: expected_type_or_None}
-    """
-    params = {}
-
-    # Walk the MRO to collect _BASE_PARAMS and __init__ signatures
-    for klass in inspect.getmro(cls):
-        if klass is object:
-            continue
-
-        # Collect _BASE_PARAMS declared on this class
-        if "_BASE_PARAMS" in klass.__dict__:
-            for param_name, (param_type, _default) in klass._BASE_PARAMS.items():
-                if param_name not in params:
-                    params[param_name] = param_type
-
-        # Collect explicit __init__ signature params
-        if "__init__" in klass.__dict__:
-            try:
-                sig = inspect.signature(klass.__init__)
-            except (ValueError, TypeError):
-                continue
-            for name, p in sig.parameters.items():
-                if name == "self":
-                    continue
-                if p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
-                    continue
-                annotation = p.annotation if p.annotation != inspect.Parameter.empty else None
-                if name not in params:
-                    params[name] = annotation
-
-    return params
+def iter_config_fields(mapping, names, prefix=""):
+    for name, value in mapping.items():
+        key = f"{prefix}.{name}" if prefix else str(name)
+        if key not in names and isinstance(value, dict) and any(k.startswith(key + ".") for k in names):
+            yield from iter_config_fields(value, names, key)
+        else:
+            yield key, value
 
 
-def _type_compatible(value: Any, expected_type: Any) -> bool:
-    """
-    Check if value is compatible with expected_type.
-    Lenient for numerics: int annotation accepts int; float annotation accepts int or float.
-    None type means no check.
-    """
-    if expected_type is None:
-        return True
+def has_class_reference(value):
+    if isinstance(value, dict):
+        return "class_path" in value or any(has_class_reference(v) for v in value.values())
+    if isinstance(value, list):
+        return any(has_class_reference(v) for v in value)
+    return False
+
+
+def _validate_value(parser, action, value, scalar):
+    """Keep native scalar types and use the declared parser action for composite types and ranges."""
+    if hasattr(action, "extra_params_by_value") and value not in action.choices:
+        raise ValueError(f"Expected one of {list(action.choices)}, got {value!r}.")
     if value is None:
-        return True
-
-    # Handle typing module types (Optional, Union, etc.)
-    origin = getattr(expected_type, "__origin__", None)
-    if origin is not None:
-        # For complex types (Union, Optional, List, etc.), skip checking
-        return True
-
-    # Numeric leniency: int annotation accepts int only;
-    # float annotation accepts int or float
-    if expected_type is int:
-        if isinstance(value, float) and value == int(value):
-            return True
-        return isinstance(value, int) and not isinstance(value, bool)
-    if expected_type is float:
-        return isinstance(value, (int, float)) and not isinstance(value, bool)
-    if expected_type is bool:
-        return isinstance(value, bool)
-    if expected_type is str:
-        return isinstance(value, str)
-
-    # For other types, use isinstance
-    try:
-        return isinstance(value, expected_type)
-    except TypeError:
-        # If isinstance fails (e.g., with some typing constructs), skip
-        return True
-
-
-def pre_instantiation_check(process_list: List[Dict]) -> None:
-    """
-    Validate pipeline config before operator instantiation.
-
-    Checks:
-    - Operator names exist in the registry (with fuzzy match suggestions)
-    - Parameter names are valid for the operator (with fuzzy match suggestions)
-    - Parameter types match annotations
-
-    Args:
-        process_list: cfg.process - list of {op_name: args_dict} dicts
-
-    Raises:
-        PipelineConfigError: if any errors are found, with all errors collected
-    """
-    if not process_list:
         return
+    hint = getattr(action, "_typehint", None) or action.type
+    if scalar is int and isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if scalar is not None:
+        types = (float, int) if scalar is float else scalar
+        if not isinstance(value, types) or (scalar in (float, int) and isinstance(value, bool)):
+            raise ValueError(f"Expected {scalar.__name__}, got {type(value).__name__}.")
+        if hint is scalar or hint is Any:
+            return
+    field = Namespace()
+    field[action.dest] = deepcopy(value)
+    parser.validate(field, skip_required=True, skip_none=False)
 
-    errors: List[PreflightError] = []
-    all_op_names = list(OPERATORS.modules.keys())
 
-    for item in process_list:
-        if not isinstance(item, dict) or len(item) != 1:
-            errors.append(PreflightError("__config__", f"Malformed process entry: {item!r}"))
-            continue
-        op_name, op_args = list(item.items())[0]
+def _executor_issue(op, name, executor_type, *, path=None):
+    modes = getattr(op, "_supported_exec_modes", None)
+    if not executor_type or modes is None or executor_type in modes:
+        return None
+    return PreflightError(
+        name,
+        f"Operator '{name}' does not support executor mode '{executor_type}'. Supported modes: {modes}",
+        code="unsupported_executor",
+        path=path,
+    )
 
-        # Check 1: operator name exists
-        if op_name not in OPERATORS.modules:
-            suggestions = get_close_matches(op_name, all_op_names, n=3, cutoff=0.6)
-            errors.append(
+
+def process_issues(
+    process, *, custom_paths=None, overrides=None, resolve_classes=False, analysis=False, executor_type=None
+):
+    """Check one effective process list. No operators or plugins are instantiated."""
+    from data_juicer.config.operator_parameters import (
+        operator_scalar_type,
+        operator_schema,
+    )
+
+    if process is None:
+        return []
+    if not isinstance(process, list):
+        return [
+            PreflightError("__config__", "Expected a list of operator mappings.", code="invalid_type", path="process")
+        ]
+    issues = []
+    schemas = {}
+    for index, step in enumerate(process):
+        path = f"process[{index}]"
+        if not isinstance(step, dict) or len(step) != 1 or not isinstance(next(iter(step)), str):
+            issues.append(
                 PreflightError(
-                    op_name,
-                    f"Unknown operator '{op_name}' not found in registry",
-                    suggestions,
+                    "__config__", "Expected one operator name mapped to its parameters.", code="invalid_step", path=path
                 )
             )
             continue
-
-        # No args to check
-        if not op_args:
+        name, params = next(iter(step.items()))
+        path += "." + name
+        cls = OPERATORS.get(name)
+        if cls is None:
+            code = "unresolved_operator" if custom_paths else "unknown_operator"
+            suggestions = [] if custom_paths else get_close_matches(name, OPERATORS.modules, n=3)
+            issues.append(PreflightError(name, f"Unknown operator {name!r}.", suggestions, code=code, path=path))
             continue
+        selected = True
+        if analysis:
+            from data_juicer.ops.base_op import produces_meta, produces_stats
 
-        cls = OPERATORS.modules[op_name]
-        valid_params = _get_valid_params(cls)
-        valid_param_names = list(valid_params.keys())
-
-        for param_name, param_value in op_args.items():
-            # Check 2: parameter name is valid
-            if param_name not in valid_params:
-                suggestions = get_close_matches(param_name, valid_param_names, n=2, cutoff=0.6)
-                errors.append(
+            selected = produces_stats(cls) or produces_meta(cls)
+            if not selected:
+                issues.append(
                     PreflightError(
-                        op_name,
-                        f"Unknown parameter '{param_name}'",
-                        suggestions,
+                        name,
+                        f"{name} does not declare statistics or tagging metadata for analysis.",
+                        code="analysis_operator_skipped",
+                        path=path,
+                        severity="warning",
+                    )
+                )
+        if selected:
+            issue = _executor_issue(cls, name, executor_type, path=path)
+            if issue:
+                issues.append(issue)
+        if params is None:
+            params = {}
+        if not isinstance(params, dict):
+            issues.append(
+                PreflightError(name, "Expected an operator parameter mapping.", code="invalid_type", path=path)
+            )
+            continue
+        inherited = (overrides or {}).get(name)
+        if inherited is not None:
+            if isinstance(inherited, dict):
+                params = {**inherited, **params}
+            else:
+                issues.append(
+                    PreflightError(name, "Expected an operator parameter mapping.", code="invalid_type", path=name)
+                )
+        if name not in schemas:
+            schemas[name] = operator_schema(name, cls)
+        parser, actions = schemas[name]
+        fields = dict(iter_config_fields(params, actions))
+        extra_keys = set()
+        for selector, action in actions.items():
+            if hasattr(action, "extra_params_by_value"):
+                selected = fields.get(selector, action.default)
+                if isinstance(selected, str):
+                    extra_keys.update(action.extra_params_by_value.get(selected, ()))
+        for key, value in fields.items():
+            dest = f"{path}.{key}"
+            if key not in actions:
+                if key in extra_keys:
+                    continue
+                issues.append(
+                    PreflightError(
+                        name,
+                        f"Unrecognized parameter {key!r}. It will be passed to the operator unchanged. "
+                        "If the operator ignores it, the job may succeed using a default or inherited value "
+                        "and produce unexpected results. Check the spelling unless this is an intentional extension.",
+                        get_close_matches(key, actions, n=2),
+                        code="unrecognized_parameter",
+                        path=dest,
+                        severity="warning",
                     )
                 )
                 continue
-
-            # Check 3: parameter type matches
-            expected_type = valid_params[param_name]
-            if expected_type is not None and param_value is not None:
-                if not _type_compatible(param_value, expected_type):
-                    errors.append(
-                        PreflightError(
-                            op_name,
-                            f"Parameter '{param_name}' expects type "
-                            f"'{expected_type.__name__}', got "
-                            f"'{type(param_value).__name__}' (value: {param_value!r})",
-                        )
+            if value is None and actions[key].required:
+                continue  # Report nulls alongside missing parameters below.
+            scalar = operator_scalar_type(cls, key, actions[key])
+            if not resolve_classes and scalar is None and has_class_reference(value):
+                issues.append(
+                    PreflightError(
+                        name, "Class references require runtime resolution.", code="unresolved_class", path=dest
                     )
+                )
+            else:
+                try:
+                    _validate_value(parser, actions[key], value, scalar)
+                    # Only pure, operator-declared checks. Never instantiate an operator for validation.
+                    validator = getattr(cls, "_parameter_validators", {}).get(key)
+                    if validator is not None:
+                        validator(value)
+                except (TypeError, ValueError, argparse.ArgumentError) as exc:
+                    issues.append(PreflightError(name, str(exc), code="invalid_value", path=dest))
+        for key, action in actions.items():
+            if action.required and (key not in fields or fields[key] is None):
+                issues.append(
+                    PreflightError(name, "Required operator parameter.", code="missing_parameter", path=f"{path}.{key}")
+                )
+    return issues
 
+
+def pre_instantiation_check(process_list: List[Dict], *, executor_type=None, analysis=False) -> None:
+    """Log non-blocking diagnostics and raise collected errors before loading operators."""
+    errors = []
+    for issue in process_issues(process_list, resolve_classes=True, executor_type=executor_type, analysis=analysis):
+        if issue.severity == "warning":
+            logger.warning("[{}] {}", issue.path, issue.as_issue()["message"])
+        else:
+            errors.append(issue)
     if errors:
         raise PipelineConfigError(errors)
 
@@ -274,19 +320,9 @@ def post_instantiation_check(
             )
 
         # Check: op type is supported by the current executor mode
-        if executor_type and executor_type not in op._supported_exec_modes:
-            op_type_name = next(
-                (b.__name__ for b in type(op).__mro__[1:] if issubclass(b, OP) and b is not OP),
-                type(op).__name__,
-            )
-            errors.append(
-                PreflightError(
-                    op_display_name,
-                    f"Operator type '{op_type_name}' does not support "
-                    f"executor mode '{executor_type}'. "
-                    f"Supported modes: {op._supported_exec_modes}",
-                )
-            )
+        issue = _executor_issue(op, op_display_name, executor_type)
+        if issue:
+            errors.append(issue)
 
     # Check config-level constraints
     if cfg:

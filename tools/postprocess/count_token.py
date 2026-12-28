@@ -40,7 +40,7 @@ def main(data_path, text_keys="text", tokenizer_method="EleutherAI/pythia-6.9b-d
     with jl.open(data_path) as reader:
         token_count = 0
         result_list = []
-        with Pool(num_proc) as p:
+        with Pool(num_proc, initializer=prepare_tokenizer, initargs=(tokenizer_method,)) as p:
             for sample in tqdm(reader):
                 result_list.append(
                     p.apply_async(

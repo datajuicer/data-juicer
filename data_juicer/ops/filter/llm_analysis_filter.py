@@ -1,5 +1,4 @@
 import json
-import re
 from typing import Any, Dict, List, Optional
 
 import numpy as np
@@ -305,24 +304,37 @@ json
         except (TypeError, ValueError):
             return str(record)
 
-    def parse_output(self, raw_output):
-        def extract_outer_braces(s):
-            if s is None or (isinstance(s, str) and not s.strip()):
-                return None
-            pattern = r"(\{[^{}]*(?:\{[^{}]*\}[^{}]*)*\})"
-            match = re.search(pattern, s)
-            if match:
-                return match.group(1)
-            return None
+    @staticmethod
+    def _extract_result(text: str) -> Optional[dict]:
+        """Find the result object in a model reply that may contain other text.
 
+        The first JSON object with ``dimension_scores`` is preferred. Without one,
+        the first object is returned, unless an earlier brace could not be parsed:
+        the object may then be only a part of a malformed result.
+        """
+        decoder = json.JSONDecoder()
+        first = None
+        malformed = False
+        start = text.find("{")
+        while start != -1:
+            try:
+                data, _ = decoder.raw_decode(text, start)
+            except json.JSONDecodeError:
+                malformed = True
+            else:
+                if "dimension_scores" in data:
+                    return data
+                if first is None and not malformed:
+                    first = data
+            # also look inside the object, the result may be wrapped in another one
+            start = text.find("{", start + 1)
+        return first
+
+    def parse_output(self, raw_output):
         if raw_output is None or (isinstance(raw_output, str) and not (raw_output or "").strip()):
             return 0.0, None, None
-        json_str = extract_outer_braces(raw_output)
-        if json_str is None:
-            return 0.0, None, None
-        try:
-            data = json.loads(json_str)
-        except (json.JSONDecodeError, TypeError):
+        data = self._extract_result(raw_output)
+        if data is None:
             return 0.0, None, None
         # Model outputs sometimes use "review" vs ["review"], breaking dataset shard alignment
         data["recommendation"] = self._normalize_recommendation_to_str_list(data.get("recommendation"))

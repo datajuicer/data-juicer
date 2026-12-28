@@ -672,6 +672,133 @@ class TestRayDataset(DataJuicerTestCaseBase):
         self.assertIs(result, dataset)
 
 
+class RayFilterBatchTest(DataJuicerTestCaseBase):
+    def setUp(self):
+        super().setUp()
+        import pyarrow as pa
+
+        from data_juicer.utils.constant import Fields, HashKeys, StatsKeys
+
+        self.batch = pa.table(
+            {
+                "text": pa.array(["keep", "x"], type=pa.large_string()),
+                "images": [["a.jpg"], ["b.jpg"]],
+                "image_bytes": pa.array([[b"a"], [b"b"]], type=pa.list_(pa.large_binary())),
+                Fields.stats: [{StatsKeys.text_len: 4}, {StatsKeys.text_len: 1}],
+                Fields.suffix: [".txt", ".pdf"],
+                HashKeys.is_unique: [True, False],
+            },
+            metadata={b"source": b"test"},
+        )
+
+    def _decision_stage(self, op, tracer=None):
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        data = MagicMock()
+        data.map_batches.return_value = data
+        data.materialize.return_value = data
+        RayDataset(data)._run_single_op(op, set(self.batch.column_names), tracer=tracer)
+        data.filter.assert_not_called()
+        call = data.map_batches.call_args
+        self.assertEqual(call.kwargs["batch_format"], "pyarrow")
+        self.assertTrue(call.kwargs["zero_copy_batch"])
+        return call.args[0]
+
+    @TEST_TAG("ray")
+    def test_projects_decision_column_and_filters_original_table(self):
+        from data_juicer.ops.deduplicator.ray_basic_deduplicator import DedupSet
+        from data_juicer.ops.deduplicator.ray_document_deduplicator import (
+            RayDocumentDeduplicator,
+        )
+        from data_juicer.ops.filter.specified_numeric_field_filter import (
+            SpecifiedNumericFieldFilter,
+        )
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.utils.constant import Fields, HashKeys, StatsKeys
+
+        dedup = RayDocumentDeduplicator(num_proc=1)
+        dedup.backend = DedupSet()
+        for op, column in [
+            (TextLengthFilter(min_len=2, num_proc=1), Fields.stats),
+            (SpecifiedNumericFieldFilter(field_key=StatsKeys.text_len, min_value=2, num_proc=1), Fields.stats),
+            (dedup, HashKeys.is_unique),
+        ]:
+            with self.subTest(op=op._name):
+                decide = self._decision_stage(op)
+                batch = MagicMock(wraps=self.batch)
+                batch.__len__.return_value = len(self.batch)
+                result = decide(batch)
+                batch.select.assert_called_once_with([column])
+                batch.to_pydict.assert_not_called()
+                batch.to_pylist.assert_not_called()
+                self.assertTrue(result.equals(self.batch.slice(0, 1), check_metadata=True))
+                rejected = self.batch.slice(1)
+                self.assertTrue(decide(rejected).equals(rejected.slice(0, 0), check_metadata=True))
+
+    @TEST_TAG("ray")
+    def test_non_stats_and_custom_predicates(self):
+        from data_juicer.ops.base_op import Filter
+        from data_juicer.ops.filter.suffix_filter import SuffixFilter
+        from data_juicer.ops.op_fusion import FusedFilter
+
+        class TextFilter(Filter):
+            def process_single(self, sample, rank=None):
+                return sample["text"] == "keep" and rank is None
+
+            def process_batched(self, samples):
+                return [text == "keep" for text in samples["text"]]
+
+        for batched in (False, True):
+            for op in (SuffixFilter("txt", batch_mode=batched, num_proc=1), TextFilter(batch_mode=batched, num_proc=1)):
+                with self.subTest(op=type(op).__name__, batched=batched):
+                    decide = self._decision_stage(op)
+                    self.assertTrue(decide(self.batch).equals(self.batch.slice(0, 1), check_metadata=True))
+                    self.assertTrue(decide(self.batch.slice(1)).equals(self.batch.slice(0, 0), check_metadata=True))
+
+        fused = FusedFilter("fused", [TextFilter(batch_mode=True, num_proc=1)])
+        self.assertTrue(self._decision_stage(fused)(self.batch).equals(self.batch.slice(0, 1)))
+        empty = self.batch.slice(0, 0)
+        self.assertIs(self._decision_stage(SuffixFilter(batch_mode=True, num_proc=1))(empty), empty)
+
+    @TEST_TAG("ray")
+    def test_skip_op_error_and_single_row_predicate(self):
+        from data_juicer.ops.base_op import Filter
+
+        class FailingFilter(Filter):
+            def compute_stats_single(self, sample):
+                raise ValueError("failed stats")
+
+            def process_single(self, sample):
+                raise ValueError("failed predicate")
+
+        op = FailingFilter(skip_op_error=True, num_proc=1)
+        decide = self._decision_stage(op)
+        self.assertEqual(op.compute_stats(self.batch.slice(0, 1))["text"], [])
+        # The single-row wrapper only skips errors on batched input. Dataset.filter
+        # passed plain rows to the predicate, so predicate errors still propagate.
+        with self.assertRaisesRegex(ValueError, "failed predicate"):
+            decide(self.batch)
+
+    @TEST_TAG("ray")
+    def test_tracer_sees_full_rejected_sample(self):
+        from data_juicer.ops.filter.specified_numeric_field_filter import (
+            SpecifiedNumericFieldFilter,
+        )
+        from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+        from data_juicer.utils.constant import StatsKeys
+
+        for op in (
+            TextLengthFilter(min_len=2, num_proc=1),
+            SpecifiedNumericFieldFilter(field_key=StatsKeys.text_len, min_value=2, num_proc=1),
+        ):
+            with self.subTest(op=op._name), patch("data_juicer.core.tracer.is_ray_mode", return_value=False):
+                tracer = MagicMock()
+                tracer.is_collection_complete.return_value = False
+                decide = self._decision_stage(op, tracer)
+                self.assertTrue(decide(self.batch).equals(self.batch.slice(0, 1)))
+                tracer.collect_filter_sample.assert_called_once_with(op._name, self.batch.to_pylist()[1], False)
+
+
 class RayComputeStrategyTest(DataJuicerTestCaseBase):
     def _get_compute_strategy(self, op):
         from data_juicer.core.data.ray_dataset import RayDataset

@@ -118,9 +118,14 @@ class RandomSelectorTest(DataJuicerTestCaseBase):
         self.assertEqual(len(result), 0)
         self.assertEqual(result.features, dataset.features)
 
-    def test_single_row_returns_original_dataset(self):
+    def test_single_row_honors_zero_selection(self):
         dataset = Dataset.from_dict({'text': ['first']})
-        self.assertEqual(RandomSelector(select_ratio=0.0).process(dataset).to_list(), dataset.to_list())
+        for ratio in (0.0, 0.5):
+            result = RandomSelector(select_ratio=ratio).process(dataset)
+            self.assertEqual(len(result), 0)
+            self.assertEqual(result.features, dataset.features)
+        self.assertEqual(RandomSelector(select_ratio=1.0).process(dataset).to_list(), dataset.to_list())
+        self.assertEqual(RandomSelector(select_num=1).process(dataset).to_list(), dataset.to_list())
 
     def _run_random_selector(self, dataset: Dataset, target_num, op):
         dataset = op.process(dataset)

@@ -185,6 +185,7 @@ class VideoAestheticsFilter(Filter):
             loaded_video_keys = sample[self.video_key]
             sample, videos = load_data_with_context(sample, context, loaded_video_keys, load_video)
 
+            key_to_score = {}
             for key, video in videos.items():
                 sampled_frames_key = key + self.sampled_frames_key_suffix
                 if video is None:
@@ -205,8 +206,10 @@ class VideoAestheticsFilter(Filter):
                     if context:
                         sample[Fields.context][sampled_frames_key] = frames
                 frame_images = [frame.to_image() for frame in frames]
-                aesthetics_score = self._calculate_score(frame_images, model, processor)
-                aesthetics_scores.append(aesthetics_score)
+                key_to_score[key] = self._calculate_score(frame_images, model, processor)
+
+            # map scores back to the original video order, including repeated paths
+            aesthetics_scores = [key_to_score[key] for key in loaded_video_keys if key in key_to_score]
 
             if not context:
                 for vid_key in videos:

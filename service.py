@@ -47,6 +47,10 @@ def register_objects_from_init(directory: str):
 
             if hasattr(module, "__all__"):
                 for name in module.__all__:
+                    # A Python export alone must not make raw logs, traces or process control
+                    # available through this legacy HTTP service. Preserve its two job queries.
+                    if module_path == "data_juicer.utils.job" and name not in {"create_snapshot", "list_running_jobs"}:
+                        continue
                     obj = getattr(module, name)
                     if inspect.isclass(obj):
                         register_class(module, obj)

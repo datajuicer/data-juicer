@@ -1,3 +1,4 @@
+from ._discovery import describe, list
 from .config import (
     export_config,
     get_default_cfg,
@@ -13,6 +14,8 @@ from .config import (
 )
 
 __all__ = [
+    "list",
+    "describe",
     "init_configs",
     "get_init_configs",
     "export_config",

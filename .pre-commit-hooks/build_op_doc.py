@@ -192,7 +192,7 @@ def analyze_tag_from_code(code_path):
     Analyze the tags for the OP from the given code path.
     """
     tags = []
-    op_prefix = code_path.split("/")[-1].split("_")[0]
+    op_prefix = Path(code_path).name.split("_")[0]
     with open(code_path, "r", encoding="utf-8") as fin:
         content = fin.read()
         # analyze modality
@@ -510,7 +510,7 @@ def generate_overview(op_record_dict):
 def info_link(name):
     rd_link = find_md(f"{name}.md")
     if rd_link:
-        rd_link = os.path.relpath(rd_link.relative_to(ROOT), "docs")
+        rd_link = rd_link.relative_to(ROOT / "docs").as_posix()
         return f"[info]({rd_link})"
     else:
         return "-"

@@ -17,6 +17,27 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         target_list = sorted(target_list, key=lambda x: x['text'])
         self.assertEqual(res_list, target_list)
 
+    def test_adjacent_large_integers_keep_their_ranks(self):
+        for low in (2**53, -(2**53) - 1):
+            dataset = Dataset.from_list([
+                {"score": value, "meta": {"score": value}} for value in (low + 1, low)
+            ])
+            for key in ("score", "meta.score"):
+                with self.subTest(low=low, key=key):
+                    first = RangeSpecifiedFieldSelector(field_key=key, upper_rank=1)
+                    second = RangeSpecifiedFieldSelector(field_key=key, lower_rank=1)
+                    self.assertEqual(first.process(dataset)[0]["score"], low)
+                    self.assertEqual(second.process(dataset)[0]["score"], low + 1)
+
+    def test_integer_strings_keep_distinct_ranks_and_stable_ties(self):
+        for low in (2**53, -(2**53) - 1):
+            scores = [str(low + 1), str(low), str(low)]
+            dataset = Dataset.from_dict({"id": [0, 1, 2], "meta": [{"score": s} for s in scores]})
+            first = RangeSpecifiedFieldSelector(field_key="meta.score", upper_rank=1)
+            rest = RangeSpecifiedFieldSelector(field_key="meta.score", lower_rank=1)
+            self.assertEqual(list(first.process(dataset)["id"]), [1])
+            self.assertEqual(list(rest.process(dataset)["id"]), [0, 2])
+
     def test_single_bound_select(self):
         samples = [{"text": str(score), "score": score, "meta": {"quality": score}} for score in (4, 1, 3, 2, 0)]
         dataset = Dataset.from_list(samples)

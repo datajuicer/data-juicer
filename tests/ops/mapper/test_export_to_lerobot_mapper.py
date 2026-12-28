@@ -10,6 +10,8 @@ from data_juicer.ops.mapper.export_to_lerobot_mapper import ExportToLeRobotMappe
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.mm_utils import load_file_byte
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
+from unittest.mock import patch
+from data_juicer.ops.mapper import export_to_lerobot_mapper as exporter
 
 
 class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
@@ -146,8 +148,13 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
         self.assertTrue(os.path.exists(modality_path))
         with open(modality_path, 'r') as f:
             modality = json.load(f)
-        self.assertIn('state', modality)
-        self.assertIn('action', modality)
+        for key, feature in [('state', 'observation.state'), ('action', 'action')]:
+            width = info['features'][feature]['shape'][0]
+            self.assertCountEqual(
+                modality[key].values(),
+                [{'start': i, 'end': i + 1} for i in range(width)],
+            )
+            self.assertEqual(modality[key]['gripper'], {'start': width - 1, 'end': width})
 
         # Check data directory
         data_dir = os.path.join(self.output_dir, 'data', 'chunk-000')
@@ -215,6 +222,11 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
     def test_finalize_dense_frame_indices_multiple_episodes(self):
         """Dense episodes with different lengths must remain contiguous."""
         self._assert_finalized_indices([[0, 1, 2, 3, 4], [0, 1, 2]])
+
+    def test_finalize_without_episodes_skips_modality(self):
+        op = ExportToLeRobotMapper(output_dir=self.output_dir)
+        op.finalize_dataset(self.output_dir)
+        self.assertFalse(os.path.exists(os.path.join(op.meta_dir, "modality.json")))
 
     def test_empty_action_data(self):
         """Test with empty action data - should not export anything."""
@@ -449,6 +461,34 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
         self.assertIn('Pick up object 0', task_names)
         self.assertIn('Pick up object 1', task_names)
 
+    def test_segment_export_pads_bimanual_actions(self):
+        import pyarrow.parquet as pq
+
+        sample = self._make_segment_sample(n_frames=6, n_segments=3)
+        segments = sample[Fields.meta]["atomic_action_segments"]
+        segments[0]["actions"] = [[1.0] * 14, [2.0] * 14]
+        segments[1]["actions"] = [[3.0] * 14]
+        del segments[2]["actions"]
+        op = ExportToLeRobotMapper(output_dir=self.output_dir, segment_field="atomic_action_segments")
+        op.process_single(sample)
+        # A reused output directory may still contain the previous LIBERO map.
+        op._write_modality_json(op.meta_dir)
+        op.finalize_dataset(self.output_dir)
+
+        self.assertFalse(os.path.exists(os.path.join(op.meta_dir, "modality.json")))
+        with open(os.path.join(op.meta_dir, "info.json")) as f:
+            self.assertEqual(json.load(f)["features"]["action"]["shape"], [14])
+
+        data_dir = os.path.join(self.output_dir, "data", "chunk-000")
+        actions = [pq.read_table(os.path.join(data_dir, name))["action"].to_pylist() for name in os.listdir(data_dir)]
+        self.assertCountEqual(actions, [[[1.0] * 14, [2.0] * 14], [[3.0] * 14, [0.0] * 14], [[0.0] * 14] * 2])
+
+    def test_missing_ffmpeg_raises(self):
+        sample = self._make_segment_sample(n_frames=2, n_segments=1)
+        op = ExportToLeRobotMapper(output_dir=self.output_dir, segment_field="atomic_action_segments")
+        with patch.dict(os.environ, PATH=""), self.assertRaisesRegex(FileNotFoundError, "ffmpeg"):
+            op.process_single(sample)
+
     def test_segment_export_skips_na(self):
         """Segments with N/A caption should be skipped."""
         sample = self._make_segment_sample(n_frames=20, n_segments=2)
@@ -529,6 +569,167 @@ class ExportToLeRobotMapperTest(DataJuicerTestCaseBase):
         expected_timestamps = [float(fid) / 10 for fid in valid_frame_ids]
         for actual, expected in zip(df['timestamp'].tolist(), expected_timestamps):
             self.assertAlmostEqual(actual, expected, places=5)
+
+    def test_stream_frames_to_video(self):
+        import cv2
+
+        path = os.path.join(self.output_dir, "stream.mp4")
+        first = np.zeros((48, 128, 3), dtype=np.uint8)[:, ::2]
+        second = np.full((24, 32, 3), 255, dtype=np.uint8)
+        with patch.object(exporter.cv2, "imread", side_effect=[first, second]):
+            self.assertEqual(ExportToLeRobotMapper._encode_frames_to_video(["a", "b"], path), path)
+
+        cap = cv2.VideoCapture(path)
+        try:
+            for expected in (0, 255):
+                ok, frame = cap.read()
+                self.assertTrue(ok)
+                self.assertEqual(frame.shape, (48, 64, 3))
+                self.assertAlmostEqual(frame.mean(), expected, delta=5)
+            self.assertFalse(cap.read()[0])
+        finally:
+            cap.release()
+
+    def test_corrupt_segment_frame_rejected_without_misalignment(self):
+        import cv2
+        import pyarrow.parquet as pq
+
+        for corrupt_idx in (0, 1):
+            with self.subTest(corrupt_idx=corrupt_idx):
+                out_dir = os.path.join(self.output_dir, f"corrupt_{corrupt_idx}")
+                os.makedirs(out_dir, exist_ok=True)
+                op = ExportToLeRobotMapper(
+                    output_dir=out_dir,
+                    frame_field="frames",
+                    segment_field="segments",
+                    fps=10,
+                )
+                frame_paths = [os.path.join(out_dir, f"{i}.jpg") for i in range(6)]
+                for i, fp in enumerate(frame_paths):
+                    if i == corrupt_idx:
+                        with open(fp, "wb") as f:
+                            f.write(b"corrupt")
+                    else:
+                        self.assertTrue(cv2.imwrite(fp, np.full((64, 64, 3), 40 * i, dtype=np.uint8)))
+
+                bad_seg = {
+                    "segment_id": 0,
+                    "states": [[i] * 8 for i in range(3)],
+                    "actions": [[i] * 7 for i in range(3)],
+                    "start_frame": 0,
+                    "end_frame": 2,
+                    "valid_frame_ids": [0, 1, 2],
+                    "caption": {"action": "bad segment"},
+                }
+                good_seg = {
+                    "segment_id": 1,
+                    "states": [[10 + i] * 8 for i in range(3)],
+                    "actions": [[10 + i] * 7 for i in range(3)],
+                    "start_frame": 3,
+                    "end_frame": 5,
+                    "valid_frame_ids": [3, 4, 5],
+                    "caption": {"action": "good segment"},
+                }
+                res = op.process_single({"frames": frame_paths, Fields.meta: {"segments": [bad_seg, good_seg]}})
+                exported = res[Fields.meta]["lerobot_export"]
+                self.assertEqual(len(exported), 1)
+                self.assertEqual(exported[0]["segment_id"], 1)
+                self.assertEqual(len(os.listdir(op.staging_data_dir)), 1)
+                self.assertEqual(len(os.listdir(op.staging_meta_dir)), 1)
+                self.assertEqual(len(os.listdir(op.staging_video_dir)), 1)
+
+                op.finalize_dataset(out_dir, fps=10)
+                table = pq.read_table(os.path.join(out_dir, "data", "chunk-000", "episode_000000.parquet"))
+                self.assertEqual(table["frame_index"].to_pylist(), [0, 1, 2])
+                cap = cv2.VideoCapture(os.path.join(out_dir, "videos", "chunk-000", "observation.images.image", "episode_000000.mp4"))
+                try:
+                    decoded_means = []
+                    while True:
+                        ok, frame = cap.read()
+                        if not ok:
+                            break
+                        decoded_means.append(frame.mean())
+                    self.assertEqual(len(decoded_means), 3)
+                    for mean_val, expected in zip(decoded_means, (120, 160, 200)):
+                        self.assertAlmostEqual(mean_val, expected, delta=8)
+                finally:
+                    cap.release()
+
+    def test_encode_stops_reading_on_ffmpeg_failure(self):
+        path = os.path.join(self.output_dir, "failed.mp4")
+        # A frame larger than the pipe forces a write failure when FFmpeg rejects the input rate.
+        frame = np.zeros((720, 1280, 3), dtype=np.uint8)
+        paths = ["frame"] * 8
+        with (
+            patch.object(exporter.cv2, "imread", return_value=frame) as read,
+            patch.object(exporter.logger, "warning") as warning,
+        ):
+            self.assertIsNone(ExportToLeRobotMapper._encode_frames_to_video(paths, path, fps="bad-rate"))
+        self.assertLess(read.call_count, len(paths))
+        self.assertRegex(warning.call_args.args[0], r"rc=-?[1-9]\d*")
+        self.assertIn("bad-rate", warning.call_args.args[0])
+
+    def test_arrow_schema_and_indices_without_pandas(self):
+        import pandas as pd
+        import pyarrow as pa
+        import pyarrow.parquet as pq
+        from datasets import Features, Sequence, Value
+
+        op = ExportToLeRobotMapper(output_dir=self.output_dir)
+        states = [[1, 2, 3], [4, 5, 6]]
+        actions = [[0.25, -1], [1.5, 2]]
+        schema = pa.schema(
+            [
+                ("observation.state", pa.list_(pa.float32(), 3)),
+                ("action", pa.list_(pa.float32(), 2)),
+                ("timestamp", pa.float32()),
+                ("frame_index", pa.int64()),
+                ("episode_index", pa.int64()),
+                ("index", pa.int64()),
+                ("task_index", pa.int64()),
+                ("next.done", pa.bool_()),
+            ]
+        )
+        with patch.object(pd.DataFrame, "__init__", side_effect=AssertionError("unexpected DataFrame")):
+            for uid, task in (("b", "place"), ("a", "pick"), ("c", "pick")):
+                path, length = op._stage_parquet(states, actions, uid, [2, 5])
+                self.assertEqual(pq.read_schema(path), schema)
+                op._stage_episode_meta(uid, length, task, op._stage_video(self.vid3_path, uid))
+            op.finalize_dataset(self.output_dir, chunks_size=2)
+
+        for i, task_index in enumerate([0, 1, 0]):
+            path = os.path.join(self.output_dir, "data", f"chunk-{i // 2:03d}", f"episode_{i:06d}.parquet")
+            table = pq.read_table(path)
+            self.assertEqual(table.schema, schema)
+            self.assertNotIn(b"pandas", table.schema.metadata or {})
+            self.assertEqual(table["observation.state"].to_pylist(), states)
+            self.assertEqual(table["action"].to_pylist(), actions)
+            self.assertEqual(table["frame_index"].to_pylist(), [2, 5])
+            self.assertEqual(table["episode_index"].to_pylist(), [i, i])
+            self.assertEqual(table["task_index"].to_pylist(), [task_index, task_index])
+            self.assertEqual(table["index"].to_pylist(), [2 * i, 2 * i + 1])
+            self.assertEqual(table["next.done"].to_pylist(), [False, True])
+
+        with open(os.path.join(self.output_dir, "meta", "info.json")) as f:
+            features = json.load(f)["features"]
+        hf_features = Features.from_arrow_schema(schema)
+        for name, size in (("observation.state", 3), ("action", 2)):
+            self.assertEqual(features[name]["shape"], [size])
+            self.assertEqual(hf_features[name], Sequence(Value("float32"), length=size))
+
+    def test_inconsistent_episode_dimensions(self):
+        for dims in ((6, 7), (8, 14)):
+            with self.subTest(dims=dims):
+                out_dir = tempfile.mkdtemp(dir=self.output_dir)
+                op = ExportToLeRobotMapper(output_dir=out_dir)
+                for uid, (state_dim, action_dim) in (("a", (8, 7)), ("b", dims)):
+                    op._stage_parquet(np.zeros((2, state_dim)), np.zeros((2, action_dim)), uid)
+                    op._stage_episode_meta(uid, 2, "pick", op._stage_video(self.vid3_path, uid))
+                with self.assertRaisesRegex(ValueError, "state/action dimensions"):
+                    op.finalize_dataset(out_dir)
+                self.assertFalse(os.path.exists(os.path.join(op.meta_dir, "modality.json")))
+                self.assertTrue(os.path.exists(os.path.join(op.staging_video_dir, "a.mp4")))
+                self.assertFalse(any(files for _, _, files in os.walk(os.path.join(out_dir, "data"))))
 
 
 if __name__ == '__main__':

@@ -8,7 +8,7 @@ import unittest
 from contextlib import redirect_stdout
 from copy import deepcopy
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import patch
 
 from jsonargparse import Namespace
 from loguru import logger
@@ -122,24 +122,33 @@ class ConfigRedactionTest(unittest.TestCase):
         self.assertIn("***", output.getvalue())
         self.assertEqual(cfg.as_dict(), before)
 
-    @patch("data_juicer.core.data.dataset_builder.DataLoadStrategyRegistry.get_strategy_class")
-    def test_dataset_builder_logs_redacted_copy(self, get_strategy):
-        get_strategy.return_value = Mock()
+    def test_dataset_builder_passes_original_credentials_to_loader(self):
         source = {
             "type": "remote",
-            "source": "iceberg",
-            "catalog_kwargs": {"credential": "example-catalog", "uri": "https://host/table"},
+            "source": "s3",
+            "path": "s3://bucket/data.jsonl",
+            "aws_secret_access_key": "example-dataset-secret",
         }
         cfg = Namespace(dataset={"configs": [source]})
         before = deepcopy(cfg.as_dict())
         messages = []
         sink = logger.add(lambda message: messages.append(str(message)))
         self.addCleanup(logger.remove, sink)
-        DatasetBuilder(cfg)
-        self.assertNotIn("example-catalog", "".join(messages))
-        self.assertIn("catalog_kwargs", "".join(messages))
-        self.assertEqual(get_strategy.return_value.call_args.args[0]["catalog_kwargs"]["credential"], "example-catalog")
+        builder = DatasetBuilder(cfg)
+        self.assertNotIn("example-dataset-secret", "".join(messages))
+        self.assertEqual(builder.load_strategies[0].ds_config, source)
         self.assertEqual(cfg.as_dict(), before)
+
+    def test_unsupported_dataset_uri_is_redacted_in_error(self):
+        uri = "https://user:example-pass@host/data.jsonl?sig=example-url-signature"
+        cfg = Namespace(dataset_path=uri)
+        with self.assertRaisesRegex(ValueError, "Unable to load the dataset") as failure:
+            DatasetBuilder(cfg)
+        message = str(failure.exception)
+        self.assertIn("https://***@host/data.jsonl?sig=***", message)
+        self.assertNotIn("example-pass", message)
+        self.assertNotIn("example-url-signature", message)
+        self.assertEqual(cfg.dataset_path, uri)
 
     @patch("data_juicer.config.config.config_backup")
     @patch("data_juicer.config.config.init_setup_from_cfg", side_effect=lambda cfg: cfg)

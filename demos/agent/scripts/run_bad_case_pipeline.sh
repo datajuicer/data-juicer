@@ -48,7 +48,7 @@ usage() {
 
 环境变量:
   PYTHON   python 可执行文件（默认 python3）
-  SMOKE_OUT / FULL_OUT / CAL_OUT  输出路径覆盖
+  SMOKE_OUT / FULL_OUT / CAL_OUT  输出路径覆盖（smoke / full 会用它覆盖配方里的 export_path）
   SKIP_AUTO_REPORT=1  smoke/full 末尾不自动生成 HTML
   BAD_CASE_REPORT_LLM=0  report / smoke / full 末尾生成 HTML 时不加 --llm-summary（默认会加）
   BAD_CASE_REPORT_BILINGUAL=0  同上，不加 --bilingual（默认会加）
@@ -145,7 +145,7 @@ case "$cmd" in
     fi
     mkdir -p "$(dirname "$SMOKE_OUT")"
     echo "==> dj-process (minimal bad-case smoke, no LLM API)"
-    dj-process --config "$RECIPE_SMOKE"
+    dj-process --config "$RECIPE_SMOKE" --export_path "$SMOKE_OUT"
     run_postprocess "$SMOKE_OUT"
     if [[ "${SKIP_AUTO_REPORT:-}" != "1" ]]; then
       run_report "${BAD_CASE_REPORT_BILINGUAL:-1}" "${BAD_CASE_REPORT_LLM:-1}" \
@@ -166,7 +166,8 @@ case "$cmd" in
         *) _rpos+=("$1"); shift ;;
       esac
     done
-    run_report "$_rb" "$_rl" "${_rpos[@]}"
+    # Bash 3.2 treats an empty array as unset under `set -u`
+    run_report "$_rb" "$_rl" ${_rpos[@]+"${_rpos[@]}"}
     ;;
   postprocess)
     run_postprocess "${2:-$SMOKE_OUT}"
@@ -199,7 +200,7 @@ EOF
     fi
     mkdir -p "$(dirname "$FULL_OUT")"
     echo "WARN: full recipe calls many LLM APIs (cost + keys). export_path -> $FULL_OUT"
-    dj-process --config "$RECIPE_FULL"
+    dj-process --config "$RECIPE_FULL" --export_path "$FULL_OUT"
     echo "==> verify (with agent_insight_llm if pipeline completed step 10)"
     "$PY" demos/agent/scripts/verify_bad_case_export.py --input "$FULL_OUT" --require-insight || \
       "$PY" demos/agent/scripts/verify_bad_case_export.py --input "$FULL_OUT"

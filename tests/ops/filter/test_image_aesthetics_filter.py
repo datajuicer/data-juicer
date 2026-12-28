@@ -1,11 +1,12 @@
 import os
 import unittest
+from unittest.mock import Mock, patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.filter.image_aesthetics_filter import \
     ImageAestheticsFilter
-from data_juicer.utils.constant import Fields
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
@@ -149,6 +150,65 @@ class ImageAestheticsFilterTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = ImageAestheticsFilter(hf_scorer_model=self.model_id, )
         self._run_image_aesthetics_filter(dataset, tgt_list, op, num_proc=3)
+
+
+class ImageAestheticsFilterDuplicatePathTest(unittest.TestCase):
+
+    def setUp(self):
+        import torch
+        scores = {'img:a.png': 2.0, 'img:b.png': 8.0}
+
+        def process_images(images, return_tensors):
+            batch = Mock()
+            batch.to.return_value = {'pixel_values': list(images)}
+            return batch
+
+        def predict(pixel_values):
+            return Mock(logits=torch.tensor([[scores[i]] for i in pixel_values]))
+
+        self.processor = Mock(side_effect=process_images)
+        self.model = Mock(device='cpu', side_effect=predict)
+        patches = patch.multiple(
+            'data_juicer.ops.filter.image_aesthetics_filter',
+            prepare_model=Mock(return_value='stub'),
+            get_model=Mock(return_value=(self.model, self.processor)),
+            load_image=Mock(side_effect=lambda key, **kw: f'img:{key}'),
+        )
+        patches.start()
+        self.addCleanup(patches.stop)
+        self.op = ImageAestheticsFilter(hf_scorer_model='aesthetics-predictor-stub')
+
+    def _scores(self, paths):
+        sample = {'images': paths, Fields.stats: {}}
+        result = self.op.compute_stats_single(sample)
+        return [round(s, 4) for s in result[Fields.stats][StatsKeys.image_aesthetics_scores]]
+
+    def test_repeated_path(self):
+        self.assertEqual(self._scores(['a.png', 'b.png', 'a.png']),
+                         [0.2, 0.8, 0.2])
+
+    def test_leading_duplicate(self):
+        self.assertEqual(self._scores(['a.png', 'a.png', 'b.png']),
+                         [0.2, 0.2, 0.8])
+
+    def test_all_duplicates(self):
+        self.assertEqual(self._scores(['a.png'] * 3), [0.2, 0.2, 0.2])
+
+    def test_no_duplicates(self):
+        self.assertEqual(self._scores(['b.png', 'a.png']), [0.8, 0.2])
+
+    def test_filter_decision(self):
+        # min_score default 0.5: a -> 0.2 (drop), b -> 0.8 (keep)
+        all_op = ImageAestheticsFilter(hf_scorer_model='aesthetics-predictor-stub',
+                                       any_or_all='all')
+        sample = {'images': ['a.png', 'a.png'], Fields.stats: {}}
+        sample = self.op.compute_stats_single(sample)
+        self.assertFalse(self.op.process_single(sample))
+        self.assertFalse(all_op.process_single(sample))
+        sample = {'images': ['b.png', 'b.png', 'a.png'], Fields.stats: {}}
+        sample = self.op.compute_stats_single(sample)
+        self.assertTrue(self.op.process_single(sample))
+        self.assertFalse(all_op.process_single(sample))
 
 
 if __name__ == '__main__':

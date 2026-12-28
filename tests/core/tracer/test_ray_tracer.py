@@ -349,5 +349,24 @@ class RayTracerTest(DataJuicerTestCaseBase):
             self.assertEqual(len(files), 0)
 
 
+def test_tracer_dispatch_in_worker(monkeypatch):
+    """A worker can receive an actor handle without the driver's global Ray mode."""
+    from types import SimpleNamespace
+
+    from data_juicer.core.tracer import check_tracer_collect_complete, collect_for_filter
+
+    calls = []
+    monkeypatch.setattr(ray, "get", lambda ref: ref)
+    actor = SimpleNamespace(
+        is_collection_complete=SimpleNamespace(remote=lambda name: False),
+        collect_filter_sample=SimpleNamespace(remote=lambda *args: calls.append(args)),
+    )
+    assert not check_tracer_collect_complete(actor, "filter")
+    collect_for_filter(actor, "filter", {"text": "example"}, False)
+    assert calls == [("filter", {"text": "example"}, False)]
+    local = SimpleNamespace(is_collection_complete=lambda name: True)
+    assert check_tracer_collect_complete(local, "filter")
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -84,6 +84,7 @@ from .python_lambda_mapper import PythonLambdaMapper
 from .query_intent_detection_mapper import QueryIntentDetectionMapper
 from .query_sentiment_detection_mapper import QuerySentimentDetectionMapper
 from .query_topic_detection_mapper import QueryTopicDetectionMapper
+from .ray_dpo_reference_logps_mapper import RayDpoReferenceLogpsMapper
 from .relation_identity_mapper import RelationIdentityMapper
 from .remove_bibliography_mapper import RemoveBibliographyMapper
 from .remove_comments_mapper import RemoveCommentsMapper
@@ -261,6 +262,7 @@ __all__ = [
     "QuerySentimentDetectionMapper",
     "QueryIntentDetectionMapper",
     "QueryTopicDetectionMapper",
+    "RayDpoReferenceLogpsMapper",
     "RelationIdentityMapper",
     "RemoveBibliographyMapper",
     "RemoveCommentsMapper",

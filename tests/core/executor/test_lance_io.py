@@ -42,6 +42,11 @@ class LanceExecutorTest(DataJuicerTestCaseBase):
                 1,
             ):
                 recipe = root / f"run{version}.yaml"
+                process = [{"whitespace_normalization_mapper": {}}]
+                artifacts = [{"kind": "output", "path": out}]
+                if version == 2:
+                    process.append({"text_length_filter": {"min_len": 1}})
+                    artifacts.append({"kind": "statistics", "path": str(root / "result_stats.jsonl")})
                 config = dict(
                     options,
                     export_path=out,
@@ -50,11 +55,13 @@ class LanceExecutorTest(DataJuicerTestCaseBase):
                     use_cache=False,
                     use_checkpoint=False,
                     open_monitor=False,
-                    process=[{"whitespace_normalization_mapper": {}}],
+                    process=process,
                 )
                 recipe.write_text(yaml.safe_dump(config))
                 cfg = init_configs(["--config", str(recipe)], load_configs_only=True)
-                result = DefaultExecutor(cfg).run()
+                executor = DefaultExecutor(cfg)
+                result = executor.run()
+                self.assertEqual(executor.exporter.artifacts, artifacts)
                 self.assertEqual(len(result), 2)
                 written = lance.dataset(out)
                 self.assertEqual(written.version, version)

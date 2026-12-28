@@ -1,5 +1,6 @@
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -86,8 +87,10 @@ class LanceExporterValidationTest(DataJuicerTestCaseBase):
             patch("data_juicer.utils.lance_utils.load_lance_module") as load,
             patch.object(Exporter, "to_jsonl") as stats,
         ):
-            Exporter("gs://bucket/out.lance/", mode="append", storage_options=options, max_rows_per_group=32).export(ds)
             writer = load.return_value.write_dataset
+            stats.side_effect = lambda *args, **kwargs: writer.assert_called_once()
+            exporter = Exporter("gs://bucket/out.lance/", mode="append", storage_options=options, max_rows_per_group=32)
+            exporter.export(ds)
             reader, uri = writer.call_args.args
             self.assertEqual(uri, "gs://bucket/out.lance")
             self.assertEqual(reader.read_all().column_names, ["text"])
@@ -96,6 +99,36 @@ class LanceExporterValidationTest(DataJuicerTestCaseBase):
             )
             self.assertEqual(stats.call_args.args[1], "gs://bucket/out_stats.jsonl")
             self.assertEqual(stats.call_args.kwargs["storage_options"], {})
+            self.assertEqual(
+                exporter.artifacts,
+                [
+                    {"kind": "output", "path": uri},
+                    {"kind": "statistics", "path": "gs://bucket/out_stats.jsonl"},
+                ],
+            )
+
+    def test_remote_create_failure_skips_stats(self):
+        exporter = Exporter("gs://bucket/out.lance", mode="create")
+        ds = Dataset.from_dict({"text": ["a"], Fields.stats: [{"n": 1}]})
+        with (
+            patch.object(Exporter, "to_lance", side_effect=OSError("already exists")),
+            patch.object(Exporter, "to_jsonl") as stats,
+            self.assertRaisesRegex(OSError, "already exists"),
+        ):
+            exporter.export(ds)
+        stats.assert_not_called()
+        self.assertEqual(exporter.artifacts, [])
+
+    def test_stats_only_without_lance(self):
+        with tempfile.TemporaryDirectory() as tmp, patch("data_juicer.utils.lance_utils.load_lance_module") as load:
+            path = Path(tmp) / "out.lance"
+            sidecar = path.with_name("out_stats.jsonl")
+            exporter = Exporter(path, export_ds=False, export_stats=True)
+            exporter.export(Dataset.from_dict({Fields.meta: [{"tag": "é"}]}))
+            load.assert_not_called()
+            self.assertFalse(path.exists())
+            self.assertEqual(json.loads(sidecar.read_bytes()), {Fields.meta: {"tag": "é"}})
+            self.assertEqual(exporter.artifacts, [{"kind": "statistics", "path": str(sidecar)}])
 
     def test_invalid_options(self):
         for key, value in [
@@ -179,6 +212,9 @@ class LanceExporterTest(DataJuicerTestCaseBase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "sub dir" / "test.LANCE"
+        self.sidecar = self.path.with_name("test_stats.jsonl")
+        self.output = {"kind": "output", "path": str(self.path)}
+        self.statistics = {"kind": "statistics", "path": str(self.sidecar)}
         self.table = pa.table(
             {
                 "id": [0, 1, 2],
@@ -193,12 +229,107 @@ class LanceExporterTest(DataJuicerTestCaseBase):
         )
         self.ds = NestedDataset(Dataset(self.table))
 
+    @staticmethod
+    def _batch(*ids):
+        return Dataset.from_dict(
+            {"id": list(ids), Fields.stats: [{"n": i} for i in ids], Fields.meta: [{"tag": f"é{i}"} for i in ids]}
+        )
+
+    def _assert_export(self, exporter, ids, stats_ids):
+        self.assertEqual(read_lance_table(self.path).to_pydict(), {"id": ids})
+        rows = [json.loads(line) for line in self.sidecar.read_bytes().splitlines()]
+        self.assertEqual(rows, self._batch(*stats_ids).select_columns([Fields.stats, Fields.meta]).to_list())
+        self.assertEqual(exporter.artifacts, [self.output, self.statistics])
+
+    def test_failed_writes_preserve_stats(self):
+        create = Exporter(self.path, mode="create")
+        self.assertEqual(create.artifacts, [])
+        create.export(self._batch(1, 2))
+        self._assert_export(create, [1, 2], [1, 2])
+        original = self.sidecar.read_bytes()
+        for exporter, batch in (
+            (create, self._batch(3)),
+            (Exporter(self.path, mode="append"), self._batch(3).rename_column("id", "other")),
+        ):
+            with self.subTest(mode=exporter._lance_write_kwargs["mode"]):
+                with self.assertRaises((OSError, ValueError)):
+                    exporter.export(batch)
+                self.assertEqual(self.sidecar.read_bytes(), original)
+                self.assertEqual(read_lance_table(self.path).to_pydict(), {"id": [1, 2]})
+                self.assertEqual(exporter.artifacts, [])
+
+    def test_append_and_overwrite_stats(self):
+        Exporter(self.path).export(self._batch(1, 2))
+        original = self.sidecar.read_bytes()
+        append = Exporter(self.path, mode="append")
+        append.export(self._batch(3))
+        self._assert_export(append, [1, 2, 3], [1, 2, 3])
+        self.assertTrue(self.sidecar.read_bytes().startswith(original))
+        self.assertIn("é3".encode(), self.sidecar.read_bytes())
+        overwrite = Exporter(self.path, mode="overwrite")
+        overwrite.export(self._batch(4))
+        self._assert_export(overwrite, [4], [4])
+
+    def test_bare_relative_path_stages_stats_in_working_directory(self):
+        self.path.parent.mkdir()
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.path.parent)
+        for mode, ids in (("overwrite", [1]), ("append", [1, 2])):
+            with (
+                self.subTest(mode=mode),
+                patch("data_juicer.core.exporter.TemporaryDirectory", wraps=tempfile.TemporaryDirectory) as staging,
+            ):
+                exporter = Exporter("out.lance", mode=mode)
+                exporter.export(self._batch(ids[-1]))
+                staging.assert_called_once_with(dir=os.getcwd())
+                self.assertEqual(read_lance_table("out.lance")["id"].to_pylist(), ids)
+                lines = Path("out_stats.jsonl").read_bytes().splitlines()
+                self.assertEqual([json.loads(line)[Fields.stats]["n"] for line in lines], ids)
+                self.assertEqual(
+                    exporter.artifacts,
+                    [{"kind": "output", "path": "out.lance"}, {"kind": "statistics", "path": "out_stats.jsonl"}],
+                )
+
+    def test_append_stats_without_trailing_newline(self):
+        Exporter(self.path).export(self._batch(1))
+        original = self.sidecar.read_bytes()
+        self.sidecar.write_bytes(original.rstrip(b"\n"))
+        exporter = Exporter(self.path, mode="append")
+        exporter.export(self._batch(2))
+        self._assert_export(exporter, [1, 2], [1, 2])
+        self.assertTrue(self.sidecar.read_bytes().startswith(original))
+
+    def test_export_without_stats_then_append(self):
+        for exporter, batch in (
+            (Exporter(self.path, export_stats=False), self._batch(1)),
+            (Exporter(self.path), self._batch(1).select_columns(["id"])),
+        ):
+            exporter.export(batch)
+            self.assertEqual(exporter.artifacts, [self.output])
+            self.assertFalse(self.sidecar.exists())
+        append = Exporter(self.path, mode="append")
+        append.export(self._batch(2))
+        self._assert_export(append, [1, 2], [2])
+
+    def test_interrupted_stats_write_keeps_previous_file(self):
+        Exporter(self.path).export(self._batch(1))
+        original = self.sidecar.read_bytes()
+        exporter = Exporter(self.path, mode="append")
+        with (
+            patch.object(Exporter, "_row_to_json_serializable", side_effect=[{}, OSError("interrupted")]),
+            self.assertRaisesRegex(OSError, "interrupted"),
+        ):
+            exporter.export(self._batch(2, 3))
+        self.assertEqual(read_lance_table(self.path).to_pydict(), {"id": [1, 2, 3]})
+        self.assertEqual(exporter.artifacts, [self.output])
+        self.assertEqual(self.sidecar.read_bytes(), original)
+        self.assertCountEqual(self.path.parent.iterdir(), [self.path, self.sidecar])
+
     def test_round_trip_and_sidecar(self):
         exporter = Exporter(str(self.path) + "/", keep_stats_in_res_ds=True, keep_hashes_in_res_ds=True)
         exporter.export(self.ds)
         self.assertTrue(LanceFormatter(self.path).load_dataset().data.table.equals(self.table))
-        sidecar = self.path.with_name("test_stats.jsonl")
-        self.assertEqual(json.loads(sidecar.read_text().splitlines()[0])[Fields.meta], {"tags": ["é"]})
+        self.assertEqual(json.loads(self.sidecar.read_text().splitlines()[0])[Fields.meta], {"tags": ["é"]})
         for keep_stats, keep_hashes in ((False, False), (True, False), (False, True)):
             Exporter(self.path, keep_stats_in_res_ds=keep_stats, keep_hashes_in_res_ds=keep_hashes).export(self.ds)
             columns = read_lance_table(self.path).column_names
@@ -278,4 +409,5 @@ class LanceExporterTest(DataJuicerTestCaseBase):
         path = self.path.parent.parent / "filter.jsonl"
         exporter.export_compute_stats(self.ds.select_columns(["text", Fields.stats]), str(path))
         self.assertEqual(json.loads(path.read_text().splitlines()[0])[Fields.stats], {"count": 2})
+        self.assertEqual(exporter.artifacts, [{"kind": "output", "path": str(path)}])
         self.assertFalse(exporter.keep_stats_in_res_ds)

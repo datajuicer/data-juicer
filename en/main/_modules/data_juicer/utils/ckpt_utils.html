@@ -503,13 +503,13 @@
 <div class="viewcode-block" id="CheckpointManagerBase.save_checkpoint">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManagerBase.save_checkpoint">[docs]</a>
     <span class="nd">@abstractmethod</span>
-    <span class="k">def</span><span class="w"> </span><span class="nf">save_checkpoint</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">str</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">save_checkpoint</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">:</span> <span class="n">Any</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Save a dataset checkpoint.</span>
 
 <span class="sd">        :param dataset: Dataset to save</span>
 <span class="sd">        :param kwargs: Additional arguments specific to the implementation</span>
-<span class="sd">        :return: Path to saved checkpoint</span>
+<span class="sd">        :return: Path to saved checkpoint, or None if the save was skipped</span>
 <span class="sd">        """</span>
         <span class="k">pass</span></div>
 
@@ -676,7 +676,7 @@
 
 <div class="viewcode-block" id="CheckpointManager.save_ckpt">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManager.save_ckpt">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">save_ckpt</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ds</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">save_ckpt</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ds</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Save dataset to checkpoint directory and dump processed ops list.</span>
 <span class="sd">        Alias for save_checkpoint for backward compatibility.</span>
@@ -688,16 +688,22 @@
 
 <div class="viewcode-block" id="CheckpointManager.save_checkpoint">
 <a class="viewcode-back" href="../../../api/data_juicer.utils.ckpt_utils.html#data_juicer.utils.ckpt_utils.CheckpointManager.save_checkpoint">[docs]</a>
-    <span class="k">def</span><span class="w"> </span><span class="nf">save_checkpoint</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ds</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">save_checkpoint</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">ds</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">Optional</span><span class="p">[</span><span class="nb">str</span><span class="p">]:</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Save dataset to checkpoint directory and dump processed ops list.</span>
 
 <span class="sd">        :param ds: input dataset to save</span>
 <span class="sd">        :param kwargs: Additional arguments (not used, kept for interface compatibility)</span>
-<span class="sd">        :return: Path to checkpoint directory</span>
+<span class="sd">        :return: Path to checkpoint directory, or None if the dataset still uses its files</span>
 <span class="sd">        """</span>
         <span class="n">left_sample_num</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">ds</span><span class="p">)</span>
         <span class="k">if</span> <span class="n">left_sample_num</span> <span class="o">&gt;</span> <span class="mi">0</span><span class="p">:</span>
+            <span class="c1"># A selection can still map the previous checkpoint's Arrow files.</span>
+            <span class="c1"># Keep both the files and the matching op record so it can be replayed.</span>
+            <span class="n">latest</span> <span class="o">=</span> <span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">realpath</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ckpt_ds_dir</span><span class="p">)</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">dirname</span><span class="p">(</span><span class="n">os</span><span class="o">.</span><span class="n">path</span><span class="o">.</span><span class="n">realpath</span><span class="p">(</span><span class="n">f</span><span class="p">[</span><span class="s2">"filename"</span><span class="p">]))</span> <span class="o">==</span> <span class="n">latest</span> <span class="k">for</span> <span class="n">f</span> <span class="ow">in</span> <span class="n">ds</span><span class="o">.</span><span class="n">cache_files</span><span class="p">):</span>
+                <span class="n">logger</span><span class="o">.</span><span class="n">warning</span><span class="p">(</span><span class="s2">"Checkpoint skipped: dataset still uses the previous checkpoint files."</span><span class="p">)</span>
+                <span class="k">return</span> <span class="kc">None</span>
             <span class="n">ds</span><span class="o">.</span><span class="n">save_to_disk</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">ckpt_ds_dir</span><span class="p">,</span> <span class="n">num_proc</span><span class="o">=</span><span class="nb">min</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">num_proc</span><span class="p">,</span> <span class="n">left_sample_num</span><span class="p">))</span>
         <span class="k">else</span><span class="p">:</span>
             <span class="c1"># Empty dataset: skip save_to_disk to avoid ZeroDivisionError in</span>

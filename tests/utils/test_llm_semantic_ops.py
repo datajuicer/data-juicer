@@ -1,10 +1,15 @@
 """Unit tests for llm_semantic_ops (RecordRow, RecordBatch, LLMCallUsage, prompts)."""
 
+import json
 import unittest
 
+from data_juicer.ops.filter.llm_condition_filter import LLMConditionFilter
+from data_juicer.ops.mapper.llm_extract_mapper import LLMExtractMapper
 from data_juicer.utils.llm_semantic_ops import (
     LLMCallUsage,
     RecordRow,
+    condition_filter_one,
+    extract_one,
     get_condition_prompt,
     get_extract_prompt,
     record_batch_from_dicts,
@@ -125,6 +130,105 @@ class TestPrompts(DataJuicerTestCaseBase):
         self.assertIn(examples, few)
         self.assertIn("Background", cot_shot)
         self.assertIn("B -> yes", cot_shot)
+
+    def test_string_strategies_match_enum(self):
+        for strategy in InferenceStrategy:
+            for value in (strategy.value, strategy.name):
+                with self.subTest(value=value):
+                    self.assertEqual(
+                        get_extract_prompt("t", {"k": "i"}, strategy=value, examples="ex"),
+                        get_extract_prompt("t", {"k": "i"}, strategy=strategy, examples="ex"),
+                    )
+                    self.assertEqual(
+                        get_condition_prompt("t", "c", strategy=value, examples="ex"),
+                        get_condition_prompt("t", "c", strategy=strategy, examples="ex"),
+                    )
+
+    def test_ops_convert_string_strategy(self):
+        extract_args = {"input_keys": ["text"], "output_schema": {"k": "i"}}
+        for op_cls, args in [(LLMConditionFilter, {}), (LLMExtractMapper, extract_args)]:
+            with self.subTest(op=op_cls.__name__):
+                op = op_cls(strategy="cot_shot", **args)
+                self.assertIs(op.strategy, InferenceStrategy.COT_SHOT)
+                self.assertIsNone(op_cls(**args).strategy)
+                with self.assertRaises(ValueError):
+                    op_cls(strategy="unknown", **args)
+
+
+class TestConditionAnswer(DataJuicerTestCaseBase):
+    def _run(self, reply, strategy):
+        messages = []
+
+        def model(msgs, **kwargs):
+            messages.extend(msgs)
+            return reply
+
+        result, _ = condition_filter_one("t", "c", model, strategy=strategy)
+        return result, messages
+
+    def test_reasoning_before_final_answer(self):
+        cases = [
+            ("It asks for help, so it is a question.\nAnswer: yes", True),
+            ("It asks for help. **Answer:** Yes.", True),
+            ("Yes, it looks like a question at first, but it is not.\nAnswer: no", False),
+            ("Answer: yes would need a question. There is none.\nAnswer: no", False),
+            ("yes", True),
+            ("no", False),
+        ]
+        for strategy in ("cot", "cot_shot"):
+            for reply, expected in cases:
+                with self.subTest(strategy=strategy, reply=reply):
+                    result, messages = self._run(reply, strategy)
+                    self.assertIs(result, expected)
+                    for message in messages:
+                        self.assertIn("Answer: yes", message["content"])
+                        self.assertNotIn("nothing else", message["content"])
+
+    def test_direct_answers_are_unchanged(self):
+        for strategy in (None, "direct", "few_shot"):
+            for reply, expected in [("Yes.", True), ("y", True), ("no", False), ("Answer: yes", False)]:
+                with self.subTest(strategy=strategy, reply=reply):
+                    result, messages = self._run(reply, strategy)
+                    self.assertIs(result, expected)
+                    self.assertIn("nothing else", messages[0]["content"])
+
+
+class TestExtractAnswer(DataJuicerTestCaseBase):
+    def _extract(self, reply, keys, strategy):
+        result, _ = extract_one("t", {k: "i" for k in keys}, lambda msgs, **kwargs: reply, strategy=strategy)
+        return result
+
+    def test_reasoning_before_result(self):
+        expected = {"name": "Tom", "langs": ["py", "go"]}
+        result = json.dumps(expected)
+        replies = [
+            result,
+            f"The name is Tom.\n```json\n{result}\n```",
+            f'The languages are ["py", "go"].\n{result}',
+            f"As stated in [1], {{name}} is Tom.\n{result}",
+            f'Draft: {{"name": "To", "langs": []}}\nFinal: {result}',
+            f"{result}\nThe braces {{}} are not part of it.",
+        ]
+        for strategy in ("cot", "cot_shot"):
+            for reply in replies:
+                with self.subTest(strategy=strategy, reply=reply):
+                    self.assertEqual(self._extract(reply, ["name", "langs"], strategy), expected)
+
+    def test_single_key(self):
+        cases = [
+            ('As stated in [1], the name is Tom.\n{"name": "Tom"}', "Tom"),
+            ('["Tom", "Ann"]', ["Tom", "Ann"]),
+            ('[{"name": "Tom"}, {"name": "Ann"}]', [{"name": "Tom"}, {"name": "Ann"}]),
+        ]
+        for reply, expected in cases:
+            with self.subTest(reply=reply):
+                self.assertEqual(self._extract(reply, ["name"], "cot"), {"name": expected})
+
+    def test_incomplete_results(self):
+        keys = ["name", "langs"]
+        for reply, name in [('The name is Tom.\n{"name": "Tom"}', "Tom"), ("I cannot tell.", None)]:
+            with self.subTest(reply=reply):
+                self.assertEqual(self._extract(reply, keys, "cot"), {"name": name, "langs": None})
 
 
 if __name__ == "__main__":

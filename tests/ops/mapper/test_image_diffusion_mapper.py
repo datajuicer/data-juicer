@@ -260,6 +260,18 @@ class ImageDiffusionMapperEmptyCaptionTest(DataJuicerTestCaseBase):
         }
         self._assert_generated_with_empty_prompt(samples)
 
+    def test_null_image_bytes(self):
+        op = self._build_op(keep_original_sample=False)
+        samples = {
+            'text': [SpecialTokens.image],
+            'caption': ['cat'],
+            'images': [[self.cat_path]],
+            'image_bytes': [None],
+        }
+        res, prompts = self._run(op, samples)
+        self.assertEqual(prompts, ['cat'] * self.aug_num)
+        self.assertEqual(res['image_bytes'], [None] * self.aug_num)
+
     def test_none_caption(self):
         samples = {
             'text': [f'{SpecialTokens.image}a photo of a cat'],

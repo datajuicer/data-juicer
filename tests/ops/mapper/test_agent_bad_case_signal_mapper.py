@@ -404,6 +404,21 @@ class TestAgentBadCaseSignalMapper(DataJuicerTestCaseBase):
                 out = op.process_single(sample)
                 self.assertEqual(out[Fields.meta][MetaKeys.agent_bad_case_tier], tier)
 
+    def test_latency_above_threshold_by_a_fraction_is_high_latency(self):
+        """agent_dialog_normalize_mapper copies total_cost_time without converting it."""
+        op = AgentBadCaseSignalMapper(signal_on_tool_fail=False, max_latency_ms=8)
+        for latency, flagged in [(7.9, False), (8, False), (8.0, False), (8.7, True), ("8.7", True), (9, True)]:
+            with self.subTest(latency=latency):
+                sample = {
+                    Fields.meta: {MetaKeys.agent_total_cost_time_ms: latency},
+                    Fields.stats: {},
+                    "query": "q",
+                    "response": "r",
+                }
+                out = op.process_single(sample)
+                codes = [s["code"] for s in out[Fields.meta][MetaKeys.agent_bad_case_signals]]
+                self.assertEqual("high_latency_ms" in codes, flagged)
+
 
 if __name__ == "__main__":
     unittest.main()

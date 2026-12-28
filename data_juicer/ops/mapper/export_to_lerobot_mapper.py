@@ -2,7 +2,9 @@ import json
 import os
 import shutil
 import subprocess
+import tempfile
 import uuid
+from pathlib import Path
 
 import numpy as np
 from loguru import logger
@@ -16,7 +18,7 @@ OP_NAME = "export_to_lerobot_mapper"
 
 cv2 = LazyLoader("cv2", "opencv-contrib-python")
 pa = LazyLoader("pyarrow", "pyarrow")
-pd = LazyLoader("pandas", "pandas")
+pq = LazyLoader("pyarrow.parquet", "pyarrow")
 
 DEFAULT_CHUNKS_SIZE = 1000
 
@@ -44,7 +46,7 @@ class ExportToLeRobotMapper(Mapper):
           ├── info.json
           ├── tasks.jsonl
           ├── episodes.jsonl
-          └── modality.json
+          └── modality.json (only for the LIBERO layout with 8 state and 7 action dimensions)
     """
 
     def __init__(
@@ -124,29 +126,28 @@ class ExportToLeRobotMapper(Mapper):
             sequential 0..T-1 when not provided.
         """
         T = len(states)
-        states_arr = np.array(states, dtype=np.float32)
-        actions_arr = np.array(actions, dtype=np.float32)
+        states_arr = np.asarray(states, dtype=np.float32)
+        actions_arr = np.asarray(actions, dtype=np.float32)[:T]
+        indices = np.arange(T, dtype=np.int64)
+        frame_ids = indices
+        if valid_frame_ids is not None and len(valid_frame_ids):
+            frame_ids = np.asarray(valid_frame_ids[:T], dtype=np.int64)
 
-        rows = []
-        for t in range(T):
-            frame_id = valid_frame_ids[t] if valid_frame_ids else t
-            rows.append(
-                {
-                    "observation.state": states_arr[t].tolist(),
-                    "action": actions_arr[t].tolist(),
-                    "timestamp": float(frame_id) / self.fps,
-                    "frame_index": frame_id,
-                    "episode_index": 0,  # placeholder
-                    "index": t,  # placeholder
-                    "task_index": 0,  # placeholder
-                    "next.done": t == T - 1,
-                }
-            )
-
-        df = pd.DataFrame(rows)
+        zeros = np.zeros(T, dtype=np.int64)
+        table = pa.table(
+            {
+                "observation.state": pa.FixedSizeListArray.from_arrays(states_arr.ravel(), states_arr.shape[1]),
+                "action": pa.FixedSizeListArray.from_arrays(actions_arr.ravel(), actions_arr.shape[1]),
+                "timestamp": (frame_ids / self.fps).astype(np.float32),
+                "frame_index": frame_ids,
+                "episode_index": zeros,
+                "index": indices,
+                "task_index": zeros,
+                "next.done": indices == T - 1,
+            }
+        )
         path = os.path.join(self.staging_data_dir, f"{ep_uuid}.parquet")
-        table = pa.Table.from_pandas(df)
-        pa.parquet.write_table(table, path)
+        pq.write_table(table, path)
 
         return path, T
 
@@ -178,24 +179,14 @@ class ExportToLeRobotMapper(Mapper):
         :param fps: Output video frame rate.
         :return: output_path on success, None on failure.
         """
-        if not frame_paths:
+        if not frame_paths or not frame_paths[0]:
             return None
 
-        # Read all frames and collect raw bytes upfront
         first = cv2.imread(frame_paths[0])
         if first is None:
+            logger.warning(f"Failed to read frame 0 ({frame_paths[0]}); aborting video encode.")
             return None
         h, w = first.shape[:2]
-
-        raw_chunks = [first.tobytes()]
-        for p in frame_paths[1:]:
-            img = cv2.imread(p)
-            if img is None:
-                continue
-            if img.shape[:2] != (h, w):
-                img = cv2.resize(img, (w, h))
-            raw_chunks.append(img.tobytes())
-        raw_data = b"".join(raw_chunks)
 
         cmd = [
             "ffmpeg",
@@ -227,13 +218,46 @@ class ExportToLeRobotMapper(Mapper):
             output_path,
         ]
         try:
-            proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-            _, stderr = proc.communicate(input=raw_data)
-            if proc.returncode != 0:
-                logger.warning(f"ffmpeg encode failed (rc={proc.returncode}): " f"{stderr.decode()[-300:]}")
-                return None
+            # A file cannot fill a stderr pipe and block FFmpeg while we write stdin.
+            with tempfile.TemporaryFile() as stderr:
+                proc = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=stderr)
+                broken_pipe = False
+                unreadable_frame = None
+                try:
+                    # Popen closes stdin and waits even if a write or the final flush fails.
+                    with proc:
+                        proc.stdin.write(memoryview(np.ascontiguousarray(first, dtype=np.uint8)))
+                        for idx, frame_path in enumerate(frame_paths[1:], start=1):
+                            img = cv2.imread(frame_path) if frame_path else None
+                            if img is None:
+                                unreadable_frame = (idx, frame_path)
+                                proc.kill()
+                                break
+                            if img.shape[:2] != (h, w):
+                                img = cv2.resize(img, (w, h))
+                            proc.stdin.write(memoryview(np.ascontiguousarray(img, dtype=np.uint8)))
+                except BrokenPipeError:
+                    broken_pipe = True
+                if unreadable_frame is not None:
+                    idx, bad_path = unreadable_frame
+                    logger.warning(f"Failed to read frame {idx} ({bad_path}); aborting video encode.")
+                    if os.path.exists(output_path):
+                        os.remove(output_path)
+                    return None
+                if proc.returncode or broken_pipe:
+                    stderr.seek(max(0, stderr.tell() - 300))
+                    message = stderr.read().decode(errors="replace")
+                    logger.warning(f"ffmpeg encode failed (rc={proc.returncode}): {message}")
+                    if os.path.exists(output_path):
+                        os.remove(output_path)
+                    return None
+        except FileNotFoundError:
+            # A missing encoder would silently drop every segment.
+            raise
         except Exception as e:
             logger.warning(f"ffmpeg encode error: {e}")
+            if os.path.exists(output_path):
+                os.remove(output_path)
             return None
 
         return output_path if os.path.exists(output_path) else None
@@ -272,17 +296,19 @@ class ExportToLeRobotMapper(Mapper):
 
         all_frames = self._get_frame_paths(sample)
         exported_episodes = []
+        sample_action_dim = next((len(row) for seg in segments for row in (seg.get("actions") or []) if row), 7)
 
         for seg in segments:
             states = seg.get("states", [])
-            actions = seg.get("actions", [])
+            actions = seg.get("actions") or []
 
             if len(states) < 2:
                 continue
 
-            # Pad actions with zeros if missing (e.g. last segment)
-            if not actions or len(actions) < len(states):
-                actions = [[0.0] * 7] * len(states)
+            # Keep recorded actions and pad only the missing tail.
+            if len(actions) < len(states):
+                action_dim = len(actions[0]) if actions else sample_action_dim
+                actions = actions + [[0.0] * action_dim] * (len(states) - len(actions))
 
             # Task description from VLM caption
             caption = seg.get("caption", {})
@@ -309,20 +335,29 @@ class ExportToLeRobotMapper(Mapper):
 
             ep_uuid = uuid.uuid4().hex
 
-            # Stage parquet
-            parquet_path, num_frames = self._stage_parquet(states, actions, ep_uuid, seg_relative_fids)
-
-            # Create segment video from frame images
+            # Create segment video from frame images before staging parquet or
+            # metadata so unreadable frames cannot shift timestamps relative to rows.
             video_dst = None
             if all_frames:
-                seg_frame_paths = [
-                    all_frames[fid]
-                    for fid in range(start, min(end + 1, len(all_frames)))
-                    if fid < len(all_frames) and all_frames[fid]
-                ]
-                if seg_frame_paths:
-                    video_path = os.path.join(self.staging_video_dir, f"{ep_uuid}.mp4")
-                    video_dst = self._encode_frames_to_video(seg_frame_paths, video_path, self.fps)
+                expected_span = end - start + 1
+                if start < 0 or expected_span <= 0 or end >= len(all_frames):
+                    logger.warning(
+                        f"Segment frame range [{start}, {end}] out of bounds for "
+                        f"{len(all_frames)} frames; skipping segment."
+                    )
+                    continue
+                seg_frame_paths = all_frames[start : end + 1]
+                if not all(seg_frame_paths):
+                    logger.warning(f"Segment [{start}, {end}] contains empty frame path; skipping segment.")
+                    continue
+                video_path = os.path.join(self.staging_video_dir, f"{ep_uuid}.mp4")
+                video_dst = self._encode_frames_to_video(seg_frame_paths, video_path, self.fps)
+                if video_dst is None:
+                    logger.warning(f"Failed to encode video for segment [{start}, {end}]; skipping segment.")
+                    continue
+
+            # Stage parquet
+            parquet_path, num_frames = self._stage_parquet(states, actions, ep_uuid, seg_relative_fids)
 
             # Stage metadata
             self._stage_episode_meta(ep_uuid, num_frames, task_desc, video_dst)
@@ -528,6 +563,8 @@ class ExportToLeRobotMapper(Mapper):
 
         Must be called ONCE after all Ray actors have finished.
         This is single-threaded — no concurrency issues.
+        The StarVLA LIBERO map in `meta/modality.json` is only valid for
+        8-dimensional states and 7-dimensional actions.
 
         Steps:
           1. Collect all episode metadata fragments from staging
@@ -543,8 +580,6 @@ class ExportToLeRobotMapper(Mapper):
         staging_video = os.path.join(staging_dir, "videos")
         staging_meta = os.path.join(staging_dir, "meta")
         meta_dir = os.path.join(output_dir, "meta")
-
-        ExportToLeRobotMapper._write_modality_json(meta_dir)
 
         # 1. Collect all episode metadata fragments
         episodes = []
@@ -566,11 +601,19 @@ class ExportToLeRobotMapper(Mapper):
         # 2. Sort for deterministic ordering
         episodes.sort(key=lambda e: e["uuid"])
 
-        # 3. Assign sequential episode_index, build task index
+        # 3. Check all schemas before publishing any episode files.
+        feature_dims = None
         task_to_index = {}
         global_frame_offset = 0
 
         for ep_idx, ep in enumerate(episodes):
+            ep_uuid = ep["uuid"]
+            schema = pq.read_schema(os.path.join(staging_data, f"{ep_uuid}.parquet"))
+            dims = (schema.field("observation.state").type.list_size, schema.field("action").type.list_size)
+            if feature_dims is not None and feature_dims != dims:
+                raise ValueError(f"Episode {ep_uuid} has state/action dimensions {dims}, expected {feature_dims}")
+            feature_dims = dims
+
             ep["episode_index"] = ep_idx
             ep["global_frame_offset"] = global_frame_offset
             global_frame_offset += ep["length"]
@@ -591,27 +634,31 @@ class ExportToLeRobotMapper(Mapper):
             os.makedirs(os.path.join(output_dir, "videos", chunk_name, "observation.images.image"), exist_ok=True)
 
         # 5. Process each episode: rewrite parquet, move video
+        for ep in episodes:
+            ep_uuid = ep["uuid"]
+            ep_idx = ep["episode_index"]
+            chunk_name = f"chunk-{ep_idx // chunks_size:03d}"
+            src_parquet = os.path.join(staging_data, f"{ep_uuid}.parquet")
+            table = pq.read_table(src_parquet)
+
+            # Global row indices are independent of source video frame IDs.
+            offset = ep["global_frame_offset"]
+            for name, values in (
+                ("episode_index", np.full(len(table), ep_idx, dtype=np.int64)),
+                ("task_index", np.full(len(table), ep["task_index"], dtype=np.int64)),
+                ("index", np.arange(offset, offset + len(table), dtype=np.int64)),
+            ):
+                table = table.set_column(table.schema.get_field_index(name), name, pa.array(values))
+
+            dst_parquet = os.path.join(output_dir, "data", chunk_name, f"episode_{ep_idx:06d}.parquet")
+            pq.write_table(table, dst_parquet)
+
+        # Keep staged videos intact until all episodes have compatible schemas.
         total_videos = 0
         for ep in episodes:
             ep_uuid = ep["uuid"]
             ep_idx = ep["episode_index"]
             chunk_name = f"chunk-{ep_idx // chunks_size:03d}"
-
-            # Rewrite parquet with correct indices
-            src_parquet = os.path.join(staging_data, f"{ep_uuid}.parquet")
-            if os.path.exists(src_parquet):
-                table = pa.parquet.read_table(src_parquet)
-                df = table.to_pandas()
-
-                df["episode_index"] = ep_idx
-                df["task_index"] = ep["task_index"]
-                # Global row indices are independent of source video frame IDs.
-                df["index"] = ep["global_frame_offset"] + np.arange(len(df), dtype=np.int64)
-
-                dst_parquet = os.path.join(output_dir, "data", chunk_name, f"episode_{ep_idx:06d}.parquet")
-                out_table = pa.Table.from_pandas(df)
-                pa.parquet.write_table(out_table, dst_parquet)
-
             # Move video file
             video_ext = ep.get("video_ext", ".mp4")
             src_video = os.path.join(staging_video, f"{ep_uuid}{video_ext}")
@@ -643,15 +690,24 @@ class ExportToLeRobotMapper(Mapper):
         video_base_dir = os.path.join(output_dir, "videos")
         video_info = ExportToLeRobotMapper._probe_video_resolution(video_base_dir)
 
-        # 9. Write info.json with features
+        # 9. Write feature metadata for the validated layout
+        state_dim, action_dim = feature_dims
+        if feature_dims == (8, 7):
+            ExportToLeRobotMapper._write_modality_json(meta_dir)
+        else:
+            (Path(meta_dir) / "modality.json").unlink(missing_ok=True)
+            logger.warning(
+                f"Skipping LIBERO modality.json for state/action dimensions {feature_dims}, expected (8, 7)."
+            )
+
         features = {
             "observation.state": {
                 "dtype": "float32",
-                "shape": [8],
+                "shape": [state_dim],
             },
             "action": {
                 "dtype": "float32",
-                "shape": [7],
+                "shape": [action_dim],
             },
             "observation.images.image": {
                 "dtype": "video",
@@ -677,6 +733,7 @@ class ExportToLeRobotMapper(Mapper):
                 "shape": [1],
                 "names": None,
             },
+            "next.done": {"dtype": "bool", "shape": [1], "names": None},
             "frame_index": {
                 "dtype": "int64",
                 "shape": [1],

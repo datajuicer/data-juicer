@@ -599,8 +599,10 @@
     <span class="n">marker_reserve</span> <span class="o">=</span> <span class="mi">128</span>
     <span class="n">budget</span> <span class="o">=</span> <span class="n">max_chars</span> <span class="o">-</span> <span class="n">marker_reserve</span>
     <span class="k">if</span> <span class="n">budget</span> <span class="o">&lt;</span> <span class="mi">400</span><span class="p">:</span>
-        <span class="n">cut</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="n">max_chars</span> <span class="o">-</span> <span class="mi">48</span><span class="p">)</span>
-        <span class="k">return</span> <span class="n">text</span><span class="p">[:</span><span class="n">cut</span><span class="p">]</span> <span class="o">+</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">…[truncated — agent_dialog_normalize_mapper]…"</span>
+        <span class="n">marker</span> <span class="o">=</span> <span class="s2">"</span><span class="se">\n</span><span class="s2">…[truncated — agent_dialog_normalize_mapper]…"</span>
+        <span class="k">if</span> <span class="n">max_chars</span> <span class="o">&lt;=</span> <span class="nb">len</span><span class="p">(</span><span class="n">marker</span><span class="p">):</span>
+            <span class="k">return</span> <span class="n">text</span><span class="p">[:</span> <span class="n">max_chars</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="s2">"…"</span>
+        <span class="k">return</span> <span class="n">text</span><span class="p">[:</span> <span class="n">max_chars</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">marker</span><span class="p">)]</span> <span class="o">+</span> <span class="n">marker</span>
 
     <span class="n">head_n</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="mi">200</span><span class="p">,</span> <span class="nb">int</span><span class="p">(</span><span class="n">budget</span> <span class="o">*</span> <span class="n">head_ratio</span><span class="p">))</span>
     <span class="n">tail_n</span> <span class="o">=</span> <span class="n">budget</span> <span class="o">-</span> <span class="n">head_n</span>

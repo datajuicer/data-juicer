@@ -550,7 +550,7 @@
     <span class="n">suffix</span> <span class="o">=</span> <span class="sa">f</span><span class="s2">"</span><span class="se">\n</span><span class="s2">…[</span><span class="si">{</span><span class="n">note</span><span class="si">}</span><span class="s2">]…"</span>
     <span class="n">take</span> <span class="o">=</span> <span class="n">max_chars</span> <span class="o">-</span> <span class="nb">len</span><span class="p">(</span><span class="n">suffix</span><span class="p">)</span>
     <span class="k">if</span> <span class="n">take</span> <span class="o">&lt;=</span> <span class="mi">0</span><span class="p">:</span>
-        <span class="k">return</span> <span class="n">suffix</span><span class="o">.</span><span class="n">strip</span><span class="p">()</span>
+        <span class="k">return</span> <span class="n">text</span><span class="p">[:</span> <span class="n">max_chars</span> <span class="o">-</span> <span class="mi">1</span><span class="p">]</span> <span class="o">+</span> <span class="s2">"…"</span>
     <span class="k">return</span> <span class="n">text</span><span class="p">[:</span><span class="n">take</span><span class="p">]</span> <span class="o">+</span> <span class="n">suffix</span></div>
 
 

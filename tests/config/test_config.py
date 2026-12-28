@@ -1386,14 +1386,18 @@ class PartitionTargetSizeConfigTest(DataJuicerTestCaseBase):
             load_configs_only=True,
         )
 
-    def _load_with_warnings(self, extra_args):
+    def _load_with_partition_size_warnings(self, extra_args):
         import warnings
 
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter('always')
             cfg = self._load(extra_args)
-        deprecations = [warning for warning in caught if issubclass(warning.category, DeprecationWarning)]
-        return cfg, deprecations
+        warning_categories = [
+            warning.category
+            for warning in caught
+            if str(warning.message).startswith(('--partition_size is deprecated', 'Ignoring deprecated partition_size '))
+        ]
+        return cfg, warning_categories
 
     def _load_config_all_partition(self, extra_args=None):
         """Load the reference partition stanza in an otherwise minimal config."""
@@ -1463,17 +1467,16 @@ class PartitionTargetSizeConfigTest(DataJuicerTestCaseBase):
     def test_flat_partition_size_bridges_and_warns(self):
         for value in ('2000', '10000'):
             with self.subTest(value=value):
-                cfg, warnings = self._load_with_warnings(['--partition_size', value])
+                cfg, warning_categories = self._load_with_partition_size_warnings(['--partition_size', value])
                 self.assertEqual(cfg.partition.size, int(value))
-                self.assertEqual(len(warnings), 1)
-                self.assertIn('--partition_size', str(warnings[0].message))
+                self.assertEqual(warning_categories, [DeprecationWarning])
 
     def test_nested_partition_size_takes_precedence(self):
-        cfg, warnings = self._load_with_warnings(
+        cfg, warning_categories = self._load_with_partition_size_warnings(
             ['--partition_size', '2000', '--partition.size', '3000']
         )
         self.assertEqual(cfg.partition.size, 3000)
-        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warning_categories, [DeprecationWarning])
 
     def test_manual_size_and_count_are_mutually_exclusive(self):
         with self.assertRaisesRegex(ValueError, 'mutually exclusive'):
@@ -1493,31 +1496,23 @@ class PartitionTargetSizeConfigTest(DataJuicerTestCaseBase):
         self.assertEqual(cfg.partition.num_of_partitions, 'auto')
 
     def test_manual_legacy_size_does_not_override_explicit_count(self):
-        import warnings
-
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
-            cfg = self._load([
-                '--partition.mode', 'manual',
-                '--partition_size', '500',
-                '--partition.num_of_partitions', '8',
-            ])
+        cfg, warning_categories = self._load_with_partition_size_warnings([
+            '--partition.mode', 'manual',
+            '--partition_size', '500',
+            '--partition.num_of_partitions', '8',
+        ])
         self.assertIsNone(cfg.partition.size)
         self.assertEqual(cfg.partition.num_of_partitions, 8)
-        self.assertEqual(
-            [warning.category for warning in caught],
-            [DeprecationWarning, UserWarning],
-        )
-        self.assertIn('Ignoring deprecated partition_size', str(caught[1].message))
+        self.assertEqual(warning_categories, [DeprecationWarning, UserWarning])
 
     def test_manual_legacy_size_bridges_when_count_is_omitted(self):
-        cfg, warnings = self._load_with_warnings([
+        cfg, warning_categories = self._load_with_partition_size_warnings([
             '--partition.mode', 'manual',
             '--partition_size', '500',
         ])
         self.assertEqual(cfg.partition.size, 500)
         self.assertIsNone(cfg.partition.num_of_partitions)
-        self.assertEqual(len(warnings), 1)
+        self.assertEqual(warning_categories, [DeprecationWarning])
 
 
 class LLMSemanticRecipeTest(DataJuicerTestCaseBase):

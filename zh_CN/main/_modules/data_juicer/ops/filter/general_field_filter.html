@@ -495,8 +495,8 @@
 <span class="sd">    comparisons. For example: "10 &lt; num &lt;= 30 and text != 'nothing here' and __dj__meta__.a</span>
 <span class="sd">    == 3". The condition is evaluated for each sample, and only samples that meet the</span>
 <span class="sd">    condition are kept. The result of the filter condition is stored in the sample's stats</span>
-<span class="sd">    under the key 'general_field_filter_condition'. If the filter condition is empty or</span>
-<span class="sd">    already computed, the sample is not re-evaluated."""</span>
+<span class="sd">    under the key 'general_field_filter_condition'. Each non-empty condition is</span>
+<span class="sd">    evaluated against the current fields, replacing the previous result."""</span>
 
 <div class="viewcode-block" id="GeneralFieldFilter.__init__">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.general_field_filter.html#data_juicer.ops.filter.GeneralFieldFilter.__init__">[文档]</a>
@@ -520,11 +520,8 @@
 <div class="viewcode-block" id="GeneralFieldFilter.compute_stats_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.general_field_filter.html#data_juicer.ops.filter.GeneralFieldFilter.compute_stats_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_stats_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
-        <span class="k">if</span> <span class="p">(</span>
-            <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">filter_condition</span>
-            <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">filter_condition</span> <span class="o">==</span> <span class="s2">""</span>
-            <span class="ow">or</span> <span class="n">StatsKeys</span><span class="o">.</span><span class="n">general_field_filter_condition</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">]</span>
-        <span class="p">):</span>
+        <span class="c1"># The shared result key identifies neither the expression nor its input values.</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">filter_condition</span><span class="p">:</span>
             <span class="k">return</span> <span class="n">sample</span>
 
         <span class="n">transformer</span> <span class="o">=</span> <span class="n">ExpressionTransformer</span><span class="p">(</span><span class="n">sample</span><span class="p">)</span>
@@ -537,6 +534,8 @@
 <div class="viewcode-block" id="GeneralFieldFilter.process_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.general_field_filter.html#data_juicer.ops.filter.GeneralFieldFilter.process_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">:</span> <span class="n">Dict</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">filter_condition</span><span class="p">:</span>
+            <span class="k">return</span> <span class="kc">True</span>
         <span class="k">return</span> <span class="n">sample</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">,</span> <span class="p">{})</span><span class="o">.</span><span class="n">get</span><span class="p">(</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">general_field_filter_condition</span><span class="p">,</span> <span class="kc">True</span><span class="p">)</span></div>
 </div>
 

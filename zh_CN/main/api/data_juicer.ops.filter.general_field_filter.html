@@ -487,8 +487,8 @@
 comparisons. For example: &quot;10 &lt; num &lt;= 30 and text != 'nothing here' and __dj__meta__.a
 == 3&quot;. The condition is evaluated for each sample, and only samples that meet the
 condition are kept. The result of the filter condition is stored in the sample's stats
-under the key 'general_field_filter_condition'. If the filter condition is empty or
-already computed, the sample is not re-evaluated.</p>
+under the key 'general_field_filter_condition'. Each non-empty condition is
+evaluated against the current fields, replacing the previous result.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.ops.filter.general_field_filter.GeneralFieldFilter.__init__">
 <span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filter_condition</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/filter/general_field_filter.html#GeneralFieldFilter.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.filter.general_field_filter.GeneralFieldFilter.__init__" title="链接到此定义。">¶</a></dt>

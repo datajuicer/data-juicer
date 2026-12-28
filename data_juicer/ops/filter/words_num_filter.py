@@ -88,11 +88,13 @@ class WordsNumFilter(Filter):
         self.max_num = max_num
         self.model_key = None
         self.lang = lang
+        self._stat_source = (StatsKeys.num_words, (self.text_key, lang if tokenization else None))
 
         if tokenization:
             self.model_key = prepare_model(model_type="sentencepiece", lang=lang)
 
     def compute_stats_batched(self, samples, context=False):
+        self._invalidate_stale_stat(samples)
         samples_list = samples[self.text_key]
         samples_stats = samples[Fields.stats]
         words_key = f"{InterVars.words}-{self.model_key}-{self.text_key}"

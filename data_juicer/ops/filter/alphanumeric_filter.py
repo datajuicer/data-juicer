@@ -45,6 +45,7 @@ class AlphanumericFilter(Filter):
         """
         super().__init__(*args, **kwargs)
         self.tokenization = tokenization
+        self._stat_source = (StatsKeys.alpha_token_ratio if tokenization else StatsKeys.alnum_ratio, self.text_key)
         self.min_ratio = min_ratio
         self.max_ratio = max_ratio
         self.model_key = None
@@ -57,6 +58,7 @@ class AlphanumericFilter(Filter):
             )
 
     def compute_stats_batched(self, samples):
+        self._invalidate_stale_stat(samples)
         samples_list = samples[self.text_key]
         samples_stats = samples[Fields.stats]
 

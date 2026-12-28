@@ -1,4 +1,5 @@
 import importlib.util
+import os
 import sys
 import tempfile
 import unittest
@@ -23,9 +24,35 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 ROW_ID = lu.DEFAULT_LANCE_ROW_ID_COLUMN
 LIGHT = ["id", "text", "score"]
 HEAVY = ["images", "image_bytes", "embedding", "meta"]
+OPEN_DATASET = "data_juicer.ops.mapper.lance_hydrate_mapper.open_lance_dataset"
 
 
 class LanceHydrateValidationTest(DataJuicerTestCaseBase):
+    @patch(OPEN_DATASET, side_effect=AssertionError)
+    def test_source_path_mismatch(self, opened):
+        target = "s3://bucket/b.lance"
+        mapper = LanceHydrateMapper(target, ["payload"])
+        dataset = Dataset.from_dict({ROW_ID: [0]})
+        for path in ("s3://bucket/a.lance", "s3://bucket/B.lance", Path("b.lance"), "ftp://bucket/b.lance", "s3:///b"):
+            with self.subTest(path=path):
+                dataset._lance_source = {"dataset_path": path}
+                with self.assertRaisesRegex(ValueError, "source path mismatch") as error:
+                    mapper.run(dataset)
+                self.assertIn(str(path), str(error.exception))
+                self.assertIn(target, str(error.exception))
+        dataset._lance_source = {"dataset_path": 0}
+        with self.assertRaisesRegex(ValueError, "dataset_path"):
+            mapper.run(dataset)
+        opened.assert_not_called()
+
+    @patch(OPEN_DATASET, side_effect=AssertionError)
+    def test_equivalent_remote_source(self, opened):
+        mapper = LanceHydrateMapper("s3://bucket/a.lance", ["payload"])
+        source = {"dataset_path": "S3://Bucket/a.lance/", "version": 7}
+        mapper._validate_source_path(source)
+        self.assertEqual(mapper._effective_version(source), 7)
+        opened.assert_not_called()
+
     def test_missing_dependency(self):
         self.assertIs(OPERATORS.modules["lance_hydrate_mapper"], LanceHydrateMapper)
         loader = LazyLoader("lance", package_name="pylance", auto_install=False)
@@ -94,6 +121,68 @@ class LanceHydrateTest(DataJuicerTestCaseBase):
     def light(self, **kwargs):
         return LanceFormatter(self.path, columns=LIGHT, keep_row_id=True, **kwargs).load_dataset()
 
+    def _write_table(self, name):
+        import lance
+
+        path = str(self.root / f"table_{name}.lance")
+        table = pa.table({"id": [1], "text": [name], "score": [0.5], "payload": [f"payload_{name}".encode()]})
+        ds = lance.write_dataset(table, path)
+        self.assertEqual(ds.to_table(with_row_id=True)["_rowid"].to_pylist(), [0])
+        return path
+
+    def test_rejects_other_table_before_open(self):
+        path_a, path_b = self._write_table("a"), self._write_table("b")
+        original = LanceFormatter(path_a, columns=["id", "text"], keep_row_id=True).load_dataset()
+        empty = original.filter(lambda row: False)
+        self.assertEqual(len(empty), 0)
+        first = LanceHydrateMapper(path_a, ["score"], drop_row_id=False).run(original)
+        with patch(OPEN_DATASET) as opened, patch("lance.dataset") as native:
+            for name, subset in (("original", original), ("empty", empty), ("second stage", first)):
+                for version in (None, 1):
+                    with self.subTest(view=name, version=version):
+                        mapper = LanceHydrateMapper(path_b, columns=["payload"], version=version)
+                        with self.assertRaisesRegex(ValueError, "source path mismatch") as error:
+                            mapper.run(subset)
+                        self.assertIn(path_a, str(error.exception))
+                        self.assertIn(path_b, str(error.exception))
+            opened.assert_not_called()
+            native.assert_not_called()
+
+    def test_equivalent_paths_inherit_snapshot(self):
+        import lance
+
+        path = self._write_table("a")
+        formatter = LanceFormatter(path, columns=["id", "text"], keep_row_id=True)
+        original = formatter.load_dataset()
+        ds = lance.dataset(path)
+        ds.delete("id = 1")
+        self.assertEqual(ds.version, formatter.resolved_version + 1)
+        uri = Path(path).as_uri()
+        link = self.root / "alias.lance"
+        link.symlink_to(path, target_is_directory=True)
+        for alias in (
+            path + "/",
+            os.path.relpath(path),
+            uri,
+            uri.replace("%20", " "),
+            uri.replace("file://", "file://localhost"),
+            link,
+        ):
+            with self.subTest(alias=alias):
+                result = LanceHydrateMapper(alias, ["payload"], drop_row_id=False).run(original)
+                self.assertEqual(result._lance_source["version"], formatter.resolved_version)
+                self.assertEqual(result[0]["payload"], b"payload_a")
+
+    def test_unknown_source_uses_configured_path(self):
+        path = self._write_table("a")
+        mapper = LanceHydrateMapper(path, ["payload"])
+        dataset = Dataset.from_dict({ROW_ID: [0]})
+        self.assertEqual(mapper.run(dataset)[0]["payload"], b"payload_a")
+        for source in (None, {}, "unknown", *({"dataset_path": p, "version": 999} for p in (None, "", "  "))):
+            with self.subTest(source=source):
+                dataset._lance_source = source
+                self.assertEqual(mapper.run(dataset)[0]["payload"], b"payload_a")
+
     def test_eager_and_late_exports(self):
         import lance
 
@@ -132,7 +221,7 @@ class LanceHydrateTest(DataJuicerTestCaseBase):
         ids = list(subset[ROW_ID])
         order = [22, 0, 22, 11, 0, 22, 11, 11, 0]
         with (
-            patch("data_juicer.ops.mapper.lance_hydrate_mapper.open_lance_dataset", return_value=self.ds) as opened,
+            patch(OPEN_DATASET, return_value=self.ds) as opened,
             patch.object(self.ds, "_take_rows", wraps=self.ds._take_rows) as take,
         ):
             actual = LanceHydrateMapper(self.path, ["image_bytes"]).run(subset.select(order))
@@ -145,7 +234,7 @@ class LanceHydrateTest(DataJuicerTestCaseBase):
         chunks = pa.chunked_array([ids[:3], ids[3:7], ids[7:]], type=pa.uint64())
         subset = Dataset(pa.table({"id": range(9), ROW_ID: chunks}))
         with (
-            patch("data_juicer.ops.mapper.lance_hydrate_mapper.open_lance_dataset", return_value=self.ds),
+            patch(OPEN_DATASET, return_value=self.ds),
             patch.object(self.ds, "_take_rows", wraps=self.ds._take_rows) as take,
         ):
             actual = LanceHydrateMapper(self.path, ["image_bytes"], batch_size=4).run(subset)

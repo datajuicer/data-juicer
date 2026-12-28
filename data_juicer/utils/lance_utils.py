@@ -83,6 +83,30 @@ def local_lance_path(path):
     raise ValueError(f"Unsupported Lance URI scheme or authority. Supported schemes: {SUPPORTED_LANCE_SCHEMES}")
 
 
+def _canonical_lance_path(path: Union[str, os.PathLike]) -> Tuple[str, str]:
+    path = normalize_lance_path(os.fsdecode(path))
+    local = local_lance_path(path)
+    if local is not None:
+        return "file", os.path.realpath(local)
+    uri = urlparse(path)
+    return f"{uri.scheme.lower()}://{uri.netloc.lower()}", uri.path.rstrip("/")
+
+
+def lance_paths_equal(left: Union[str, os.PathLike], right: Union[str, os.PathLike]) -> bool:
+    """Compare Lance roots without opening a dataset or contacting an object store."""
+    left_root, left_path = _canonical_lance_path(left)
+    right_root, right_path = _canonical_lance_path(right)
+    if left_root != right_root:
+        return False
+    if left_root != "file":
+        return left_path == right_path
+    try:
+        return os.path.samefile(left_path, right_path)
+    except OSError:
+        # A missing path cannot be compared by file identity.
+        return os.path.normcase(left_path) == os.path.normcase(right_path)
+
+
 def is_lance_dataset_path(path: Union[str, os.PathLike]) -> bool:
     """Identify a dataset root without walking fragments or contacting a remote store."""
     path = normalize_lance_path(path)

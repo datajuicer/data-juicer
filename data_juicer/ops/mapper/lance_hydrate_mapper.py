@@ -11,8 +11,7 @@ from data_juicer.utils.lance_utils import (
     dataset_to_record_batch_reader,
     find_string_list_media_columns,
     lance_hydrate_schema,
-    local_lance_path,
-    normalize_lance_path,
+    lance_paths_equal,
     normalize_media_path_array,
     open_lance_dataset,
     resolve_lance_media_anchor,
@@ -32,9 +31,11 @@ class LanceHydrateMapper(Mapper):
     """Fetch additional Lance columns for surviving rows by row ID.
 
     Load lightweight columns with keep_row_id=True, then run this mapper after
-    filtering. Pass the original version explicitly if intermediate operations
-    may discard source metadata. Without a matching source or explicit version
-    the mapper reads the latest snapshot. Only the default executor is supported.
+    filtering. If the known _lance_source path differs from dataset_path, the
+    mapper raises ValueError before opening the target dataset. Pass the original
+    version explicitly if intermediate operations may discard source metadata.
+    Without source metadata or an explicit version the mapper reads the latest
+    snapshot. Only the default executor is supported.
     """
 
     _supported_exec_modes = ("default",)
@@ -89,15 +90,34 @@ class LanceHydrateMapper(Mapper):
         self.overwrite_existing = overwrite_existing
         self.media_path_anchor = media_path_anchor
 
+    def _validate_source_path(self, source):
+        path = source.get("dataset_path") if isinstance(source, dict) else None
+        if path is None:
+            return
+        if not isinstance(path, (str, os.PathLike)):
+            raise ValueError("Lance _lance_source dataset_path must be a string or path-like object")
+        if not os.fspath(path).strip():
+            return
+        message = f"Lance source path mismatch: _lance_source '{path}' does not match target '{self.dataset_path}'"
+        try:
+            matches = lance_paths_equal(path, self.dataset_path)
+        except ValueError as exc:
+            raise ValueError(message) from exc
+        if not matches:
+            raise ValueError(message)
+
     def _effective_version(self, source):
         if self.version is not None or not isinstance(source, dict):
             return self.version
         version = source.get("version")
         path = source.get("dataset_path")
-        if path and type(version) is int:
-            local = local_lance_path(path)
-            if (os.path.abspath(local) if local else normalize_lance_path(path)) == self.dataset_path:
-                return version
+        if (
+            type(version) is int
+            and path is not None
+            and os.fspath(path).strip()
+            and lance_paths_equal(path, self.dataset_path)
+        ):
+            return version
         return None
 
     def _hydration_windows(self, reader):
@@ -136,6 +156,7 @@ class LanceHydrateMapper(Mapper):
 
     def run(self, dataset, *, exporter=None, tracer=None):
         source = getattr(dataset, "_lance_source", None)
+        self._validate_source_path(source)
         # Keep OP.run's dataset wrapping and optional index, bypass Mapper.run's Python map.
         dataset = super(Mapper, self).run(dataset)
         if self.row_id_column not in dataset.column_names:

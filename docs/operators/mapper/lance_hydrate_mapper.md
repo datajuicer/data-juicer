@@ -24,6 +24,10 @@ process:
 export_path: /data/selected.lance
 ```
 
+If `_lance_source` identifies a different dataset from `dataset_path`, the mapper raises `ValueError` before opening the target, even with an explicit `version`.
+
+如果 `_lance_source` 中的已知路径与 `dataset_path` 指向不同的数据集，即使显式指定了 `version`，算子也会在打开目标数据集前抛出 `ValueError`。
+
 **Pin the same version at both steps** when the source may change. In Python, use `formatter.resolved_version` after loading. If you omit `version`, the mapper uses the matching dataset's `_lance_source` metadata when available and otherwise opens the latest snapshot. Operations such as `select()` and `map()` can discard this metadata. A row ID belongs to its source snapshot. Reusing it after a rewrite may retrieve the wrong row even when the lookup succeeds.
 
 **源数据可能变化时，请在加载和回填时指定同一版本。** 在 Python 中可使用加载后的 `formatter.resolved_version`。未指定版本时，算子优先使用同一数据集的 `_lance_source` 元数据，缺失时读取最新快照。`select()` 和 `map()` 等操作可能丢弃元数据。数据重写后，即使行 ID 查询成功，也可能返回错误的样本。

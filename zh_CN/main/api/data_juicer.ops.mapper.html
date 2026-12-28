@@ -4380,7 +4380,7 @@ call error or output parsing error.</p></li>
 <dl class="py class">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.OptimizeQueryMapper">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">OptimizeQueryMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/optimize_query_mapper.html#OptimizeQueryMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.OptimizeQueryMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.mapper.optimize_qa_mapper.html#data_juicer.ops.mapper.optimize_qa_mapper.OptimizeQAMapper" title="data_juicer.ops.mapper.optimize_qa_mapper.OptimizeQAMapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">OptimizeQAMapper</span></code></a></p>
+<dd><p>基类：<a class="reference internal" href="#data_juicer.ops.mapper.OptimizeQAMapper" title="data_juicer.ops.mapper.optimize_qa_mapper.OptimizeQAMapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">OptimizeQAMapper</span></code></a></p>
 <p>Optimize queries in question-answer pairs to make them more specific and detailed.</p>
 <p>This mapper refines the questions in a QA pair, making them more specific and detailed
 while ensuring that the original answer can still address the optimized question. It
@@ -4402,7 +4402,7 @@ mapper utilizes a CUDA accelerator for faster processing.</p>
 <dl class="py class">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.OptimizeResponseMapper">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">OptimizeResponseMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/optimize_response_mapper.html#OptimizeResponseMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.OptimizeResponseMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.mapper.optimize_qa_mapper.html#data_juicer.ops.mapper.optimize_qa_mapper.OptimizeQAMapper" title="data_juicer.ops.mapper.optimize_qa_mapper.OptimizeQAMapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">OptimizeQAMapper</span></code></a></p>
+<dd><p>基类：<a class="reference internal" href="#data_juicer.ops.mapper.OptimizeQAMapper" title="data_juicer.ops.mapper.optimize_qa_mapper.OptimizeQAMapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">OptimizeQAMapper</span></code></a></p>
 <p>Optimize response in question-answer pairs to be more detailed and specific.</p>
 <p>This operator enhances the responses in question-answer pairs, making them more detailed
 and specific while ensuring they still address the original question. It uses a
@@ -8928,6 +8928,42 @@ timestamp gaps. Return half-open ranges of source step indices.</p>
 
 </dd></dl>
 
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotEpisodeQualityMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">RobotEpisodeQualityMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_episode_quality_mapper.html#RobotEpisodeQualityMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotEpisodeQualityMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Summarize observation coverage and alignment delays in robot episodes.</p>
+<p>Consume aligned steps and report coverage for state and each named
+camera, plus the fraction of steps with all observations available.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotEpisodeQualityMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">steps_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'steps'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'episode_quality'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_episode_quality_mapper.html#RobotEpisodeQualityMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotEpisodeQualityMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>steps_field</strong> -- Aligned steps from robot_episode_alignment_mapper.</p></li>
+<li><p><strong>output_field</strong> -- Field receiving observation coverage and delay statistics.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.RobotEpisodeQualityMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_episode_quality_mapper.html#RobotEpisodeQualityMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.RobotEpisodeQualityMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -9873,6 +9909,11 @@ timestamp gaps. Return half-open ranges of source step indices.</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.RobotValidSegmentMapper"><code class="docutils literal notranslate"><span class="pre">RobotValidSegmentMapper</span></code></a><ul>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.RobotValidSegmentMapper.__init__"><code class="docutils literal notranslate"><span class="pre">RobotValidSegmentMapper.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.RobotValidSegmentMapper.process_single"><code class="docutils literal notranslate"><span class="pre">RobotValidSegmentMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotEpisodeQualityMapper"><code class="docutils literal notranslate"><span class="pre">RobotEpisodeQualityMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotEpisodeQualityMapper.__init__"><code class="docutils literal notranslate"><span class="pre">RobotEpisodeQualityMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.RobotEpisodeQualityMapper.process_single"><code class="docutils literal notranslate"><span class="pre">RobotEpisodeQualityMapper.process_single()</span></code></a></li>
 </ul>
 </li>
 </ul>

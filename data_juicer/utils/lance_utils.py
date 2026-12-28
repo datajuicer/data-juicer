@@ -245,8 +245,18 @@ def dataset_to_record_batch_reader(dataset, batch_size: int = 65536) -> Tuple[pa
     _check_int("batch_size", batch_size)
     table = dataset.data.table
     indices = getattr(dataset, "_indices", None)
+
+    def zero_offset_batch(rb):
+        # Pylance 15 can panic on sliced nested arrays. HF physical selections and
+        # alignment of differently chunked columns can leave offsets even at row zero.
+        columns = rb.columns
+        if not any(col.offset for col in columns):
+            return rb
+        rows = pa.array(np.arange(rb.num_rows, dtype=np.int64))
+        return pa.RecordBatch.from_arrays([col.take(rows) if col.offset else col for col in columns], schema=rb.schema)
+
     if indices is None:
-        chunks = table.to_batches(max_chunksize=batch_size)
+        chunks = (zero_offset_batch(rb) for rb in table.to_batches(max_chunksize=batch_size))
         return pa.RecordBatchReader.from_batches(table.schema, chunks), table.schema
 
     def batches():
@@ -274,8 +284,8 @@ def dataset_to_record_batch_reader(dataset, batch_size: int = 65536) -> Tuple[pa
             for run_end in np.append(splits, len(idx)):
                 rb = record_batches[int(chunk_ids[run_start])]
                 sub = local_idx[run_start:run_end]
-                if len(sub) == 1 or (sub[-1] - sub[0] == len(sub) - 1 and np.all(np.diff(sub) == 1)):
-                    yield rb.slice(int(sub[0]), len(sub))
+                if sub[0] == 0 and sub[-1] == len(sub) - 1 and np.all(np.diff(sub) == 1):
+                    yield zero_offset_batch(rb.slice(0, len(sub)))
                 else:
                     sub_arr = pa.array(sub, type=pa.int64())
                     yield pa.RecordBatch.from_arrays([col.take(sub_arr) for col in rb.columns], schema=table.schema)

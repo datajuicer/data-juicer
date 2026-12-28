@@ -147,6 +147,7 @@ class LanceExporterValidationTest(DataJuicerTestCaseBase):
                     self.assertTrue(schema.equals(ds.data.table.schema, check_metadata=True))
                     batches = list(reader)
                     self.assertTrue(all(0 < batch.num_rows <= size for batch in batches))
+                    self.assertTrue(all(col.offset == 0 for batch in batches for col in batch.columns))
                     self.assertTrue(pa.Table.from_batches(batches, schema=schema).equals(expected))
 
     def test_reader_filtered_to_zero_rows(self):
@@ -157,11 +158,18 @@ class LanceExporterValidationTest(DataJuicerTestCaseBase):
         self.assertEqual(list(reader), [])
 
     def test_indexed_contiguous_run_shares_buffers(self):
-        ds = Dataset.from_dict({"id": [0, 1, 2, 3]}).select([1, 2, 3, 0])
-        reader, _ = dataset_to_record_batch_reader(ds, batch_size=3)
+        ds = Dataset.from_dict({"id": [0, 1, 2, 3]})
+        reader, _ = dataset_to_record_batch_reader(ds.select([0, 1, 2, 0]), batch_size=3)
         batch = reader.read_next_batch()
-        self.assertEqual(batch.column(0).to_pylist(), [1, 2, 3])
+        self.assertEqual(batch.column(0).to_pylist(), [0, 1, 2])
         self.assertEqual(batch.column(0).buffers()[1].address, ds.data.table["id"].chunk(0).buffers()[1].address)
+
+        # HF may represent a contiguous selection as a physical slice or an index table.
+        for selected in (ds.select([1, 2, 3]), ds.select([1, 2, 3, 0])):
+            reader, _ = dataset_to_record_batch_reader(selected, batch_size=3)
+            batch = reader.read_next_batch()
+            self.assertEqual(batch.column(0).to_pylist(), [1, 2, 3])
+            self.assertEqual(batch.column(0).offset, 0)
 
 
 @unittest.skipUnless(importlib.util.find_spec("lance"), "requires pylance")
@@ -214,6 +222,23 @@ class LanceExporterTest(DataJuicerTestCaseBase):
                 ds, expected = _large_column_selection(dtype)
                 write_lance_dataset(ds, self.path, batch_size=1)
                 self.assertTrue(read_lance_table(self.path).equals(expected))
+
+    def test_indexed_export_nonzero_offset_slices(self):
+        ids = range(8)
+        table = pa.table(
+            {
+                "id": ids,
+                "text": [f"row {i}" for i in ids],
+                "images": [[f"{i}.png", None] for i in ids],
+                "image_bytes": [bytes([i, 0, 255]) for i in ids],
+                "embedding": pa.array([[float(i)] * 16 for i in ids], type=pa.list_(pa.float32(), 16)),
+                "meta": [{"nested": {"tags": [i, i + 1]}} for i in ids],
+            }
+        )
+        order = [5, 0, 4, 2, 3, 1]
+        ds = Dataset(table).filter(lambda row: row["id"] < 6).select(order)
+        write_lance_dataset(ds, self.path, batch_size=1)
+        self.assertTrue(read_lance_table(self.path).equals(table.take(order)))
 
     def test_versions(self):
         path = self.path.with_suffix("")

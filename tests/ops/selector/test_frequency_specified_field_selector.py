@@ -9,6 +9,18 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
 
+    def test_null_parent_counts_with_null_leaf(self):
+        dataset = Dataset.from_list([
+            {"id": 0, "meta": {"domain": "news"}},
+            {"id": 1, "meta": None},
+            {"id": 2, "meta": {"domain": None}},
+            {"id": 3, "meta": {"domain": "books"}},
+        ])
+        for reverse, expected in ((True, [1, 2]), (False, [0])):
+            with self.subTest(reverse=reverse):
+                op = FrequencySpecifiedFieldSelector(field_key="meta.domain", topk=1, reverse=reverse)
+                self.assertEqual(list(op.process(dataset)["id"]), expected)
+
     def test_topk_above_sys_maxsize_keeps_all_unique_groups(self):
         import sys
 
@@ -622,17 +634,25 @@ class FrequencySpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 self.assertEqual(len(result), 0)
                 self.assertEqual(result.features, dataset.features)
 
-    def test_single_row_and_empty_datasets_are_returned_unchanged(self):
-        # Like the other selectors, datasets with at most one row skip selection.
+    def test_single_row_honors_the_selection_count(self):
         single = Dataset.from_list([{'text': 'a', 'lang': 'en'}])
+        # one value group, so a ratio below one selects no group at all
+        result = FrequencySpecifiedFieldSelector(field_key='lang', top_ratio=0.5).process(single)
+        self.assertEqual(len(result), 0)
+        self.assertEqual(result.features, single.features)
+        for kwargs in [{}, {'top_ratio': 1.0}, {'topk': 1}]:
+            with self.subTest(**kwargs):
+                op = FrequencySpecifiedFieldSelector(field_key='lang', **kwargs)
+                self.assertEqual(op.process(single).to_list(), single.to_list())
+
+    def test_empty_datasets_are_returned_unchanged(self):
         empty = Dataset.from_dict({'text': [], 'lang': []})
-        for dataset in [single, empty]:
-            for kwargs in [{}, {'top_ratio': 0.5}, {'topk': 1}]:
-                with self.subTest(rows=len(dataset), **kwargs):
-                    op = FrequencySpecifiedFieldSelector(field_key='lang', **kwargs)
-                    result = op.process(dataset)
-                    self.assertEqual(result.to_list(), dataset.to_list())
-                    self.assertEqual(result.features, dataset.features)
+        for kwargs in [{}, {'top_ratio': 0.5}, {'topk': 1}]:
+            with self.subTest(**kwargs):
+                op = FrequencySpecifiedFieldSelector(field_key='lang', **kwargs)
+                result = op.process(empty)
+                self.assertEqual(result.to_list(), [])
+                self.assertEqual(result.features, empty.features)
 
 
 if __name__ == '__main__':

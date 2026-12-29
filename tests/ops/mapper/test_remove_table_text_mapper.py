@@ -131,5 +131,70 @@ class RemoveTableTextMapperTest(DataJuicerTestCaseBase):
         self._run_remove_header(samples)
 
 
+    def test_code_in_fenced_blocks_is_kept_case(self):
+        code = ('```bash\n'
+                'export A=1\n'
+                'export B=2\n'
+                'make all\n'
+                '```\n')
+        samples = [{
+            'text': 'Set the variables:\n' + code + 'Then run:\n'
+                    '~~~python\n'
+                    'x = load()\n'
+                    'y = run(x)\n'
+                    '~~~\n'
+                    'Done.',
+            'target': 'Set the variables:\n' + code + 'Then run:\n'
+                      '~~~python\n'
+                      'x = load()\n'
+                      'y = run(x)\n'
+                      '~~~\n'
+                      'Done.',
+        }, {
+            # tables before, between and after code blocks are still removed
+            'text': 'Intro\n01 Beijing\n02 Dalian\n' + code + '01 Beijing\n02 Dalian\n'
+                    + code + '01 Beijing\n02 Dalian\nEnd.',
+            'target': 'Intro\n' + code + code + 'End.',
+        }]
+
+        self._run_remove_header(samples)
+
+    def test_fence_rules_case(self):
+        samples = [{
+            # a longer opening fence is only closed by a fence at least as
+            # long, and an unclosed block runs to the end of the text
+            'text': 'Intro\n````\nx = 1\n```\ny = 2\n````\nMid\n```\na b\nc d\n',
+            'target': 'Intro\n````\nx = 1\n```\ny = 2\n````\nMid\n```\na b\nc d\n',
+        }, {
+            # a backtick fence whose info string has a backtick is not a fence
+            'text': 'Intro\n```a`b\nx = 1\ny = 2\nEnd.',
+            'target': 'Intro\n```a`b\nEnd.',
+        }, {
+            # a closing fence with text after it does not close the block
+            'text': 'Intro\n~~~\nx = 1\n~~~ not closed\ny = 2\n~~~\nEnd.',
+            'target': 'Intro\n~~~\nx = 1\n~~~ not closed\ny = 2\n~~~\nEnd.',
+        }]
+
+        self._run_remove_header(samples)
+
+    def test_text_after_code_block_is_not_text_start_case(self):
+        # a table right after a code block is removed, and only the real end
+        # of the text is a boundary when remove_boundary_tables is off
+        samples = [{
+            'text': '```\ncode\n```\n01 Beijing\n02 Dalian\nEnd.',
+            'target': '```\ncode\n```\nEnd.',
+        }, {
+            'text': 'Intro\n```\ncode\n```\n01 Beijing\n02 Dalian',
+            'target': 'Intro\n```\ncode\n```\n01 Beijing\n02 Dalian',
+        }]
+        self._run_remove_header(samples)
+
+        self.op = RemoveTableTextMapper(remove_boundary_tables=True)
+        samples = [{
+            'text': '01 Beijing\n02 Dalian\n```\nx = 1\ny = 2\n```\n01 Beijing\n02 Dalian',
+            'target': '```\nx = 1\ny = 2\n```\n',
+        }]
+        self._run_remove_header(samples)
+
 if __name__ == '__main__':
     unittest.main()

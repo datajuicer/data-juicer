@@ -1,3 +1,5 @@
+from collections import namedtuple
+
 import numpy as np
 
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -6,6 +8,10 @@ torch = LazyLoader("torch")
 td = LazyLoader("torch.distributions")
 F = LazyLoader("torch.nn.functional")
 stats = LazyLoader("scipy.stats")
+
+# result of a significance test that found no evidence of a difference, used
+# when the test is undefined (empty inputs, or two identical constant inputs)
+NoEvidenceResult = namedtuple("NoEvidenceResult", ["statistic", "pvalue"])
 
 
 class Measure(object):
@@ -126,16 +132,19 @@ class EntropyMeasure(Measure):
 
 class RelatedTTestMeasure(Measure):
     """
-    Measure T-Test for two related distributions on their histogram of the same
-    bins.
+    Measure whether two distributions differ significantly, e.g. the stats or
+    tags of a dataset before and after an OP.
+
+    For continuous features or distributions, the inputs are the dataset stats
+    lists, and Welch's t-test compares their means on the raw values. The two
+    lists may have different lengths.
+    For discrete features or distributions, the inputs are the tags or the
+    categories lists, and the chi-square test of homogeneity compares the
+    category proportions.
 
     Ref:
-    https://en.wikipedia.org/wiki/Student%27s_t-test
-
-    For continuous features or distributions, the input could be dataset stats
-    list.
-    For discrete features or distributions, the input could be the tags or the
-    categories list.
+    https://en.wikipedia.org/wiki/Welch%27s_t-test
+    https://en.wikipedia.org/wiki/Chi-squared_test
     """
 
     name = "t-test"
@@ -164,19 +173,20 @@ class RelatedTTestMeasure(Measure):
         return hist_p, hist_q, bin_edges
 
     @staticmethod
-    def category_to_hist(p, q):
-        def flatten_list(lst):
-            res = []
-            for s in lst:
-                if isinstance(s, list):
-                    res.extend(flatten_list(s))
-                else:
-                    res.append(s)
-            return res
+    def flatten_list(lst):
+        res = []
+        for s in lst:
+            if isinstance(s, list):
+                res.extend(RelatedTTestMeasure.flatten_list(s))
+            else:
+                res.append(s)
+        return res
 
+    @staticmethod
+    def category_to_hist(p, q):
         # flatten the list
-        p = flatten_list(p)
-        q = flatten_list(q)
+        p = RelatedTTestMeasure.flatten_list(p)
+        q = RelatedTTestMeasure.flatten_list(q)
 
         # get the common categories
         cat_p = set(p)
@@ -205,18 +215,26 @@ class RelatedTTestMeasure(Measure):
         """
         :param p: the first feature or distribution. (stats/tags/categories)
         :param q: the second feature or distribution. (stats/tags/categories)
-        :return: the T-Test results object -- ([ref](https://docs.scipy.org/doc/scipy/reference/generated/scipy.stats._result_classes.TtestResult.html#scipy.stats._result_classes.TtestResult))  # noqa: E501
+        :return: the test result, with the `statistic` and `pvalue`
+            attributes. For stats, it's the result of Welch's t-test
+            (`TtestResult`); for tags or categories, it's the result of the
+            chi-square test (`Chi2ContingencyResult`). If the test is
+            undefined, e.g. an input is empty or both inputs are the same
+            constant, it's a `NoEvidenceResult` with statistic 0 and pvalue 1.
         """
-        ele = p[0]
-        while isinstance(ele, list):
-            ele = ele[0]
-        if isinstance(ele, str):
-            # discrete tags or categories
-            hist_p, hist_q = self.category_to_hist(p, q)[:2]
-        else:
-            # continuous stats
-            hist_p, hist_q = self.stats_to_hist(p, q)[:2]
+        p = self.flatten_list(p)
+        q = self.flatten_list(q)
+        if len(p) == 0 or len(q) == 0:
+            return NoEvidenceResult(statistic=0.0, pvalue=1.0)
 
-        # compute the t-test and pval for hist_p and hist_q
-        ttest_res = stats.ttest_rel(hist_p, hist_q)
+        if isinstance(p[0], str):
+            # discrete tags or categories: chi-square test of homogeneity on
+            # the category counts
+            hist_p, hist_q = self.category_to_hist(p, q)[:2]
+            return stats.chi2_contingency([hist_p, hist_q])
+
+        # continuous stats: Welch's t-test on the raw values
+        ttest_res = stats.ttest_ind(np.asarray(p, dtype=float), np.asarray(q, dtype=float), equal_var=False)
+        if np.isnan(ttest_res.pvalue):
+            return NoEvidenceResult(statistic=0.0, pvalue=1.0)
         return ttest_res

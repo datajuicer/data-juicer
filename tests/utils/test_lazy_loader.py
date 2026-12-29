@@ -673,6 +673,80 @@ class LazyLoaderBehaviorTest(DataJuicerTestCaseBase):
         with self.assertRaises(AttributeError):
             _ = loader.attribute_that_is_not_present
 
+    def test_check_packages_detects_installed_distribution_with_different_import_name(self):
+        import importlib.metadata
+
+        self.assertEqual(LazyLoader.get_package_name("lance"), "pylance")
+
+        installed = {
+            "pylance": "15.0.0",
+            "scikit-image": "0.24.0",
+            "imageio-ffmpeg": "0.5.1",
+        }
+
+        def fake_version(name):
+            if name in installed:
+                return installed[name]
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        with patch("importlib.metadata.version", side_effect=fake_version), \
+             patch("importlib.import_module", side_effect=ModuleNotFoundError), \
+             patch.object(LazyLoader, "_install_package") as mock_install:
+            LazyLoader.check_packages(["pylance", "lance", "scikit-image", "imageio-ffmpeg"])
+            mock_install.assert_not_called()
+
+    def test_check_packages_honors_version_specifiers(self):
+        import importlib.metadata
+
+        installed = {
+            "tensorflow": "2.20.0",
+            "torch": "2.9.1+cu129",
+            "samplerate": "0.2.0",
+        }
+
+        def fake_version(name):
+            if name in installed:
+                return installed[name]
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        with patch("importlib.metadata.version", side_effect=fake_version), \
+             patch.object(LazyLoader, "_install_package") as mock_install:
+            LazyLoader.check_packages(["tensorflow==2.20.0", "torch==2.9.1"])
+            mock_install.assert_not_called()
+
+            LazyLoader.check_packages(["samplerate==0.1.0"])
+            mock_install.assert_called_once_with("samplerate==0.1.0", None)
+
+    def test_check_packages_versioned_spec_does_not_fallback_to_unversioned_import(self):
+        import importlib.metadata
+
+        with patch("importlib.metadata.version", side_effect=importlib.metadata.PackageNotFoundError), \
+             patch("importlib.import_module") as mock_import, \
+             patch.object(LazyLoader, "_install_package") as mock_install:
+            LazyLoader.check_packages(["json>=1.0.0"])
+            mock_import.assert_not_called()
+            mock_install.assert_called_once_with("json>=1.0.0", None)
+
+    def test_check_packages_handles_direct_and_ssh_git_urls(self):
+        import importlib.metadata
+
+        installed = {"chumpy": "0.70", "myrepo": "1.0.0"}
+
+        def fake_version(name):
+            if name in installed:
+                return installed[name]
+            raise importlib.metadata.PackageNotFoundError(name)
+
+        with patch("importlib.metadata.version", side_effect=fake_version), \
+             patch("importlib.import_module", side_effect=ModuleNotFoundError), \
+             patch.object(LazyLoader, "_install_package") as mock_install:
+            LazyLoader.check_packages([
+                "chumpy@ git+https://github.com/mattloper/chumpy",
+                "git+https://github.com/org/myrepo.git@abc123",
+                "git+ssh://git@github.com/org/myrepo.git",
+            ])
+            mock_install.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

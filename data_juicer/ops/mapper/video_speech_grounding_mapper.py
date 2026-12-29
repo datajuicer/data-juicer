@@ -1,5 +1,6 @@
 from bisect import bisect_right
 from collections import defaultdict
+from decimal import Decimal
 from math import isfinite
 
 from datasets import List, Value
@@ -101,6 +102,8 @@ class VideoSpeechGroundingMapper(Mapper):
             if not transcript.strip():
                 continue
             valid_count += 1
+            # Preserve decimal millisecond boundaries when subtracting adjacent timestamps.
+            duration = Decimal(str(end)) - Decimal(str(start))
             intervals = visual_by_video.get(video, ())
             index = bisect_right(ends_by_video.get(video, ()), start)
             best_overlap = 0.0
@@ -108,7 +111,8 @@ class VideoSpeechGroundingMapper(Mapper):
             while index < len(intervals) and intervals[index][0] < end:
                 visual_start, visual_end, visual_index = intervals[index]
                 overlap_start, overlap_end = max(start, visual_start), min(end, visual_end)
-                ratio = (overlap_end - overlap_start) / (end - start)
+                overlap = Decimal(str(overlap_end)) - Decimal(str(overlap_start))
+                ratio = float(overlap / duration)
                 best_overlap = max(best_overlap, ratio)
                 if ratio >= self.min_speech_overlap:
                     matches.append(

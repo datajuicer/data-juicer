@@ -20,28 +20,52 @@ def is_ray_mode():
     return False
 
 
+_INITIALIZED_PY_MODULES = set()
+
+
+def _collect_py_modules(cfg):
+    py_modules = []
+    if cfg:
+        for key in ("custom_operator_paths", "plan_optimizer_paths"):
+            raw_paths = cfg.get(key) if hasattr(cfg, "get") else getattr(cfg, key, None)
+            if isinstance(raw_paths, (str, os.PathLike)):
+                raw_paths = [raw_paths]
+            for path in raw_paths or ():
+                path_str = os.fspath(path)
+                if path_str not in py_modules:
+                    py_modules.append(path_str)
+    return py_modules
+
+
 def initialize_ray(cfg=None, force=False):
-    if ray.is_initialized() and not force:
-        return
+    py_modules = _collect_py_modules(cfg)
+    already_initialized = ray.is_initialized()
+    if already_initialized:
+        missing = [p for p in py_modules if os.path.abspath(p) not in _INITIALIZED_PY_MODULES]
+        if missing:
+            logger.warning(
+                "Ray is already initialized; runtime_env['py_modules'] cannot be updated for an existing session. "
+                f"Local plugin paths {missing} may fail to deserialize on Ray workers unless Ray is initialized "
+                "with these paths configured beforehand."
+            )
+        if not force:
+            return
+    else:
+        _INITIALIZED_PY_MODULES.clear()
 
     if cfg is None:
         ray_address = "auto"
         logger.warning("No ray config provided, using default ray address 'auto'.")
     else:
-        ray_address = cfg.ray_address
+        ray_address = getattr(cfg, "ray_address", None) or (
+            cfg.get("ray_address", "auto") if hasattr(cfg, "get") else "auto"
+        )
 
     # collect ray envs
     env_vars = {RAY_JOB_ENV_VAR: os.environ.get(RAY_JOB_ENV_VAR, "0")}
     for k, v in dict(os.environ).items():
         if k.startswith(SPECIAL_TOKEN_ENV_PREFIX):
             env_vars.update({k: v})
-
-    py_modules = []
-    if cfg:
-        for key in ("custom_operator_paths", "plan_optimizer_paths"):
-            for path in cfg.get(key) or ():
-                if path not in py_modules:
-                    py_modules.append(path)
 
     ray.init(
         ray_address,
@@ -51,6 +75,8 @@ def initialize_ray(cfg=None, force=False):
             env_vars=env_vars,
         ),
     )
+    if not already_initialized:
+        _INITIALIZED_PY_MODULES.update(os.path.abspath(p) for p in py_modules)
 
 
 def check_and_initialize_ray(cfg=None):

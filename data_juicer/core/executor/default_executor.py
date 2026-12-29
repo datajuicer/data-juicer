@@ -19,7 +19,7 @@ from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventType
 from data_juicer.core.executor.local_observation import LocalObservationMixin
 from data_juicer.core.exporter import Exporter
-from data_juicer.core.optimizer import PlanOptimizationContext, resolve_plan_optimizer
+from data_juicer.core.optimizer import PlanOptimizationContext, optimize_plan
 from data_juicer.core.tracer import Tracer
 from data_juicer.ops import load_ops
 from data_juicer.ops.selector import (
@@ -226,14 +226,13 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         self.log_job_start(job_config, total_partitions=1)
 
         # Plan optimization (defaults to built-in op_fusion + adaptive_batch_size)
-        optimizer = resolve_plan_optimizer(self.cfg)
         opt_context = PlanOptimizationContext(
             cfg=self.cfg,
-            executor_type=self.executor_type,
+            executor_type=getattr(self, "executor_type", "default"),
             tracer=self.tracer if self.cfg.open_tracer else None,
             adapter=self.adapter,
         )
-        ops = optimizer.optimize(dataset, ops, opt_context)
+        ops = optimize_plan(self.cfg, dataset, ops, opt_context)
 
         # 3. data process with DAG monitoring
         # - If tracer is open, trace each op after it's processed

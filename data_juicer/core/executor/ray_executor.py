@@ -17,7 +17,7 @@ from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
-from data_juicer.core.optimizer import PlanOptimizationContext, resolve_plan_optimizer
+from data_juicer.core.optimizer import PlanOptimizationContext, optimize_plan
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, OPEnvManager, load_ops
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -80,7 +80,7 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
 
         from data_juicer.utils.ray_utils import initialize_ray
 
-        initialize_ray(cfg=cfg, force=True)
+        initialize_ray(cfg=self.cfg, force=True)
 
         self.tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
 
@@ -250,16 +250,12 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         }
         self.log_job_start(job_config, len(ops))
 
-        optimizer = resolve_plan_optimizer(self.cfg)
         opt_context = PlanOptimizationContext(
             cfg=self.cfg,
-            executor_type=self.executor_type,
+            executor_type=getattr(self, "executor_type", "ray"),
             tracer=self.tracer,
-            extra={"skip_auto_parallelism": session is not None},
         )
-        ops = optimizer.optimize(dataset, ops, opt_context)
-        if session is None:
-            dataset._plan_parallelism_resolved = True
+        ops = optimize_plan(self.cfg, dataset, ops, opt_context)
 
         if session is not None or getattr(self.cfg, "elastic_juicer_adaptive_batching", False):
             from data_juicer.core.elasticjuicer.stage_identity import (

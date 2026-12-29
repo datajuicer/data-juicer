@@ -49,7 +49,7 @@ from data_juicer.core.executor.ray_gpu_resources import (
     make_gpu_probe,
     validate_ray_fallback,
 )
-from data_juicer.core.optimizer import PlanOptimizationContext, resolve_plan_optimizer
+from data_juicer.core.optimizer import PlanOptimizationContext, optimize_plan
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, load_ops
 from data_juicer.utils.ckpt_utils import CheckpointStrategy, RayCheckpointManager
@@ -271,6 +271,13 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         self.executor_type = "ray_partitioned"
         self.work_dir = self._resolve_local_path(self.cfg.work_dir)
         self.job_id = self.cfg.get("job_id", None)
+
+        # Ensure Ray is initialized with configured py_modules (including
+        # custom_operator_paths and plan_optimizer_paths) before accessing
+        # runtime context, which would otherwise trigger a bare ray.init().
+        from data_juicer.utils.ray_utils import initialize_ray
+
+        initialize_ray(cfg=self.cfg)
 
         # Initialize temporary directory for Ray operations
         self.tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
@@ -2425,13 +2432,11 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             for op in ops:
                 adaptive_batching_enabled(op, True)
 
-        optimizer = resolve_plan_optimizer(self.cfg)
         opt_context = PlanOptimizationContext(
             cfg=self.cfg,
-            executor_type=self.executor_type,
-            extra={"skip_auto_parallelism": True},
+            executor_type=getattr(self, "executor_type", "ray_partitioned"),
         )
-        ops = optimizer.optimize(None, ops, opt_context)
+        ops = optimize_plan(self.cfg, None, ops, opt_context)
 
         self.cfg._resolved_stage_identities = assign_stage_identities(ops)
         return ops

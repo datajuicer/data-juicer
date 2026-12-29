@@ -5,10 +5,11 @@ import os
 import sys
 import tempfile
 import unittest
+from pathlib import Path
+from types import MappingProxyType, SimpleNamespace
+from unittest import mock
 
 import yaml
-from types import SimpleNamespace
-from unittest import mock
 
 from data_juicer.config import init_configs
 from data_juicer.core.optimizer import (
@@ -19,12 +20,15 @@ from data_juicer.core.optimizer import (
     PlanOptimizer,
     load_plan_optimizer_paths,
     load_plan_optimizer_plugins,
+    optimize_plan,
     resolve_plan_optimizer,
 )
+from data_juicer.utils.unittest_utils import TEST_TAG
 
 
 def _make_ep(name, load_return=None, load_side_effect=None):
     ep = mock.MagicMock()
+    ep.module = "fake_pkg"
     ep.name = name
     ep.value = f"fake_pkg.{name}:Plugin"
     if load_side_effect is not None:
@@ -90,6 +94,42 @@ class PlanOptimizerPluginDiscoveryTest(unittest.TestCase):
         self.assertEqual(loaded, ["_test_good_opt"])
         bad.load.assert_called_once()
         good.load.assert_called_once()
+
+    def test_discovery_failure_keeps_default_available(self):
+        with mock.patch("data_juicer.core.optimizer.entry_points", side_effect=OSError("bad metadata")):
+            self.assertEqual(load_plan_optimizer_plugins(), [])
+        self.assertIsInstance(resolve_plan_optimizer({}), DefaultPlanOptimizer)
+
+    def test_failed_entry_point_rolls_back_registration(self):
+        def fail_after_registration():
+            PLAN_OPTIMIZERS.register_module("_test_partial", module_cls=_CustomReorderingOptimizer)
+            raise ImportError("missing dependency")
+
+        bad = _make_ep("_test_bad", load_side_effect=fail_after_registration)
+        with mock.patch("data_juicer.core.optimizer.entry_points", return_value=[bad]):
+            self.assertEqual(load_plan_optimizer_plugins(), [])
+        self.assertNotIn("_test_partial", PLAN_OPTIMIZERS.modules)
+
+    def test_failed_package_can_be_retried(self):
+        with tempfile.TemporaryDirectory() as root, mock.patch.object(sys, "path", sys.path.copy()):
+            package = Path(root) / "_test_retry_package"
+            package.mkdir()
+            self.addCleanup(sys.modules.pop, package.name, None)
+            self.addCleanup(sys.modules.pop, package.name + ".plugin", None)
+            (package / "plugin.py").write_text(
+                "from data_juicer.core.optimizer import PLAN_OPTIMIZERS, PlanOptimizer\n"
+                "@PLAN_OPTIMIZERS.register_module('_test_retry')\n"
+                "class Retry(PlanOptimizer): pass\n"
+            )
+            init = package / "__init__.py"
+            init.write_text("from . import plugin\nraise ImportError('missing dependency')\n")
+            with self.assertRaisesRegex(RuntimeError, "missing dependency"):
+                load_plan_optimizer_paths(package)
+            self.assertNotIn("_test_retry", PLAN_OPTIMIZERS.modules)
+            self.assertNotIn(package.name + ".plugin", sys.modules)
+            init.write_text("from . import plugin\n")
+            load_plan_optimizer_paths(package)
+            self.assertIn("_test_retry", PLAN_OPTIMIZERS.modules)
 
     def test_legacy_entry_points_dict_api(self):
         ep = _make_ep("_test_legacy_opt", load_return=_CustomReorderingOptimizer)
@@ -162,6 +202,141 @@ class PlanOptimizerPluginDiscoveryTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             resolve_plan_optimizer(SimpleNamespace(plan_optimizer="default", plan_optimizer_config="bad"))
 
+    def test_resolve_plan_optimizer_accepts_dict_and_namespace_config(self):
+        PLAN_OPTIMIZERS.register_module("_test_dict_opt", module_cls=_CustomReorderingOptimizer)
+
+        class _FakeNamespace:
+            def as_dict(self):
+                return {"num_proc": 3}
+
+        opt_from_dict = resolve_plan_optimizer(
+            {"plan_optimizer": "_test_dict_opt", "plan_optimizer_config": {"num_proc": 5}}
+        )
+        self.assertIsInstance(opt_from_dict, _CustomReorderingOptimizer)
+        self.assertEqual(opt_from_dict.config, {"num_proc": 5})
+
+        mapping = MappingProxyType({"plan_optimizer": "_test_dict_opt"})
+        self.assertIsInstance(resolve_plan_optimizer(mapping), _CustomReorderingOptimizer)
+
+        opt_from_ns = resolve_plan_optimizer(
+            SimpleNamespace(plan_optimizer="_test_dict_opt", plan_optimizer_config=_FakeNamespace())
+        )
+        self.assertEqual(opt_from_ns.config, {"num_proc": 3})
+
+    def test_resolve_plan_optimizer_rejects_non_subclass_registration(self):
+        PLAN_OPTIMIZERS.modules["_test_not_optimizer"] = object
+        with self.assertRaises(TypeError):
+            resolve_plan_optimizer(SimpleNamespace(plan_optimizer="_test_not_optimizer"))
+
+    def test_optimize_plan_validates_return_type_and_elements(self):
+        class _ReturnsNoneOptimizer(PlanOptimizer):
+            def optimize(self, dataset, operators, context):
+                return None
+
+        class _ReturnsBadItemOptimizer(PlanOptimizer):
+            def optimize(self, dataset, operators, context):
+                return ["not_an_op"]
+
+        PLAN_OPTIMIZERS.register_module("_test_ret_none", module_cls=_ReturnsNoneOptimizer)
+        PLAN_OPTIMIZERS.register_module("_test_ret_bad_item", module_cls=_ReturnsBadItemOptimizer)
+        ctx = PlanOptimizationContext(cfg=SimpleNamespace(), executor_type="default")
+
+        with self.assertRaises(TypeError):
+            optimize_plan(SimpleNamespace(plan_optimizer="_test_ret_none"), None, [], ctx)
+        with self.assertRaises(TypeError):
+            optimize_plan(SimpleNamespace(plan_optimizer="_test_ret_bad_item"), None, [], ctx)
+        # Default no-op config returns the original operator list without extra overhead
+        noop_ops = [SimpleNamespace(_name="stub")]
+        self.assertIs(optimize_plan(SimpleNamespace(op_fusion=False), None, noop_ops, ctx), noop_ops)
+        # Explicit unknown optimizer still fails fast regardless of input list contents
+        with self.assertRaises(ValueError):
+            optimize_plan(SimpleNamespace(plan_optimizer="nonexistent_opt"), None, noop_ops, ctx)
+        # Invalid non-dict plan_optimizer_config is still rejected even when optimizer is default
+        with self.assertRaises(TypeError):
+            optimize_plan(SimpleNamespace(plan_optimizer="default", plan_optimizer_config="bad"), None, noop_ops, ctx)
+
+    def test_load_plan_optimizer_paths_single_str_and_error_cases(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            plugin_file = os.path.join(tmpdir, "_single_str_plan_opt.py")
+            with open(plugin_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "from data_juicer.core.optimizer import PLAN_OPTIMIZERS, PlanOptimizer\n"
+                    "@PLAN_OPTIMIZERS.register_module('_test_single_str_opt')\n"
+                    "class SingleStrOpt(PlanOptimizer):\n"
+                    "    def optimize(self, dataset, operators, context):\n"
+                    "        return operators\n"
+                )
+            empty_dir = os.path.join(tmpdir, "_empty_pkg_dir")
+            os.makedirs(empty_dir, exist_ok=True)
+            try:
+                load_plan_optimizer_paths(plugin_file)
+                self.assertIn("_test_single_str_opt", PLAN_OPTIMIZERS.modules)
+
+                with self.assertRaises(ValueError):
+                    load_plan_optimizer_paths([empty_dir])
+                with self.assertRaises(ValueError):
+                    load_plan_optimizer_paths([os.path.join(tmpdir, "does_not_exist.py")])
+            finally:
+                sys.modules.pop("_single_str_plan_opt", None)
+                if tmpdir in sys.path:
+                    sys.path.remove(tmpdir)
+
+    def test_load_plan_optimizer_paths_empty_conflict_and_broken_module_cleanup(self):
+        # Empty / None is a clean no-op
+        load_plan_optimizer_paths(None)
+        load_plan_optimizer_paths([])
+
+        with tempfile.TemporaryDirectory() as d1, tempfile.TemporaryDirectory() as d2:
+            mod_name = "_test_conflict_mod_opt"
+            f1 = os.path.join(d1, f"{mod_name}.py")
+            f2 = os.path.join(d2, f"{mod_name}.py")
+            with open(f1, "w", encoding="utf-8") as f:
+                f.write(
+                    "from data_juicer.core.optimizer import PLAN_OPTIMIZERS, PlanOptimizer\n"
+                    "@PLAN_OPTIMIZERS.register_module('_test_conflict_opt')\n"
+                    "class ConflictOpt(PlanOptimizer):\n"
+                    "    def optimize(self, dataset, operators, context):\n"
+                    "        return operators\n"
+                )
+            with open(f2, "w", encoding="utf-8") as f:
+                f.write("X = 2\n")
+
+            broken_name = "_test_broken_mod_opt"
+            broken_file = os.path.join(d2, f"{broken_name}.py")
+            with open(broken_file, "w", encoding="utf-8") as f:
+                f.write("raise RuntimeError('import failure inside plugin')\n")
+
+            try:
+                # resolve_plan_optimizer triggers load_plan_optimizer_paths automatically
+                opt = resolve_plan_optimizer({"plan_optimizer": "_test_conflict_opt", "plan_optimizer_paths": [f1]})
+                self.assertEqual(type(opt).__name__, "ConflictOpt")
+
+                # Loading a different file with the same module name must fail
+                with self.assertRaises(RuntimeError):
+                    load_plan_optimizer_paths([f2])
+
+                # Broken plugin raises RuntimeError and rolls back sys.modules & sys.path
+                with self.assertRaises(RuntimeError):
+                    load_plan_optimizer_paths([broken_file])
+                self.assertNotIn(broken_name, sys.modules)
+                self.assertNotIn(d2, sys.path)
+            finally:
+                sys.modules.pop(mod_name, None)
+                sys.modules.pop(broken_name, None)
+                for d in (d1, d2):
+                    if d in sys.path:
+                        sys.path.remove(d)
+
+    def test_optimize_plan_happy_path_returns_valid_ops(self):
+        from data_juicer.ops.mapper.whitespace_normalization_mapper import (
+            WhitespaceNormalizationMapper,
+        )
+
+        op = WhitespaceNormalizationMapper()
+        ctx = PlanOptimizationContext(cfg={"op_fusion": False}, executor_type="default")
+        res = optimize_plan({"plan_optimizer": "default"}, None, [op], ctx)
+        self.assertEqual(res, [op])
+
 
 class DefaultPlanOptimizerBehaviorTest(unittest.TestCase):
     def test_default_executor_runs_fusion_probe_and_adaptive_batch_size(self):
@@ -197,7 +372,7 @@ class DefaultPlanOptimizerBehaviorTest(unittest.TestCase):
         self.assertEqual(out, fused_ops)
         self.assertEqual(out[0].batch_size, 64)
 
-    def test_ray_executor_runs_fusion_and_auto_parallelism(self):
+    def test_ray_executor_runs_fusion_and_defers_auto_parallelism(self):
         ops = [_DummyOp("op1"), _DummyOp("op2")]
         cfg = SimpleNamespace(
             op_fusion=True,
@@ -215,18 +390,92 @@ class DefaultPlanOptimizerBehaviorTest(unittest.TestCase):
             out = DefaultPlanOptimizer().optimize(object(), ops, ctx)
 
         m_fuse.assert_called_once_with(ops, None, mapper_fusion=False, mapper_fusion_vram_limit=0.8)
-        m_calc.assert_called_once_with(ops)
+        # Parallelism resolution is intentionally deferred until the final operator list is ready.
+        m_calc.assert_not_called()
         self.assertEqual(out, ops)
 
-    def test_ray_executor_respects_skip_auto_parallelism(self):
-        ops = [_DummyOp("op1")]
+    def test_composite_optimizer_with_default_and_appended_gpu_op_avoids_resource_error(self):
+        """Allocate both GPU actors together after the plugin appends the second actor."""
+        from data_juicer.ops.base_op import Mapper
+        from data_juicer.utils.process_utils import calculate_ray_np
+
+        class _FakeGpuMapper(Mapper):
+            _accelerator = "cuda"
+
+            def __init__(self, name):
+                super().__init__(accelerator="cuda", num_gpus=1, num_cpus=1, auto_op_parallelism=True)
+                self._name = name
+
+            def process_single(self, sample):
+                return sample
+
+        gpu_a = _FakeGpuMapper("gpu_op_a")
+        gpu_b = _FakeGpuMapper("gpu_op_b")
+
+        class _CompositeGpuOptimizer(PlanOptimizer):
+            def optimize(self, dataset, operators, context):
+                ops = DefaultPlanOptimizer().optimize(dataset, operators, context)
+                return [*ops, gpu_b]
+
+        PLAN_OPTIMIZERS.register_module("_test_composite_gpu_opt", module_cls=_CompositeGpuOptimizer)
+        try:
+            cfg = SimpleNamespace(
+                plan_optimizer="_test_composite_gpu_opt",
+                op_fusion=False,
+                auto_op_parallelism=True,
+            )
+            ctx = PlanOptimizationContext(cfg=cfg, executor_type="ray")
+            final_ops = optimize_plan(cfg, SimpleNamespace(), [gpu_a], ctx)
+
+            self.assertEqual(gpu_a.num_proc, -1)
+            self.assertEqual(gpu_b.num_proc, -1)
+
+            with (
+                mock.patch("data_juicer.utils.resource_utils.is_cuda_available", return_value=True),
+                mock.patch("data_juicer.ops.base_op.is_cuda_available", return_value=True),
+                mock.patch("data_juicer.utils.ray_utils.ray_cpu_count", return_value=8),
+                mock.patch("data_juicer.utils.ray_utils.ray_gpu_count", return_value=2),
+                mock.patch("data_juicer.utils.ray_utils.ray_available_memories", return_value=[64 * 1024]),
+            ):
+                calculate_ray_np(final_ops)
+
+            self.assertEqual(gpu_a.num_proc, (1, 2))
+            self.assertEqual(gpu_b.num_proc, (1, 2))
+        finally:
+            PLAN_OPTIMIZERS.modules.pop("_test_composite_gpu_opt", None)
+
+    def test_unhashable_custom_op_and_fingerprint_unchanged(self):
+        """An OP subclass implementing __eq__ (making __hash__ = None) must work cleanly
+        and keep its fingerprint untouched by DefaultPlanOptimizer.
+        """
+        from data_juicer.ops.mapper.whitespace_normalization_mapper import (
+            WhitespaceNormalizationMapper,
+        )
+
+        class _UnhashableMapper(WhitespaceNormalizationMapper):
+            def __eq__(self, other):
+                return isinstance(other, _UnhashableMapper) and self._name == other._name
+
+        op = _UnhashableMapper(auto_op_parallelism=True)
+        with self.assertRaises(TypeError):
+            hash(op)
+        fp_before = op._fingerprint_bytes()
         cfg = SimpleNamespace(op_fusion=False, auto_op_parallelism=True)
-        ctx = PlanOptimizationContext(cfg=cfg, executor_type="ray", extra={"skip_auto_parallelism": True})
+        ctx = PlanOptimizationContext(cfg=cfg, executor_type="ray")
+        out_ops = optimize_plan(cfg, SimpleNamespace(), [op], ctx)
+        self.assertEqual(out_ops, [op])
+        self.assertEqual(op._fingerprint_bytes(), fp_before)
 
-        with mock.patch("data_juicer.utils.process_utils.calculate_ray_np") as m_calc:
-            DefaultPlanOptimizer().optimize(object(), ops, ctx)
-
-        m_calc.assert_not_called()
+    def test_default_optimizer_handles_empty_ops_and_dict_or_none_cfg(self):
+        self.assertEqual(
+            DefaultPlanOptimizer().optimize(None, [], PlanOptimizationContext(cfg=None, executor_type="default")),
+            [],
+        )
+        op = _DummyOp("a")
+        out = DefaultPlanOptimizer().optimize(
+            None, [op], PlanOptimizationContext(cfg={"op_fusion": False}, executor_type="default")
+        )
+        self.assertEqual(out, [op])
 
 
 class RayUtilsPyModulesTest(unittest.TestCase):
@@ -252,6 +501,66 @@ class RayUtilsPyModulesTest(unittest.TestCase):
             ["/path/a.py", "/path/shared.py", "/path/opt_pkg"],
         )
 
+    def test_initialize_ray_warns_when_already_initialized_without_py_modules(self):
+        from data_juicer.utils import ray_utils
+
+        fake_ray = mock.MagicMock()
+        fake_ray.is_initialized.return_value = True
+        cfg = SimpleNamespace(
+            ray_address="local",
+            plan_optimizer_paths=["/path/unattached_opt_pkg"],
+        )
+        prev_mods = set(ray_utils._INITIALIZED_PY_MODULES)
+        ray_utils._INITIALIZED_PY_MODULES.clear()
+        try:
+            with (
+                mock.patch.object(ray_utils, "ray", fake_ray),
+                mock.patch.object(ray_utils.logger, "warning") as m_warn,
+            ):
+                ray_utils.initialize_ray(cfg, force=False)
+
+            m_warn.assert_called_once()
+            self.assertIn("already initialized", m_warn.call_args[0][0])
+            fake_ray.init.assert_not_called()
+        finally:
+            ray_utils._INITIALIZED_PY_MODULES.clear()
+            ray_utils._INITIALIZED_PY_MODULES.update(prev_mods)
+
+    def test_ray_executor_default_cfg_passes_self_cfg_to_initialize_ray(self):
+        """Calling RayExecutor() with cfg=None must pass resolved self.cfg (not None) to initialize_ray."""
+        from data_juicer.core.executor.ray_executor import RayExecutor
+
+        resolved_cfg = SimpleNamespace(
+            work_dir="/tmp/ray_exec_none_cfg_test",
+            export_path="/tmp/ray_exec_none_cfg_test/out.parquet",
+            export_type="parquet",
+            export_shard_size=0,
+            keep_stats_in_res_ds=False,
+            keep_hashes_in_res_ds=False,
+            encrypt_before_export=False,
+            encryption_key_path=None,
+            ray_address="local",
+            plan_optimizer_paths=["/path/from_init_configs"],
+            open_tracer=False,
+            min_common_dep_num_to_combine=-1,
+            event_logging=SimpleNamespace(enabled=False),
+            get=lambda k, d=None: getattr(resolved_cfg, k, d),
+        )
+        fake_ray = mock.MagicMock()
+        fake_ray.get_runtime_context.return_value.get_job_id.return_value = "job_123"
+
+        with (
+            mock.patch("data_juicer.core.executor.base.init_configs", return_value=resolved_cfg),
+            mock.patch("data_juicer.utils.ray_utils.initialize_ray") as m_init_ray,
+            mock.patch("data_juicer.core.executor.ray_executor.ray", fake_ray),
+            mock.patch("data_juicer.core.executor.ray_executor.DatasetBuilder"),
+            mock.patch("data_juicer.core.executor.ray_executor.RayExporter"),
+            mock.patch("data_juicer.core.executor.ray_executor.EventLoggingMixin.__init__", return_value=None),
+            mock.patch("data_juicer.core.executor.ray_executor.DAGExecutionMixin.__init__", return_value=None),
+        ):
+            RayExecutor(cfg=None)
+
+        m_init_ray.assert_called_once_with(cfg=resolved_cfg, force=True)
 
 
 class _TestFusedPipelineOp:
@@ -371,11 +680,51 @@ class PlanOptimizerEndToEndCorrectnessTest(unittest.TestCase):
         yaml_path = os.path.join(self.tmpdir.name, f"{name}.yaml")
         with open(yaml_path, "w", encoding="utf-8") as f:
             yaml.safe_dump(cfg_dict, f, sort_keys=False)
-        return init_configs(["--config", yaml_path])
+        # Process-wide log sinks would outlive this test's temporary work directory.
+        with mock.patch("data_juicer.config.config.setup_logger"):
+            return init_configs(["--config", yaml_path])
 
     def _read_jsonl_texts(self, path):
         with open(path, encoding="utf-8") as f:
             return sorted(json.loads(line)["text"] for line in f if line.strip())
+
+    def test_custom_plan_optimizer_auto_disables_default_use_checkpoint(self):
+        PLAN_OPTIMIZERS.register_module("_test_ckpt_opt", module_cls=_CustomReorderingOptimizer)
+
+        default_cfg = self._init_cfg_from_dict(
+            "ckpt_default",
+            self._base_cfg_dict(
+                os.path.join(self.tmpdir.name, "ckpt_default.jsonl"),
+                os.path.join(self.tmpdir.name, "ckpt_default_work"),
+                extra={"use_checkpoint": True, "op_fusion": False},
+            ),
+        )
+        self.assertTrue(default_cfg.use_checkpoint)
+
+        custom_cfg = self._init_cfg_from_dict(
+            "ckpt_custom",
+            self._base_cfg_dict(
+                os.path.join(self.tmpdir.name, "ckpt_custom.jsonl"),
+                os.path.join(self.tmpdir.name, "ckpt_custom_work"),
+                extra={"use_checkpoint": True, "op_fusion": False, "plan_optimizer": "_test_ckpt_opt"},
+            ),
+        )
+        self.assertFalse(custom_cfg.use_checkpoint)
+
+    def test_unresolved_ray_parallelism_rejected_only_when_disabled(self):
+        from data_juicer.ops.mapper.punctuation_normalization_mapper import (
+            PunctuationNormalizationMapper,
+        )
+
+        PLAN_OPTIMIZERS.register_module("_test_reverse", module_cls=_CustomReorderingOptimizer)
+        cfg = {"plan_optimizer": "_test_reverse", "auto_op_parallelism": False}
+        for executor_type in ("ray", "ray_partitioned"):
+            context = PlanOptimizationContext(cfg=cfg, executor_type=executor_type)
+            op = PunctuationNormalizationMapper()
+            with self.assertRaisesRegex(ValueError, "num_proc=-1"):
+                optimize_plan(cfg, None, [op], context)
+            op.num_proc = 2
+            self.assertEqual(optimize_plan(cfg, None, [op], context), [op])
 
     def test_e2e_default_executor_custom_optimizer_matches_baseline(self):
         from data_juicer.core import DefaultExecutor
@@ -433,6 +782,7 @@ class PlanOptimizerEndToEndCorrectnessTest(unittest.TestCase):
 
         self.assertEqual(self._read_jsonl_texts(fused_out), self._read_jsonl_texts(base_out))
 
+    @TEST_TAG("ray")
     def test_e2e_ray_executor_custom_optimizer_via_paths_matches_baseline(self):
         try:
             import ray
@@ -539,6 +889,348 @@ class PlanOptimizerEndToEndCorrectnessTest(unittest.TestCase):
             sys.modules.pop(plugin_pkg_name, None)
             if self.tmpdir.name in sys.path:
                 sys.path.remove(self.tmpdir.name)
+
+    @TEST_TAG("ray")
+    def test_e2e_ray_executor_passthrough_optimizer_and_followup_process(self):
+        """Resolve Ray parallelism for both the pass-through plan and subsequent process calls."""
+        try:
+            import ray
+        except ImportError:
+            self.skipTest("ray is not installed")
+
+        from data_juicer.core.executor.ray_executor import RayExecutor
+        from data_juicer.ops.mapper.punctuation_normalization_mapper import (
+            PunctuationNormalizationMapper,
+        )
+
+        class _PassThroughOptimizer(PlanOptimizer):
+            def optimize(self, dataset, operators, context):
+                return list(operators)
+
+        PLAN_OPTIMIZERS.register_module("_test_ray_passthrough", module_cls=_PassThroughOptimizer)
+
+        ray.shutdown()
+        try:
+            # 1. DefaultPlanOptimizer run + follow-up out.process([new_mapper])
+            base_out = os.path.join(self.tmpdir.name, "ray_followup_base.parquet")
+            base_cfg = self._init_cfg_from_dict(
+                "ray_followup_base",
+                self._base_cfg_dict(
+                    base_out,
+                    os.path.join(self.tmpdir.name, "ray_followup_base_work"),
+                    executor_type="ray",
+                    extra={"ray_address": "local", "auto_op_parallelism": True},
+                ),
+            )
+            out_ds = RayExecutor(base_cfg).run(skip_export=True)
+            new_mapper = PunctuationNormalizationMapper(auto_op_parallelism=True)
+            self.assertEqual(new_mapper.num_proc, -1)
+            followup_ds = out_ds.process([new_mapper])
+            followup_texts = sorted(r["text"] for r in followup_ds.data.take_all())
+            self.assertGreater(len(followup_texts), 0)
+            self.assertNotEqual(new_mapper.num_proc, -1)
+            ray.shutdown()
+
+            # 2. Pass-through optimizer plugin leaving op.num_proc == -1
+            pt_out = os.path.join(self.tmpdir.name, "ray_passthrough.parquet")
+            pt_cfg = self._init_cfg_from_dict(
+                "ray_passthrough",
+                self._base_cfg_dict(
+                    pt_out,
+                    os.path.join(self.tmpdir.name, "ray_passthrough_work"),
+                    executor_type="ray",
+                    extra={
+                        "ray_address": "local",
+                        "auto_op_parallelism": True,
+                        "plan_optimizer": "_test_ray_passthrough",
+                    },
+                ),
+            )
+            pt_ds = RayExecutor(pt_cfg).run(skip_export=True)
+            pt_texts = sorted(r["text"] for r in pt_ds.data.take_all())
+            self.assertGreater(len(pt_texts), 0)
+        finally:
+            ray.shutdown()
+
+    @TEST_TAG("ray")
+    def test_e2e_ray_executor_partial_parallelism_tuning(self):
+        """A custom optimizer may tune num_proc on a subset of operators while leaving others at -1."""
+        try:
+            import ray
+        except ImportError:
+            self.skipTest("ray is not installed")
+
+        from data_juicer.core.executor.ray_executor import RayExecutor
+
+        class _PartialTuningOptimizer(PlanOptimizer):
+            tuned_ops = None
+
+            def optimize(self, dataset, operators, context):
+                ops = list(operators)
+                ops[0].num_proc = 2
+                _PartialTuningOptimizer.tuned_ops = ops
+                return ops
+
+        PLAN_OPTIMIZERS.register_module("_test_ray_partial_tune", module_cls=_PartialTuningOptimizer)
+        ray.shutdown()
+        try:
+            out_path = os.path.join(self.tmpdir.name, "ray_partial.parquet")
+            cfg = self._init_cfg_from_dict(
+                "ray_partial",
+                self._base_cfg_dict(
+                    out_path,
+                    os.path.join(self.tmpdir.name, "ray_partial_work"),
+                    executor_type="ray",
+                    extra={
+                        "ray_address": "local",
+                        "auto_op_parallelism": True,
+                        "plan_optimizer": "_test_ray_partial_tune",
+                    },
+                ),
+            )
+            ds = RayExecutor(cfg).run(skip_export=True)
+            rows = ds.data.take_all()
+            self.assertGreater(len(rows), 0)
+            self.assertEqual(_PartialTuningOptimizer.tuned_ops[0].num_proc, 2)
+            for op in _PartialTuningOptimizer.tuned_ops[1:]:
+                self.assertNotEqual(op.num_proc, -1)
+        finally:
+            ray.shutdown()
+
+    @TEST_TAG("ray")
+    def test_e2e_partitioned_ray_executor_custom_optimizer_via_paths(self):
+        """PartitionedRayExecutor must attach plan_optimizer_paths before Ray initializes
+        so workers can deserialize package-defined composite operators.
+        """
+        try:
+            import ray
+        except ImportError:
+            self.skipTest("ray is not installed")
+
+        from data_juicer.core.executor.ray_executor_partitioned import (
+            PartitionedRayExecutor,
+        )
+        from data_juicer.utils.constant import RAY_JOB_ENV_VAR
+
+        plugin_pkg_name = "_test_part_ray_e2e_opt_pkg"
+        plugin_pkg_dir = os.path.join(self.tmpdir.name, plugin_pkg_name)
+        os.makedirs(plugin_pkg_dir, exist_ok=True)
+        with open(os.path.join(plugin_pkg_dir, "__init__.py"), "w", encoding="utf-8") as f:
+            f.write(
+                "from data_juicer.core.optimizer import PLAN_OPTIMIZERS, PlanOptimizer\n"
+                "from data_juicer.ops.base_op import Filter, Mapper\n"
+                "from data_juicer.utils.constant import Fields\n\n"
+                "class _PartitionedFusedOp(Mapper):\n"
+                "    _batched_op = True\n"
+                "    def __init__(self, sub_ops, **kwargs):\n"
+                "        super().__init__(**kwargs)\n"
+                "        self.sub_ops = sub_ops\n"
+                "    def process_batched(self, samples):\n"
+                "        if not samples:\n"
+                "            return samples\n"
+                "        batch = dict(samples)\n"
+                "        for op in self.sub_ops:\n"
+                "            n = len(next(iter(batch.values()))) if batch else 0\n"
+                "            if n == 0:\n"
+                "                return batch\n"
+                "            if isinstance(op, Filter):\n"
+                "                if Fields.stats not in batch:\n"
+                "                    batch[Fields.stats] = [{} for _ in range(n)]\n"
+                "                batch = op.compute_stats_batched(batch)\n"
+                "                flags = list(op.process_batched(batch))\n"
+                "                batch = {\n"
+                "                    k: [v[i] for i, keep in enumerate(flags) if keep]\n"
+                "                    for k, v in batch.items()\n"
+                "                }\n"
+                "            else:\n"
+                "                batch = op.process_batched(batch)\n"
+                "        return batch\n\n"
+                "@PLAN_OPTIMIZERS.register_module('_test_part_ray_e2e_opt')\n"
+                "class PartitionedRayE2EOptimizer(PlanOptimizer):\n"
+                "    def optimize(self, dataset, operators, context):\n"
+                "        mappers = [op for op in operators if not isinstance(op, Filter)]\n"
+                "        filters = list(reversed([op for op in operators if isinstance(op, Filter)]))\n"
+                "        fused = _PartitionedFusedOp(\n"
+                "            mappers + filters,\n"
+                "            batch_size=4,\n"
+                "            num_proc=1,\n"
+                "            num_cpus=1,\n"
+                "            auto_op_parallelism=False,\n"
+                "        )\n"
+                "        return [fused]\n"
+            )
+
+        prev_ray_env = os.environ.pop(RAY_JOB_ENV_VAR, None)
+        ray.shutdown()
+        try:
+            # 1. Baseline partitioned run
+            base_out = os.path.join(self.tmpdir.name, "part_base.jsonl")
+            base_cfg = self._init_cfg_from_dict(
+                "part_base",
+                self._base_cfg_dict(
+                    base_out,
+                    os.path.join(self.tmpdir.name, "part_base_work"),
+                    executor_type="ray_partitioned",
+                    extra={
+                        "ray_address": "local",
+                        "auto_op_parallelism": True,
+                        "partition": {"mode": "manual", "num_of_partitions": 2},
+                    },
+                ),
+            )
+            base_ds = PartitionedRayExecutor(base_cfg).run()
+            base_texts = sorted(r["text"] for r in base_ds.data.take_all())
+            self.assertGreater(len(base_texts), 0)
+            ray.shutdown()
+
+            # 2. Custom plugin package via plan_optimizer_paths on a fresh Ray session
+            opt_out = os.path.join(self.tmpdir.name, "part_opt.jsonl")
+            opt_cfg = self._init_cfg_from_dict(
+                "part_opt",
+                self._base_cfg_dict(
+                    opt_out,
+                    os.path.join(self.tmpdir.name, "part_opt_work"),
+                    executor_type="ray_partitioned",
+                    extra={
+                        "ray_address": "local",
+                        "auto_op_parallelism": True,
+                        "partition": {"mode": "manual", "num_of_partitions": 2},
+                        "checkpoint": {"enabled": False},
+                        "plan_optimizer": "_test_part_ray_e2e_opt",
+                        "plan_optimizer_paths": [plugin_pkg_dir],
+                    },
+                ),
+            )
+            opt_ds = PartitionedRayExecutor(opt_cfg).run()
+            opt_texts = sorted(r["text"] for r in opt_ds.data.take_all())
+            self.assertEqual(opt_texts, base_texts)
+        finally:
+            ray.shutdown()
+            if prev_ray_env is not None:
+                os.environ[RAY_JOB_ENV_VAR] = prev_ray_env
+            sys.modules.pop(plugin_pkg_name, None)
+            if self.tmpdir.name in sys.path:
+                sys.path.remove(self.tmpdir.name)
+
+    @TEST_TAG("ray")
+    def test_e2e_ray_executor_default_optimizer_with_op_fusion_no_double_calc(self):
+        """DefaultPlanOptimizer with op_fusion=True on RayExecutor must match baseline
+        and invoke calculate_ray_np only once (not redundantly inside RayDataset.process).
+        """
+        try:
+            import ray
+        except ImportError:
+            self.skipTest("ray is not installed")
+
+        from data_juicer.core.executor.ray_executor import RayExecutor
+        from data_juicer.utils import process_utils
+
+        ray.shutdown()
+        try:
+            base_out = os.path.join(self.tmpdir.name, "ray_fusion_base.parquet")
+            base_cfg = self._init_cfg_from_dict(
+                "ray_fusion_base",
+                self._base_cfg_dict(
+                    base_out,
+                    os.path.join(self.tmpdir.name, "ray_fusion_base_work"),
+                    executor_type="ray",
+                    extra={"ray_address": "local", "auto_op_parallelism": True, "op_fusion": False},
+                ),
+            )
+            base_ds = RayExecutor(base_cfg).run(skip_export=True)
+            base_texts = sorted(r["text"] for r in base_ds.data.take_all())
+            ray.shutdown()
+
+            fused_out = os.path.join(self.tmpdir.name, "ray_fusion_opt.parquet")
+            fused_cfg = self._init_cfg_from_dict(
+                "ray_fusion_opt",
+                self._base_cfg_dict(
+                    fused_out,
+                    os.path.join(self.tmpdir.name, "ray_fusion_opt_work"),
+                    executor_type="ray",
+                    extra={
+                        "ray_address": "local",
+                        "auto_op_parallelism": True,
+                        "op_fusion": True,
+                        "fusion_strategy": "greedy",
+                    },
+                ),
+            )
+            with mock.patch(
+                "data_juicer.utils.process_utils.calculate_ray_np", wraps=process_utils.calculate_ray_np
+            ) as spy_calc:
+                fused_ds = RayExecutor(fused_cfg).run(skip_export=True)
+                fused_texts = sorted(r["text"] for r in fused_ds.data.take_all())
+
+            self.assertEqual(fused_texts, base_texts)
+            self.assertEqual(spy_calc.call_count, 1)
+        finally:
+            ray.shutdown()
+
+    @TEST_TAG("ray")
+    def test_e2e_partitioned_ray_executor_with_compute_flow_and_plan_optimizer_paths(self):
+        """PartitionedRayExecutor with Compute Flow enabled must also ship plan_optimizer_paths
+        to Ray workers on initial Ray startup.
+        """
+        try:
+            import ray
+        except ImportError:
+            self.skipTest("ray is not installed")
+
+        from data_juicer.core.executor.ray_executor_partitioned import (
+            PartitionedRayExecutor,
+        )
+        from data_juicer.utils.constant import RAY_JOB_ENV_VAR
+
+        plugin_pkg_name = "_test_part_cf_e2e_opt_pkg"
+        plugin_pkg_dir = os.path.join(self.tmpdir.name, plugin_pkg_name)
+        os.makedirs(plugin_pkg_dir, exist_ok=True)
+        with open(os.path.join(plugin_pkg_dir, "__init__.py"), "w", encoding="utf-8") as f:
+            f.write(
+                "from data_juicer.core.optimizer import PLAN_OPTIMIZERS, PlanOptimizer\n"
+                "from data_juicer.ops.base_op import Mapper\n\n"
+                "class _TaggingMapper(Mapper):\n"
+                "    _batched_op = True\n"
+                "    def process_batched(self, samples):\n"
+                "        return samples\n\n"
+                "@PLAN_OPTIMIZERS.register_module('_test_part_cf_e2e_opt')\n"
+                "class PartitionedCFOptimizer(PlanOptimizer):\n"
+                "    def optimize(self, dataset, operators, context):\n"
+                "        return [_TaggingMapper(num_proc=1, num_cpus=1, auto_op_parallelism=False), *operators]\n"
+            )
+
+        prev_ray_env = os.environ.pop(RAY_JOB_ENV_VAR, None)
+        ray.shutdown()
+        try:
+            cf_out = os.path.join(self.tmpdir.name, "part_cf_opt.jsonl")
+            cf_cfg = self._init_cfg_from_dict(
+                "part_cf_opt",
+                self._base_cfg_dict(
+                    cf_out,
+                    os.path.join(self.tmpdir.name, "part_cf_opt_work"),
+                    executor_type="ray_partitioned",
+                    extra={
+                        "ray_address": "local",
+                        "auto_op_parallelism": True,
+                        "partition": {"mode": "manual", "num_of_partitions": 2},
+                        "compute_flow": {"enabled": True},
+                        "checkpoint": {"strategy": "disabled"},
+                        "plan_optimizer": "_test_part_cf_e2e_opt",
+                        "plan_optimizer_paths": [plugin_pkg_dir],
+                    },
+                ),
+            )
+            cf_ds = PartitionedRayExecutor(cf_cfg).run()
+            cf_texts = sorted(r["text"] for r in cf_ds.data.take_all())
+            self.assertGreater(len(cf_texts), 0)
+        finally:
+            ray.shutdown()
+            if prev_ray_env is not None:
+                os.environ[RAY_JOB_ENV_VAR] = prev_ray_env
+            sys.modules.pop(plugin_pkg_name, None)
+            if self.tmpdir.name in sys.path:
+                sys.path.remove(self.tmpdir.name)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,10 +1,20 @@
 """Base abstractions for pluggable execution-plan optimizers."""
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
 from data_juicer.ops.base_op import OP
+
+
+def _cfg_get(cfg: Any, key: str, default: Any = None) -> Any:
+    """Safely fetch ``key`` from either a mapping or a Namespace/object."""
+    if cfg is None:
+        return default
+    if isinstance(cfg, Mapping):
+        return cfg.get(key, default)
+    return getattr(cfg, key, default)
 
 
 @dataclass

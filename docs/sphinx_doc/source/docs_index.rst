@@ -49,6 +49,7 @@ Welcome to the Data-Juicer documentation.
    :caption: Extension & Development
 
    docs/OperatorPlugins
+   docs/PlanOptimizerPlugins
    docs/DJ_service
    docs/DJ_SORA
    docs/Juicer

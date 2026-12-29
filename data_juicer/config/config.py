@@ -1369,7 +1369,9 @@ def _setup_resolved_config(cfg, load_configs_only):
 
         load_fernet_key(cfg.get("encryption_key_path", None))
 
-    if cfg.get("op_fusion", False):
+    if cfg.get("op_fusion", False) or cfg.get("plan_optimizer", None) not in (None, "", "default"):
+        if cfg.get("use_checkpoint", False) and not cfg.get("op_fusion", False):
+            logger.warning("Disable use_checkpoint when a custom plan_optimizer is enabled.")
         cfg.use_checkpoint = False
 
     # update huggingface datasets cache directory only when ds_cache_dir is set

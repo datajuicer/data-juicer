@@ -259,7 +259,7 @@ class RayDataset(DJDataset):
 
         from data_juicer.utils.process_utils import calculate_ray_np
 
-        if self._auto_proc and not getattr(self, "_plan_parallelism_resolved", False):
+        if self._auto_proc:
             calculate_ray_np(operators)
 
         # Cache columns once at start to avoid breaking pipeline with repeated columns() calls

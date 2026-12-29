@@ -2,20 +2,24 @@
 
 ## Overview
 
-Mirroring Data-Juicer's [Operator Plugins](OperatorPlugins.md) mechanism, Data-Juicer supports pluggable **execution-plan optimizers** via Python [entry points](https://packaging.python.org/en/latest/specifications/entry-points/) (`data_juicer.plan_optimizers`) and optional local `plan_optimizer_paths`.
+Data-Juicer discovers plan optimizers through the `data_juicer.plan_optimizers` entry point group. For local development, use `plan_optimizer_paths` to load a Python file or package. This follows the [Operator Plugins](OperatorPlugins.md) model.
 
-A `PlanOptimizer` transforms an instantiated operator list (`List[OP] -> List[OP]`) prior to execution, enabling external packages to implement custom plan-level optimizations—such as operator reordering, custom operator fusion/wrapping, or per-operator attribute tuning (`num_proc`, `num_cpus`, `batch_size`)—without forking Data-Juicer core.
+A `PlanOptimizer` takes a list of instantiated operators and returns the list to execute. It can reorder operators, fuse them, or tune attributes such as `num_proc`, `num_cpus`, and `batch_size`.
 
-Data-Juicer's existing built-in plan optimizations (`op_fusion`, `adaptive_batch_size`, and Ray `auto_op_parallelism`) are encapsulated in the built-in `DefaultPlanOptimizer`, registered under `"default"`, preserving 100% backward compatibility when `plan_optimizer` is unset.
+By default, `DefaultPlanOptimizer` applies the configured operator fusion and adaptive batch sizing. Ray calculates automatic parallelism after the optimizer returns, preserving explicit `num_proc` settings and allocating resources to the remaining operators.
+
+> **Notes:**
+> - Checkpointing: in `default` executor, `use_checkpoint` is automatically disabled when a custom `plan_optimizer` is configured (mirroring `op_fusion`). In `ray_partitioned` executor, checkpoint recovery assumes a deterministic operator plan across resumes; plugins that dynamically reorder or fuse operators should disable `checkpoint.enabled`.
+> - When Ray runs with `auto_op_parallelism: false`, assign plugin-created operators an explicit concurrency rather than leaving `num_proc=-1`.
 
 ## How It Works
 
 When `data_juicer.core.optimizer` is imported, `load_plan_optimizer_plugins()` scans installed distributions for entry points under the `data_juicer.plan_optimizers` group and registers them in `PLAN_OPTIMIZERS`:
 
 - **Automatic discovery**: once a plugin package is installed via `pip`, it can be selected by name in any recipe via `plan_optimizer: <name>`.
-- **Fault isolation**: broken plugins emit a warning and are skipped without disrupting the pipeline.
+- **Load failures**: if an installed entry point fails to load, Data-Juicer logs a warning and continues discovery. An invalid `plan_optimizer_paths` entry or an unknown optimizer name stops the job.
 - **Pass-through configuration**: arbitrary plugin parameters can be passed through `plan_optimizer_config` without modifying Data-Juicer's core config schema.
-- **Ray worker distribution**: local `plan_optimizer_paths` are forwarded to Ray `runtime_env["py_modules"]` alongside `custom_operator_paths`, ensuring composite `OP` subclasses deserialize cleanly on Ray workers.
+- **Ray workers**: Data-Juicer passes `plan_optimizer_paths` and `custom_operator_paths` to `runtime_env["py_modules"]` when it starts Ray. An existing Ray session cannot pick up new paths through a second initialization.
 
 ## Authoring a Plan Optimizer Plugin
 
@@ -78,4 +82,4 @@ plan_optimizer_config:
   batch_size: 128
 ```
 
-> **Note (Ray mode):** When returning custom composite `OP` classes from a local plugin via `plan_optimizer_paths`, pass a **package directory containing `__init__.py`** (rather than a bare `.py` file) so Ray `runtime_env["py_modules"]` distributes the package cleanly to remote workers.
+> **Note (Ray modes):** In both `ray` and `ray_partitioned` executors, specify `plan_optimizer_paths` in the config/CLI before Ray starts so it is attached to the initial `runtime_env["py_modules"]`. When returning custom composite `OP` classes from a local plugin, pass a **package directory containing `__init__.py`** (rather than a bare `.py` file) so remote Ray workers deserialize the classes cleanly.

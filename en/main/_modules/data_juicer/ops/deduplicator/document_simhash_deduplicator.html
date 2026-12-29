@@ -745,6 +745,7 @@
         <span class="c1"># other columns are never decoded.</span>
         <span class="n">visited_clusters</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
         <span class="n">visited_hashes</span> <span class="o">=</span> <span class="nb">set</span><span class="p">()</span>
+        <span class="n">exact</span> <span class="o">=</span> <span class="p">{}</span>
         <span class="n">keep</span> <span class="o">=</span> <span class="p">[]</span>
         <span class="k">for</span> <span class="n">idx</span><span class="p">,</span> <span class="n">sample_hash_val</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">simhashes</span><span class="p">):</span>
             <span class="k">if</span> <span class="n">sample_hash_val</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">hash2cluster</span><span class="p">:</span>
@@ -752,6 +753,8 @@
                 <span class="k">if</span> <span class="n">sample_hash_val</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">visited_hashes</span><span class="p">:</span>
                     <span class="n">visited_hashes</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">sample_hash_val</span><span class="p">)</span>
                     <span class="n">keep</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">idx</span><span class="p">)</span>
+                <span class="k">elif</span> <span class="nb">len</span><span class="p">(</span><span class="n">dup_pairs</span><span class="p">)</span> <span class="o">+</span> <span class="nb">len</span><span class="p">(</span><span class="n">exact</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">show_num</span><span class="p">:</span>
+                    <span class="n">exact</span><span class="o">.</span><span class="n">setdefault</span><span class="p">(</span><span class="n">sample_hash_val</span><span class="p">,</span> <span class="n">idx</span><span class="p">)</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">cluster_num</span> <span class="o">=</span> <span class="n">hash2cluster</span><span class="p">[</span><span class="n">sample_hash_val</span><span class="p">]</span>
                 <span class="k">if</span> <span class="n">show_num</span> <span class="o">&gt;</span> <span class="mi">0</span> <span class="ow">and</span> <span class="n">cluster_num</span> <span class="ow">in</span> <span class="n">dup_pairs</span> <span class="ow">and</span> <span class="nb">len</span><span class="p">(</span><span class="n">dup_pairs</span><span class="p">[</span><span class="n">cluster_num</span><span class="p">])</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
@@ -760,6 +763,19 @@
                 <span class="k">if</span> <span class="n">cluster_num</span> <span class="ow">not</span> <span class="ow">in</span> <span class="n">visited_clusters</span><span class="p">:</span>
                     <span class="n">visited_clusters</span><span class="o">.</span><span class="n">add</span><span class="p">(</span><span class="n">cluster_num</span><span class="p">)</span>
                     <span class="n">keep</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">idx</span><span class="p">)</span>
+
+        <span class="c1"># Exact repeats outside near-duplicate clusters use the remaining</span>
+        <span class="c1"># trace budget. Only look up representatives for the selected pairs.</span>
+        <span class="k">if</span> <span class="n">exact</span><span class="p">:</span>
+            <span class="n">first</span> <span class="o">=</span> <span class="p">{}</span>
+            <span class="k">for</span> <span class="n">idx</span> <span class="ow">in</span> <span class="n">keep</span><span class="p">:</span>
+                <span class="n">value</span> <span class="o">=</span> <span class="n">simhashes</span><span class="p">[</span><span class="n">idx</span><span class="p">]</span>
+                <span class="k">if</span> <span class="n">value</span> <span class="ow">in</span> <span class="n">exact</span><span class="p">:</span>
+                    <span class="n">first</span><span class="p">[</span><span class="n">value</span><span class="p">]</span> <span class="o">=</span> <span class="n">idx</span>
+                    <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">first</span><span class="p">)</span> <span class="o">==</span> <span class="nb">len</span><span class="p">(</span><span class="n">exact</span><span class="p">):</span>
+                        <span class="k">break</span>
+            <span class="k">for</span> <span class="n">cluster_id</span><span class="p">,</span> <span class="p">(</span><span class="n">value</span><span class="p">,</span> <span class="n">idx</span><span class="p">)</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">exact</span><span class="o">.</span><span class="n">items</span><span class="p">(),</span> <span class="n">start</span><span class="o">=</span><span class="nb">len</span><span class="p">(</span><span class="n">root2cluster</span><span class="p">)):</span>
+                <span class="n">dup_pairs</span><span class="p">[</span><span class="n">cluster_id</span><span class="p">]</span> <span class="o">=</span> <span class="p">[</span><span class="n">dataset</span><span class="p">[</span><span class="n">first</span><span class="p">[</span><span class="n">value</span><span class="p">]],</span> <span class="n">dataset</span><span class="p">[</span><span class="n">idx</span><span class="p">]]</span>
 
         <span class="n">dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">select</span><span class="p">(</span><span class="n">keep</span><span class="p">)</span>
         <span class="n">logger</span><span class="o">.</span><span class="n">info</span><span class="p">(</span><span class="sa">f</span><span class="s2">"Keep </span><span class="si">{</span><span class="nb">len</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span><span class="si">}</span><span class="s2"> samples after SimHash dedup."</span><span class="p">)</span>

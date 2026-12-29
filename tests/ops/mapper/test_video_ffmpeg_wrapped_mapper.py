@@ -40,6 +40,20 @@ class VideoFFmpegWrappedMapperTest(DataJuicerTestCaseBase):
         sizes = get_size(dataset)
         self.assertEqual(sizes, target_list)
 
+    def test_regression_optional_audio(self):
+        silent = os.path.join(self.data_path, 'video3-no-audio.mp4')
+        with tempfile.TemporaryDirectory() as output_dir:
+            op = VideoFFmpegWrappedMapper(filter_name='hflip', save_dir=output_dir, global_args=['-t', '0.2'])
+            paths = op.process_single({'videos': [self.vid1_path, silent]})['videos']
+            for path, expected in zip(paths, [1, 0]):
+                video = load_video(path)
+                try:
+                    self.assertEqual(len(video.streams.audio), expected)
+                    if expected:
+                        self.assertGreater(next(video.decode(audio=0)).samples, 0)
+                finally:
+                    close_video(video)
+
     def test_filter_without_kwargs(self):
         with tempfile.TemporaryDirectory() as output_dir:
             mapper = VideoFFmpegWrappedMapper(filter_name='hflip', save_dir=output_dir)

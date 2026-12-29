@@ -13,6 +13,10 @@ from data_juicer.utils.registry import Registry
 FORMATTERS = Registry("Formatters")
 
 
+class MissingTextKeyError(ValueError):
+    """The configured text column is absent from the dataset schema."""
+
+
 class BaseFormatter:
     """Base class to load dataset."""
 
@@ -230,7 +234,7 @@ def unify_format(
                 f"Please check and retry!"
             )
             logger.error(err_msg)
-            raise ValueError(err_msg)
+            raise MissingTextKeyError(err_msg)
 
     # 2. filter out those samples with empty or None text
     logger.info(f"There are {len(dataset)} sample(s) in the original dataset.")

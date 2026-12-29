@@ -16,6 +16,7 @@ from data_juicer.core.data.data_validator import (
     DataValidatorRegistry,
 )
 from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry
+from data_juicer.format.formatter import MissingTextKeyError
 from data_juicer.utils.file_utils import is_absolute_path
 from data_juicer.utils.sample import random_sample
 
@@ -227,7 +228,7 @@ class DatasetBuilder(object):
             self.weights = [1.0] * len(self.load_strategies)
             self.sample_numbers = [None] * len(self.load_strategies)
 
-    def load_dataset(self, **kwargs) -> DJDataset:
+    def load_dataset(self, *, validate_unsampled_sources: bool = False, **kwargs) -> DJDataset:
         if self.require_dataset_arg:
             # should not get into this method
             raise ValueError(
@@ -266,18 +267,24 @@ class DatasetBuilder(object):
         for stra, weight, sample_num in zip(self.load_strategies, self.weights, self.sample_numbers):
             # random_sample treats 0 as "unset" and falls back to the raw weight,
             # so a dataset allotted no samples must be skipped, not sampled
-            if self.max_sample_num and sample_num <= 0:
+            skip_sampling = self.max_sample_num is not None and sample_num <= 0
+            if skip_sampling and not validate_unsampled_sources:
                 continue
 
-            # load dataset with its load strategy
-            dataset = stra.load_data(**load_kwargs)
+            try:
+                dataset = stra.load_data(**load_kwargs)
+            except MissingTextKeyError as exc:
+                raise MissingTextKeyError(f"Dataset source {stra.ds_config['path']!r}: {exc}") from exc
 
             # do data validation
             for validator in self.validators:
                 validator.validate(dataset)
 
+            if skip_sampling:
+                continue
+
             # do data sampling, if necessary
-            if self.max_sample_num:
+            if self.max_sample_num and dataset.num_rows:
                 dataset = random_sample(dataset, weight, sample_num, seed=self.sample_seed)
 
             _datasets.append(dataset)

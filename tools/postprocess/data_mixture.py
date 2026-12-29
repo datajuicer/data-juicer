@@ -184,9 +184,12 @@ def run_mixture():
     args = parse_args()
     data_path = shlex.join(args.data_path)
     args.dataset = rewrite_cli_datapath(data_path, max_sample_num=args.max_samples)
+    if args.shard_by_tokens:
+        args.text_keys = [args.text_field]
     # random.Random accepts signed integer seeds by magnitude, while NumPy requires a nonnegative seed.
     dataset_builder = DatasetBuilder(args, sample_seed=abs(args.seed))
-    dataset = _order_dataset(dataset_builder.load_dataset(num_proc=args.num_proc), args)
+    dataset = dataset_builder.load_dataset(num_proc=args.num_proc, validate_unsampled_sources=args.shard_by_tokens)
+    dataset = _order_dataset(dataset, args)
 
     if not args.shard_by_tokens:
         exporter = Exporter(

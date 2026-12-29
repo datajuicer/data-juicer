@@ -295,6 +295,121 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                 rows.extend(shard_rows)
             self.assertEqual(len(rows), 20)
 
+    def test_token_shards_use_selected_text_column(self):
+        rows = [{"id": 1, "content": "one two"}, {"id": 2, "content": "three four"}]
+        for suffix in ("jsonl", "parquet"):
+            for with_text in (False, True):
+                with self.subTest(suffix=suffix, with_text=with_text), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    source = root / f"input.{suffix}"
+                    inputs = [dict(row, text="x") for row in rows] if with_text else rows
+                    if suffix == "jsonl":
+                        source.write_text("".join(json.dumps(row) + "\n" for row in inputs), encoding="utf-8")
+                    else:
+                        pq.write_table(pa.Table.from_pylist(inputs), source)
+
+                    output = root / "mixed.jsonl"
+                    argv = [
+                        "data_mixture.py",
+                        "--data_path",
+                        str(source),
+                        "--export_path",
+                        str(output),
+                        "--num_proc",
+                        "1",
+                        "--shard_by_tokens",
+                        "--token_budget",
+                        "2",
+                        "--text_field",
+                        "content",
+                        "--publish_manifest",
+                    ]
+                    with patch.object(sys, "argv", argv):
+                        self.mixture.run_mixture()
+
+                    manifest = json.loads(shard_manifest_path(output).read_text(encoding="utf-8"))
+                    self.assertEqual((manifest["rows"], manifest["tokens"]), (2, 4))
+                    self.assertEqual([shard["tokens"] for shard in manifest["shards"]], [2, 2])
+                    actual = [
+                        json.loads((root / shard["path"]).read_text(encoding="utf-8")) for shard in manifest["shards"]
+                    ]
+                    self.assertEqual(actual, inputs)
+
+    def test_token_shards_reject_missing_column_before_publication(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "valid.jsonl"
+            source.write_text(
+                '{"text":"x","content":""}\n{"text":"x","content":null}\n{"text":"x","content":"one two"}\n',
+                encoding="utf-8",
+            )
+            missing = root / "missing.parquet"
+            pq.write_table(pa.table({"text": ["x"]}), missing)
+            output = root / "mixed.jsonl"
+            argv = [
+                "data_mixture.py",
+                "--export_path",
+                str(output),
+                "--num_proc",
+                "1",
+                "--shard_by_tokens",
+                "--token_budget",
+                "2",
+                "--publish_manifest",
+            ]
+            with patch.object(sys, "argv", [*argv, "--text_field", "content", "--data_path", str(source)]):
+                self.mixture.run_mixture()
+
+            manifest = shard_manifest_path(output)
+            previous = manifest.read_bytes()
+            snapshot = json.loads(previous)
+            self.assertEqual((snapshot["rows"], snapshot["tokens"]), (2, 2))
+            shard = root / snapshot["shards"][0]["path"]
+            payload = shard.read_bytes()
+            self.assertEqual([json.loads(line)["content"] for line in payload.splitlines()], ["", "one two"])
+
+            for field, sources, extra, expected_source in (
+                ("contents", [str(source)], [], source),
+                ("content", [str(source), str(missing)], [], missing),
+                ("content", [str(source), str(missing)], ["--max_samples", "1"], missing),
+            ):
+                with self.subTest(field=field, extra=extra):
+                    with patch.object(sys, "argv", [*argv, *extra, "--text_field", field, "--data_path", *sources]):
+                        with self.assertRaises(ValueError) as error:
+                            self.mixture.run_mixture()
+                    self.assertIn(str(expected_source), str(error.exception))
+                    self.assertIn(f"[{field}]", str(error.exception))
+                    self.assertEqual(manifest.read_bytes(), previous)
+                    self.assertEqual(shard.read_bytes(), payload)
+
+    def test_token_shards_can_sample_source_with_only_null_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "input.jsonl"
+            source.write_text('{"text":"x","content":null}\n', encoding="utf-8")
+            output = root / "mixed.jsonl"
+            argv = [
+                "data_mixture.py",
+                "--data_path",
+                str(source),
+                "--export_path",
+                str(output),
+                "--num_proc",
+                "1",
+                "--shard_by_tokens",
+                "--token_budget",
+                "2",
+                "--text_field",
+                "content",
+                "--max_samples",
+                "1",
+                "--publish_manifest",
+            ]
+            with patch.object(sys, "argv", argv):
+                self.mixture.run_mixture()
+            manifest = json.loads(shard_manifest_path(output).read_text(encoding="utf-8"))
+            self.assertEqual((manifest["shards"], manifest["rows"], manifest["tokens"]), ([], 0, 0))
+
     def test_streamed_writer_is_one_pass_and_publishes_only_after_encoding(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "mixed.jsonl"

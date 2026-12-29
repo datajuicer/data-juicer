@@ -57,8 +57,6 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         # Set executor type for strategy selection
         self.executor_type = "default"
 
-        self.ckpt_manager = None
-
         self.adapter = Adapter(self.cfg)
 
         self.np = self.cfg.get("np", None) or 1
@@ -71,18 +69,6 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         # setup dataset builder
         logger.info("Setting up dataset builder...")
         self.dataset_builder = DatasetBuilder(self.cfg, executor_type=self.executor_type)
-
-        # whether to use checkpoint mechanism. If it's true, Executor will
-        # check if there are existing checkpoints first and try to load the
-        # checkpoints. If the checkpoints are loaded successfully, ops that
-        # have been processed will be skipped.
-        if self.cfg.use_checkpoint:
-            logger.info("Preparing checkpoint manager...")
-            self.ckpt_dir = os.path.join(self.work_dir, "ckpt")
-            self.ckpt_manager = CheckpointManager(self.ckpt_dir, self.cfg.process, self.np)
-            if self.ckpt_manager.ckpt_available:
-                logger.info("Found existed dataset checkpoint.")
-                self.cfg.process = self.ckpt_manager.get_left_process_list()
 
         # prepare exporter and check export path suffix
         logger.info("Preparing exporter...")
@@ -159,25 +145,37 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         with self._observe_run("process") as result:
             return self._run(dataset, load_data_np, skip_export, skip_return, result)
 
+    def _checkpoint_manager(self, dataset):
+        if not self.cfg.use_checkpoint:
+            return None
+        ckpt_dir = os.path.join(self.work_dir, "ckpt")
+        # Supplied rows start a fresh pipeline and must not overwrite a saved dataset.
+        if dataset is not None and os.path.isdir(os.path.join(ckpt_dir, "latest")):
+            return None
+        return CheckpointManager(ckpt_dir, self.cfg.process, self.np)
+
     def _run(self, dataset, load_data_np, skip_export, skip_return, result):
+        process = self.cfg.process
+        checkpointer = self._checkpoint_manager(dataset)
+        if dataset is None and checkpointer and checkpointer.ckpt_available:
+            logger.info("Loading dataset from checkpoint...")
+            dataset = checkpointer.load_ckpt()
+            if dataset is None:
+                raise ValueError("Failed to load local checkpoint")
+            process = checkpointer.get_left_process_list()
+            self._log_event(
+                EventType.CHECKPOINT_LOAD,
+                "Loaded local checkpoint",
+                checkpoint_path=os.path.abspath(checkpointer.ckpt_ds_dir),
+            )
+
         # Preflight stage 1: validate config before instantiation
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
 
-            pre_instantiation_check(self.cfg.process, executor_type=self.cfg.executor_type)
+            pre_instantiation_check(process, executor_type=self.cfg.executor_type)
 
-        # 1. format data
-        if dataset is not None:
-            logger.info(f"Using existing dataset {dataset}")
-        elif self.cfg.use_checkpoint and self.ckpt_manager.ckpt_available:
-            logger.info("Loading dataset from checkpoint...")
-            dataset = self.ckpt_manager.load_ckpt()
-            self._log_event(
-                EventType.CHECKPOINT_LOAD,
-                "Loaded local checkpoint",
-                checkpoint_path=os.path.abspath(self.ckpt_manager.ckpt_ds_dir),
-            )
-        else:
+        if dataset is None:
             logger.info("Loading dataset from dataset builder...")
             dataset = self.dataset_builder.load_dataset(
                 **deprecated_load_data_np_kwargs(load_data_np, self.dataset_builder.executor_type)
@@ -187,7 +185,7 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
 
         # 2. extract processes and optimize their orders
         logger.info("Preparing process operators...")
-        ops = load_ops(self.cfg.process)
+        ops = load_ops(process)
 
         # Preflight stage 2: validate ops against dataset schema and environment
         if getattr(self.cfg, "strict_preflight", True):
@@ -266,7 +264,7 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
             ops,
             work_dir=self.work_dir,
             exporter=self.exporter,
-            checkpointer=self.ckpt_manager,
+            checkpointer=checkpointer,
             tracer=self.tracer if self.cfg.open_tracer else None,
             adapter=self.adapter,
             open_monitor=self.cfg.open_monitor,
@@ -324,9 +322,9 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
         # Determine the dataset to sample from
         if dataset_to_sample is not None:
             dataset = dataset_to_sample
-        elif self.cfg.use_checkpoint and self.ckpt_manager.ckpt_available:
+        elif (checkpointer := self._checkpoint_manager(None)) and checkpointer.ckpt_available:
             logger.info("Loading dataset from checkpoint...")
-            dataset = self.ckpt_manager.load_ckpt()
+            dataset = checkpointer.load_ckpt()
         else:
             logger.info("Loading dataset from dataset builder...")
             dataset = self.dataset_builder.load_dataset(

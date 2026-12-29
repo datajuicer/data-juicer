@@ -163,5 +163,41 @@ class DefaultExecutorEncryptTest(DataJuicerTestCaseBase):
         self.assertIsNotNone(executor.exporter._fernet)
 
 
+def test_supplied_dataset_runs_checkpointed_filter(tmp_path, monkeypatch):
+    import data_juicer as dj
+    from data_juicer.ops.filter.text_length_filter import TextLengthFilter
+
+    source = tmp_path / "input.jsonl"
+    source.write_text('{"text":"b"}\n{"text":"next"}\n')
+    recipe = {
+        "job_id": "same-job",
+        "work_dir": str(tmp_path / "jobs"),
+        "export_path": str(tmp_path / "out.jsonl"),
+        "dataset_path": str(source),
+        "np": 1,
+        "use_checkpoint": True,
+        "process": [{"text_length_filter": {"min_len": 3}}],
+    }
+    assert list(dj.recipe.run(recipe)["text"]) == ["next"]
+
+    calls = []
+    run = TextLengthFilter.run
+
+    def track_run(self, **kwargs):
+        calls.append(self.min_len)
+        return run(self, **kwargs)
+
+    monkeypatch.setattr(TextLengthFilter, "run", track_run)
+    assert list(dj.recipe.run(recipe)["text"]) == ["next"]
+    assert calls == []
+
+    fresh = NestedDataset.from_dict({"text": ["b", "next"]})
+    assert list(dj.recipe.run(recipe, dataset=fresh)["text"]) == ["next"]
+    assert calls == [3]
+
+    assert list(dj.recipe.run(recipe)["text"]) == ["next"]
+    assert calls == [3]
+
+
 if __name__ == '__main__':
     unittest.main()

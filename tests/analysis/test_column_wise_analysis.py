@@ -9,7 +9,7 @@ from wordcloud import WordCloud
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.analysis.column_wise_analysis import get_row_col, ColumnWiseAnalysis
-from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
+from data_juicer.utils.constant import DEFAULT_PREFIX, Fields, MetaKeys
 
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -237,6 +237,44 @@ class ColumnWiseAnalysisTest(DataJuicerTestCaseBase):
                 self.assertCountEqual(medians, [2.0, 2.0])
                 self.assertEqual(words, {'zh', 'en', 'cat', 'dog'})
 
+    def test_sparse_boolean_lists_use_numeric_plots(self):
+        dataset = NestedDataset.from_list([
+            {Fields.stats: {'flag': flag}, Fields.meta: {}}
+            for flag in [[True], [], None, [None], [False]]
+        ])
+        for combined in [True, False]:
+            with self.subTest(combined=combined):
+                analysis = ColumnWiseAnalysis(
+                    dataset, self.temp_output_path, save_stats_in_one_file=combined)
+                with patch.object(analysis, 'draw_box', wraps=analysis.draw_box) as box:
+                    analysis.analyze()
+                values = box.call_args.args[1]
+                self.assertTrue(pd.api.types.is_integer_dtype(values))
+                self.assertEqual(values.tolist(), [1, 0])
+                files = ['all-stats.png'] if combined else ['flag-hist.png', 'flag-box.png']
+                for name in files:
+                    self.assertGreater(os.path.getsize(os.path.join(self.temp_output_path, name)), 0)
+
+    def test_nested_list_column_is_skipped(self):
+        # e.g. image_detection_yolo_mapper stores the class labels of each image
+        dataset = NestedDataset.from_list([
+            {Fields.stats: {'num': num}, Fields.meta: {MetaKeys.class_label_tag: labels}}
+            for num, labels in [(1.0, [[0.0, 2.0], [1.0]]), (3.0, [[2.0]])]
+        ])
+        for save_stats_in_one_file in [True, False]:
+            with self.subTest(save_stats_in_one_file=save_stats_in_one_file):
+                analysis = ColumnWiseAnalysis(
+                    dataset, self.temp_output_path,
+                    save_stats_in_one_file=save_stats_in_one_file)
+                self.assertEqual(list(analysis.overall_result.columns), ['num'])
+                analysis.analyze()
+                if save_stats_in_one_file:
+                    self.assertTrue(os.path.exists(os.path.join(self.temp_output_path, 'all-stats.png')))
+                else:
+                    self.assertTrue(os.path.exists(os.path.join(self.temp_output_path, 'num-hist.png')))
+                    self.assertFalse(os.path.exists(
+                        os.path.join(self.temp_output_path, f'{MetaKeys.class_label_tag}-hist.png')))
+
     def test_no_sample_has_values(self):
         # e.g. an image OP on a text-only dataset
         dataset = NestedDataset.from_dict({
@@ -248,6 +286,20 @@ class ColumnWiseAnalysisTest(DataJuicerTestCaseBase):
                 ColumnWiseAnalysis(
                     dataset, self.temp_output_path,
                     save_stats_in_one_file=save_stats_in_one_file).analyze()
+
+    def test_no_column_to_plot(self):
+        # A tagging-only recipe or one with only per-image bounding boxes.
+        for meta in [{'prompt_tokens': 3}, {MetaKeys.bbox_tag: [[[1.0, 2.0, 3.0, 4.0]]]}]:
+            dataset = NestedDataset.from_list([
+                {Fields.stats: {'score': None}, Fields.meta: meta},
+            ] * 2)
+            for combined in [True, False]:
+                with self.subTest(meta=meta, combined=combined):
+                    analysis = ColumnWiseAnalysis(
+                        dataset, self.temp_output_path, save_stats_in_one_file=combined)
+                    self.assertEqual(len(analysis.overall_result.columns), 0)
+                    analysis.analyze()
+                    self.assertFalse(any(f.endswith('.png') for f in os.listdir(self.temp_output_path)))
 
 
 if __name__ == '__main__':

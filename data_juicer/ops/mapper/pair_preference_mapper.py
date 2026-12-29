@@ -20,8 +20,8 @@ class PairPreferenceMapper(Mapper):
     factuality, or stance to the original response. The generated response and the reason
     for its generation are stored in the sample. The default system prompt and input
     template are provided, but can be customized. The output is parsed using a regular
-    expression to extract the new response and the reason. If parsing fails, the operator
-    retries up to a specified number of times. The generated response and reason are stored
+    expression to extract the new response and the reason. Incomplete pairs and unchanged
+    answers are retried. If all attempts fail, both outputs are empty strings. Results are stored
     in the sample under the keys 'rejected_response' and 'reason', respectively."""
 
     # avoid leading whitespace
@@ -116,15 +116,20 @@ class PairPreferenceMapper(Mapper):
             {"role": "user", "content": self.build_input(sample)},
         ]
 
-        parsed_rejected, parsed_reason = "", ""
+        original = sample[self.response_key]
         for _ in range(self.try_num):
             try:
                 output = client(messages, **self.sampling_params)
                 parsed_rejected, parsed_reason = self.parse_output(output)
-                if parsed_rejected and parsed_reason:
-                    break
+                if not parsed_rejected or not parsed_reason:
+                    continue
+                if isinstance(original, str) and parsed_rejected == original.strip():
+                    continue
+                break
             except Exception as e:
                 logger.warning(f"Exception: {e}")
+        else:
+            parsed_rejected, parsed_reason = "", ""
         sample[self.rejected_key] = parsed_rejected
         sample[self.reason_key] = parsed_reason
 

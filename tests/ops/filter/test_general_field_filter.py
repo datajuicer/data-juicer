@@ -18,6 +18,25 @@ class GeneralFieldFilterTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target)
 
+    def test_second_condition_is_applied_to_surviving_rows(self):
+        rows = [{"text": "one", "n": 1}, {"text": "two", "n": 2}, {"text": "three", "n": 3}]
+        first = GeneralFieldFilter(filter_condition="n >= 2", num_proc=1)
+        second = GeneralFieldFilter(filter_condition="n < 3", num_proc=1)
+        candidates = first.run(Dataset.from_list(rows))
+        self.assertEqual(list(candidates["n"]), [2, 3])
+        self.assertEqual(list(second.run(candidates)["n"]), [2])
+
+    def test_recompute_after_field_edit_and_ignore_stale_stats_when_disabled(self):
+        op = GeneralFieldFilter(filter_condition="n > 0")
+        row = {"n": 0, Fields.stats: {"other": 9}}
+        op.compute_stats_single(row)
+        self.assertFalse(op.process_single(row))
+        self.assertTrue(GeneralFieldFilter().process_single(row))
+        row["n"] = 1
+        op.compute_stats_single(row)
+        self.assertTrue(op.process_single(row))
+        self.assertEqual(row[Fields.stats]["other"], 9)
+
     def test_simple_comparison(self):
         ds_list = [
             {'text': 'sample1', 'num': 5},

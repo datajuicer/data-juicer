@@ -46,7 +46,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
-| [mapper](#mapper) | 159 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
+| [mapper](#mapper) | 160 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
 | [selector](#selector) | 6 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
@@ -276,6 +276,7 @@ All the specific operators are listed below, each featured with several capabili
 | remove_table_text_mapper | 🔤Text 💻CPU 🟢Stable | Mapper to remove table texts from text samples. 映射器从文本样本中删除表文本。 | [info](operators/mapper/remove_table_text_mapper.md) | - |
 | remove_words_with_incorrect_substrings_mapper | 🔤Text 💻CPU 🟢Stable | Mapper to remove words containing specified incorrect substrings. 映射程序删除包含指定的不正确子字符串的单词。 | [info](operators/mapper/remove_words_with_incorrect_substrings_mapper.md) | - |
 | replace_content_mapper | 🔤Text 💻CPU 🟢Stable | Replaces content in the text that matches a specific regular expression pattern with a designated replacement string. 用指定的替换字符串替换与特定正则表达式模式匹配的文本中的内容。 | [info](operators/mapper/replace_content_mapper.md) | - |
+| robot_action_chunk_mapper | 💻CPU 🟡Beta | Build masked action chunk indices within valid robot segments. 在机器人有效片段内构建固定长度的动作索引块和有效掩码。 | [info](operators/mapper/robot_action_chunk_mapper.md) | - |
 | robot_depth_estimation_mapper | 🚀GPU 🔴Alpha | Estimate every camera frame and persist aligned depth IR outside Arrow metadata. 估计每个相机帧，并在箭头元数据外保持对齐的深度IR。 | [info](operators/mapper/robot_depth_estimation_mapper.md) | - |
 | robot_destination_grounding_mapper | 💻CPU 🔴Alpha | Select a visible final view and ground the demonstrated target location. 选择可见的最终视图，并将演示的目标位置接地。 | [info](operators/mapper/robot_destination_grounding_mapper.md) | - |
 | robot_episode_alignment_mapper | 💻CPU 🟡Beta | Align timestamped robot observations to the actions of an episode. 将带时间戳的机器人观测与同一轨迹中的动作对齐。 | [info](operators/mapper/robot_episode_alignment_mapper.md) | - |

@@ -96,6 +96,7 @@ from .remove_words_with_incorrect_substrings_mapper import (
     RemoveWordsWithIncorrectSubstringsMapper,
 )
 from .replace_content_mapper import ReplaceContentMapper
+from .robot_action_chunk_mapper import RobotActionChunkMapper
 from .robot_depth_estimation_mapper import RobotDepthEstimationMapper
 from .robot_destination_grounding_mapper import RobotDestinationGroundingMapper
 from .robot_episode_alignment_mapper import RobotEpisodeAlignmentMapper
@@ -270,6 +271,7 @@ __all__ = [
     "RemoveTableTextMapper",
     "RemoveWordsWithIncorrectSubstringsMapper",
     "ReplaceContentMapper",
+    "RobotActionChunkMapper",
     "RobotDepthEstimationMapper",
     "RobotDestinationGroundingMapper",
     "RobotEpisodeAlignmentMapper",

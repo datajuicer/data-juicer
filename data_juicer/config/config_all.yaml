@@ -608,6 +608,12 @@ process:
       max_gap_ms: 1000.0
       min_steps: 2
       required_cameras: null
+  - robot_action_chunk_mapper:
+      steps_field: "steps"
+      segments_field: "valid_segments"
+      output_field: "action_chunks"
+      chunk_size: 3
+      stride: 1
   - robot_episode_alignment_mapper:                         # align timestamped robot observations to episode actions
       episode_field: episode                                  # input field containing timestamped actions, states, and cameras
       steps_field: steps                                      # output field containing aligned steps

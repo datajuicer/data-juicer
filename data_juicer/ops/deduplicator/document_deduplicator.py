@@ -80,16 +80,18 @@ class DocumentDeduplicator(Deduplicator):
         if len(dataset) <= 1:
             return dataset, {}
 
-        # read the hash column once: iterating dataset[column] decodes it
-        # row by row
-        sample_hashes = dataset[HashKeys.hash][:]
-
         dup_hashes = None
         if show_num > 0:
+            # Tracing needs a second pass over the same values.
+            sample_hashes = dataset[HashKeys.hash][:]
             # Only frequencies are needed to choose trace groups, not row-ID
             # sets. most_common preserves first-seen order for equal counts.
             counts = Counter(sample_hashes)
             dup_hashes = {hash_val for hash_val, count in counts.most_common(show_num) if count > 1}
+        else:
+            # Keep only one decoded batch of duplicate hashes in addition to the unique set.
+            column = dataset.select_columns([HashKeys.hash])
+            sample_hashes = (h for batch in column.iter(batch_size=8192) for h in batch[HashKeys.hash])
 
         # keep the first sample of each hash; the kept indices are computed
         # from the hash column alone, so the other columns are never decoded

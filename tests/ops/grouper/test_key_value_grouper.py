@@ -65,6 +65,37 @@ class KeyValueGrouperTest(DataJuicerTestCaseBase):
         op = KeyValueGrouper(['meta.rank.2024'])
         self._run_helper(op, ds_list, tgt_list)
 
+    def test_key_value_grouper_dotted_column(self):
+        # flattened exports keep "meta.language" as one top-level column
+        ds_list = [
+            {'text': 'a', 'meta.language': 'en'},
+            {'text': 'b', 'meta.language': 'zh'},
+            {'text': 'c', 'meta.language': 'en'},
+        ]
+        op = KeyValueGrouper(['meta.language'])
+        new_dataset = op.run(Dataset.from_list(ds_list))
+
+        groups = sorted((s['meta.language'], s['text']) for s in new_dataset)
+        self.assertEqual(groups, [(['en', 'en'], ['a', 'c']), (['zh'], ['b'])])
+
+    def test_literal_column_takes_precedence_over_nested_path(self):
+        op = KeyValueGrouper(['meta.language'])
+        for value in ('en', None):
+            row = {'meta.language': value, 'meta': {'language': 'fr'}, 'language': 'zh'}
+            sample = Dataset.from_list([row])[0]
+            self.assertEqual(op._group_key(sample), op._group_key({'meta.language': value}))
+
+    def test_ray_group_keys_dotted_column(self):
+        op = KeyValueGrouper(['meta.language'])
+        dataset = Mock()
+        op.run_ray(dataset)
+        add_group_keys = dataset.map_batches.call_args.args[0]
+
+        batch = pyarrow.table({'text': ['a', 'b', 'c'], 'meta.language': ['en', 'zh', 'en']})
+        keys = add_group_keys(batch)['group_key'].to_pylist()
+        self.assertEqual(keys[0], keys[2])
+        self.assertNotEqual(keys[0], keys[1])
+
     def _check_projection(self, batch, keys, columns):
         op = KeyValueGrouper(keys)
         dataset = Mock()

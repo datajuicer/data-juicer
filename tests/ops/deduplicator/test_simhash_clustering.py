@@ -36,6 +36,7 @@ def graph_oracle(rows, edges, show_num):
         cluster += 1
     seen = set()
     kept = []
+    exact = {}
     for row in rows:
         value = int(row[HashKeys.simhash])
         key = ("cluster", components[value]) if value in components else ("hash", value)
@@ -44,6 +45,12 @@ def graph_oracle(rows, edges, show_num):
         if key not in seen:
             seen.add(key)
             kept.append(row)
+        elif key[0] == "hash" and value not in exact and len(traces) + len(exact) < show_num:
+            exact[value] = row
+    # exact duplicates outside clusters use the remaining trace budget
+    for value, row in exact.items():
+        traces[cluster] = [next(r for r in rows if int(r[HashKeys.simhash]) == value), row]
+        cluster += 1
     return kept, traces
 
 
@@ -91,3 +98,33 @@ class SimhashClusteringTest(unittest.TestCase):
                 result, traces = module.DocumentSimhashDeduplicator().process(dataset, show_num=1)
             self.assertEqual(result.to_list(), rows)
             self.assertEqual(traces, {})
+
+    def test_exact_duplicates_without_matches_are_traced(self):
+        # Every pair of distinct values differs in 32 bits, so none match.
+        a, b, c, d = 0x0F0F0F0F0F0F0F0F, 0x00FF00FF00FF00FF, 0x3333333333333333, 2**64 - 1
+        rows = [{"id": i, HashKeys.simhash: str(h)} for i, h in enumerate([a, a, b, a, d, b, c, d])]
+        dataset = Dataset.from_list(rows)
+        expected = {0: [rows[0], rows[1]], 1: [rows[2], rows[5]], 2: [rows[4], rows[7]]}
+        for show_num, count in ((0, 0), (1, 1), (2, 2), (10, 3)):
+            with self.subTest(show_num=show_num):
+                with patch.object(module, "simhash") as backend:
+                    backend.find_all.return_value = set()
+                    result, traces = module.DocumentSimhashDeduplicator().process(dataset, show_num=show_num)
+                self.assertEqual(result.to_list(), [rows[i] for i in (0, 2, 4, 6)])
+                self.assertEqual(traces, dict(list(expected.items())[:count]))
+
+    def test_clusters_keep_priority_over_exact_duplicates(self):
+        # Only 1 and 3 are within the default distance of each other.
+        far = 0x0F0F0F0F0F0F0F0F
+        rows = [{"id": i, HashKeys.simhash: str(h)} for i, h in enumerate([far, far, 1, 3, 1])]
+        dataset = Dataset.from_list(rows)
+        for show_num, expected in (
+            (1, {0: [rows[2], rows[3]]}),
+            (2, {0: [rows[2], rows[3]], 1: [rows[0], rows[1]]}),
+        ):
+            with self.subTest(show_num=show_num):
+                with patch.object(module, "simhash") as backend:
+                    backend.find_all.return_value = {(1, 3)}
+                    result, traces = module.DocumentSimhashDeduplicator().process(dataset, show_num=show_num)
+                self.assertEqual(result.to_list(), [rows[0], rows[2]])
+                self.assertEqual(traces, expected)

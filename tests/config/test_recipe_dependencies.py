@@ -5,6 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 import yaml
+from jsonargparse import Namespace
 
 import data_juicer as dj
 from data_juicer.config import recipe_dependencies as deps
@@ -141,3 +142,71 @@ def test_registered_operators_and_known_optional_imports():
     assert "scipy" in report["operators"]["video_clip_reassembly_mapper"]
     inferred = dj.ops.analyze_lazy_loaded_requirements("import utils, scipy, sys", include_optional_imports=True)
     assert inferred == ["scipy"]
+
+
+def test_empty_process_returns_empty_report(tmp_path):
+    expected = dj.recipe.dependencies({"process": []})
+    assert expected == {
+        "operators": {},
+        "requirements": [],
+        "installed": {},
+        "missing": [],
+        "conflicts": {},
+        "unresolved": {},
+    }
+    assert dj.recipe.dependencies({"process": None}) == expected
+    assert dj.recipe.dependencies({}) == expected
+    assert dj.recipe.dependencies(Namespace(process=None)) == expected
+    path = tmp_path / "empty_process.yaml"
+    path.write_text("work_dir: unused\nprocess:\n", encoding="utf-8")
+    assert dj.recipe.dependencies(path) == expected
+    assert not (tmp_path / "unused").exists()
+
+
+@pytest.mark.parametrize("bad_process", ["foo", 123, {}])
+def test_non_list_process_still_raises_type_error(bad_process):
+    with pytest.raises(TypeError, match="list of process steps"):
+        dj.recipe.dependencies({"process": bad_process})
+
+
+def test_non_pep508_entries_isolated_from_valid_requirements(monkeypatch, tmp_path):
+    non_pep508 = ["git+https://github.com/org/repo.git", "-e ./pkg", "/tmp/pkg"]
+    register(monkeypatch, "mixed", ["packaging>=21", "dj-missing-pkg>=1.0", *non_pep508])
+    source = {"process": [{"mixed": {}}]}
+    run = Mock()
+    monkeypatch.setattr(deps.subprocess, "run", run)
+
+    report = dj.recipe.dependencies(source)
+    assert report["installed"]["packaging"]
+    assert report["missing"] == ["dj-missing-pkg>=1.0"]
+    assert "mixed" not in report["unresolved"]
+    for item in non_pep508:
+        assert "Non-PEP 508" in report["unresolved"][item]
+        assert item in report["operators"]["mixed"]
+    assert {"packaging>=21", "dj-missing-pkg>=1.0"} <= set(report["operators"]["mixed"])
+    json.dumps(report)
+    with pytest.raises(ValueError):
+        dj.recipe.install(source)
+    run.assert_not_called()
+
+    reqs_file = tmp_path / "requirements.txt"
+    reqs_file.write_text(
+        "# comment\n\npackaging>=21\ngit+https://github.com/org/repo.git\n",
+        encoding="utf-8",
+    )
+    register(
+        monkeypatch,
+        "from_file",
+        str(reqs_file),
+        ["dj-inferred-missing>=2.0", "-e ./inferred-pkg"],
+    )
+    file_report = dj.recipe.dependencies({"process": [{"from_file": {}}]})
+    assert file_report["installed"]["packaging"]
+    assert file_report["missing"] == ["dj-inferred-missing>=2.0"]
+    assert "from_file" not in file_report["unresolved"]
+    assert "Non-PEP 508" in file_report["unresolved"]["git+https://github.com/org/repo.git"]
+    assert "Non-PEP 508" in file_report["unresolved"]["-e ./inferred-pkg"]
+
+    register(monkeypatch, "bad_decl", [123])
+    bad_report = dj.recipe.dependencies({"process": [{"bad_decl": {}}]})
+    assert "TypeError" in bad_report["unresolved"]["bad_decl"]

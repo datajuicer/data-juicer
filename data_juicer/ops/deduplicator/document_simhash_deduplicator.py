@@ -265,6 +265,7 @@ class DocumentSimhashDeduplicator(Deduplicator):
         # other columns are never decoded.
         visited_clusters = set()
         visited_hashes = set()
+        exact = {}
         keep = []
         for idx, sample_hash_val in enumerate(simhashes):
             if sample_hash_val not in hash2cluster:
@@ -272,6 +273,8 @@ class DocumentSimhashDeduplicator(Deduplicator):
                 if sample_hash_val not in visited_hashes:
                     visited_hashes.add(sample_hash_val)
                     keep.append(idx)
+                elif len(dup_pairs) + len(exact) < show_num:
+                    exact.setdefault(sample_hash_val, idx)
             else:
                 cluster_num = hash2cluster[sample_hash_val]
                 if show_num > 0 and cluster_num in dup_pairs and len(dup_pairs[cluster_num]) < 2:
@@ -280,6 +283,19 @@ class DocumentSimhashDeduplicator(Deduplicator):
                 if cluster_num not in visited_clusters:
                     visited_clusters.add(cluster_num)
                     keep.append(idx)
+
+        # Exact repeats outside near-duplicate clusters use the remaining
+        # trace budget. Only look up representatives for the selected pairs.
+        if exact:
+            first = {}
+            for idx in keep:
+                value = simhashes[idx]
+                if value in exact:
+                    first[value] = idx
+                    if len(first) == len(exact):
+                        break
+            for cluster_id, (value, idx) in enumerate(exact.items(), start=len(root2cluster)):
+                dup_pairs[cluster_id] = [dataset[first[value]], dataset[idx]]
 
         dataset = dataset.select(keep)
         logger.info(f"Keep {len(dataset)} samples after SimHash dedup.")

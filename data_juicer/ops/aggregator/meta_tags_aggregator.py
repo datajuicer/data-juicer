@@ -86,7 +86,9 @@ class MetaTagsAggregator(Aggregator):
     DEFAULT_TARGET_TAG_TEMPLATE = "合并后的标签应限定在[{target_tags}]中。\n"
     DEFAULT_TAG_TEMPLATE = "| {tag} | {cnt} |"
 
-    DEFAULT_OUTPUT_PATTERN = r"\*\*\s*(\w+)归类为(\w+)\s*\*\*"
+    # Allow multi-word labels and joined sentiments such as "压力、疲惫".
+    _LABEL = r"\w+(?:[ \t、-]+\w+)*"
+    DEFAULT_OUTPUT_PATTERN = rf"\*\*\s*({_LABEL})[ \t]*归类为[ \t]*({_LABEL})\s*\*\*"
 
     def __init__(
         self,

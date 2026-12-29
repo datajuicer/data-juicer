@@ -46,7 +46,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
-| [mapper](#mapper) | 158 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
+| [mapper](#mapper) | 159 | Edits and transforms samples. 对数据样本进行编辑和转换。 |
 | [pipeline](#pipeline) | 3 | Applies dataset-level processing; both input and output are datasets. 执行数据集级别的操作，输入和输出均为完整数据集。 |
 | [selector](#selector) | 6 | Selects top samples based on ranking. 基于排序选取高质量样本。 |
 
@@ -279,6 +279,7 @@ All the specific operators are listed below, each featured with several capabili
 | robot_depth_estimation_mapper | 🚀GPU 🔴Alpha | Estimate every camera frame and persist aligned depth IR outside Arrow metadata. 估计每个相机帧，并在箭头元数据外保持对齐的深度IR。 | [info](operators/mapper/robot_depth_estimation_mapper.md) | - |
 | robot_destination_grounding_mapper | 💻CPU 🔴Alpha | Select a visible final view and ground the demonstrated target location. 选择可见的最终视图，并将演示的目标位置接地。 | [info](operators/mapper/robot_destination_grounding_mapper.md) | - |
 | robot_episode_alignment_mapper | 💻CPU 🟡Beta | Align timestamped robot observations to the actions of an episode. 将带时间戳的机器人观测与同一轨迹中的动作对齐。 | [info](operators/mapper/robot_episode_alignment_mapper.md) | - |
+| robot_episode_quality_mapper | 💻CPU 🟡Beta | Summarize observation coverage and alignment delays in robot episodes. 汇总机器人 episode 的观测覆盖率和对齐延迟。 | [info](operators/mapper/robot_episode_quality_mapper.md) | - |
 | robot_gripper_anchor_mapper | 💻CPU 🔴Alpha | Extract an anchor on the gripper-state timeline. 在夹持器状态时间线上提取锚点。 | [info](operators/mapper/robot_gripper_anchor_mapper.md) | - |
 | robot_gripper_tracking_mapper | 🚀GPU 🔴Alpha | Segment the robot gripper and propagate its mask across all frames. 分割机器人抓手并在所有帧上传播其遮罩。 | [info](operators/mapper/robot_gripper_tracking_mapper.md) | - |
 | robot_interaction_geometry_mapper | 💻CPU 🔴Alpha | Compose tracked geometry, state anchors and synchronized views into episode IR. 将跟踪的几何图形，状态锚和同步视图组合到情节IR中。 | [info](operators/mapper/robot_interaction_geometry_mapper.md) | - |
@@ -321,7 +322,7 @@ All the specific operators are listed below, each featured with several capabili
 | video_hand_action_compute_mapper | 🎬Video 💻CPU 🟡Beta | Compute 7-DoF actions and 8-dim states from hand reconstruction and camera pose results. 根据手重建和相机姿态结果计算7自由度动作和8-dim状态。 | [info](operators/mapper/video_hand_action_compute_mapper.md) | - |
 | video_hand_motion_smooth_mapper | 🎬Video 💻CPU 🟡Beta | Apply smoothing to world-space hand motions and remove outliers. 对世界空间手部运动应用平滑并移除异常值。 | [info](operators/mapper/video_hand_motion_smooth_mapper.md) | [arxiv 2510.21571](https://arxiv.org/abs/2510.21571) |
 | video_hand_reconstruction_hawor_mapper | 🎬Video 🚀GPU 🟡Beta | Use HaWoR and MoGe-2 for hand reconstruction. 使用HaWoR和MoGe-2进行手部重建。 | [info](operators/mapper/video_hand_reconstruction_hawor_mapper.md) | - |
-| video_hand_reconstruction_mapper | 🎬Video 🚀GPU 🔴Alpha | Use the WiLoR model for hand localization and reconstruction. 使用WiLoR模型进行手部定位和重建。 | [info](operators/mapper/video_hand_reconstruction_mapper.md) | - |
+| video_hand_reconstruction_mapper | 🎬Video 🚀GPU 🟡Beta | Use the WiLoR model for hand localization and reconstruction. 使用WiLoR模型进行手部定位和重建。 | [info](operators/mapper/video_hand_reconstruction_mapper.md) | - |
 | video_human_3d_pose_mapper | 🎬Video 🚀GPU 🟡Beta | Extract 3D human pose with Human3R (SMPL-X). 使用Human3R (SMPL-X) 提取3D人体姿势。 | [info](operators/mapper/video_human_3d_pose_mapper.md) | - |
 | video_human_tracks_extraction_mapper | 🎬Video 🚀GPU 🟡Beta | Extract face and human bounding box tracks from videos. 从视频中提取人脸和人体边界框轨迹. | [info](operators/mapper/video_human_tracks_extraction_mapper.md) | [HumanVBench](https://arxiv.org/abs/2412.17574) |
 | video_human_tracks_face_demographic_mapper | 🎬Video 💻CPU 🟡Beta | Mapper to generate samples whose captions are generated based on a video-to-text model and sampled video frame. 映射器生成样本，其字幕是基于视频到文本模型和采样的视频帧生成的。 | [info](operators/mapper/video_human_tracks_face_demographic_mapper.md) | [HumanVBench](https://arxiv.org/abs/2412.17574) |

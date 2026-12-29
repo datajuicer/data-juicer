@@ -13,6 +13,64 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, skip_if_fro
 class MetaTagsAggregatorUnitTest(DataJuicerTestCaseBase):
     """Pure logic tests that do not require an external API."""
 
+    def test_parse_output_tags_with_spaces_or_punctuation(self):
+        op = MetaTagsAggregator(api_model="any-model")
+        response = (
+            "## 分析：**压力**和**挫败**都是负面情绪。\n"
+            "## 标签合并：\n"
+            "** 医疗归类为健康 **\n"
+            "** 压力、疲惫、无助、焦虑归类为负面 **\n"
+            "** mildly anxious 归类为 negative **\n"
+            "** well-being归类为mental health **\n"
+        )
+        self.assertEqual(
+            op.parse_output(response),
+            {
+                "医疗": "健康",
+                "压力、疲惫、无助、焦虑": "负面",
+                "mildly anxious": "negative",
+                "well-being": "mental health",
+            },
+        )
+
+    def test_ignores_malformed_mappings(self):
+        op = MetaTagsAggregator(api_model="any-model")
+        for response in [
+            "** “医疗”归类为“健康” **",
+            "** 医疗归类为健康（二者相关） **",
+            "** 1. 医疗归类为健康 **",
+            "**X**等标签归类为负面，**Y**",
+        ]:
+            with self.subTest(response=response):
+                self.assertEqual(op.parse_output(response), {})
+
+    def test_custom_tag_pattern_is_preserved(self):
+        op = MetaTagsAggregator(api_model="any-model", output_pattern=r"(\w+):(\w+)")
+        self.assertEqual(op.parse_output("foo:bar"), {"foo": "bar"})
+
+    def test_maps_dialog_sentiment_labels(self):
+        # dialog_sentiment_detection_mapper keeps one label string per dialog turn
+        sample = {
+            Fields.meta: [
+                {MetaKeys.dialog_sentiment_labels: ["压力、疲惫、无助、焦虑", "认同、感激"]},
+                {MetaKeys.dialog_sentiment_labels: ["无力、挫败"]},
+            ]
+        }
+        response = (
+            "** 压力、疲惫、无助、焦虑归类为消极 **\n"
+            "** 认同、感激归类为积极 **\n"
+            "** 无力、挫败归类为消极 **\n"
+        )
+        op = MetaTagsAggregator(api_model="any-model")
+        op.meta_map = lambda meta_cnts, rank=None: op.parse_output(response)
+
+        result = op.process_single(sample)
+
+        self.assertEqual(
+            [meta[MetaKeys.dialog_sentiment_labels] for meta in result[Fields.meta]],
+            [["消极", "积极"], ["消极"]],
+        )
+
     def test_keeps_invalid_samples_unchanged(self):
         op = MetaTagsAggregator(
             api_model="any-model",

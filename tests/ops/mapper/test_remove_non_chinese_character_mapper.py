@@ -176,6 +176,30 @@ class RemoveNonChineseCharacterlMapperrTest(DataJuicerTestCaseBase):
         self.setUp(False, False, False)
         self._run_remove_non_chinese_character(samples)
 
+    def test_keep_extended_cjk_ideographs(self):
+
+        samples = [{
+            'text': '第112至118号元素：鿔、鿭、𫓧、鿕、𫟷、鿬、鿫',
+            'target': '第至号元素鿔鿭𫓧鿕𫟷鿬鿫'
+        }, {
+            'text': '常见人名与地名：䶮、㧑、𠮷、𬇕河、𰻝面',
+            'target': '常见人名与地名䶮㧑𠮷𬇕河𰻝面'
+        }, {
+            'text': '兼容汉字豈福﨑丽与非汉字⼏几⺇ひらがなカタカナ한글',
+            'target': '兼容汉字豈福﨑丽与非汉字几'
+        }]
+        self.setUp(False, False, False)
+        self._run_remove_non_chinese_character(samples)
+
+    def test_keep_extended_cjk_ideographs_with_options(self):
+
+        samples = [{
+            'text': '元素鿔(Cn)和𫓧(Fl)，地名𬇕河，美食𰻝面!',
+            'target': '元素鿔(Cn)和𫓧(Fl)，地名𬇕河，美食𰻝面!'
+        }]
+        self.setUp(True, True, True)
+        self._run_remove_non_chinese_character(samples)
+
 
 if __name__ == '__main__':
     unittest.main()

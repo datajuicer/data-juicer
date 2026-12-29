@@ -218,8 +218,9 @@ class Adapter:
     def insight_mining(self, pval_th=0.05):
         """
         Mining the insights from the OP-wise analysis results. For now, we use
-        T-Test to check the significance of stats/meta changes before and after
-        each OP processing. If the p-value is less than a given threshold
+        Welch's t-test for stats and the chi-square test for tags/categories
+        to check the significance of stats/meta changes before and after each
+        OP processing. If the p-value is less than a given threshold
         (usually 0.05), we think the stats/meta changes are significant. The
         insight mining results will be stored in the file
         `{work_dir}/insight_mining/insight_mining.json`.

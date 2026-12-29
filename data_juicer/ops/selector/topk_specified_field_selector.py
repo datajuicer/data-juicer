@@ -20,7 +20,8 @@ class TopkSpecifiedFieldSelector(Selector):
     `top_ratio` and `topk` are provided, the one resulting in fewer samples is used. The
     sorting order can be ascending or descending, controlled by the `reverse` parameter. The
     key metric is the value of the specified field. NaN scores rank last in both directions,
-    and tied scores retain input order."""
+    and tied scores retain input order. Empty datasets are returned unchanged.
+    For a single row, a top_ratio below 1 selects zero rows."""
 
     def __init__(
         self,
@@ -61,7 +62,7 @@ class TopkSpecifiedFieldSelector(Selector):
 
     def process(self, dataset):
         if len(dataset) <= 1 or not self.field_key:
-            if self.field_key and self.top_ratio == 0:
+            if self.field_key and self.top_ratio is not None and self.top_ratio < 1:
                 return dataset.select([])
             return dataset
 
@@ -91,6 +92,8 @@ class TopkSpecifiedFieldSelector(Selector):
         for idx, item in enumerate(iter_column(dataset, field_keys[0])):
             field_value = item
             for key in field_keys[1:]:
+                if field_value is None:
+                    break  # Rank a null parent the same as a null leaf.
                 assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
                 field_value = field_value[key]
             # keep native numbers as-is so large integers are compared exactly

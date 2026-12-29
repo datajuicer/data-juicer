@@ -52,7 +52,9 @@ def _content_to_text(content: Any) -> str:
                 btype = block.get("type")
                 if btype == "text":
                     parts.append(_coerce_content_fragment(block.get("text")))
-                elif btype == "input_text" or (btype not in ("thinking", "reasoning") and "text" in block):
+                elif btype == "input_text" or (
+                    btype not in ("thinking", "reasoning") and block.get("text") is not None
+                ):
                     parts.append(_coerce_content_fragment(block.get("text")))
                 elif btype in ("thinking", "reasoning") or "thinking" in block or "reasoning_content" in block:
                     # Qwen / DeepSeek / DashScope style reasoning (may omit type)
@@ -127,8 +129,10 @@ def _compress_head_tail(text: str, max_chars: int, head_ratio: float = 0.62) -> 
     marker_reserve = 128
     budget = max_chars - marker_reserve
     if budget < 400:
-        cut = max(0, max_chars - 48)
-        return text[:cut] + "\n…[truncated — agent_dialog_normalize_mapper]…"
+        marker = "\n…[truncated — agent_dialog_normalize_mapper]…"
+        if max_chars <= len(marker):
+            return text[: max_chars - 1] + "…"
+        return text[: max_chars - len(marker)] + marker
 
     head_n = max(200, int(budget * head_ratio))
     tail_n = budget - head_n

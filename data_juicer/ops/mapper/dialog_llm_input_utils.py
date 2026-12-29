@@ -67,7 +67,7 @@ def clip_text_for_dialog_prompt(
     suffix = f"\n…[{note}]…"
     take = max_chars - len(suffix)
     if take <= 0:
-        return suffix.strip()
+        return text[: max_chars - 1] + "…"
     return text[:take] + suffix
 
 

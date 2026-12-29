@@ -6,7 +6,7 @@ This operator selects the top samples from a dataset based on the values of a sp
 
 In both sorting directions, `NaN` scores rank after other numeric scores. Tied scores retain their input order.
 
-With a configured field, `top_ratio: 0` returns zero rows while preserving the schema, including for a single-row dataset.
+With a configured field, a selection that covers no row returns zero rows while preserving the schema. A single-row dataset follows the same count, so a ratio below one drops its row.
 
 根据指定字段的排序值选择顶部样本。
 
@@ -14,7 +14,7 @@ With a configured field, `top_ratio: 0` returns zero rows while preserving the s
 
 升序和降序都把 `NaN` 排在其他数值之后。分数相同的样本保留输入顺序。
 
-指定字段后，`top_ratio: 0` 返回零行并保留原有字段结构，对单行数据同样适用。
+指定字段后，若选择数量为零，则返回零行并保留原有字段结构。单行数据集同样按该数量计算，因此小于一的比例会丢弃这一行。
 
 Type 算子类型: **selector**
 

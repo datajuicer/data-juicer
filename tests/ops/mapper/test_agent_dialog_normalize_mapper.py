@@ -87,6 +87,18 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(_content_to_text(None), "")
         self.assertEqual(_content_to_text(7), "7")
 
+    def test_arrow_null_text_does_not_hide_reasoning_blocks(self):
+        blocks = [{"reasoning_content": "plan"}, {"type": "text", "text": "answer"}]
+        row = {
+            "messages": [
+                {"role": "user", "content": [{"type": "text", "text": "question"}]},
+                {"role": "assistant", "content": blocks},
+            ]
+        }
+        dataset = NestedDataset.from_list([row])
+        result = AgentDialogNormalizeMapper().run(dataset)
+        self.assertEqual(result[0]["dialog_history"], [["question", "plan\nanswer"]])
+
     def test_tool_name_and_summary_support_multiple_tool_formats(self):
         calls = [
             {"function": {"name": "search"}},
@@ -284,6 +296,14 @@ class AgentDialogNormalizeMapperTest(DataJuicerTestCaseBase):
         self.assertTrue(head.strip() in r or head[:20] in r)
         self.assertIn("final line", r)
         self.assertIn("omitted from middle", r)
+
+    def test_history_caps_smaller_than_truncation_marker(self):
+        messages = [
+            {"role": "user", "content": "abcdefghijk"},
+            {"role": "assistant", "content": "123456789"},
+        ]
+        history = _messages_to_history(messages, history_max_user_chars=5, history_max_assistant_trace_chars=1)
+        self.assertEqual(history, [("abcd…", "…")])
 
     def test_compress_head_tail_small_budget_uses_short_marker(self):
         text = "abcdef" * 100

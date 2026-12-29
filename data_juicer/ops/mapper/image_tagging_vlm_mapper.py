@@ -8,11 +8,7 @@ from pydantic import PositiveInt
 
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import (
-    image_path_to_base64,
-    load_data_with_context,
-    load_image,
-)
+from data_juicer.utils.mm_utils import image_byte_to_base64, image_to_bytes
 from data_juicer.utils.model_utils import (
     get_model,
     prepare_model,
@@ -21,6 +17,7 @@ from data_juicer.utils.model_utils import (
 from data_juicer.utils.ray_utils import is_ray_mode
 
 from ..base_op import OPERATORS, TAGGING_OPS, Mapper
+from .image_detection_yolo_mapper import _load_image_slots
 
 torch = LazyLoader("torch")
 vllm = LazyLoader("vllm")
@@ -169,59 +166,47 @@ Verify text relevance before combining with visual elements. If text is missing 
         if self.tag_field_name in sample[Fields.meta]:
             return sample
 
-        # there is no video in this sample
+        # there is no image in this sample
         if self.image_key not in sample or not sample[self.image_key]:
             sample[Fields.meta][self.tag_field_name] = np.array([[]], dtype=np.str_)
             return sample
 
-        # load videos
-        loaded_image_keys = sample[self.image_key]
-        sample, images = load_data_with_context(sample, context, loaded_image_keys, load_image)
+        with _load_image_slots(sample, context, self.image_key, self.image_bytes_key) as (keys, images):
+            model = get_model(self.model_key, rank, self.use_cuda())
+            if not self.is_api_model:
+                model, _ = model
+
+            prompt = self.input_template.format(text=sample.get(self.text_key, ""))
+            tags = {key: self._tag_image(model, prompt, image) for key, image in images.items()}
+            sample[Fields.meta][self.tag_field_name] = np.array([tags[key].copy() for key in keys], dtype=object)
+        return sample
+
+    def _tag_image(self, model, prompt, image):
+        encoded = image_byte_to_base64(image_to_bytes(image))
+        user_content = [
+            {"type": "text", "text": prompt},
+            {"type": "image_url", "image_url": {"url": f"data:image/png;base64,{encoded}"}},
+        ]
+        messages = []
+        if self.system_prompt:
+            messages.append({"role": "system", "content": self.system_prompt})
+        messages.append({"role": "user", "content": user_content})
 
         if self.is_api_model:
-            model = get_model(self.model_key, rank, self.use_cuda())
-        else:
-            model, _ = get_model(self.model_key, rank, self.use_cuda())
-
-        tags_list = []
-        for img in images:
-            input_prompt = self.input_template.format(text=sample.get(self.text_key, ""))
-            user_content = [
-                {"type": "text", "text": input_prompt},
-                {
-                    "type": "image_url",
-                    "image_url": {"url": f"data:image/jpeg;base64,{image_path_to_base64(img)}"},
-                },
-            ]
-            messages = []
-            if self.system_prompt:
-                messages.append({"role": "system", "content": self.system_prompt})
-            messages.append(
-                {
-                    "role": "user",
-                    "content": user_content,
-                }
-            )
-
-            if self.is_api_model:
-                for _ in range(self.try_num):
-                    try:
-                        client = get_model(self.model_key, rank=rank)
-                        output = client(messages, **self.sampling_params)
-                        break
-                    except Exception as e:
-                        logger.warning(f"Exception: {e}")
+            for _ in range(self.try_num):
+                try:
+                    output = model(messages, **self.sampling_params)
+                    break
+                except Exception as e:
+                    logger.warning(f"Exception: {e}")
             else:
-                response = model.chat(messages, self.sampling_params)
-                output = response[0].outputs[0].text
+                return []
+        else:
+            response = model.chat(messages, self.sampling_params)
+            output = response[0].outputs[0].text
 
-            try:
-                tags = self.parse_output(output)
-            except Exception as e:
-                logger.warning(f"Error parsing output: {e}")
-                tags = []
-            tags_list.append(tags)
-
-        tags_list = np.array(tags_list, dtype=object)
-        sample[Fields.meta][self.tag_field_name] = tags_list
-        return sample
+        try:
+            return self.parse_output(output)
+        except Exception as e:
+            logger.warning(f"Error parsing output: {e}")
+            return []

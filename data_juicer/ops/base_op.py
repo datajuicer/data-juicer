@@ -462,7 +462,7 @@ class OP(metaclass=OPMetaClass):
         :param response_key: the key name of field that stores responses
         :param history_key: the key name of field that stores history of
             queries and responses
-        :param index_key: index the samples before process if not None
+        :param prompt_key: the key name of the field that stores prompts
         :param system_key: the key name of field that stores system prompts
         :param instruction_key: the key name of field that stores instruction
         :param index_key: the key name of field that stores index
@@ -472,7 +472,15 @@ class OP(metaclass=OPMetaClass):
         :param output_columns: optional output-column contract for dependency-aware planning
         :param skip_op_error: whether to skip the error when processing samples
 
-        # Ray related parameters
+        :param adaptive_batching: override adaptive batching for this operator
+        :param auto_op_parallelism: enable automatic operator parallelism
+        :param batch_mode: override whether the operator processes samples in batches
+        :param accelerator: override the operator's preferred accelerator
+        :param num_proc: number of worker processes for this operator
+        :param turbo: enable the operator's turbo processing mode
+        :param cpu_required: CPU resource requirement per worker
+        :param gpu_required: GPU resource requirement per worker
+        :param mem_required: memory requirement per worker
         :param num_cpus: number of CPUs required for this operator, only used when
             running in Ray mode
         :param num_gpus: number of GPUs required for this operator, only used when
@@ -596,11 +604,14 @@ class OP(metaclass=OPMetaClass):
                 method = wrap_func_with_nested_access(method)
                 setattr(self, name, method)
 
-    def get_env_spec(self) -> OPEnvSpec:
+    @classmethod
+    def _infer_requirements(cls):
         import inspect
 
-        auto_analyzed_requirements = analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(self.__class__))
-        return op_requirements_to_op_env_spec(self._name, self._requirements, auto_analyzed_requirements)
+        return analyze_lazy_loaded_requirements_for_code_file(inspect.getfile(cls), include_optional_imports=True)
+
+    def get_env_spec(self) -> OPEnvSpec:
+        return op_requirements_to_op_env_spec(self._name, self._requirements, self._infer_requirements())
 
     def use_auto_proc(self):
         if is_ray_mode() and not self.use_ray_actor():  # ray task
@@ -1064,6 +1075,17 @@ class Filter(OP):
 
         free_models()
         return new_dataset
+
+
+def produces_stats(op):
+    """Apply the same filter selection to registered classes and runtime instances."""
+    cls = op if isinstance(op, type) else type(op)
+    return issubclass(cls, Filter) and op._name not in NON_STATS_FILTERS.modules
+
+
+def produces_meta(op):
+    """Fused instances can contain tagging operators even when the wrapper is unregistered."""
+    return op._name in TAGGING_OPS.modules or getattr(op, "_contains_tagging_ops", False)
 
 
 class Deduplicator(OP):

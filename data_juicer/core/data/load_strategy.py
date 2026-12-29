@@ -52,16 +52,27 @@ class StrategyKey:
         )
 
 
+def _ray_csv_options(data_format):
+    if data_format == "tsv":
+        from pyarrow.csv import ParseOptions
+
+        return {"parse_options": ParseOptions(delimiter="\t")}
+    return {}
+
+
 class DataLoadStrategy(ABC, ConfigValidator):
     """
     abstract class for data load strategy
     """
 
+    implemented = True
+    DEFAULT_WEIGHT = 1.0
+
     def __init__(self, ds_config: Dict, cfg: Namespace):
         self.validate_config(ds_config)
         self.ds_config = ds_config
         self.cfg = cfg
-        self.weight = ds_config.get("weight", 1.0)  # default weight is 1.0
+        self.weight = ds_config.get("weight", self.DEFAULT_WEIGHT)
 
     @abstractmethod
     def load_data(self, **kwargs) -> DJDataset:
@@ -247,7 +258,7 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
             ".jsonl": "json",
             ".txt": "text",
             ".csv": "csv",
-            ".tsv": "csv",
+            ".tsv": "tsv",
             ".parquet": "parquet",
             ".npy": "numpy",
             ".tfrecords": "tfrecords",
@@ -295,6 +306,9 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
                 read_options = kwargs.get("read_options")
                 if read_options:
                     read_kwargs["read_options"] = read_options
+            if data_format == "tsv":
+                read_kwargs.update(_ray_csv_options(data_format))
+                data_format = "csv"
             dataset = RayDataset.read(data_format, path, **read_kwargs)
             return RayDataset(dataset, dataset_path=path, cfg=self.cfg)
         except Exception as e:
@@ -315,6 +329,8 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
 
 @DataLoadStrategyRegistry.register("ray", "remote", "huggingface")
 class RayHuggingfaceDataLoadStrategy(RayDataLoadStrategy):
+    implemented = False
+
     CONFIG_VALIDATION_RULES = {"required_fields": ["path"], "field_types": {"path": str}, "custom_validators": {}}
 
     def load_data(self, **kwargs):
@@ -417,6 +433,8 @@ class DefaultModelScopeDataLoadStrategy(DefaultDataLoadStrategy):
     data load strategy for ModelScope dataset for LocalExecutor
     """
 
+    implemented = False
+
     def load_data(self, **kwargs):
         raise NotImplementedError("ModelScope data load strategy is not implemented")
 
@@ -426,6 +444,8 @@ class DefaultArxivDataLoadStrategy(DefaultDataLoadStrategy):
     """
     data load strategy for arxiv dataset for LocalExecutor
     """
+
+    implemented = False
 
     CONFIG_VALIDATION_RULES = {
         "required_fields": ["path"],
@@ -443,6 +463,8 @@ class DefaultWikiDataLoadStrategy(DefaultDataLoadStrategy):
     data load strategy for wiki dataset for LocalExecutor
     """
 
+    implemented = False
+
     CONFIG_VALIDATION_RULES = {"required_fields": ["path"], "field_types": {"path": str}, "custom_validators": {}}
 
     def load_data(self, **kwargs):
@@ -455,12 +477,14 @@ class DefaultCommonCrawlDataLoadStrategy(DefaultDataLoadStrategy):
     data load strategy for commoncrawl dataset for LocalExecutor
     """
 
+    implemented = False
+
     CONFIG_VALIDATION_RULES = {
         "required_fields": ["start_snapshot", "end_snapshot"],
         "optional_fields": ["aws", "url_limit"],
         "field_types": {"start_snapshot": str, "end_snapshot": str},
         "custom_validators": {
-            "start_snashot": validate_snapshot_format,
+            "start_snapshot": validate_snapshot_format,
             "end_snapshot": validate_snapshot_format,
             "url_limit": lambda x: x > 0,
         },
@@ -488,7 +512,7 @@ class DefaultS3DataLoadStrategy(DefaultDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("s3://"),
+            "path": validate_s3_path,
         },
     }
 
@@ -517,7 +541,7 @@ class DefaultS3DataLoadStrategy(DefaultDataLoadStrategy):
             ".jsonl": "json",
             ".txt": "text",
             ".csv": "csv",
-            ".tsv": "csv",
+            ".tsv": "tsv",
             ".parquet": "parquet",
         }
         data_format = file_extension_map.get(file_extension, "json")  # Default to json
@@ -559,6 +583,9 @@ class DefaultS3DataLoadStrategy(DefaultDataLoadStrategy):
             logger.info("Anonymous access for public S3 bucket enabled via config.")
 
         try:
+            if data_format == "tsv":
+                data_format = "csv"
+                kwargs.setdefault("sep", "\t")
             # Pass storage_options to load_dataset (not fs parameter)
             # storage_options are used by fsspec/s3fs internally
             ds = datasets.load_dataset(
@@ -611,7 +638,7 @@ class DefaultHdfsDataLoadStrategy(DefaultDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("hdfs://"),
+            "path": validate_hdfs_path,
         },
     }
 
@@ -641,7 +668,7 @@ class DefaultHdfsDataLoadStrategy(DefaultDataLoadStrategy):
             ".jsonl": "json",
             ".txt": "text",
             ".csv": "csv",
-            ".tsv": "csv",
+            ".tsv": "tsv",
             ".parquet": "parquet",
         }
         data_format = self.ds_config.get("format", None)
@@ -669,6 +696,9 @@ class DefaultHdfsDataLoadStrategy(DefaultDataLoadStrategy):
         logger.info(f"Using HDFS ArrowFSWrapper for path: {path}")
 
         try:
+            if data_format == "tsv":
+                data_format = "csv"
+                kwargs.setdefault("sep", "\t")
             ds = datasets.load_dataset(
                 data_format,
                 data_files=path,
@@ -716,7 +746,7 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("s3://"),
+            "path": validate_s3_path,
         },
     }
 
@@ -739,7 +769,7 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
             ".jsonl": "json",
             ".txt": "text",
             ".csv": "csv",
-            ".tsv": "csv",
+            ".tsv": "tsv",
             ".parquet": "parquet",
             ".npy": "numpy",
             ".tfrecords": "tfrecords",
@@ -797,8 +827,10 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
                 )
             elif data_format == "parquet":
                 dataset = ray.data.read_parquet(path, filesystem=s3_fs, override_num_blocks=override_num_blocks)
-            elif data_format == "csv":
-                dataset = ray.data.read_csv(path, filesystem=s3_fs, override_num_blocks=override_num_blocks)
+            elif data_format in {"csv", "tsv"}:
+                dataset = ray.data.read_csv(
+                    path, filesystem=s3_fs, override_num_blocks=override_num_blocks, **_ray_csv_options(data_format)
+                )
             elif data_format == "text":
                 dataset = ray.data.read_text(path, filesystem=s3_fs, override_num_blocks=override_num_blocks)
             elif data_format == "numpy":
@@ -845,7 +877,7 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
         ],
         "field_types": {"path": str},
         "custom_validators": {
-            "path": lambda x: x.startswith("hdfs://"),
+            "path": validate_hdfs_path,
         },
     }
 
@@ -868,7 +900,7 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
             ".jsonl": "json",
             ".txt": "text",
             ".csv": "csv",
-            ".tsv": "csv",
+            ".tsv": "tsv",
             ".parquet": "parquet",
             ".npy": "numpy",
             ".tfrecords": "tfrecords",
@@ -929,8 +961,13 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
                 )
             elif data_format == "parquet":
                 dataset = ray.data.read_parquet(fs_path, filesystem=hdfs_fs, override_num_blocks=override_num_blocks)
-            elif data_format == "csv":
-                dataset = ray.data.read_csv(fs_path, filesystem=hdfs_fs, override_num_blocks=override_num_blocks)
+            elif data_format in {"csv", "tsv"}:
+                dataset = ray.data.read_csv(
+                    fs_path,
+                    filesystem=hdfs_fs,
+                    override_num_blocks=override_num_blocks,
+                    **_ray_csv_options(data_format),
+                )
             elif data_format == "text":
                 dataset = ray.data.read_text(fs_path, filesystem=hdfs_fs, override_num_blocks=override_num_blocks)
             elif data_format == "numpy":

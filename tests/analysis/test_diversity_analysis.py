@@ -66,6 +66,7 @@ class GetDiversityTest(DataJuicerTestCaseBase):
         ]
         df = pd.DataFrame(self.test_data)
         res = get_diversity(df)
+        self.assertEqual(list(res.columns), ['verb', 'noun', 'count'])
         self.assertTrue(self.list_of_dict_equal(res.to_dict(orient='records'), res_data))
 
     def test_nulls_in_other_columns_are_ignored(self):

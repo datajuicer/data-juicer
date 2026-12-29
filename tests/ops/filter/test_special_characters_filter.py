@@ -12,6 +12,21 @@ from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 class SpecialCharactersFilterTest(DataJuicerTestCaseBase):
 
+    def test_ascii_translation_boundaries(self):
+        class CustomText(str):
+            def translate(self, table):
+                raise AssertionError("Keep the original path for str subclasses")
+
+        ascii_chars = ''.join(map(chr, range(128)))
+        texts = [CustomText('a!' * 128), 'a' * 256, '!' * 256, '中，😀' * 100]
+        texts.extend((ascii_chars * 3)[:n] for n in (128, 255, 256, 257))
+        samples = {'text': texts, Fields.stats: [{} for _ in texts]}
+        op = SpecialCharactersFilter()
+        op.compute_stats_batched(samples)
+        ratios = [sum(c in SPECIAL_CHARACTERS for c in text) / len(text) for text in texts]
+        self.assertEqual([s[StatsKeys.special_char_ratio] for s in samples[Fields.stats]], ratios)
+        self.assertEqual(list(op.process_batched(samples)), [r <= op.max_ratio for r in ratios])
+
     def test_long_documents(self):
         ascii_chunk = ''.join(map(chr, range(128))) * (_CHUNK_CHARS // 128)
         texts = ['', ascii_chunk[:-1], ascii_chunk, ascii_chunk + '!',
@@ -79,6 +94,14 @@ class SpecialCharactersFilterTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = SpecialCharactersFilter(min_ratio=0.0, max_ratio=0.25, batch_size=2)
         self._run_special_characters_filter(dataset, ds_list, op)
+
+    def test_no_break_space_counts_like_a_space(self):
+        text = 'Il a dit\u00a0: «\u00a0oui\u00a0». Pourquoi\u00a0?'
+        samples = {'text': [text, text.replace('\u00a0', ' ')],
+                   Fields.stats: [{}, {}]}
+        SpecialCharactersFilter().compute_stats_batched(samples)
+        ratios = [s[StatsKeys.special_char_ratio] for s in samples[Fields.stats]]
+        self.assertEqual(ratios[0], ratios[1])
 
 
 if __name__ == '__main__':

@@ -199,6 +199,52 @@ class RelatedTTestMeasureTest(DataJuicerTestCaseBase):
             self.assertEqual(res.statistic, 0.0)
             self.assertEqual(res.pvalue, 1.0)
 
+    def test_measure_discrete_ignores_missing(self):
+        measure = RelatedTTestMeasure()
+        expected = measure.measure(['en', 'zh', 'en'], ['en', 'en', 'zh'])
+        for feat1, feat2 in [
+            ([None, 'en', 'zh', 'en'], ['en', 'en', 'zh']),
+            (['en', None, 'zh', 'en'], ['en', 'en', None, 'zh']),
+            ([float('nan'), 'en', 'zh', 'en'], ['en', np.nan, 'en', 'zh']),
+            ([[None], ['en', 'zh'], ['en']], ['en', 'zh', 'en']),
+        ]:
+            res = measure.measure(feat1, feat2)
+            self.assertEqual(res.dof, expected.dof)
+            self.assertAlmostEqual(res.statistic, expected.statistic)
+            self.assertAlmostEqual(res.pvalue, expected.pvalue)
+
+        # literal 'nan' strings remain valid categories
+        res_literal = measure.measure(['en', 'nan'], ['en', 'zh'])
+        self.assertEqual(res_literal.dof, 2)
+
+        for feat1, feat2 in [([None, None], ['en', 'zh']), (['en', 'zh'], [None, np.nan])]:
+            res = measure.measure(feat1, feat2)
+            self.assertEqual(res.statistic, 0.0)
+            self.assertEqual(res.pvalue, 1.0)
+
+    def test_measure_continuous_ignores_missing(self):
+        measure = RelatedTTestMeasure()
+        clean_a = [1.0, 2.0, 3.0, 4.0]
+        clean_b = [100.0, 101.0, 102.0, 103.0]
+        expected = measure.measure(clean_a, clean_b)
+        for feat1, feat2 in [
+            ([None] + clean_a, clean_b),
+            ([1.0, float('nan'), 2.0, 3.0, 4.0], [100.0, np.float32('nan'), 101.0, 102.0, 103.0]),
+            ([[None, 1.0], [2.0, 3.0], [4.0]], [[100.0, 101.0], [None], [102.0, 103.0]]),
+        ]:
+            res = measure.measure(feat1, feat2)
+            self.assertAlmostEqual(res.statistic, expected.statistic)
+            self.assertAlmostEqual(res.pvalue, expected.pvalue)
+            self.assertLess(res.pvalue, 0.05)
+
+        for feat1, feat2 in [([None, np.nan], clean_b), (clean_a, [None, float('nan')])]:
+            res = measure.measure(feat1, feat2)
+            self.assertEqual(res.statistic, 0.0)
+            self.assertEqual(res.pvalue, 1.0)
+
+        # zeros and booleans are kept as valid numeric values
+        self.assertLess(measure.measure([0, 0.0, False], [1.0, 1.0, True]).pvalue, 0.05)
+
 
 if __name__ == '__main__':
     unittest.main()

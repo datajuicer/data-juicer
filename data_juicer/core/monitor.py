@@ -1,7 +1,11 @@
+import json
 import os
 import time
 from functools import partial
+from importlib.util import find_spec
 from multiprocessing import get_context
+
+from loguru import logger
 
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.resource_utils import (
@@ -12,12 +16,22 @@ from data_juicer.utils.resource_utils import (
 )
 
 
-def resource_monitor(mdict, interval):
+def resource_monitor(mdict, interval, stream_path=None, operation_name=None, operation_idx=None):
     # function to monitor the resource
     # interval is the sampling interval
     this_states = []
     while True:
-        this_states.append(Monitor.monitor_current_resources())
+        sample = Monitor.monitor_current_resources()
+        this_states.append(sample)
+        if stream_path:
+            record = {"operation_name": operation_name, "operation_idx": operation_idx, "resource": sample}
+            try:
+                # Close each line promptly so independent readers can observe long-running steps.
+                with open(stream_path, "a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record) + "\n")
+            except OSError as exc:
+                logger.warning(f"Cannot stream resource samples: {exc}")
+                stream_path = None
         time.sleep(interval)
         try:
             stop_sign = mdict["stop"]
@@ -120,6 +134,9 @@ class Monitor:
 
     @staticmethod
     def draw_resource_util_graph(resource_util_list, store_dir):
+        if find_spec("matplotlib") is None:
+            logger.info("Skipping resource graphs. Install matplotlib to generate them.")
+            return
         plt = LazyLoader("matplotlib.pyplot")
 
         # avoid error when running on not-main process/thread
@@ -160,7 +177,7 @@ class Monitor:
         for record in resource_util_dict["resource"]:
             for key in Monitor.DYNAMIC_FIELDS:
                 if key in record:
-                    if record[key] is None:
+                    if record[key] is None or record[key] == []:
                         continue
                     elif isinstance(record[key], list):
                         record_list.setdefault(key, []).extend(record[key])
@@ -179,7 +196,9 @@ class Monitor:
         return resource_util_dict
 
     @staticmethod
-    def monitor_func(func, args=None, sample_interval=0.5):
+    def monitor_func(
+        func, args=None, sample_interval=0.5, *, stream_path=None, operation_name=None, operation_idx=None
+    ):
         """
         Process the input dataset and probe related information for each OP in
         the specified operator list.
@@ -213,26 +232,22 @@ class Monitor:
             mdict["stop"] = False
             monitor_proc = ctx.Process(
                 target=resource_monitor,
-                args=(
-                    mdict,
-                    sample_interval,
-                ),
+                args=(mdict, sample_interval, stream_path, operation_name, operation_idx),
             )
             monitor_proc.start()
             # start timer
             start = time.time()
 
-            # run single op
-            ret = func()
+            try:
+                ret = func()
+            finally:
+                end = time.time()
+                mdict["stop"] = True
+                monitor_proc.join()
 
-            # end timer
-            end = time.time()
-
-            # stop monitor
-            mdict["stop"] = True
-            monitor_proc.join()
-
-            resource_util_dict["resource"] = mdict["resource"]
+            resource_util_dict["resource"] = mdict.get("resource", [])
+            if operation_name is not None:
+                resource_util_dict.update(operation_name=operation_name, operation_idx=operation_idx)
 
             # record interval
             resource_util_dict["sampling interval"] = sample_interval

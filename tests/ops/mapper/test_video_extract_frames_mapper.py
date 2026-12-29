@@ -4,7 +4,10 @@ import re
 import unittest
 import tempfile
 import shutil
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+
+import numpy as np
+from PIL import Image
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.video_extract_frames_mapper import \
@@ -54,6 +57,86 @@ class VideoExtractFramesMapperTest(DataJuicerTestCaseBase):
 
     def _sort_files(self, file_list):
         return sorted(file_list, key=lambda x: int(re.search(r'(\d+)', x).group()))
+
+    def test_all_frames_encodes_before_decoding_next_frame(self):
+        def decode():
+            yield np.zeros((4, 4, 3), dtype=np.uint8)
+            self.assertEqual(save.call_count, 1)
+            yield np.full((4, 4, 3), 255, dtype=np.uint8)
+
+        video = Mock()
+        video.extract_frames.side_effect = decode
+        outputs = {}
+        for fmt in ('bytes', 'path'):
+            op = VideoExtractFramesMapper(frame_sampling_method='all_frames', output_format=fmt,
+                                          frame_dir=self.tmp_dir)
+            with patch.object(Image.Image, 'save', autospec=True, side_effect=Image.Image.save) as save:
+                outputs[fmt] = op._process_video(video, self.vid1_path)
+        self.assertEqual(len(outputs['path']), 2)
+        self.assertEqual(len(outputs['bytes']), 2)
+        for path, expected, value in zip(outputs['path'], outputs['bytes'], (0, 255)):
+            with Image.open(path) as image:
+                self.assertEqual(image.getpixel((0, 0)), (value,) * 3)
+            with open(path, 'rb') as frame:
+                self.assertEqual(frame.read(), expected)
+
+    def test_all_frames_decode_failure_preserves_partial_cache(self):
+        def decode():
+            yield image
+            yield image
+            raise OSError('decode failed')
+
+        image = np.zeros((4, 4, 3), dtype=np.uint8)
+        op = VideoExtractFramesMapper(frame_sampling_method='all_frames', frame_dir=self.tmp_dir)
+        directory = self._get_frames_dir(self.vid1_path, self.tmp_dir, method='all_frames')
+        os.makedirs(directory)
+        cached = osp.join(directory, 'frame_0.jpg')
+        with open(cached, 'wb') as frame:
+            frame.write(b'cached')
+        video = Mock()
+        video.extract_frames.return_value = decode()
+        with self.assertRaisesRegex(OSError, 'decode failed'):
+            op._process_video(video, self.vid1_path)
+        self.assertEqual(os.listdir(directory), ['frame_0.jpg'])
+
+        video.extract_frames.return_value = iter([image, image])
+        paths = op._process_video(video, self.vid1_path)
+        self.assertEqual(paths, [cached, osp.join(directory, 'frame_1.jpg')])
+        self.assertTrue(osp.isfile(paths[1]))
+        with open(cached, 'rb') as frame:
+            self.assertEqual(frame.read(), b'cached')
+
+        video.extract_frames.return_value = iter([image, image])
+        with patch('tempfile.mkdtemp', side_effect=PermissionError('read-only cache')):
+            self.assertEqual(op._process_video(video, self.vid1_path), paths)
+
+    def test_all_frames_encode_failure_closes_decoder(self):
+        def decode():
+            try:
+                for _ in range(2):
+                    yield np.zeros((4, 4, 3), dtype=np.uint8)
+            finally:
+                closed()
+
+        original_save = Image.Image.save
+
+        def fail_on_second_frame(image, output, **kwargs):
+            original_save(image, output, **kwargs)
+            if save.call_count == 2:
+                raise OSError('encode failed')
+
+        for fmt in ('bytes', 'path'):
+            closed = Mock()
+            video = Mock()
+            video.extract_frames.return_value = decode()
+            op = VideoExtractFramesMapper(frame_sampling_method='all_frames', output_format=fmt,
+                                          frame_dir=self.tmp_dir)
+            with patch.object(Image.Image, 'save', autospec=True, side_effect=fail_on_second_frame) as save:
+                with self.assertRaisesRegex(OSError, 'encode failed'):
+                    op._process_video(video, self.vid1_path)
+            closed.assert_called_once()
+        directory = self._get_frames_dir(self.vid1_path, self.tmp_dir, method='all_frames')
+        self.assertFalse(osp.exists(directory) and os.listdir(directory))
 
     def test_repeated_video_reference_reuses_frames_in_each_position(self):
         text = SpecialTokens.video + SpecialTokens.eoc + SpecialTokens.video

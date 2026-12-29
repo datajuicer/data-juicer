@@ -96,7 +96,7 @@ def test_partitions_are_processed_in_parallel_and_merged_in_order():
     executor._process_with_checkpointing = process_with_checkpointing
 
     with patch(
-        "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+        "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
         FakeRayDataset,
     ):
         result = executor._process_with_simple_partitioning(FakeRayDataset(None), [])
@@ -135,7 +135,7 @@ def test_partition_concurrency_is_bounded():
     executor._process_with_checkpointing = process_with_checkpointing
 
     with patch(
-        "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+        "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
         FakeRayDataset,
     ):
         result = executor._process_with_simple_partitioning(FakeRayDataset(None), [])
@@ -170,7 +170,7 @@ def test_concurrent_partitions_use_isolated_operator_instances():
     executor._process_with_checkpointing = process_with_checkpointing
 
     with patch(
-        "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+        "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
         FakeRayDataset,
     ):
         executor._process_with_simple_partitioning(FakeRayDataset(None), [original_op])
@@ -197,7 +197,7 @@ def test_partition_failure_is_logged_and_propagated():
 
     with (
         patch(
-            "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+            "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
             FakeRayDataset,
         ),
         pytest.raises(RuntimeError, match="partition failed"),
@@ -542,7 +542,7 @@ def test_operator_parallelism_is_restored_after_partition_processing():
     executor._process_with_checkpointing = process_with_checkpointing
 
     with patch(
-        "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+        "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
         FakeRayDataset,
     ):
         result = executor._process_with_simple_partitioning(
@@ -571,7 +571,7 @@ def test_operator_parallelism_is_restored_after_partition_failure():
 
     with (
         patch(
-            "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+            "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
             FakeRayDataset,
         ),
         pytest.raises(RuntimeError, match="partition failed"),
@@ -611,7 +611,7 @@ def test_partition_template_stays_scaled_after_sibling_failure():
 
     with (
         patch(
-            "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+            "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
             FakeRayDataset,
         ),
         pytest.raises(RuntimeError, match="partition failed"),
@@ -656,7 +656,7 @@ def test_explicit_actor_budget_limits_partition_concurrency():
     executor._process_with_checkpointing = process_with_checkpointing
 
     with patch(
-        "data_juicer.core.executor.ray_executor_partitioned.RayDataset",
+        "data_juicer.core.executor.ray_executor_partitioned._wrap_ray_dataset",
         FakeRayDataset,
     ):
         result = executor._process_with_simple_partitioning(

@@ -49,6 +49,8 @@ class EventType(Enum):
     CHECKPOINT_SAVE = "checkpoint_save"
     CHECKPOINT_LOAD = "checkpoint_load"
     PROCESSING_START = "processing_start"
+    EXPORT_START = "export_start"
+    ANALYSIS_START = "analysis_start"
     PROCESSING_COMPLETE = "processing_complete"
     PROCESSING_ERROR = "processing_error"
     # DAG-specific events
@@ -117,7 +119,7 @@ class EventLogger:
         self.jsonl_dir.mkdir(parents=True, exist_ok=True)
 
         # Create timestamped events file
-        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S_%f")
         self.jsonl_file = self.jsonl_dir / f"events_{timestamp}.jsonl"
 
     def log_event(self, event: Event):
@@ -139,18 +141,9 @@ class EventLogger:
 
     def find_latest_events_file(self, work_dir: str) -> Optional[Path]:
         """Find the latest events file in the work directory."""
-        events_dir = Path(work_dir)
-        if not events_dir.exists():
-            return None
+        from data_juicer.utils.job.common import _find_latest_events_file_in_dir
 
-        # Find all events files with timestamp pattern
-        events_files = list(events_dir.glob("events_*.jsonl"))
-        if not events_files:
-            return None
-
-        # Sort by modification time and return the latest
-        latest_file = max(events_files, key=lambda f: f.stat().st_mtime)
-        return latest_file
+        return _find_latest_events_file_in_dir(Path(work_dir))
 
     def check_job_completion(self, events_file: Path) -> bool:
         """Check if job is already completed by looking for job_complete event."""
@@ -506,11 +499,13 @@ class EventLoggingMixin:
             total_partitions=total_partitions,
         )
 
-    def log_job_complete(self, duration, output_path=None):
+    def log_job_complete(self, duration, output_path=None, *, result=None):
         """Log job completion with performance metrics."""
         metadata = {"status": "completed", "duration_seconds": duration, "completion_time": time.time()}
         if output_path:
             metadata["output_path"] = output_path
+        if result is not None:
+            metadata["result"] = result
 
         event_id = f"job_complete_{int(time.time())}"
         self._log_event(

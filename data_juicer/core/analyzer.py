@@ -16,16 +16,19 @@ from data_juicer.core.data.dataset_builder import (
     DatasetBuilder,
     deprecated_load_data_np_kwargs,
 )
-from data_juicer.ops import NON_STATS_FILTERS, TAGGING_OPS, Filter, load_ops
+from data_juicer.ops import load_ops
+from data_juicer.ops.base_op import produces_meta, produces_stats
 from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils import cache_utils
 
 from .adapter import Adapter
 from .data import NestedDataset
+from .executor.event_logging_mixin import EventType
+from .executor.local_observation import LocalObservationMixin
 from .exporter import Exporter
 
 
-class Analyzer:
+class Analyzer(LocalObservationMixin):
     """
     This Analyzer class is used to analyze a specific dataset.
 
@@ -36,6 +39,8 @@ class Analyzer:
     dataset better.
     """
 
+    executor_type = "default"
+
     def __init__(self, cfg: Optional[Namespace] = None):
         """
         Initialization method.
@@ -45,6 +50,7 @@ class Analyzer:
         self.cfg = init_configs(allow_auto=True) if cfg is None else cfg
 
         self.work_dir = self.cfg.work_dir
+        super().__init__()
 
         if self.cfg.use_cache:
             logger.info(f"Using cache compression method: " f"[{self.cfg.cache_compress}]")
@@ -52,7 +58,7 @@ class Analyzer:
 
         # setup dataset builder
         logger.info("Setting up dataset builder...")
-        self.dataset_builder = DatasetBuilder(self.cfg, executor_type="default")
+        self.dataset_builder = DatasetBuilder(self.cfg, executor_type=self.executor_type)
 
         # prepare exporter and check export path suffix
         # NOTICE: no need to export dataset texts for analyzer
@@ -94,7 +100,15 @@ class Analyzer:
         :param skip_return: skip return for API called.
         :return: analyzed dataset.
         """
+        with self._observe_run("analyze") as result:
+            return self._run(dataset, load_data_np, skip_export, skip_return, result)
+
+    def _run(self, dataset, load_data_np, skip_export, skip_return, result):
         # 1. format data
+        if getattr(self.cfg, "strict_preflight", True):
+            from data_juicer.core.preflight import pre_instantiation_check
+
+            pre_instantiation_check(self.cfg.process, executor_type=self.executor_type, analysis=True)
         if dataset is None:
             logger.info("Loading dataset from data formatter...")
             dataset = self.dataset_builder.load_dataset(
@@ -130,27 +144,42 @@ class Analyzer:
 
         # 2. stats precompute only for filter or tagging ops
         logger.info("Computing the stats of dataset...")
-        stats_collected = False
+        result["input_rows"] = len(dataset)
+        selected, filters = [], []
         for op in ops:
-            if isinstance(op, Filter) and op._name not in NON_STATS_FILTERS.modules:
-                original_process = op.process
-                op.process = None
-                dataset = dataset.process(op, work_dir=self.work_dir, open_monitor=self.cfg.open_monitor)
-                op.process = original_process
-                stats_collected = True
-            elif op._name in TAGGING_OPS.modules or getattr(op, "_contains_tagging_ops", False):
-                dataset = dataset.process(op, work_dir=self.work_dir, open_monitor=self.cfg.open_monitor)
-                stats_collected = True
-        if not stats_collected:
+            if produces_stats(op):
+                filters.append((op, op.process))
+                selected.append(op)
+            elif produces_meta(op):
+                selected.append(op)
+        result["total_operators"] = len(selected)
+        if not selected:
             logger.warning(
                 "No stats/meta collected. Please add some Filter OPs or " "Tagging OPs to the process list in configs."
             )
-            if not skip_return:
-                return dataset
+            return None if skip_return else dataset
+        # Only compute filter statistics. Keep a single operator sequence and resource report.
+        try:
+            for op, _ in filters:
+                op.process = None
+            dataset = dataset.process(
+                selected,
+                work_dir=self.work_dir,
+                open_monitor=self.cfg.open_monitor,
+                observe_op=self._observe_op if self.event_logger else None,
+                metrics_path=self.metrics_path,
+            )
+        finally:
+            for op, process in filters:
+                op.process = process
+        result["output_rows"] = len(dataset)
 
         # 3. data export
-        logger.info("Exporting dataset to disk...")
+        self._log_event(EventType.EXPORT_START, "Exporting dataset statistics")
         self.exporter.export(dataset)
+        result["artifacts"] = self.exporter.artifacts
+        if self.cfg.export_original_dataset and self.cfg.export_shard_size <= 0:
+            result["output_path"] = self.cfg.export_path
         if self.cfg.use_cache and self.cfg.cache_compress:
             from data_juicer.utils.compress import compress
 
@@ -162,7 +191,7 @@ class Analyzer:
         # 4.3. For numeric fields, consider its histogram and box
         # 4.4. Otherwise, DO NOT analyze
 
-        logger.info("Applying overall analysis on stats...")
+        self._log_event(EventType.ANALYSIS_START, "Analyzing dataset statistics")
         overall_analysis = OverallAnalysis(dataset, self.analysis_path)
         self.overall_result = overall_analysis.analyze(
             percentiles=self.cfg.percentiles, num_proc=self.cfg.np, skip_export=skip_export
@@ -185,6 +214,9 @@ class Analyzer:
             self.analysis_path,
         )
         correlation_analysis.analyze(skip_export=skip_export)
+        report = os.path.join(self.analysis_path, "overall.csv")
+        if not skip_export and os.path.isfile(report):
+            result["artifacts"].append({"kind": "analysis", "path": os.path.abspath(report)})
 
         if not skip_return:
             return dataset

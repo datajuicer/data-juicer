@@ -36,6 +36,17 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
     # Each Ray container has its own /tmp. All nodes share the test checkout.
     checkpoint_parent = os.path.dirname(os.path.abspath(__file__))
 
+    def test_short_inputs_produce_one_shingle(self):
+        for mode, text, expected in [
+            ("space", "a b", {b"a b"}),
+            ("space", "   ", set()),
+            ("character", "ab", {b"ab"}),
+            ("punctuation", "a,b", {b"a b"}),
+        ]:
+            with self.subTest(tokenization=mode, text=text):
+                op = RayBTSMinhashDeduplicator(tokenization=mode, window_size=5)
+                self.assertEqual(op.tokenization_func(text), expected)
+
     def test_cpu_band_columns_match_tuple_messages_and_duplicate_roots(self):
         operator = RayBTSMinhashDeduplicator(
             tokenization="character", window_size=2, num_bands=3, num_rows_per_band=2, num_permutations=8
@@ -47,7 +58,7 @@ class RayBTSMinhashStorageTest(unittest.TestCase):
         operator.empty_hash_table_id = int(empty_values[0]) % 4
         uid_values = [(1 << 64) - 1, -(1 << 63), 3, 12]
         expected = {1: [], 3: []}
-        for uid, values in zip(uid_values, (signature, empty_values, signature, empty_values)):
+        for uid, values in zip(uid_values, (signature, empty_values, signature, signature)):
             for band, start in enumerate(range(0, min(len(values), 6), 2)):
                 key = band.to_bytes(4, "big") + values[start : start + 2].tobytes()
                 expected[int(values[start]) % 4].append((key, uid))

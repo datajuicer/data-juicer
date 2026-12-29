@@ -644,11 +644,17 @@ class RayComputeFlowSession:
                     time.sleep(min(0.05, self.options.interval_seconds))
                     continue
                 raise ComputeFlowError("compute-flow scheduler made no progress")
-            done, _ = ray.wait(list(pending), num_returns=1, timeout=0.2)
-            for ref in done:
+            done, remaining = ray.wait(list(pending), num_returns=1, timeout=0.2)
+            # Record when the driver observed readiness, before handling any
+            # completion events. A slow event must not time out another ready task.
+            ready_at = dict.fromkeys(done, time.monotonic())
+            if done and remaining:
+                extra, _ = ray.wait(remaining, num_returns=len(remaining), timeout=0)
+                ready_at.update(dict.fromkeys(extra, time.monotonic()))
+            for ref, observed_at in ready_at.items():
                 task = pending.pop(ref)
                 metadata = ray.get(ref)
-                if time.monotonic() - task["submitted"] > self.options.task_timeout_seconds:
+                if observed_at - task["submitted"] > self.options.task_timeout_seconds:
                     raise TimeoutError("compute-flow task exceeded its timeout")
                 self.flow.observe_completion(task["stage"], task["key"], metadata)
                 self._event(kind="complete", unit=task["unit"], slot=task["key"][1], **metadata)

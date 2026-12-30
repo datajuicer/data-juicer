@@ -2,10 +2,6 @@ import argparse
 import os
 from typing import List
 
-import pandas as pd
-import ray
-from loguru import logger
-
 DEFAULT_MAX_FILE_SIZE = 128  # 128 MB
 DEFAULT_MIN_FILE_SIZE = 1  # 1 MB
 
@@ -49,36 +45,47 @@ def split_jsonl(file_path: str, max_size: float, output_dir: str):
 
 
 def get_jsonl_file_names(dataset_dir_path: str) -> List[str]:
-    """Load all jsonl files in a directory.
-
-    Args:
-        dataset_dir_path (`str`): path of the directory containing jsonl files
-        or the path of a single jsonl file
-
-    Returns:
-        List[str]: list of jsonl file paths
-    """
+    """Collect regular JSONL inputs, including line-delimited files named .json."""
+    extensions = (".jsonl", ".json")
     if os.path.isdir(dataset_dir_path):
-        jsonl_files = [os.path.join(dataset_dir_path, f) for f in os.listdir(dataset_dir_path)]
-    elif os.path.isfile(dataset_dir_path) and dataset_dir_path.endswith(".jsonl") or dataset_dir_path.endswith(".json"):
-        jsonl_files = [dataset_dir_path]
+        with os.scandir(dataset_dir_path) as entries:
+            paths = [
+                entry.path
+                for entry in entries
+                if os.path.splitext(entry.name)[1].lower() in extensions and entry.is_file()
+            ]
+    elif os.path.splitext(dataset_dir_path)[1].lower() in extensions and os.path.isfile(dataset_dir_path):
+        return [dataset_dir_path]
     else:
-        raise ValueError("Invalid path: it should be a directory containing jsonl files" " or a single jsonl file.")
-    return jsonl_files
+        raise ValueError(f"Expected a directory or a .jsonl or .json file: {dataset_dir_path}")
+
+    if not paths:
+        raise ValueError(f"No .jsonl or .json files found in {dataset_dir_path}")
+
+    # split_jsonl names shards <stem>_<index>.jsonl, regardless of the input extension.
+    sources = {}
+    for path in paths:
+        stem = os.path.normcase(os.path.splitext(path)[0])
+        if stem in sources:
+            raise ValueError(f"Inputs {sources[stem]} and {path} would write the same shards")
+        sources[stem] = path
+    return paths
 
 
 def main(args):
-    ray.init(args.ray_address)
+    import pandas as pd
+    import ray
+    from loguru import logger
 
-    data_dir = args.data_dir
-    jsonl_files = get_jsonl_file_names(data_dir)
+    jsonl_files = get_jsonl_file_names(args.data_dir)
+    ray.init(args.ray_address)
     df = pd.DataFrame({"jsonl_files": jsonl_files})
     data = ray.data.from_pandas(df)
 
     total_size = sum(os.path.getsize(f) for f in jsonl_files) / 1024 / 1024
     cpu_num = ray.cluster_resources().get("CPU", 1)
     max_size = max(DEFAULT_MIN_FILE_SIZE, min(DEFAULT_MAX_FILE_SIZE, total_size / cpu_num / 4))
-    logger.info(f"Number of files: {len(jsonl_files)}, " f"Total size: {total_size} MB, max size: {max_size} MB")
+    logger.info(f"Number of files: {len(jsonl_files)}, Total size: {total_size} MB, max size: {max_size} MB")
 
     def split_jsonl_dataset(
         jsonl_paths: pd.DataFrame,
@@ -93,7 +100,13 @@ def main(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--ray-address", type=str, default="auto", help="The address of the Ray cluster.")
-    parser.add_argument("--data-dir", "-i", type=str, required=True, help="Path to your dataset directory.")
+    parser.add_argument(
+        "--data-dir",
+        "-i",
+        type=str,
+        required=True,
+        help="Directory or single file of line-delimited records (.jsonl or .json).",
+    )
     parser.add_argument("--resplit-dir", "-o", type=str, required=True, help="Path to resplited dataset directory.")
     args = parser.parse_args()
 

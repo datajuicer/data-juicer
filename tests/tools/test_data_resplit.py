@@ -1,4 +1,3 @@
-import importlib.util
 import runpy
 import tempfile
 import unittest
@@ -7,7 +6,38 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[2] / "tools/data_resplit.py"
 
 
-@unittest.skipUnless(importlib.util.find_spec("ray"), "data_resplit requires Ray")
+class DataResplitInputsTest(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.discover = runpy.run_path(str(SCRIPT))["get_jsonl_file_names"]
+
+    def test_select_only_data_files(self):
+        paths = [self.root / "train.part.jsonl", self.root / "valid.json", self.root / "test.JSONL"]
+        for path in paths:
+            path.touch()
+            self.assertEqual(self.discover(str(path)), [str(path)])
+        (self.root / "README.md").touch()
+        (self.root / "cache.jsonl").mkdir()
+        self.assertCountEqual(self.discover(str(self.root)), [str(path) for path in paths])
+
+    def test_no_data_files(self):
+        (self.root / "README.md").touch()
+        with self.assertRaisesRegex(ValueError, "No"):
+            self.discover(str(self.root))
+
+    def test_missing_json_file(self):
+        with self.assertRaises(ValueError):
+            self.discover(str(self.root / "missing.json"))
+
+    def test_reject_colliding_shard_names(self):
+        for name in ("train.json", "train.jsonl"):
+            (self.root / name).touch()
+        with self.assertRaisesRegex(ValueError, "train"):
+            self.discover(str(self.root))
+
+
 class DataResplitTest(unittest.TestCase):
     def _split(self, rows, budget):
         split_jsonl = runpy.run_path(str(SCRIPT))["split_jsonl"]

@@ -168,6 +168,14 @@ class VideoMotionScoreFilter(Filter):
             flow = self.model(prev_frame, curr_frame, None, **self.extra_kwargs)
         return flow, curr_frame
 
+    def _resize_frame(self, frame):
+        size = frame.shape[:2]
+        new_size = calculate_resized_dimensions(size, self.size, self.max_size, self.divisible)
+        if new_size != size:
+            # the sizes are (height, width), but cv2.resize takes (width, height)
+            frame = cv2.resize(frame, new_size[::-1], interpolation=cv2.INTER_AREA)
+        return frame
+
     def compute_stats_single(self, sample, rank=None, context=False):
         self.rank = rank
 
@@ -244,11 +252,7 @@ class VideoMotionScoreFilter(Filter):
                 frame = cv2.imdecode(image_array, cv2.IMREAD_COLOR)
             else:
                 frame = cv2.imread(frame)
-            if self.size or self.max_size:
-                height, width = frame.shape[:2]
-                new_size = calculate_resized_dimensions((height, width), self.size, self.max_size, self.divisible)
-                if new_size != (height, width):
-                    frame = cv2.resize(frame, new_size, interpolation=cv2.INTER_AREA)
+            frame = self._resize_frame(frame)
 
             # Compute optical flow
             flow, prev_frame = self.compute_flow(prev_frame, frame)
@@ -278,21 +282,23 @@ class VideoMotionScoreFilter(Filter):
                 total_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
                 # at least two frames for computing optical flow
                 sampling_step = max(min(sampling_step, total_frames - 1), 1)
-                height = cap.get(cv2.CAP_PROP_FRAME_HEIGHT)
-                width = cap.get(cv2.CAP_PROP_FRAME_WIDTH)
-                new_size = calculate_resized_dimensions((height, width), self.size, self.max_size, self.divisible)
 
             prev_frame = None
             frame_count = 0
             while cap.isOpened():
+                # Keep the sampling positions while avoiding short FFmpeg seeks.
+                if frame_count and not _position_video_capture(cap, frame_count, ffmpeg, self.prefer_sequential_decode):
+                    break
+
                 ret, frame = cap.read()
                 if not ret:
                     # If the frame can't be read, it could be due to
                     # a corrupt frame or reaching the end of the video.
                     break
 
-                if new_size != (height, width):
-                    frame = cv2.resize(frame, new_size, interpolation=cv2.INTER_AREA)
+                # advance here, as the first frame has no flow and skips the rest of the loop
+                frame_count += sampling_step
+                frame = self._resize_frame(frame)
 
                 # return flow of shape (H, W, 2) and transformed frame
                 # of shape (H, W, 3) in BGR mode
@@ -306,11 +312,6 @@ class VideoMotionScoreFilter(Filter):
                 if self.relative:
                     frame_motion_score /= np.hypot(*frame.shape[:2])
                 video_motion_scores.append(float(frame_motion_score))
-
-                # Keep the sampling positions while avoiding short FFmpeg seeks.
-                frame_count += sampling_step
-                if not _position_video_capture(cap, frame_count, ffmpeg, self.prefer_sequential_decode):
-                    break
 
         res_optical_flow = np.stack(optical_flows).tolist() if optical_flows else []
 

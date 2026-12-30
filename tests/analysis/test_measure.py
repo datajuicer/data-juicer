@@ -92,6 +92,18 @@ class KLDivMeasureTest(DataJuicerTestCaseBase):
 
 class JSDivMeasureTest(DataJuicerTestCaseBase):
 
+    def test_disjoint_counts_have_maximal_divergence(self):
+        # Each corpus contributes half the mixture regardless of token count.
+        self.assertAlmostEqual(JSDivMeasure()([9, 0], [0, 1]).item(), np.log(2), places=6)
+
+    def test_counts_match_categorical_inputs_per_batch(self):
+        p = torch.tensor([[9, 1], [3, 1]])
+        q = torch.tensor([[1, 1], [1, 9]])
+        measure = JSDivMeasure()
+        expected = measure(td.Categorical(p), td.Categorical(q))
+        torch.testing.assert_close(measure(p, q), expected)
+        torch.testing.assert_close(measure(td.Categorical(p), q), expected)
+
     def test_measure(self):
         dis1 = [0.1, 0.2, 0.3, 0.4]
         dis2 = [0.1, 0.2, 0.3, 0.4]

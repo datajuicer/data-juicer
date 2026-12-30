@@ -14,6 +14,19 @@ class TopkSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
         res_list = dataset.to_list()
         self.assertEqual(res_list, target_list)
 
+    def test_null_parent_ranks_like_a_null_leaf(self):
+        dataset = Dataset.from_dict({
+            'id': list(range(5)),
+            'score': [None, 2, None, 1, None],
+            'meta': [None, {'stats': {'score': 2}}, {'stats': None},
+                     {'stats': {'score': 1}}, {'stats': {'score': None}}],
+        })
+        for reverse in (True, False):
+            with self.subTest(reverse=reverse):
+                plain = TopkSpecifiedFieldSelector(field_key='score', topk=4, reverse=reverse)
+                nested = TopkSpecifiedFieldSelector(field_key='meta.stats.score', topk=4, reverse=reverse)
+                self.assertEqual(list(nested.process(dataset)['id']), list(plain.process(dataset)['id']))
+
     def test_nan_scores_follow_ordered_scores_in_both_directions(self):
         dataset = Dataset.from_dict({
             'id': ['nan-first', 'low', 'nan-second', 'high'],

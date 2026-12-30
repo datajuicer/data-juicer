@@ -48,6 +48,45 @@ class MetaTagsAggregatorUnitTest(DataJuicerTestCaseBase):
         op = MetaTagsAggregator(api_model="any-model", output_pattern=r"(\w+):(\w+)")
         self.assertEqual(op.parse_output("foo:bar"), {"foo": "bar"})
 
+    def test_only_applies_mappings_to_configured_targets(self):
+        key = MetaKeys.dialog_sentiment_labels
+        grouped = NaiveGrouper().run(Dataset.from_list([
+            {"text": "a", Fields.meta: {key: ["positive", "upset"]}},
+            {"text": "b", Fields.meta: {key: ["upset"]}},
+        ]))
+        op = MetaTagsAggregator(api_model="any-model", target_tags=["positive", "negative"], num_proc=1)
+        model = MagicMock(return_value="** positive归类为joy **\n** upset归类为negative **")
+        with patch("data_juicer.ops.aggregator.meta_tags_aggregator.get_model", return_value=(model, None)):
+            result = op.run(grouped)
+
+        self.assertEqual([meta[key] for meta in result[0][Fields.meta]], [["positive", "negative"], ["negative"]])
+        self.assertEqual(model.call_count, 1)
+        self.assertIn("| upset | 2 |", model.call_args.args[0][1]["content"])
+
+    def test_retries_when_no_target_is_allowed(self):
+        key = MetaKeys.query_sentiment_label
+        op = MetaTagsAggregator(api_model="any-model", meta_tag_key=key, target_tags=["happy"], try_num=2)
+        model = MagicMock(side_effect=["** glad归类为joy **", "** glad归类为happy **"])
+        with patch("data_juicer.ops.aggregator.meta_tags_aggregator.get_model", return_value=(model, None)):
+            result = op.process_single({Fields.meta: [{key: "glad"}]})
+
+        self.assertEqual(result[Fields.meta], [{key: "happy"}])
+        self.assertEqual(model.call_count, 2)
+
+    def test_keeps_original_tag_after_invalid_custom_mapping(self):
+        op = MetaTagsAggregator(
+            api_model="any-model", target_tags=["happy"], output_pattern=r"(\w+):(\w+)", try_num=1
+        )
+        model = MagicMock(return_value="glad:joy")
+        with patch("data_juicer.ops.aggregator.meta_tags_aggregator.get_model", return_value=(model, None)):
+            result = op.process_single({Fields.meta: [{op.meta_tag_key: ["glad"]}]})
+        self.assertEqual(result[Fields.meta], [{op.meta_tag_key: ["glad"]}])
+        self.assertEqual(model.call_count, 1)
+
+    def test_empty_target_tags_allow_generated_categories(self):
+        op = MetaTagsAggregator(api_model="any-model", target_tags=[])
+        self.assertEqual(op.parse_output("** glad归类为joy **"), {"glad": "joy"})
+
     def test_maps_dialog_sentiment_labels(self):
         # dialog_sentiment_detection_mapper keeps one label string per dialog turn
         sample = {

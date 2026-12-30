@@ -40,6 +40,26 @@ class TestUsageCounterMapper(DataJuicerTestCaseBase):
         self.assertEqual(meta[MetaKeys.completion_tokens], 50)
         self.assertEqual(meta[MetaKeys.total_tokens], 150)
 
+    def test_response_metadata_token_usage(self):
+        usage = {"prompt_tokens": 8, "completion_tokens": 3, "total_tokens": 11}
+        cases = [
+            {"response_metadata": {"token_usage": usage}},
+            {"response_metadata": {"token_usage": usage}, "usage": usage},
+            {"response_metadata": {"usage": None, "token_usage": usage}},
+        ]
+        for sample in cases:
+            with self.subTest(sample=sample):
+                meta = UsageCounterMapper().process_single(sample)[Fields.meta]
+                self.assertEqual(
+                    (meta[MetaKeys.prompt_tokens], meta[MetaKeys.completion_tokens], meta[MetaKeys.total_tokens]),
+                    (8, 3, 11),
+                )
+
+    def test_response_metadata_usage_takes_precedence(self):
+        sample = {"response_metadata": {"usage": {"input_tokens": 2}, "token_usage": {"prompt_tokens": 9}}}
+        meta = UsageCounterMapper(dedupe_identical_usage=False).process_single(sample)[Fields.meta]
+        self.assertEqual(meta[MetaKeys.prompt_tokens], 2)
+
     def test_sums_distinct_usage_blocks(self):
         op = UsageCounterMapper(
             choices_key="choices",

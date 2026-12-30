@@ -237,6 +237,24 @@ class ColumnWiseAnalysisTest(DataJuicerTestCaseBase):
                 self.assertCountEqual(medians, [2.0, 2.0])
                 self.assertEqual(words, {'zh', 'en', 'cat', 'dog'})
 
+    def test_sparse_boolean_lists_use_numeric_plots(self):
+        dataset = NestedDataset.from_list([
+            {Fields.stats: {'flag': flag}, Fields.meta: {}}
+            for flag in [[True], [], None, [None], [False]]
+        ])
+        for combined in [True, False]:
+            with self.subTest(combined=combined):
+                analysis = ColumnWiseAnalysis(
+                    dataset, self.temp_output_path, save_stats_in_one_file=combined)
+                with patch.object(analysis, 'draw_box', wraps=analysis.draw_box) as box:
+                    analysis.analyze()
+                values = box.call_args.args[1]
+                self.assertTrue(pd.api.types.is_integer_dtype(values))
+                self.assertEqual(values.tolist(), [1, 0])
+                files = ['all-stats.png'] if combined else ['flag-hist.png', 'flag-box.png']
+                for name in files:
+                    self.assertGreater(os.path.getsize(os.path.join(self.temp_output_path, name)), 0)
+
     def test_nested_list_column_is_skipped(self):
         # e.g. image_detection_yolo_mapper stores the class labels of each image
         dataset = NestedDataset.from_list([

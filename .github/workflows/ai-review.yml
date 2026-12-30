@@ -30,7 +30,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Collect base-to-head evidence without checking out PR code
@@ -48,8 +48,8 @@ jobs:
         if: steps.collect.outputs.ready == 'true'
         id: classify
         env:
-          OCR_LLM_URL: ${{ secrets.OCR_BASE_URL }}
-          OCR_LLM_TOKEN: ${{ secrets.OCR_API_KEY }}
+          OCR_LLM_URL: ${{ vars.OCR_MODE != 'rules' && secrets.OCR_BASE_URL || '' }}
+          OCR_LLM_TOKEN: ${{ vars.OCR_MODE != 'rules' && secrets.OCR_API_KEY || '' }}
           OCR_LLM_MODEL: ${{ vars.OCR_TRIAGE_MODEL || 'deepseek-v4-pro' }}
         run: python3 -I .github/review/triage.py classify
 
@@ -69,10 +69,10 @@ jobs:
       contents: read
       pull-requests: write
     steps:
-      # Load only the trusted label helper from the base commit.
+      # Load only the trusted label helper from the workflow commit.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha }}
           persist-credentials: false
           sparse-checkout: .github/review/labels.cjs
           sparse-checkout-cone-mode: false
@@ -88,7 +88,7 @@ jobs:
     if: >-
       github.repository == 'datajuicer/data-juicer' && !github.event.pull_request.draft &&
       github.event.action != 'edited' && github.event.action != 'labeled' &&
-      github.event.pull_request.user.type != 'Bot' && vars.OCR_MODE != 'off'
+      github.event.pull_request.user.type != 'Bot' && vars.OCR_MODE != 'off' && vars.OCR_MODE != 'rules'
     runs-on: ubuntu-latest
     timeout-minutes: 12
     permissions:
@@ -98,6 +98,7 @@ jobs:
     env:
       PR_NUMBER: ${{ github.event.pull_request.number }}
       PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PROVIDER_CONFIGURED: ${{ secrets.OCR_API_KEY != '' && secrets.OCR_BASE_URL != '' }}
       OCR_HOME: ${{ github.workspace }}/../ocr-state
       REVIEW_BUDGET: '130000'
       OCR_RAW_LOGGING: '0'
@@ -107,7 +108,7 @@ jobs:
       # Only trusted base files can be checked out or executed, including the review policy.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event.pull_request.base.sha }}
+          ref: ${{ github.workflow_sha }}
           fetch-depth: 0
           persist-credentials: false
       - name: Fetch the public PR as Git objects only
@@ -126,7 +127,7 @@ jobs:
           echo "MERGE_BASE=$base" >> "$GITHUB_ENV"
           echo 'ready=true' >> "$GITHUB_OUTPUT"
       - name: Verify OpenCodeReview v1.15.3 and check scope
-        if: steps.range.outputs.ready == 'true'
+        if: steps.range.outputs.ready == 'true' && env.PROVIDER_CONFIGURED == 'true'
         id: scope
         env:
           PR_TITLE: ${{ github.event.pull_request.title }}

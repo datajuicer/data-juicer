@@ -70,8 +70,15 @@ test('security is independent and additive', async () => {
   assert.deepEqual(await run({current: [levels[2]], triage}), [['add', 'security']]);
 });
 
+test('rule-only levels sync without a model and respect human choices', async () => {
+  const triage = {review: {status: 'rules_only'}, labels: [levels[1]]};
+  assert.deepEqual(await run({triage}), [['add', levels[1]]]);
+  assert.deepEqual(await run({triage, body: check('L4')}), [['add', levels[3]]]);
+  assert.deepEqual(await run({triage, current: [levels[0]]}), []);
+});
+
 test('failed inference preserves the existing level and security', async () => {
-  const triage = {...ai, review: {status: 'rules_only'}};
+  const triage = {...ai, review: {status: 'model_error'}};
   const current = [levels[2], 'security'];
   assert.deepEqual(await run({current, events: [label(levels[2])], triage}), []);
 });

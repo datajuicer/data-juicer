@@ -1,8 +1,14 @@
 # Advisory PR triage and Python review
 
+## Preliminary classification without a model
+
+Set `OCR_MODE=rules` to use local rules even when provider credentials exist. This skips the Python review job and never posts a comment. With both provider secrets absent, the default mode also classifies locally. Set `OCR_LABELS=on` separately to apply labels. Otherwise read the Actions summary.
+
+The highest matching rule wins. A local change defaults to L1, a new operator or feature title raises it to L2, shared framework changes to L3, and a new runtime dependency or executor to L4. Workflow and credential changes require specialist review at L3 or higher. The JSON status is `rules_only`. Model level and confidence are null.
+
 The independent triage job covers drafts, bots, non-Python changes and oversized PRs. It uses the same provider with OCR_TRIAGE_MODEL (default deepseek-v4-pro). Allow the provider to receive public titles, paths and bounded excerpts beyond production Python before enabling the workflow. OCR_MODE=off disables both jobs.
 
-Read the summary or consume needs.triage.outputs.triage as JSON. L1 covers localized changes, L2 covers isolated features, L3 covers shared framework changes, and L4 covers architecture and runtime dependencies. Workflow and credential changes require specialist review. Every path is checked locally. The model sees up to 250 paths and 6000 diff characters. Larger file lists have an L3 floor. Missing or malformed model results produce rules_only and at least L3. Findings are null until separately reviewed. Model flags are estimates. Batch candidates still need Codex review and CI. No job approves or merges.
+Read the summary or consume needs.triage.outputs.triage as JSON. L1 covers localized changes, L2 covers isolated features, L3 covers shared framework changes, and L4 covers architecture and runtime dependencies. Workflow and credential changes require specialist review. Every path is checked locally. The model sees up to 250 paths and 6000 diff characters. Larger file lists have an L3 floor. Partial credentials, provider errors and malformed predictions produce `model_error` and at least L3 in the summary. This fallback does not set or replace a level label. Findings are null until separately reviewed. Model flags are estimates. Batch candidates still need Codex review and CI. No job approves or merges.
 
 ## Optional review labels
 

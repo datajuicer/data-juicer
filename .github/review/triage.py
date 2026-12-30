@@ -224,13 +224,20 @@ def predict(item):
 
 
 def classify(x, s):
+    if not (os.getenv("OCR_LLM_URL") or os.getenv("OCR_LLM_TOKEN")):
+        # With no provider, use the deterministic floor without inventing model evidence.
+        row = [1, "unknown", "low", None, [], None, None, None, None, None, "Preliminary rule-based assessment."]
+        result = route(x, s, row)
+        result["review"]["status"] = "rules_only"
+        result["model_level"] = None
+        return result
     try:
         row = predict({**x, "files": x["files"][:250]})
     except Exception:
         # Never expose provider diagnostics or infer a clean review on failure.
         row = [3, "unknown", "high", "low", [], None, None, None, None, None, "Model unavailable. Review manually."]
         result = route(x, s, row)
-        result["review"]["status"] = "rules_only"
+        result["review"]["status"] = "model_error"
         result["model_level"] = None
         return result
     return route(x, s, row)

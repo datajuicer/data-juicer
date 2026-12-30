@@ -40,7 +40,7 @@ module.exports = async function sync(github, context, triage) {
   }
   // Treat unknown provenance as manual. Never remove security or unrelated labels.
   const manual = existing.some(name => !automated.has(name));
-  const suggested = triage?.review?.status === 'triage_only' ? triage.labels?.[0] : null;
+  const suggested = ['triage_only', 'rules_only'].includes(triage?.review?.status) ? triage.labels?.[0] : null;
   const target = self.level || (levels.includes(suggested) ? suggested : null);
   const add = [];
   if (!manual && target && !current.includes(target)) add.push(target);

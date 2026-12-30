@@ -34,6 +34,13 @@ class GeneralFieldFilter(Filter):
             except SyntaxError as e:
                 raise ValueError(f"Invalid filter condition: {filter_condition}") from e
 
+    @property
+    def _requires_filter_order(self):
+        """A stats expression must see exactly the statistics available at this step."""
+        return self.ast_tree is not None and any(
+            isinstance(node, ast.Name) and node.id == Fields.stats for node in ast.walk(self.ast_tree)
+        )
+
     def compute_stats_single(self, sample, context=False):
         # The shared result key identifies neither the expression nor its input values.
         if not self.filter_condition:

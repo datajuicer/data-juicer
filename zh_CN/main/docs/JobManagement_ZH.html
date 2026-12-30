@@ -567,7 +567,7 @@ python<span class="w"> </span>-m<span class="w"> </span>data_juicer.utils.job.sn
 
 <span class="n">local</span> <span class="o">=</span> <span class="n">ResourceDetector</span><span class="o">.</span><span class="n">detect_local_resources</span><span class="p">()</span>
 <span class="n">cluster</span> <span class="o">=</span> <span class="n">ResourceDetector</span><span class="o">.</span><span class="n">detect_ray_cluster</span><span class="p">()</span>
-<span class="n">workers</span> <span class="o">=</span> <span class="n">ResourceDetector</span><span class="o">.</span><span class="n">calculate_optimal_worker_count</span><span class="p">()</span>
+<span class="n">workers</span> <span class="o">=</span> <span class="n">ResourceDetector</span><span class="o">.</span><span class="n">calculate_optimal_worker_count</span><span class="p">(</span><span class="n">local</span><span class="p">,</span> <span class="n">cluster</span><span class="p">)</span>
 </pre></div>
 </div>
 </section>

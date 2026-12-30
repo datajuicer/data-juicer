@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-_SCRIPT = Path(__file__).resolve().parents[3] / "demos" / "agent" / "scripts" / "analyze_bad_case_cohorts.py"
+_SCRIPT = Path(__file__).resolve().parents[2] / "demos" / "agent" / "scripts" / "analyze_bad_case_cohorts.py"
 
 
 def case(priority, model="a"):

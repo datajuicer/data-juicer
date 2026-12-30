@@ -252,6 +252,29 @@ class CleanHtmlMapperTest(DataJuicerTestCaseBase):
 
         self._run_helper(samples)
 
+    def test_list_tags_with_attributes_or_uppercase(self):
+
+        samples = [
+            {
+                'text': '<ul><li class="a">Apple</li><li id=b>Pear</li></ul>',
+                'target': '\n*Apple\n*Pear'
+            },
+            {
+                'text': '<UL><LI>Apple</LI><LI>Pear</LI></UL>',
+                'target': '\n*Apple\n*Pear'
+            },
+            {
+                'text': '<ul><li title="a > b">Apple</li></ul>',
+                'target': 'Apple'
+            },
+            {
+                'text': '<link rel="icon" href="a.png"><p>Apple</p>',
+                'target': 'Apple'
+            },
+        ]
+
+        self._run_helper(samples)
+
 
 if __name__ == '__main__':
     unittest.main()

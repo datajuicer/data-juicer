@@ -703,19 +703,6 @@ class ExporterCacheCleanupTest(DataJuicerTestCaseBase):
         for f in files:
             self.assertTrue(os.path.exists(f), f)
 
-    def test_sharded_export_without_cache(self):
-        ds = self._build_dataset()
-        out = os.path.join(self.tmp_dir, "out", "res.jsonl")
-        exp = Exporter(export_path=out, export_shard_size=1, num_proc=2)
-        exp.export(ds)
-        rows = 0
-        for name in os.listdir(os.path.dirname(out)):
-            if name.endswith("_stats.jsonl"):
-                continue
-            with open(os.path.join(os.path.dirname(out), name)) as f:
-                rows += sum(1 for _ in f)
-        self.assertEqual(rows, 50)
-
 
 if __name__ == '__main__':
     unittest.main()

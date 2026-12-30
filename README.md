@@ -122,7 +122,7 @@ Pass a mapping or YAML path to `dj.recipe.dependencies(source)` for inferred dir
 * **Schedule GPU work on Ray** — Opt in to `compute_flow` to share a GPU budget across eligible mapper stages in both Ray executors. The scheduler assigns workers as queues change.
 * **13 new operators** — Extract main content from HTML, align robot observations with actions, measure agent tool latency, ground speech in video, check code structure and generate harder multiple-choice questions.
 * **Control data quality** — Sample by quality and shard by token budget with `data_mixture`. Document MinHash can now verify candidate pairs before merging them.
-* **Fixes** — Improve short-text deduplication, keep media scores aligned with repeated file paths, preserve TSV delimiters and redact credentials in configuration diagnostics and event logs.
+* **Reliability and privacy** — Fixes include more accurate short-text deduplication, correct score alignment for repeated media paths, preserved TSV delimiters and credential redaction in configuration diagnostics and event logs.
 </details>
 
 <details open>

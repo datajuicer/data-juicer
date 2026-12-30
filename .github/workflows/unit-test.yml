@@ -158,66 +158,49 @@ jobs:
 
   combine-coverage:
     needs: [unittest-single, unittest-dist]
-    runs-on: [GPU, unittest]
+    runs-on: ubuntu-latest
     outputs:
       total: ${{ steps.total.outputs.total }}
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
       with:
-        path: dj-${{ github.run_id }}
-        fetch-depth: 0
+        persist-credentials: false
 
-    - name: Setup docker compose
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      run: |
-        docker compose up -d
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
 
     - name: Install coverage
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      run: |
-        docker compose exec ray-head bash -c 'uv pip install --system coverage'
+      run: python -m pip install coverage==7.14.1
 
     - name: Download Coverage Report Standalone
       uses: actions/download-artifact@v4
       with:
         name: coverage_report_standalone
-        path: dj-${{ github.run_id }}
 
     - name: Download Coverage Report Ray
       uses: actions/download-artifact@v4
       with:
         name: coverage_report_ray
-        path: dj-${{ github.run_id }}
 
     - name: Combine Coverage Reports
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
-        docker compose exec ray-head bash -c 'coverage combine'
-        docker compose exec ray-head bash -c 'coverage report -m'
+        coverage combine .coverage.standalone .coverage.ray
+        coverage report -m
 
     - name: Upload Overall Coverage Report
       uses: actions/upload-artifact@v4
       with:
         name: coverage_report_all
         include-hidden-files: true
-        path: dj-${{ github.run_id }}/.coverage
+        path: .coverage
+        if-no-files-found: error
 
     - name: Get Total Coverage Result
       id: total
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
-        echo "total=$(docker compose exec ray-head coverage report --format=total)" >> $GITHUB_OUTPUT
-
-    - name: Remove docker compose
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      if: always()
-      run: |
-        docker compose down --remove-orphans
-
-    - name: Cleanup workspace
-      if: always()
-      run: |
-        rm -rf  dj-${{ github.run_id }}
+        total=$(coverage report --format=total)
+        echo "total=$total" >> "$GITHUB_OUTPUT"
 
   dynamic-badge:
     runs-on: ubuntu-latest
@@ -234,4 +217,4 @@ jobs:
         message: ${{ needs.combine-coverage.outputs.total }}%
         minColorRange: 60
         maxColorRange: 90
-        valColorRange: ${{ needs.unittest-single.outputs.total }}
+        valColorRange: ${{ needs.combine-coverage.outputs.total }}

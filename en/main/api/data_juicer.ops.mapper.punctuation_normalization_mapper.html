@@ -478,7 +478,8 @@
 <p>This operator processes a batch of text samples and replaces any unicode punctuation
 with its corresponding English punctuation. The mapping includes common substitutions
 like “，” to “,”, “。” to “.”, and ““” to “. It replaces only the characters found in the
-predefined punctuation map.</p>
+predefined punctuation map. The default mapping converts a fullwidth dot between
+decimal digits to a period without adding a space, keeping numbers like 3．14 intact.</p>
 <dl class="py method">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.punctuation_normalization_mapper.PunctuationNormalizationMapper.__init__">
 <span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/punctuation_normalization_mapper.html#PunctuationNormalizationMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.punctuation_normalization_mapper.PunctuationNormalizationMapper.__init__" title="Link to this definition">¶</a></dt>

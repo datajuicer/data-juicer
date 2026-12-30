@@ -1,4 +1,4 @@
-from ..base_op import OPERATORS, Grouper, convert_list_dict_to_dict_list
+from ..base_op import OPERATORS, Grouper
 
 
 @OPERATORS.register_module("naive_grouper")
@@ -23,6 +23,11 @@ class NaiveGrouper(Grouper):
         if len(dataset) == 0:
             return dataset
 
-        batched_sample = convert_list_dict_to_dict_list(dataset)
+        # A dataset transform may produce a different sample on each read.
+        rows = iter(dataset)
+        batched_sample = {key: [value] for key, value in next(rows).items()}
+        for row in rows:
+            for key, values in batched_sample.items():
+                values.append(row[key])
 
         return [batched_sample]

@@ -92,6 +92,18 @@ class KLDivMeasureTest(DataJuicerTestCaseBase):
 
 class JSDivMeasureTest(DataJuicerTestCaseBase):
 
+    def test_disjoint_counts_have_maximal_divergence(self):
+        # Each corpus contributes half the mixture regardless of token count.
+        self.assertAlmostEqual(JSDivMeasure()([9, 0], [0, 1]).item(), np.log(2), places=6)
+
+    def test_counts_match_categorical_inputs_per_batch(self):
+        p = torch.tensor([[9, 1], [3, 1]])
+        q = torch.tensor([[1, 1], [1, 9]])
+        measure = JSDivMeasure()
+        expected = measure(td.Categorical(p), td.Categorical(q))
+        torch.testing.assert_close(measure(p, q), expected)
+        torch.testing.assert_close(measure(td.Categorical(p), q), expected)
+
     def test_measure(self):
         dis1 = [0.1, 0.2, 0.3, 0.4]
         dis2 = [0.1, 0.2, 0.3, 0.4]
@@ -135,18 +147,69 @@ class RelatedTTestMeasureTest(DataJuicerTestCaseBase):
         feat2 = ['a', 'b', 'd', 'a', ['f', ['b', 'a']]]
         measure = RelatedTTestMeasure()
         res = measure.measure(feat1, feat2)
-        self.assertEqual(res.statistic, 0.0)
-        self.assertEqual(res.pvalue, 1.0)
-        self.assertEqual(res.df, 7)
+        # chi-square test on the 2 x 8 table of category counts
+        self.assertEqual(res.dof, 7)
+        self.assertAlmostEqual(res.statistic, 8.3333, delta=1e-4)
+        self.assertAlmostEqual(res.pvalue, 0.3041, delta=1e-4)
 
     def test_measure_continuous(self):
         feat1 = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7]
         feat2 = [0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0]
         measure = RelatedTTestMeasure()
         res = measure.measure(feat1, feat2)
-        self.assertEqual(res.statistic, 0.0)
-        self.assertEqual(res.pvalue, 1.0)
-        self.assertEqual(res.df, 9)
+        # Welch's t-test on the raw values
+        self.assertAlmostEqual(res.statistic, -2.5981, delta=1e-4)
+        self.assertAlmostEqual(res.pvalue, 0.0233, delta=1e-4)
+        self.assertAlmostEqual(res.df, 12.0, delta=1e-4)
+
+    def test_measure_continuous_shift_with_same_size(self):
+        # e.g. a mapper changes every value but keeps the number of samples
+        feat1 = np.random.default_rng(0).normal(100, 10, 2000)
+        measure = RelatedTTestMeasure()
+        self.assertLess(measure.measure(feat1.tolist(), (feat1 + 5).tolist()).pvalue, 0.05)
+        self.assertLess(measure.measure(feat1.tolist(), (feat1 * 2).tolist()).pvalue, 0.05)
+
+    def test_measure_continuous_subsample_without_shift(self):
+        # e.g. a filter drops a uniform random 30% of the samples
+        rng = np.random.default_rng(0)
+        feat1 = rng.normal(100, 10, 2000)
+        feat2 = rng.permutation(feat1)[:1400]
+        measure = RelatedTTestMeasure()
+        self.assertGreater(measure.measure(feat1.tolist(), feat2.tolist()).pvalue, 0.05)
+
+    def test_measure_discrete_proportion_change_with_same_size(self):
+        feat1 = ['en'] * 900 + ['zh'] * 100
+        feat2 = ['en'] * 100 + ['zh'] * 900
+        measure = RelatedTTestMeasure()
+        self.assertLess(measure.measure(feat1, feat2).pvalue, 0.05)
+
+    def test_measure_discrete_subsample_without_change(self):
+        feat1 = ['en'] * 900 + ['zh'] * 100
+        feat2 = ['en'] * 450 + ['zh'] * 50
+        measure = RelatedTTestMeasure()
+        res = measure.measure(feat1, feat2)
+        self.assertAlmostEqual(res.statistic, 0.0)
+        self.assertAlmostEqual(res.pvalue, 1.0)
+
+    def test_measure_identical(self):
+        measure = RelatedTTestMeasure()
+        feat = np.random.default_rng(0).normal(100, 10, 2000).tolist()
+        for feat1, feat2 in [
+            (feat, list(feat)),
+            ([3.0] * 10, [3.0] * 10),
+            (['a', 'b', 'a'], ['a', 'b', 'a']),
+            (['a'] * 5, ['a'] * 5),
+        ]:
+            res = measure.measure(feat1, feat2)
+            self.assertAlmostEqual(res.statistic, 0.0)
+            self.assertAlmostEqual(res.pvalue, 1.0)
+
+    def test_measure_empty(self):
+        measure = RelatedTTestMeasure()
+        for feat1, feat2 in [([], [1.0, 2.0]), ([1.0, 2.0], []), ([[]], [['a']])]:
+            res = measure.measure(feat1, feat2)
+            self.assertEqual(res.statistic, 0.0)
+            self.assertEqual(res.pvalue, 1.0)
 
 
 if __name__ == '__main__':

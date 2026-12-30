@@ -55,6 +55,23 @@ class MostRelevantEntitiesAggregatorUnitTest(DataJuicerTestCaseBase):
         with self.assertRaises(ValueError):
             MostRelevantEntitiesAggregator(entity="李莲花", query_entity_type=None)
 
+    def test_skips_missing_metadata_in_a_group(self):
+        op = MostRelevantEntitiesAggregator(
+            api_model="any-model",
+            entity="李莲花",
+            query_entity_type="人物",
+            input_key=MetaKeys.event_description,
+        )
+        sample = {
+            Fields.meta: [{}, {op.input_key: "first"}, None, {op.input_key: None}, {op.input_key: "last"}],
+            Fields.batch_meta: {},
+        }
+        with patch.object(op, "query_most_relevant_entities", return_value="result") as summarize:
+            op.process_single(sample)
+            summarize.assert_called_once_with(["first", "last"], rank=None)
+        self.assertEqual(sample[Fields.batch_meta][op.output_key], "result")
+
+
 @skip_if_from_fork("Skipping API-based test because running from a fork repo")
 class MostRelevantEntitiesAggregatorTest(DataJuicerTestCaseBase):
 

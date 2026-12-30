@@ -273,10 +273,12 @@ class PiiRedactionMapper(Mapper):
 
         self._extra_compiled = []
         for pat_str, repl in self.extra_patterns:
+            # fail at setup: dropping a broken pattern would leave the data
+            # it was meant to hide readable without any sign of it
             try:
                 self._extra_compiled.append((re.compile(pat_str), repl))
-            except re.error:
-                pass
+            except re.error as e:
+                raise ValueError(f"Invalid regex in extra_patterns: {pat_str!r} ({e})") from e
 
     def _redact_text(self, text: str) -> str:
         if not text or not isinstance(text, str):

@@ -86,7 +86,9 @@ class MetaTagsAggregator(Aggregator):
     DEFAULT_TARGET_TAG_TEMPLATE = "合并后的标签应限定在[{target_tags}]中。\n"
     DEFAULT_TAG_TEMPLATE = "| {tag} | {cnt} |"
 
-    DEFAULT_OUTPUT_PATTERN = r"\*\*\s*(\w+)归类为(\w+)\s*\*\*"
+    # Allow multi-word labels and joined sentiments such as "压力、疲惫".
+    _LABEL = r"\w+(?:[ \t、-]+\w+)*"
+    DEFAULT_OUTPUT_PATTERN = rf"\*\*\s*({_LABEL})[ \t]*归类为[ \t]*({_LABEL})\s*\*\*"
 
     def __init__(
         self,
@@ -110,7 +112,9 @@ class MetaTagsAggregator(Aggregator):
         Initialization method.
         :param api_model: API model name.
         :param meta_tag_key: The key of the meta tag to be mapped.
-        :param target_tags: The tags that is supposed to be mapped to.
+        :param target_tags: Allowed output categories. Ignore mappings to other
+            categories and keep unmapped tags unchanged. If empty or omitted,
+            allow the model to generate categories.
         :param api_endpoint: URL endpoint for the API.
         :param response_path: Path to extract content from the API response.
             Defaults to 'choices.0.message.content'.
@@ -137,9 +141,10 @@ class MetaTagsAggregator(Aggregator):
         self.tag_template = tag_template or self.DEFAULT_TAG_TEMPLATE
         self.output_pattern = output_pattern or self.DEFAULT_OUTPUT_PATTERN
 
+        self.target_tags = tuple(target_tags or ())
         self.target_tag_str = ""
-        if target_tags:
-            self.target_tag_str = target_tag_template.format(target_tags=", ".join(target_tags))
+        if self.target_tags:
+            self.target_tag_str = target_tag_template.format(target_tags=", ".join(self.target_tags))
 
         self.sampling_params = sampling_params
         self.model_key = prepare_model(
@@ -156,8 +161,7 @@ class MetaTagsAggregator(Aggregator):
     def parse_output(self, response):
         pattern = re.compile(self.output_pattern, re.VERBOSE | re.DOTALL)
         matches = pattern.findall(response)
-        tag_map = {tag1: tag2 for tag1, tag2 in matches}
-        return tag_map
+        return {source: target for source, target in matches if not self.target_tags or target in self.target_tags}
 
     def meta_map(self, meta_cnts, rank=None):
         model, _ = get_model(self.model_key, rank, self.use_cuda())
@@ -198,6 +202,8 @@ class MetaTagsAggregator(Aggregator):
                 meta_cnts[key] = 1
 
         for meta in metas:
+            if not isinstance(meta, dict) or meta.get(self.meta_tag_key) is None:
+                continue
             tag = meta[self.meta_tag_key]
             if isinstance(tag, str):
                 update_dict(tag)
@@ -208,12 +214,17 @@ class MetaTagsAggregator(Aggregator):
                 logger.warning("Meta tag must be string or list of string!")
                 return sample
 
+        if not meta_cnts:
+            return sample
+
         tag_map = self.meta_map(meta_cnts, rank=rank)
-        for i in range(len(metas)):
-            tag = metas[i][self.meta_tag_key]
+        for meta in metas:
+            if not isinstance(meta, dict):
+                continue
+            tag = meta.get(self.meta_tag_key)
             if isinstance(tag, str) and tag in tag_map:
-                metas[i][self.meta_tag_key] = tag_map[tag]
+                meta[self.meta_tag_key] = tag_map[tag]
             elif is_string_list(tag):
-                metas[i][self.meta_tag_key] = [tag_map[t] if t in tag_map else t for t in tag]
+                meta[self.meta_tag_key] = [tag_map[t] if t in tag_map else t for t in tag]
 
         return sample

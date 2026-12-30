@@ -141,9 +141,9 @@ def process_qa_pair(pair, site_name, site_count):
     :param site_count: content size of site
     :return: a dict of qa pair, including ["text", "meta"]
     """
-    # sort answers by score
+    # XML attributes are strings. Compare scores numerically and keep the dump order for ties.
     if "answers" in pair:
-        pair["answers"] = sorted(pair["answers"], key=lambda x: x["score"], reverse=True)
+        pair["answers"] = sorted(pair["answers"], key=lambda x: int(x["score"]), reverse=True)
         answers = "\nA: ".join([x["text"] for x in pair["answers"]])
         text = f"Q: {pair['question']['text']}\nA: {answers}"
     else:

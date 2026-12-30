@@ -57,11 +57,11 @@ _TOKEN_COUNT_KEYS = ("prompt_tokens", "completion_tokens", "input_tokens", "outp
 
 def _get_usage_from_obj(obj: Any) -> dict:
     """Extract prompt_tokens, completion_tokens, total_tokens from a dict.
-    Supports: nested obj.usage / obj.usage_metadata, or obj as the usage dict.
+    Supports nested usage, usage_metadata or token_usage, or obj as the usage dict.
     """
     if not isinstance(obj, dict):
         return {}
-    usage = obj.get("usage") or obj.get("usage_metadata") or {}
+    usage = obj.get("usage") or obj.get("usage_metadata") or obj.get("token_usage") or {}
     if not isinstance(usage, dict):
         usage = {}
     # Top-level usage (e.g. response_usage with prompt_tokens directly, or an
@@ -127,7 +127,7 @@ class UsageCounterMapper(Mapper):
             if u:
                 usages.append(u)
 
-        # response_metadata.usage
+        # response_metadata.usage or response_metadata.token_usage
         meta = sample.get(self.response_metadata_key) or {}
         if isinstance(meta, dict):
             u = _get_usage_from_obj(meta)

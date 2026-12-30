@@ -5,6 +5,8 @@ import regex as re
 
 from ..base_op import OPERATORS, Mapper
 
+_LINE_CHUNK_SIZE = 256 * 1024
+
 
 def _break_on_sentence_punct(match):
     """Put a newline after sentence punctuation, but not inside a number or word.
@@ -47,6 +49,15 @@ def _wrap_tokenizer(fn: Callable[[str], list[str]]) -> Callable[[str], list[str]
         return [(" " + s if i > 0 and not s[:1].isspace() else s) for i, s in enumerate(sentences)]
 
     return wrapped
+
+
+def _iter_lines(text: str):
+    """Yield text.split("\\n") in chunks, preserving empty and trailing lines."""
+    start = 0
+    while (end := text.find("\n", start + _LINE_CHUNK_SIZE)) != -1:
+        yield from text[start:end].split("\n")
+        start = end + 1
+    yield from text[start:].split("\n")
 
 
 @OPERATORS.register_module("remove_repeat_sentences_mapper")
@@ -130,7 +141,10 @@ class RemoveRepeatSentencesMapper(Mapper):
 
     def process_batched(self, samples):
         for idx, text in enumerate(samples[self.text_key]):
-            lines = [e for e in text.split("\n")]
+            if type(text) is str and len(text) > _LINE_CHUNK_SIZE:
+                lines = _iter_lines(text)
+            else:
+                lines = text.split("\n")
             new_lines = []
             hash_set = set([])
             for line in lines:

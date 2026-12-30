@@ -4,7 +4,7 @@
 # Extract token usage from agent response (choices, usage, response_metadata).
 # Multi-format: OpenAI, Anthropic, generic usage objects.
 
-from typing import Any, List, Set, Tuple
+from typing import Any, List, Optional, Set, Tuple
 
 from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
 from data_juicer.utils.constant import Fields, MetaKeys
@@ -12,8 +12,8 @@ from data_juicer.utils.constant import Fields, MetaKeys
 OP_NAME = "usage_counter_mapper"
 
 
-def _usage_dedup_key(u: dict) -> Tuple[int, int, int]:
-    """Stable key so duplicate copies of the same usage (e.g. top-level + choice) merge."""
+def _normalize_usage(u: dict) -> Tuple[int, int, Optional[int]]:
+    """Normalize usage counts to ints, falling back to prompt+completion for invalid totals."""
     try:
         p = int(u.get("prompt_tokens") or 0)
     except (TypeError, ValueError):
@@ -23,14 +23,21 @@ def _usage_dedup_key(u: dict) -> Tuple[int, int, int]:
     except (TypeError, ValueError):
         c = 0
     raw_t = u.get("total_tokens")
+    t: Optional[int] = None
     if raw_t is not None:
         try:
             t = int(raw_t)
         except (TypeError, ValueError):
-            t = p + c
-    else:
+            t = p + c if (p or c) else None
+    elif p or c:
         t = p + c
     return (p, c, t)
+
+
+def _usage_dedup_key(u: dict) -> Tuple[int, int, int]:
+    """Stable key so duplicate copies of the same usage (e.g. top-level + choice) merge."""
+    p, c, t = _normalize_usage(u)
+    return (p, c, t if t is not None else p + c)
 
 
 def _dedupe_usages_preserve_order(usages: List[dict]) -> List[dict]:
@@ -50,11 +57,11 @@ _TOKEN_COUNT_KEYS = ("prompt_tokens", "completion_tokens", "input_tokens", "outp
 
 def _get_usage_from_obj(obj: Any) -> dict:
     """Extract prompt_tokens, completion_tokens, total_tokens from a dict.
-    Supports: nested obj.usage / obj.usage_metadata, or obj as the usage dict.
+    Supports nested usage, usage_metadata or token_usage, or obj as the usage dict.
     """
     if not isinstance(obj, dict):
         return {}
-    usage = obj.get("usage") or obj.get("usage_metadata") or {}
+    usage = obj.get("usage") or obj.get("usage_metadata") or obj.get("token_usage") or {}
     if not isinstance(usage, dict):
         usage = {}
     # Top-level usage (e.g. response_usage with prompt_tokens directly, or an
@@ -68,15 +75,20 @@ def _get_usage_from_obj(obj: Any) -> dict:
     return {"prompt_tokens": p, "completion_tokens": c, "total_tokens": usage.get("total_tokens")}
 
 
-def _aggregate_usage(usages: List[dict]) -> tuple:
-    """Sum prompt/completion; total if present else prompt+completion."""
-    p = sum(u.get("prompt_tokens") or 0 for u in usages)
-    c = sum(u.get("completion_tokens") or 0 for u in usages)
-    totals = [u.get("total_tokens") for u in usages if u.get("total_tokens") is not None]
-    t = totals[0] if totals else None
-    if t is None and (p or c):
-        t = p + c
-    return p, c, t
+def _aggregate_usage(usages: List[dict]) -> Tuple[int, int, Optional[int]]:
+    """Sum prompt/completion and per-block totals (falling back to prompt+completion)."""
+    p = 0
+    c = 0
+    t_sum = 0
+    has_total = False
+    for u in usages:
+        up, uc, ut = _normalize_usage(u)
+        p += up
+        c += uc
+        if ut is not None:
+            t_sum += ut
+            has_total = True
+    return p, c, (t_sum if has_total else None)
 
 
 @TAGGING_OPS.register_module(OP_NAME)
@@ -115,7 +127,7 @@ class UsageCounterMapper(Mapper):
             if u:
                 usages.append(u)
 
-        # response_metadata.usage
+        # response_metadata.usage or response_metadata.token_usage
         meta = sample.get(self.response_metadata_key) or {}
         if isinstance(meta, dict):
             u = _get_usage_from_obj(meta)

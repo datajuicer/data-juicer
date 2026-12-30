@@ -80,13 +80,14 @@ class JsonlLenientLoaderTest(DataJuicerTestCaseBase):
 
     def test_schema_retry_does_not_repeat_warnings(self):
         path = os.path.join(self.tmp_dir, "sparse.jsonl")
-        with open(path, "w", encoding="utf-8") as f:
-            f.write('bad\n{"a": 1}\n[]\n{"a": 2, "b": 3}\nnull\n')
+        with open(path, "wb") as f:
+            f.write(b'bad\n{"a": 1}\n[]\n\xff\n{"a": 2, "b": 3}\nnull\n\x80\n')
         with self.assertLogs("data_juicer.utils.jsonl_lenient_loader", level="WARNING") as logs:
             ds = dataset_from_lenient_jsonl_files([(path, ".jsonl")], add_suffix_column=False)
+        os.remove(path)  # On Windows this fails if the first pass still holds the file open.
         self.assertEqual(list(ds["b"]), [None, 3])
-        self.assertEqual(len(logs.output), 3)
-        for line, number in zip(logs.output, (1, 3, 5)):
+        self.assertEqual(len(logs.output), 5)
+        for line, number in zip(logs.output, (1, 3, 4, 6, 7)):
             self.assertIn(f"{path}:{number}:", line)
 
     def test_schema_retry_after_arrow_finalize_error(self):

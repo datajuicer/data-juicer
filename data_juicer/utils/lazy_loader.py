@@ -1,41 +1,30 @@
 """A LazyLoader class for on-demand module loading with uv integration."""
 
 import importlib
-import importlib.resources
 import inspect
 import subprocess
 import sys
 import traceback
 import types
+from pathlib import Path
 
 import tomli
 from loguru import logger
 
 
+def _dependency_file(name):
+    """Wheels bundle dependency files inside data_juicer. Source trees keep them at the project root."""
+    package = Path(__file__).resolve().parents[1]
+    bundled = package / name
+    return bundled if bundled.is_file() else package.parent / name
+
+
 def get_toml_file_path():
-    """Get the path to pyproject.toml file."""
-    try:
-        # First try to find it in the installed package data
-        with importlib.resources.path("py_data_juicer", "pyproject.toml") as toml_path:
-            return toml_path
-    except (ImportError, FileNotFoundError):
-        # If not found in package data, try project root
-        with importlib.resources.path("data_juicer", "__init__.py") as init_path:
-            project_root = init_path.parent.parent
-            return project_root / "pyproject.toml"
+    return _dependency_file("pyproject.toml")
 
 
 def get_uv_lock_path():
-    """Get the path to uv.lock file."""
-    try:
-        # First try to find it in the installed package data
-        with importlib.resources.path("py_data_juicer", "uv.lock") as lock_path:
-            return lock_path
-    except (ImportError, FileNotFoundError):
-        # If not found in package data, try project root
-        with importlib.resources.path("data_juicer", "__init__.py") as init_path:
-            project_root = init_path.parent.parent
-            return project_root / "uv.lock"
+    return _dependency_file("uv.lock")
 
 
 class LazyLoader(types.ModuleType):

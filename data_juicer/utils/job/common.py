@@ -69,15 +69,7 @@ class JobUtils:
 
     def _find_latest_events_file(self) -> Optional[Path]:
         """Find the latest events file in the work directory."""
-        # Look for events files with timestamp pattern (events_*.jsonl)
-        events_files = list(self.work_dir.glob("events_*.jsonl"))
-        if events_files:
-            # Sort by modification time and return the latest
-            return max(events_files, key=lambda f: f.stat().st_mtime)
-
-        # Fallback to old naming convention for backward compatibility
-        fallback_file = self.work_dir / "events.jsonl"
-        return fallback_file if fallback_file.exists() else None
+        return _find_latest_events_file_in_dir(self.work_dir)
 
     def load_event_logs(self) -> List[Dict[str, Any]]:
         """Load and parse event logs."""
@@ -192,13 +184,16 @@ class JobUtils:
                     }
 
                 # Track partition start/complete
-                if event["event_type"] == "partition_start":
-                    partition_status[partition_id]["start_time"] = event["timestamp"]
-                    partition_status[partition_id]["status"] = "processing"
-
-                elif event["event_type"] == "partition_complete":
-                    partition_status[partition_id]["end_time"] = event["timestamp"]
-                    partition_status[partition_id]["status"] = "completed"
+                state = _partition_state(event)
+                if state:
+                    info = partition_status[partition_id]
+                    info["status"] = state
+                    if state == "processing":
+                        info["start_time"] = event.get("timestamp")
+                        info["end_time"] = None
+                    else:
+                        info["end_time"] = event.get("timestamp")
+                    info["error_message"] = event.get("error_message") or (event.get("metadata") or {}).get("error")
 
                 # Track operations
                 elif event["event_type"] == "op_start":
@@ -307,17 +302,50 @@ class JobUtils:
             return []
 
 
+def _partition_state(event):
+    """A partition_complete event can also report a failed attempt."""
+    kind = event.get("event_type")
+    if kind in ("partition_start", "partition_resume"):
+        return "processing"
+    if kind == "partition_failed":
+        return "failed"
+    if kind == "partition_complete":
+        return "completed" if (event.get("metadata") or {}).get("success", True) else "failed"
+    return None
+
+
 def _find_latest_events_file_in_dir(job_dir: Path) -> Optional[Path]:
     """Helper function to find the latest events file in a directory."""
-    # Look for events files with timestamp pattern (events_*.jsonl)
-    events_files = list(job_dir.glob("events_*.jsonl"))
-    if events_files:
-        # Sort by modification time and return the latest
-        return max(events_files, key=lambda f: f.stat().st_mtime)
+    files = (p for p in job_dir.glob("events_*.jsonl") if not p.is_symlink() and p.is_file())
+    latest = max(files, key=lambda p: (p.stat().st_mtime_ns, p.name), default=None)
+    if latest:
+        return latest
+    legacy = job_dir / "events.jsonl"
+    return legacy if not legacy.is_symlink() and legacy.is_file() else None
 
-    # Fallback to old naming convention for backward compatibility
-    fallback_file = job_dir / "events.jsonl"
-    return fallback_file if fallback_file.exists() else None
+
+def _json_lines(path, offset=0, *, allow_final_line=False):
+    """Keep live cursors before partial writes. Archived events.jsonl may lack a final newline."""
+    with open(path, "rb") as stream:
+        stream.seek(offset)
+        while line := stream.readline():
+            if not line.endswith(b"\n") and not allow_final_line:
+                break
+            try:
+                event = json.loads(line)
+            except ValueError as exc:
+                raise ValueError(f"Invalid JSON in {path.name} at byte {offset}") from exc
+            if not isinstance(event, dict):
+                raise ValueError(f"Expected an object in {path.name} at byte {offset}")
+            offset = stream.tell()
+            yield offset, event
+
+
+def _records(path, offset=0):
+    for pos, event in _json_lines(path, offset, allow_final_line=path.name == "events.jsonl"):
+        if not isinstance(event.get("event_type"), str) or not isinstance(event.get("metadata") or {}, dict):
+            raise ValueError(f"Invalid event in {path.name} ending at byte {pos}")
+        yield pos, event
 
 
 def list_running_jobs(base_dir: str = "outputs/partition-checkpoint-eventlog") -> List[Dict[str, Any]]:

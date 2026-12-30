@@ -53,6 +53,13 @@ def _iter_literal_space_tokens(text):
         start = end + 1
 
 
+def _shingle_starts(units, window_size):
+    """Use one partial window only when no full window fits the document."""
+    if len(units) < window_size:
+        return range(1) if any(units) else range(0)
+    return range(len(units) - window_size + 1)
+
+
 def _iter_word_shingles(tokens, window_size):
     """Emit shingles with the original overlap between consecutive token blocks."""
     tokens = iter(tokens)
@@ -60,7 +67,9 @@ def _iter_word_shingles(tokens, window_size):
     block_size = max(_WORD_SHINGLE_BLOCK_TOKENS, window_size)
     while block := list(islice(tokens, block_size)):
         words = carry + block
-        for start in range(len(words) - window_size + 1):
+        # A full block is at least one window wide, so only a short first block
+        # can have too few words once the overlap is included.
+        for start in _shingle_starts(words, window_size):
             yield str.encode(" ".join(words[start : start + window_size]))
         carry = words[-(window_size - 1) :] if window_size > 1 else []
 
@@ -197,7 +206,9 @@ class DocumentMinhashDeduplicator(Deduplicator):
       or the first sample in a cluster are retained.
     - Shingle hashes are folded in bounded blocks instead of materializing every shingle
       and every hash. Shingle hash and permutation buffers are bounded by the block
-      size. Tokenization may still materialize all tokens for a document."""
+      size. Tokenization may still materialize all tokens for a document.
+    - LSH band collisions are only candidates. Set `check_false_positive` to merge a
+      candidate pair only when its estimated Jaccard similarity reaches the threshold."""
 
     def __init__(
         self,
@@ -210,6 +221,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
         num_bands: Optional[PositiveInt] = None,
         num_rows_per_band: Optional[PositiveInt] = None,
         tokenizer_model: Optional[str] = None,
+        check_false_positive: bool = False,
         *args,
         **kwargs,
     ):
@@ -223,7 +235,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
             to use 'character', and for multiple languages, we recommend
             to use 'sentencepiece'. If using 'sentencepiece', please
             provided the model path in the 'tokenizer_model' field.
-        :param window_size: window size of shingling
+        :param window_size: window size of shingling. Shorter nonempty
+            documents contribute one shingle over their available tokens.
         :param lowercase: whether to convert text to lower case first
         :param ignore_pattern: whether to ignore sub-strings with
             specific pattern when computing minhash
@@ -245,6 +258,13 @@ class DocumentMinhashDeduplicator(Deduplicator):
             with num_bands.
         :param tokenizer_model: path for the sentencepiece model, used for
             sentencepiece tokenization.
+        :param check_false_positive: whether to verify LSH candidates before
+            merging them. Samples that share a band hash are compared by the
+            fraction of equal MinHash values over all bands, an estimate of
+            their Jaccard similarity, and are merged only when it is >=
+            jaccard_threshold. Distinct signatures are kept for candidate
+            checks. Comparing many distinct signatures in one bucket can
+            take quadratic time. Defaults to False (merge on any shared band).
         """
         super().__init__(*args, **kwargs)
         # about minhash computation
@@ -276,6 +296,7 @@ class DocumentMinhashDeduplicator(Deduplicator):
         self.jaccard_threshold = jaccard_threshold
         self.num_bands = num_bands
         self.num_rows_per_band = num_rows_per_band
+        self.check_false_positive = check_false_positive
 
         # initialize deduplication parameters
         # check number of bands and rows
@@ -322,25 +343,25 @@ class DocumentMinhashDeduplicator(Deduplicator):
         """
         window_size = self.window_size
         if self.tokenization == "character":
-            for i in range(len(text) - window_size + 1):
+            for i in _shingle_starts(text, window_size):
                 yield str.encode(text[i : i + window_size])
         elif self.tokenization == "punctuation":
             if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
                 yield from _iter_word_shingles(self.punctuation_pattern.splititer(text), window_size)
             else:
                 tokens = self.punctuation_pattern.split(text)
-                for i in range(len(tokens) - window_size + 1):
+                for i in _shingle_starts(tokens, window_size):
                     yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "space":
             if len(text) >= _WORD_SPLIT_BLOCK_CHARS:
                 yield from _iter_word_shingles(_iter_literal_space_tokens(text), window_size)
             else:
                 tokens = split_on_whitespace(text)
-                for i in range(len(tokens) - window_size + 1):
+                for i in _shingle_starts(tokens, window_size):
                     yield str.encode(" ".join(tokens[i : i + window_size]))
         elif self.tokenization == "sentencepiece":
             tokens = self.tokenizer.encode(text, out_type=str)
-            for i in range(len(tokens) - window_size + 1):
+            for i in _shingle_starts(tokens, window_size):
                 yield str.encode("".join(tokens[i : i + window_size]))
         else:
             raise NotImplementedError(f"Unimplemented tokenization method [{self.tokenization}]")
@@ -396,6 +417,32 @@ class DocumentMinhashDeduplicator(Deduplicator):
         # set per hash would be allocated for every sample in every band
         self.hash_tables = [{} for _ in range(self.num_bands)]
 
+    def _union_verified_candidates(self, batch, keys, signatures, union_find):
+        """Keep all distinct signatures: a matching row can bridge two components."""
+        for key, bands in zip(keys, batch):
+            raw = b"".join(bands)
+            if raw in signatures:
+                union_find.union(key, signatures[raw])
+                continue
+            signatures[raw] = key
+            signature = np.frombuffer(raw, dtype=np.uint64)
+            seen = set()
+            for band, table in zip(bands, self.hash_tables):
+                bucket = table.get(band)
+                if bucket is None:
+                    table[band] = raw
+                    continue
+                if isinstance(bucket, bytes):
+                    bucket = table[band] = [bucket]
+                for other in bucket:
+                    if other in seen:
+                        continue
+                    seen.add(other)
+                    values = np.frombuffer(other, dtype=np.uint64)
+                    if np.count_nonzero(values == signature) / signature.size >= self.jaccard_threshold:
+                        union_find.union(key, signatures[other])
+                bucket.append(raw)
+
     def process(self, dataset, show_num=0):
         """
         For doc-level, dataset --> dataset.
@@ -426,10 +473,14 @@ class DocumentMinhashDeduplicator(Deduplicator):
         logger.info(f"Start clustering for {len(dataset)} samples...")
         union_find = UnionFind()
         batch_size = 10000
+        signatures = {}
         for i in tqdm(
             range(0, len(minhashes), batch_size), dynamic_ncols=True, desc="Iterating MinHashes of samples..."
         ):
             batch = minhashes[i : i + batch_size]
+            if self.check_false_positive:
+                self._union_verified_candidates(batch, range(i, i + len(batch)), signatures, union_find)
+                continue
             for idx, hs in enumerate(batch, start=i):
                 for h, hashtable in zip(hs, self.hash_tables):
                     first = hashtable.setdefault(h, idx)
@@ -510,11 +561,15 @@ class DocumentMinhashDeduplicatorWithUid(DocumentMinhashDeduplicator):
         logger.info(f"Start clustering for {len(dataset)} samples...")
         union_find = UnionFind()
         batch_size = 10000
+        signatures = {}
         for i in tqdm(
             range(0, len(minhashes), batch_size), dynamic_ncols=True, desc="Iterating MinHashes of samples..."
         ):
             batch = minhashes[i : i + batch_size]
             batch_uid = uids[i : i + batch_size]
+            if self.check_false_positive:
+                self._union_verified_candidates(batch, batch_uid, signatures, union_find)
+                continue
             for uid, hs in zip(batch_uid, batch):
                 for h, hashtable in zip(hs, self.hash_tables):
                     first = hashtable.setdefault(h, uid)

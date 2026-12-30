@@ -284,6 +284,27 @@ process:
       separator: '\n\n'                                       # Separator between concatenated .tex files.
       max_file_size: 52428800                                 # 50 MB; skip .tex entries larger than this (zip bomb protection).
       max_total_size: 104857600                                 # 100 MB; cumulative limit for all extracted .tex content.
+  - llm_judge_aggregate_mapper:                           # combine scores from several LLM judges and mark samples where they disagree.
+      score_keys: ['llm_analysis_score', 'llm_quality_score'] # Stats keys of the scores to combine. At least two different keys are required.
+      strategy: 'mean'                                        # How to combine the scores. Can be one of ['mean', 'median', 'majority'].
+      disagreement_threshold: 0.4                             # The spread from which judges disagree. Not used by 'majority'.
+      min_valid: 2                                            # The minimum number of valid scores.
+      pass_score: null                                        # The score from which a vote counts as a pass. Required by 'majority'.
+      overwrite: false                                        # Whether to replace an existing verdict.
+  - llm_judge_arbitration_mapper:                         # ask another LLM judge to score only the samples on which earlier judges disagreed.
+      api_model: 'gpt-4o'                                     # API model name.
+      score_filter: 'llm_quality_score_filter'                # The LLM score filter whose prompt and scoring dimensions are used.
+      api_endpoint: null                                      # URL endpoint for the API.
+      response_path: null                                     # Path to extract content from the API response. Defaults to 'choices.0.message.content'.
+      input_keys: ['text']                                    # Keys of the sample to show to the judge.
+      field_names: ['Text']                                   # Corresponding field names for input keys.
+      system_prompt: null                                     # System prompt that replaces the one of score_filter.
+      input_template: null                                    # Template for building the model input.
+      field_template: null                                    # Template for each field in the prompt.
+      try_num: 3                                              # The number of retry attempts when there is an API call error or output parsing error.
+      model_params: {}                                        # Parameters for initializing the API model.
+      sampling_params: {}                                     # Extra parameters passed to the API call. e.g {'temperature': 0.9, 'top_p': 0.95}
+      dim_required_keys: null                                 # Scoring dimensions that replace the ones of score_filter.
   - extract_entity_attribute_mapper:                        # Extract attributes for given entities from the text.
       api_model: 'gpt-4o'                                     # API model name.
       query_entities: ["孙悟空", "猪八戒"]                      # Entity list to be queried.

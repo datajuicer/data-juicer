@@ -766,8 +766,8 @@
         <span class="nb">type</span><span class="o">=</span><span class="n">Dict</span><span class="p">,</span>
         <span class="n">default</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span>
         <span class="n">help</span><span class="o">=</span><span class="s2">"Optional AWS credentials for S3 export: aws_access_key_id, aws_secret_access_key, aws_region, "</span>
-        <span class="s2">"and optionally aws_session_token and endpoint_url. Exporters can also use dataset credentials or "</span>
-        <span class="s2">"the AWS default credential chain."</span><span class="p">,</span>
+        <span class="s2">"and optionally aws_session_token and endpoint_url. Environment variables take precedence over these "</span>
+        <span class="s2">"values. Without access keys, exporters use the AWS default credential chain."</span><span class="p">,</span>
     <span class="p">)</span>
     <span class="n">groups</span><span class="p">[</span><span class="s2">"input"</span><span class="p">]</span><span class="o">.</span><span class="n">add_argument</span><span class="p">(</span>
         <span class="s2">"--decrypt_after_reading"</span><span class="p">,</span>

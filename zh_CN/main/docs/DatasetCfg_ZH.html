@@ -623,7 +623,7 @@
 <h2>故障排除<a class="headerlink" href="#id9" title="链接到此标题。">¶</a></h2>
 <section id="jsonl">
 <h3>JSONL 逐行容错<a class="headerlink" href="#jsonl" title="链接到此标题。">¶</a></h3>
-<p>本地处理和分析时，在配方中设置 <code class="docutils literal notranslate"><span class="pre">load_jsonl_lenient:</span> <span class="pre">true</span></code>，即可跳过格式错误的 JSONL 行并继续处理其余数据：</p>
+<p>本地处理和分析时，在配方中设置 <code class="docutils literal notranslate"><span class="pre">load_jsonl_lenient:</span> <span class="pre">true</span></code>，即可跳过 UTF-8 编码无效或 JSON 格式错误的行，继续处理其余数据：</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">load_jsonl_lenient</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </pre></div>
 </div>

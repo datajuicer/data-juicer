@@ -615,7 +615,7 @@
 <h2>Troubleshooting<a class="headerlink" href="#troubleshooting" title="Link to this heading">¶</a></h2>
 <section id="jsonl-per-line-fault-tolerance">
 <h3>JSONL per-line fault tolerance<a class="headerlink" href="#jsonl-per-line-fault-tolerance" title="Link to this heading">¶</a></h3>
-<p>For local processing and analysis, set <code class="docutils literal notranslate"><span class="pre">load_jsonl_lenient:</span> <span class="pre">true</span></code> in your recipe to skip malformed JSONL lines and process the remaining data:</p>
+<p>For local processing and analysis, set <code class="docutils literal notranslate"><span class="pre">load_jsonl_lenient:</span> <span class="pre">true</span></code> in your recipe to skip lines with invalid UTF-8 or malformed JSON and process the remaining data:</p>
 <div class="highlight-yaml notranslate"><div class="highlight"><pre><span></span><span class="nt">load_jsonl_lenient</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </pre></div>
 </div>

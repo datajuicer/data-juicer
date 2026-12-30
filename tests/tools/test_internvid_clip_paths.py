@@ -1,26 +1,14 @@
 import json
+import os
 import sys
-from importlib.util import find_spec
+import tempfile
+import unittest
 from pathlib import Path
 from types import ModuleType
+from unittest.mock import patch
 
 import av
 import numpy as np
-import pytest
-
-
-@pytest.fixture
-def converters(monkeypatch):
-    if find_spec("fire") is None:  # Only needed by the CLI entry points.
-        monkeypatch.setitem(sys.modules, "fire", ModuleType("fire"))
-    from tools.fmt_conversion.multimodal.data_juicer_format_to_target_format import (
-        dj_to_internvid,
-    )
-    from tools.fmt_conversion.multimodal.source_format_to_data_juicer_format import (
-        internvid_to_dj,
-    )
-
-    return internvid_to_dj.main, dj_to_internvid.main
 
 
 def _write_video(path, channel):
@@ -43,93 +31,136 @@ def _clip_channels(path):
         return {frame.to_ndarray(format="rgb24").mean(axis=(0, 1)).argmax() for frame in container.decode(video=0)}
 
 
-@pytest.mark.parametrize(
-    "store, stem, linked",
-    [
-        (None, "sample", False),
-        ("clips", "sample", False),
-        ("clips", "x" * 210, False),
-        ("", "sample", False),
-        ("clips", "sample", True),
-        (None, "sample", True),
-    ],
-    ids=["local", "shared", "long", "empty-directory", "shared-symlink", "local-symlink"],
-)
-def test_same_named_sources_keep_their_own_clips(tmp_path, monkeypatch, converters, store, stem, linked):
-    monkeypatch.chdir(tmp_path)
-    to_dj, to_internvid = converters
-    source = tmp_path / "input.jsonl"
-    intermediate = tmp_path / "dj.jsonl"
-    restored = tmp_path / "result.jsonl"
-    if store:
-        Path(store).mkdir()
-    rows = []
-    for name, channel in [("red", 0), ("blue", 2)]:
-        video = Path(name) / f"{stem}.mp4"
-        _write_video(tmp_path / video, channel)
-        rows.append(
-            {
-                "YoutubeID": str(video),
-                "Caption": name,
-                "Start_timestamp": "00:00:00.000",
-                "End_timestamp": "00:00:00.250",
+def _pop_converter_modules():
+    return {
+        name: sys.modules.pop(name)
+        for name in tuple(sys.modules)
+        if name in {"tools", "fire"} or name.startswith("tools.")
+    }
+
+
+class TestInternVidClipPaths(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name).resolve()
+        # tests/run.py binds "tools" to tests/tools. Keep unrelated imports such as Arrow extensions cached.
+        root = Path(__file__).resolve().parents[2]
+        saved = _pop_converter_modules()
+        try:
+            sys.modules["fire"] = ModuleType("fire")
+            with patch.object(sys, "path", [str(root), *sys.path]):
+                from tools.fmt_conversion.multimodal.data_juicer_format_to_target_format import (
+                    dj_to_internvid,
+                )
+                from tools.fmt_conversion.multimodal.source_format_to_data_juicer_format import (
+                    internvid_to_dj,
+                )
+
+            self.to_dj = internvid_to_dj.main
+            self.to_internvid = dj_to_internvid.main
+        finally:
+            _pop_converter_modules()
+            sys.modules.update(saved)
+
+    def _check_clip_paths(self, store, stem, linked):
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root)
+        source = self.root / "input.jsonl"
+        intermediate = self.root / "dj.jsonl"
+        restored = self.root / "result.jsonl"
+        if store:
+            Path(store).mkdir()
+        rows = []
+        for name, channel in [("red", 0), ("blue", 2)]:
+            video = Path(name) / f"{stem}.mp4"
+            _write_video(self.root / video, channel)
+            rows.append(
+                {
+                    "YoutubeID": str(video),
+                    "Caption": name,
+                    "Start_timestamp": "00:00:00.000",
+                    "End_timestamp": "00:00:00.250",
+                }
+            )
+
+        if linked:
+            (self.root / "blue" / "sub").mkdir()
+            (self.root / "red" / "link").symlink_to("../blue/sub", target_is_directory=True)
+            rows[1]["YoutubeID"] = "red/link/../sample.mp4"
+
+        def convert(samples):
+            source.write_text("".join(json.dumps(row) + "\n" for row in samples))
+            self.to_dj(str(source), str(intermediate), cut_video_store_path=store)
+            self.to_internvid(str(intermediate), str(restored))
+            results = [json.loads(line) for line in restored.read_text().splitlines()]
+            self.assertEqual([row["Caption"] for row in results], [row["Caption"] for row in samples])
+            self.assertTrue(all(row["is_cut"] for row in results))
+            return {row["Caption"]: row["YoutubeID"] for row in results}
+
+        paths = convert(rows)
+        self.assertEqual([_clip_channels(paths[name]) for name in ("red", "blue")], [{0}, {2}])
+        self.assertNotEqual(paths["red"], paths["blue"])
+        for name, path in paths.items():
+            if store is not None:
+                self.assertEqual(Path(path).parent, Path(store))
+            else:
+                self.assertEqual(Path(path), self.root / name / "sample_00:00:00.000_00:00:00.250.mp4")
+        self.assertEqual(convert(rows[::-1]), paths)
+
+    def test_local_clips(self):
+        self._check_clip_paths(None, "sample", False)
+
+    def test_shared_directory(self):
+        self._check_clip_paths("clips", "sample", False)
+
+    def test_long_name(self):
+        self._check_clip_paths("clips", "x" * 210, False)
+
+    def test_empty_directory_name(self):
+        self._check_clip_paths("", "sample", False)
+
+    def test_shared_directory_symlink(self):
+        self._check_clip_paths("clips", "sample", True)
+
+    def test_local_symlink(self):
+        self._check_clip_paths(None, "sample", True)
+
+    def test_pre_cut_path_is_unchanged(self):
+        source = self.root / "input.jsonl"
+        target = self.root / "dj.jsonl"
+        sample = {"YoutubeID": "clips/short.mp4", "Caption": "A short clip."}
+        source.write_text(json.dumps(sample) + "\n")
+        self.to_dj(str(source), str(target), cut_videos=False, cut_video_store_path=str(self.root / "unused"))
+        row = json.loads(target.read_text())
+        self.assertEqual(row["videos"], [sample["YoutubeID"]])
+        self.assertIs(row["is_cut"], False)
+        self.assertFalse((self.root / "unused").exists())
+
+    def _check_no_clips(self, has_video):
+        manifest = self.root / "input.jsonl"
+        destination = self.root / "data.jsonl"
+        store = self.root / "uncreated"
+        manifest.write_text("")
+        if has_video:
+            _write_video(self.root / "dir" / "sample.mp4", 0)
+            row = {
+                "YoutubeID": "dir/sample.mp4",
+                "Caption": "outside the clip",
+                "Start_timestamp": "00:00:01.000",
+                "End_timestamp": "00:00:02.000",
             }
-        )
+            manifest.write_text(json.dumps(row) + "\n")
+        self.to_dj(str(manifest), str(destination), cut_video_store_path=str(store))
+        self.assertEqual(destination.read_bytes(), b"")
+        self.assertFalse(store.exists())
 
-    if linked:
-        (tmp_path / "blue" / "sub").mkdir()
-        (tmp_path / "red" / "link").symlink_to("../blue/sub", target_is_directory=True)
-        rows[1]["YoutubeID"] = "red/link/../sample.mp4"
+    def test_empty_manifest(self):
+        self._check_no_clips(False)
 
-    def convert(samples):
-        source.write_text("".join(json.dumps(row) + "\n" for row in samples))
-        to_dj(str(source), str(intermediate), cut_video_store_path=store)
-        to_internvid(str(intermediate), str(restored))
-        results = [json.loads(line) for line in restored.read_text().splitlines()]
-        assert [row["Caption"] for row in results] == [row["Caption"] for row in samples]
-        assert all(row["is_cut"] for row in results)
-        return {row["Caption"]: row["YoutubeID"] for row in results}
-
-    paths = convert(rows)
-    assert [_clip_channels(paths[name]) for name in ("red", "blue")] == [{0}, {2}]
-    assert paths["red"] != paths["blue"]
-    for name, path in paths.items():
-        if store is not None:
-            assert Path(path).parent == Path(store)
-        else:
-            assert Path(path) == tmp_path / name / "sample_00:00:00.000_00:00:00.250.mp4"
-    assert convert(rows[::-1]) == paths
+    def test_outside_video_duration(self):
+        self._check_no_clips(True)
 
 
-def test_pre_cut_path_is_unchanged(tmp_path, converters):
-    to_dj, _ = converters
-    source = tmp_path / "input.jsonl"
-    target = tmp_path / "dj.jsonl"
-    sample = {"YoutubeID": "clips/short.mp4", "Caption": "A short clip."}
-    source.write_text(json.dumps(sample) + "\n")
-    to_dj(str(source), str(target), cut_videos=False, cut_video_store_path=str(tmp_path / "unused"))
-    row = json.loads(target.read_text())
-    assert row["videos"] == [sample["YoutubeID"]]
-    assert row["is_cut"] is False
-    assert not (tmp_path / "unused").exists()
-
-
-@pytest.mark.parametrize("has_video", [False, True])
-def test_no_clips_do_not_require_an_output_directory(tmp_path, converters, has_video):
-    to_dj, _ = converters
-    manifest = tmp_path / "input.jsonl"
-    destination = tmp_path / "data.jsonl"
-    store = tmp_path / "uncreated"
-    manifest.write_text("")
-    if has_video:
-        _write_video(tmp_path / "dir" / "sample.mp4", 0)
-        row = {
-            "YoutubeID": "dir/sample.mp4",
-            "Caption": "outside the clip",
-            "Start_timestamp": "00:00:01.000",
-            "End_timestamp": "00:00:02.000",
-        }
-        manifest.write_text(json.dumps(row) + "\n")
-    to_dj(str(manifest), str(destination), cut_video_store_path=str(store))
-    assert destination.read_bytes() == b""
-    assert not store.exists()
+if __name__ == "__main__":
+    unittest.main()

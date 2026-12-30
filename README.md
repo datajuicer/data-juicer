@@ -116,6 +116,16 @@ Pass a mapping or YAML path to `dj.recipe.dependencies(source)` for inferred dir
 ## 📰 News
 
 <details open>
+<summary>[2026-12-31] Release v1.6.5: <b>Recipe Discovery, Ray Compute Flow and 13 New Operators</b></summary>
+
+* **Explore and run recipes** — Search operators, inspect parameters, validate recipes and check dependencies from Python or the unified MCP server. Install the bundled agent skill with `dj-skill install`.
+* **Schedule GPU work on Ray** — Opt in to `compute_flow` to share a GPU budget across eligible mapper stages in both Ray executors. The scheduler assigns workers as queues change.
+* **13 new operators** — Extract main content from HTML, align robot observations with actions, measure agent tool latency, ground speech in video, check code structure and generate harder multiple-choice questions.
+* **Control data quality** — Sample by quality and shard by token budget with `data_mixture`. Document MinHash can now verify candidate pairs before merging them.
+* **Fixes** — Improve short-text deduplication, keep media scores aligned with repeated file paths, preserve TSV delimiters and redact credentials in configuration diagnostics and event logs.
+</details>
+
+<details open>
 <summary>[2026-12-10] Release v1.6.4: <b>Robot & Video Operators; Ray Image Deduplication; Native MinHash Wheels</b></summary>
 
 * **Robot & video operators** — Six new DROID operators cover tracking, depth and interaction geometry; four video operators add normal maps, optical flow, segmentation and 3D human pose.
@@ -132,7 +142,7 @@ The team has released **Piccolo**, a family of powerful System-1 decision models
 
 </details>
 
-<details open>
+<details>
 <summary>[2026-11-24] Release v1.6.3: <b>Benchmark Contamination Filter; Lower-Memory Processing; Export & Operator Fixes</b></summary>
 
 * 🧪 *Benchmark Contamination Filter* — New `benchmark_contamination_filter` checks character or word n-gram overlap against a reference benchmark in JSONL, JSON, or TXT format, optionally gzipped. Set `benchmark_path` to enable it. The default `threshold: 0.0` drops any sample with a matching n-gram; tune it for same-domain data. Use distinct stats keys for each benchmark when chaining these filters.

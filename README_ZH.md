@@ -116,6 +116,16 @@ dj-skill status                     # 比较当前项目与安装包中的内容
 ## 📰 动态
 
 <details open>
+<summary>[2026-12-31] Release v1.6.5: <b>算子检索与配方校验、Ray Compute Flow 和 13 个新算子</b></summary>
+
+* **探索与运行配方** — 通过 Python 或统一的 MCP 服务搜索算子、查看参数、校验配方并检查依赖。运行 `dj-skill install` 即可安装内置的智能体技能。
+* **调度 Ray GPU 任务** — 两种 Ray 执行器均可按需启用 `compute_flow`，让符合条件的 Mapper 阶段共享 GPU 预算，并根据队列变化动态分配工作进程。
+* **新增 13 个算子** — 支持从 HTML 提取网页正文、对齐机器人观测与动作、测量智能体工具调用延迟、定位视频中的语音片段、检查代码结构和提高选择题难度等。
+* **控制数据质量** — `data_mixture` 支持按质量采样和按 token 预算分片。文档 MinHash 去重可在合并前复核候选对。
+* **问题修复** — 修正短文本去重误判、重复媒体路径导致的评分错位和 TSV 分隔符解析问题，并对配置诊断信息和事件日志中的凭据进行脱敏。
+</details>
+
+<details open>
 <summary>[2026-12-10] Release v1.6.4: <b>机器人与视频算子；Ray 图像去重；MinHash 原生 wheel</b></summary>
 
 * **机器人与视频算子** — 新增 6 个 DROID 算子，支持跟踪、深度估计和交互几何；新增 4 个视频算子，支持法向图、光流、分割和三维人体姿态。
@@ -132,7 +142,7 @@ dj-skill status                     # 比较当前项目与安装包中的内容
 
 </details>
 
-<details open>
+<details>
 <summary>[2026-11-24] Release v1.6.3: <b>基准污染过滤器；降低处理内存开销；导出与算子修复</b></summary>
 
 * 🧪 基准污染过滤器 — 新增 `benchmark_contamination_filter`，按字符或词的 n-gram 检查样本与参考基准的重叠。参考文件支持 JSONL、JSON、TXT 及其 gzip 压缩格式。设置 `benchmark_path` 后启用。默认 `threshold: 0.0` 会丢弃含任一匹配 n-gram 的样本，同领域数据需调整阈值。串联多个基准过滤器时，各自使用独立的统计字段名。

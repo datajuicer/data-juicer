@@ -4,11 +4,21 @@ The independent triage job covers drafts, bots, non-Python changes and oversized
 
 Read the summary or consume needs.triage.outputs.triage as JSON. L1 covers localized changes, L2 covers isolated features, L3 covers shared framework changes, and L4 covers architecture and runtime dependencies. Workflow and credential changes require specialist review. Every path is checked locally. The model sees up to 250 paths and 6000 diff characters. Larger file lists have an L3 floor. Missing or malformed model results produce rules_only and at least L3. Findings are null until separately reviewed. Model flags are estimates. Batch candidates still need Codex review and CI. No job approves or merges.
 
-Labels are disabled by default. Before setting OCR_LABELS=on, create and reserve `L1: Small change`, `L2: Operator or feature`, `L3: Core framework`, `L4: Architecture or dependency` and `security` for this workflow. Each run sets one level and adds security for specialist review. It removes obsolete levels and removes security when specialist review no longer applies, even if added manually. Type, risk and recommendation remain in the JSON output. Unrelated labels are preserved. This is independent of comment mode.
+## Optional review labels
+
+Set `OCR_LABELS=on` to enable synchronization independently of comment mode. Leave it unset to disable writes. Create the four level labels listed below and `security` first. Reserve automated writes to these four levels for this workflow because other workflows may use the same `github-actions[bot]` account.
+
+1. A level applied directly in GitHub wins. The latest label event determines who applied it. Unknown ownership is treated as manual. If several manual levels exist, maintainers should keep one.
+2. Authors without label access can check one box under **Review level (optional)** in the [PR template](../PULL_REQUEST_TEMPLATE.md). Keep the heading and level codes intact. The choices map to `L1: Small change`, `L2: Operator or feature`, `L3: Core framework`, and `L4: Architecture or dependency`.
+3. With no single choice, the next successful triage supplies the level. A failed prediction leaves the existing level in place unless a human specifies a replacement. Only levels last applied by GitHub Actions can be removed automatically.
+
+Body edits and label additions sync from the current PR without calling the model. Clearing the self-assessment leaves the current level until the next successful triage. The separate security checkbox and specialist flags can both add `security`. Only a maintainer should remove it, after resolving the concern and clearing any outstanding request. Unrelated labels are preserved.
+
+The summary and JSON retain the independent risk assessment and rule floors. A chosen level never waives specialist review, CI or approval.
 
 ## Maintainer guide
 
-Use the [three-question PR template](../PULL_REQUEST_TEMPLATE.md) to ask for missing evidence, not a self-assigned level. Record one next action and one concrete check for the latest head and target branch.
+Ask for missing evidence and keep self-assessment optional. Record one next action and one concrete check for the latest head and target branch.
 
 - **Next action:** Resolve unclear scope or prerequisites first. Distinguish waiting for `Testing` approval from a queued run, a failure, a cancellation, or missing checks. Testing access is a separate decision for an authorized maintainer; triage does not grant it.
 - **Review depth:** Use L1–L4 as advice and honor a specialist flag at any level. An L1 change is a candidate for short review only if the relevant diff is complete, a small example and a boundary case cover the behavior, and no shared effects remain unexplained. Ask a domain reviewer when local evidence is insufficient, check callers and compatibility for shared changes, and settle design alternatives and migration for architectural changes.
@@ -26,7 +36,7 @@ Use the [three-question PR template](../PULL_REQUEST_TEMPLATE.md) to ask for mis
 
 ## Boundaries
 
-The workflow uses `pull_request_target` to load trusted base automation, including on fork PRs. It checks out only the event base SHA. The PR head is fetched as Git objects, never checked out, built, imported or tested. Do not install PR dependencies or run PR scripts here. The release executable must match the pinned GitHub SHA-256. Only the OCR and triage inference steps get model credentials. A separate job without checkout or model secrets gets PR write permission in comment mode. It checks the current PR before posting. No raw JSON, provider errors, tool traces or suggested patches are uploaded.
+The workflow uses `pull_request_target` to load trusted base automation, including on fork PRs. It checks out only the event base SHA. The PR head is fetched as Git objects, never checked out, built, imported or tested. Do not install PR dependencies or run PR scripts here. The release executable must match the pinned GitHub SHA-256. Only the OCR and triage inference steps get model credentials. The comment job has no checkout. The label job loads only the helper from the trusted base commit. Neither write job receives model secrets. It checks the current PR before posting. No raw JSON, provider errors, tool traces or suggested patches are uploaded.
 
 At most four production Python files under `data_juicer/` and 800 added plus deleted lines, serial low-effort review, native filtering enabled. The 130,000-token budget is soft: the current round, a final submission round and filtering can exceed it. Use provider quotas for actual cost control. Any change author can trigger runs, including on forks. Review-limit warnings suppress publication even when OCR reports `complete`. Without such warnings, over-budget results can surface findings but cannot produce an empty summary.
 
@@ -36,4 +46,4 @@ At most four production Python files under `data_juicer/` and 800 added plus del
 
 `report.py` shows at most three `bug` findings overlapping added lines. Each must include `Trigger:`, `Expected:` and `Actual:` in that order; `Fix:` is optional. Low-impact discrepancies are welcome. Severity only ranks candidates and is not displayed. These checks validate structure and location, not factual accuracy. Maintainers decide whether the example is valid and whether a fix is warranted. No findings does not mean the PR is correct.
 
-Local checks from the repository root (no credentials): `python3 -B -m unittest discover -s .github/review` and `actionlint .github/workflows/ai-review.yml`.
+Local checks from the repository root (no credentials): `python3 -B -m unittest discover -s .github/review`, `node --test .github/review/test_labels.cjs` and `actionlint .github/workflows/ai-review.yml`.

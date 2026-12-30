@@ -36,6 +36,7 @@ from .dialog_sentiment_intensity_mapper import DialogSentimentIntensityMapper
 from .dialog_topic_detection_mapper import DialogTopicDetectionMapper
 from .dialog_topic_shift_mapper import DialogTopicShiftMapper
 from .download_file_mapper import DownloadFileMapper
+from .dpo_reference_logps_mapper import DpoReferenceLogpsMapper
 from .expand_macro_mapper import ExpandMacroMapper
 from .export_to_lerobot_mapper import ExportToLeRobotMapper
 from .extract_entity_attribute_mapper import ExtractEntityAttributeMapper
@@ -83,6 +84,7 @@ from .python_lambda_mapper import PythonLambdaMapper
 from .query_intent_detection_mapper import QueryIntentDetectionMapper
 from .query_sentiment_detection_mapper import QuerySentimentDetectionMapper
 from .query_topic_detection_mapper import QueryTopicDetectionMapper
+from .ray_dpo_reference_logps_mapper import RayDpoReferenceLogpsMapper
 from .relation_identity_mapper import RelationIdentityMapper
 from .remove_bibliography_mapper import RemoveBibliographyMapper
 from .remove_comments_mapper import RemoveCommentsMapper
@@ -216,6 +218,7 @@ __all__ = [
     "Difference_Area_Generator_Mapper",
     "Difference_Caption_Generator_Mapper",
     "DownloadFileMapper",
+    "DpoReferenceLogpsMapper",
     "ExpandMacroMapper",
     "ExtractEntityAttributeMapper",
     "ExtractEntityRelationMapper",
@@ -259,6 +262,7 @@ __all__ = [
     "QuerySentimentDetectionMapper",
     "QueryIntentDetectionMapper",
     "QueryTopicDetectionMapper",
+    "RayDpoReferenceLogpsMapper",
     "RelationIdentityMapper",
     "RemoveBibliographyMapper",
     "RemoveCommentsMapper",

@@ -2,9 +2,17 @@
 
 The independent triage job covers drafts, bots, non-Python changes and oversized PRs. It uses the same provider with OCR_TRIAGE_MODEL (default deepseek-v4-pro). Allow the provider to receive public titles, paths and bounded excerpts beyond production Python before enabling the workflow. OCR_MODE=off disables both jobs.
 
-Read the summary or consume needs.triage.outputs.triage as JSON. L1 routes local fixes to batch review, L2 covers isolated features, L3 covers shared framework changes, L4 covers architecture and runtime dependencies. Workflow and credential changes require specialist review. Every path is checked locally. The model sees up to 250 paths and 6000 diff characters. Larger file lists have an L3 floor. Missing or malformed model results produce rules_only and at least L3. Findings are null until separately reviewed. Model flags are estimates. Batch candidates still need Codex review and CI. No job approves or merges.
+Read the summary or consume needs.triage.outputs.triage as JSON. L1 covers localized changes, L2 covers isolated features, L3 covers shared framework changes, and L4 covers architecture and runtime dependencies. Workflow and credential changes require specialist review. Every path is checked locally. The model sees up to 250 paths and 6000 diff characters. Larger file lists have an L3 floor. Missing or malformed model results produce rules_only and at least L3. Findings are null until separately reviewed. Model flags are estimates. Batch candidates still need Codex review and CI. No job approves or merges.
 
 Labels are disabled by default. Before setting OCR_LABELS=on, create and reserve `L1: Small change`, `L2: Operator or feature`, `L3: Core framework`, `L4: Architecture or dependency` and `security` for this workflow. Each run sets one level and adds security for specialist review. It removes obsolete levels and removes security when specialist review no longer applies, even if added manually. Type, risk and recommendation remain in the JSON output. Unrelated labels are preserved. This is independent of comment mode.
+
+## Maintainer guide
+
+Use the [three-question PR template](../PULL_REQUEST_TEMPLATE.md) to ask for missing evidence, not a self-assigned level. Record one next action and one concrete check for the latest head and target branch.
+
+- **Next action:** Resolve unclear scope or prerequisites first. Distinguish waiting for `Testing` approval from a queued run, a failure, a cancellation, or missing checks. Testing access is a separate decision for an authorized maintainer; triage does not grant it.
+- **Review depth:** Use L1–L4 as advice and honor a specialist flag at any level. An L1 change is a candidate for short review only if the relevant diff is complete, a small example and a boundary case cover the behavior, and no shared effects remain unexplained. Ask a domain reviewer when local evidence is insufficient, check callers and compatibility for shared changes, and settle design alternatives and migration for architectural changes.
+- **Before approval:** Verify which tests actually ran on the current head and check unresolved discussions. Reassess after a new push. Approval and merging still follow the repository's existing rules.
 
 ## Python correctness review
 

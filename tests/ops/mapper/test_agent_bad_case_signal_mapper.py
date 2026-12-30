@@ -419,7 +419,7 @@ class TestAgentBadCaseSignalMapper(DataJuicerTestCaseBase):
                 codes = [s["code"] for s in out[Fields.meta][MetaKeys.agent_bad_case_signals]]
                 self.assertEqual("high_latency_ms" in codes, flagged)
 
-    INVALID_NUMBERS = (None, "", "N/A", "nan", float("nan"), float("inf"), float("-inf"), [1])
+    INVALID_NUMBERS = (None, "", "N/A", "nan", float("nan"), float("inf"), float("-inf"), 10**400, [1])
 
     def run_op(self, meta=None, stats=None, **kwargs):
         sample = {Fields.meta: dict(meta or {}), Fields.stats: dict(stats or {}), "query": "q", "response": "r"}
@@ -436,6 +436,7 @@ class TestAgentBadCaseSignalMapper(DataJuicerTestCaseBase):
                 MetaKeys.tool_success_ratio: value,
                 MetaKeys.total_tokens: value,
                 MetaKeys.agent_total_cost_time_ms: value,
+                MetaKeys.dialog_memory_consistency: {"score": value},
             }
             stats = {
                 StatsKeys.llm_analysis_score: value,

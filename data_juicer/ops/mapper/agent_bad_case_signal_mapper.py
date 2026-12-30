@@ -509,14 +509,8 @@ class AgentBadCaseSignalMapper(Mapper):
                     continue
                 if rec.get("skipped") or rec.get("error"):
                     continue
-                sc = rec.get("score")
-                if sc is None:
-                    continue
-                try:
-                    fv = float(sc)
-                except (TypeError, ValueError):
-                    continue
-                if fv <= th:
+                score = _finite_float(rec.get("score"))
+                if score is not None and score <= th:
                     lows.append(k)
             if len(lows) >= self.min_dialog_quality_low_axes_for_signal:
                 self._append(

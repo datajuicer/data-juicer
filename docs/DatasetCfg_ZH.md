@@ -167,7 +167,7 @@ override_num_blocks: 64
 
 ### JSONL 逐行容错
 
-本地处理和分析时，在配方中设置 `load_jsonl_lenient: true`，即可跳过格式错误的 JSONL 行并继续处理其余数据：
+本地处理和分析时，在配方中设置 `load_jsonl_lenient: true`，即可跳过 UTF-8 编码无效或 JSON 格式错误的行，继续处理其余数据：
 
 ```yaml
 load_jsonl_lenient: true

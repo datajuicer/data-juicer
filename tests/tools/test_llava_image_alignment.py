@@ -1,86 +1,109 @@
 import json
+import runpy
 import sys
-from importlib.util import find_spec
+import tempfile
+import unittest
+from pathlib import Path
 from types import ModuleType
-
-import pytest
 
 from data_juicer.utils.mm_utils import SpecialTokens
 
-
-@pytest.fixture
-def converters(monkeypatch):
-    if find_spec("fire") is None:  # Only needed by the CLI entry points.
-        monkeypatch.setitem(sys.modules, "fire", ModuleType("fire"))
-    from tools.fmt_conversion.multimodal.data_juicer_format_to_target_format import (
-        dj_to_llava,
-    )
-    from tools.fmt_conversion.multimodal.source_format_to_data_juicer_format import (
-        llava_to_dj,
-    )
-
-    return llava_to_dj.main, dj_to_llava.main
+SCRIPTS = Path(__file__).resolve().parents[2] / "tools/fmt_conversion/multimodal"
+IMPORTER = SCRIPTS / "source_format_to_data_juicer_format/llava_to_dj.py"
+EXPORTER = SCRIPTS / "data_juicer_format_to_target_format/dj_to_llava.py"
 
 
-@pytest.mark.parametrize(
-    "second_question, broadcast, expected_counts",
-    [
-        ("Which wheel?", False, [1, 0, 0]),
-        ("Which wheel?\n<image>", False, [1, 1, 0]),
-        ("Which wheel?\n<image>", True, [1, 1, 1]),
-        ("Which wheel?", True, [1, 1, 1]),
-    ],
-)
-def test_multi_turn_image_references(tmp_path, converters, second_question, broadcast, expected_counts):
-    to_dj, to_llava = converters
-    source = tmp_path / "input.json"
-    intermediate = tmp_path / "dj.jsonl"
-    restored = tmp_path / "output.json"
-    sample = {
-        "id": "bike",
-        "image": "photos/bike.jpg",
-        "conversations": [
-            {"from": "human", "value": "<image>\nWhat is this?"},
-            {"from": "gpt", "value": "A bike with a flat tire."},
-            {"from": "human", "value": second_question},
-            {"from": "gpt", "value": "The front one."},
-            {"from": "human", "value": "What color is it?"},
-            {"from": "gpt", "value": "Red."},
-        ],
-    }
-    source.write_text(json.dumps([sample]))
-    to_dj(str(source), str(intermediate), split_chunk=True, image_broadcast=broadcast, image_broadcast_pos="follow")
-    row = json.loads(intermediate.read_text())
-    chunks = row["text"].split(SpecialTokens.eoc)
-    assert chunks.pop() == ""
-    assert [chunk.count("<image>") for chunk in chunks] == expected_counts
-    assert row["images"] == [sample["image"]] * sum(expected_counts)
+class TestLlavaImageAlignment(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        # tests/run.py imports tests/tools as "tools". Fire is only used by the CLI.
+        missing = object()
+        previous_fire = sys.modules.get("fire", missing)
+        try:
+            sys.modules["fire"] = ModuleType("fire")
+            self.to_dj = runpy.run_path(str(IMPORTER))["main"]
+            self.to_llava = runpy.run_path(str(EXPORTER))["main"]
+        finally:
+            if previous_fire is missing:
+                sys.modules.pop("fire", None)
+            else:
+                sys.modules["fire"] = previous_fire
 
-    to_llava(str(intermediate), str(restored), keep_only_first_image=False)
-    if broadcast:
-        if second_question == "Which wheel?":
-            sample["conversations"][2]["value"] = "<image>\nWhich wheel?"
-        sample["conversations"][4]["value"] = "<image>\nWhat color is it?"
-    assert json.loads(restored.read_text()) == [sample]
+    def _check_multi_turn(self, second_question, broadcast, expected_counts):
+        source = self.root / "input.json"
+        intermediate = self.root / "dj.jsonl"
+        restored = self.root / "output.json"
+        sample = {
+            "id": "bike",
+            "image": "photos/bike.jpg",
+            "conversations": [
+                {"from": "human", "value": "<image>\nWhat is this?"},
+                {"from": "gpt", "value": "A bike with a flat tire."},
+                {"from": "human", "value": second_question},
+                {"from": "gpt", "value": "The front one."},
+                {"from": "human", "value": "What color is it?"},
+                {"from": "gpt", "value": "Red."},
+            ],
+        }
+        source.write_text(json.dumps([sample]))
+        self.to_dj(
+            str(source), str(intermediate), split_chunk=True, image_broadcast=broadcast, image_broadcast_pos="follow"
+        )
+        row = json.loads(intermediate.read_text())
+        chunks = row["text"].split(SpecialTokens.eoc)
+        self.assertEqual(chunks.pop(), "")
+        self.assertEqual([chunk.count("<image>") for chunk in chunks], expected_counts)
+        self.assertEqual(row["images"], [sample["image"]] * sum(expected_counts))
+
+        self.to_llava(str(intermediate), str(restored), keep_only_first_image=False)
+        if broadcast:
+            if second_question == "Which wheel?":
+                sample["conversations"][2]["value"] = "<image>\nWhich wheel?"
+            sample["conversations"][4]["value"] = "<image>\nWhat color is it?"
+        self.assertEqual(json.loads(restored.read_text()), [sample])
+
+    def test_first_turn_image_only(self):
+        self._check_multi_turn("Which wheel?", False, [1, 0, 0])
+
+    def test_explicit_follow_up_image(self):
+        self._check_multi_turn("Which wheel?\n<image>", False, [1, 1, 0])
+
+    def test_broadcast_keeps_explicit_marker(self):
+        self._check_multi_turn("Which wheel?\n<image>", True, [1, 1, 1])
+
+    def test_broadcast_fills_missing_markers(self):
+        self._check_multi_turn("Which wheel?", True, [1, 1, 1])
+
+    def _check_caption(self, image, rounds):
+        source = self.root / "input.json"
+        target = self.root / "dj.jsonl"
+        turns = [
+            {"from": "human", "value": "<pic>\nDescribe it." if image else "Describe it."},
+            {"from": "gpt", "value": "A bridge."},
+            {"from": "human", "value": "In more detail?"},
+            {"from": "gpt", "value": "A wooden bridge."},
+        ]
+        sample = {"id": "bridge", "conversations": turns[: 2 * rounds]}
+        if image:
+            sample["image"] = image
+        source.write_text(json.dumps([sample]))
+        self.to_dj(str(source), str(target), split_chunk=True, image_special_token="<pic>", only_keep_caption=True)
+        row = json.loads(target.read_text())
+        self.assertEqual(row["images"], [image] * rounds if image else [])
+        expected = ["<pic>\nA bridge.", "<pic>\nA wooden bridge."] if image else ["A bridge."]
+        self.assertEqual(row["text"], "\n".join(f"{caption} {SpecialTokens.eoc}" for caption in expected[:rounds]))
+
+    def test_text_only_caption(self):
+        self._check_caption("", 1)
+
+    def test_single_caption(self):
+        self._check_caption("bridge.jpg", 1)
+
+    def test_two_captions(self):
+        self._check_caption("bridge.jpg", 2)
 
 
-@pytest.mark.parametrize("image, rounds", [("", 1), ("bridge.jpg", 1), ("bridge.jpg", 2)])
-def test_caption_image_alignment(tmp_path, converters, image, rounds):
-    to_dj, _ = converters
-    source = tmp_path / "input.json"
-    target = tmp_path / "dj.jsonl"
-    turns = [
-        {"from": "human", "value": "<pic>\nDescribe it." if image else "Describe it."},
-        {"from": "gpt", "value": "A bridge."},
-        {"from": "human", "value": "In more detail?"},
-        {"from": "gpt", "value": "A wooden bridge."},
-    ]
-    sample = {"id": "bridge", "conversations": turns[: 2 * rounds]}
-    if image:
-        sample["image"] = image
-    source.write_text(json.dumps([sample]))
-    to_dj(str(source), str(target), split_chunk=True, image_special_token="<pic>", only_keep_caption=True)
-    row = json.loads(target.read_text())
-    assert row["images"] == ([image] * rounds if image else [])
-    expected = ["<pic>\nA bridge.", "<pic>\nA wooden bridge."] if image else ["A bridge."]
-    assert row["text"] == "\n".join(f"{caption} {SpecialTokens.eoc}" for caption in expected[:rounds])
+if __name__ == "__main__":
+    unittest.main()

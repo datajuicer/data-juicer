@@ -594,7 +594,9 @@
 <span class="sd">        Initialization method.</span>
 <span class="sd">        :param api_model: API model name.</span>
 <span class="sd">        :param meta_tag_key: The key of the meta tag to be mapped.</span>
-<span class="sd">        :param target_tags: The tags that is supposed to be mapped to.</span>
+<span class="sd">        :param target_tags: Allowed output categories. Ignore mappings to other</span>
+<span class="sd">            categories and keep unmapped tags unchanged. If empty or omitted,</span>
+<span class="sd">            allow the model to generate categories.</span>
 <span class="sd">        :param api_endpoint: URL endpoint for the API.</span>
 <span class="sd">        :param response_path: Path to extract content from the API response.</span>
 <span class="sd">            Defaults to 'choices.0.message.content'.</span>
@@ -621,9 +623,10 @@
         <span class="bp">self</span><span class="o">.</span><span class="n">tag_template</span> <span class="o">=</span> <span class="n">tag_template</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">DEFAULT_TAG_TEMPLATE</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">output_pattern</span> <span class="o">=</span> <span class="n">output_pattern</span> <span class="ow">or</span> <span class="bp">self</span><span class="o">.</span><span class="n">DEFAULT_OUTPUT_PATTERN</span>
 
+        <span class="bp">self</span><span class="o">.</span><span class="n">target_tags</span> <span class="o">=</span> <span class="nb">tuple</span><span class="p">(</span><span class="n">target_tags</span> <span class="ow">or</span> <span class="p">())</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">target_tag_str</span> <span class="o">=</span> <span class="s2">""</span>
-        <span class="k">if</span> <span class="n">target_tags</span><span class="p">:</span>
-            <span class="bp">self</span><span class="o">.</span><span class="n">target_tag_str</span> <span class="o">=</span> <span class="n">target_tag_template</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">target_tags</span><span class="o">=</span><span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">target_tags</span><span class="p">))</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">target_tags</span><span class="p">:</span>
+            <span class="bp">self</span><span class="o">.</span><span class="n">target_tag_str</span> <span class="o">=</span> <span class="n">target_tag_template</span><span class="o">.</span><span class="n">format</span><span class="p">(</span><span class="n">target_tags</span><span class="o">=</span><span class="s2">", "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">target_tags</span><span class="p">))</span>
 
         <span class="bp">self</span><span class="o">.</span><span class="n">sampling_params</span> <span class="o">=</span> <span class="n">sampling_params</span>
         <span class="bp">self</span><span class="o">.</span><span class="n">model_key</span> <span class="o">=</span> <span class="n">prepare_model</span><span class="p">(</span>
@@ -643,8 +646,7 @@
     <span class="k">def</span><span class="w"> </span><span class="nf">parse_output</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">response</span><span class="p">):</span>
         <span class="n">pattern</span> <span class="o">=</span> <span class="n">re</span><span class="o">.</span><span class="n">compile</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">output_pattern</span><span class="p">,</span> <span class="n">re</span><span class="o">.</span><span class="n">VERBOSE</span> <span class="o">|</span> <span class="n">re</span><span class="o">.</span><span class="n">DOTALL</span><span class="p">)</span>
         <span class="n">matches</span> <span class="o">=</span> <span class="n">pattern</span><span class="o">.</span><span class="n">findall</span><span class="p">(</span><span class="n">response</span><span class="p">)</span>
-        <span class="n">tag_map</span> <span class="o">=</span> <span class="p">{</span><span class="n">tag1</span><span class="p">:</span> <span class="n">tag2</span> <span class="k">for</span> <span class="n">tag1</span><span class="p">,</span> <span class="n">tag2</span> <span class="ow">in</span> <span class="n">matches</span><span class="p">}</span>
-        <span class="k">return</span> <span class="n">tag_map</span></div>
+        <span class="k">return</span> <span class="p">{</span><span class="n">source</span><span class="p">:</span> <span class="n">target</span> <span class="k">for</span> <span class="n">source</span><span class="p">,</span> <span class="n">target</span> <span class="ow">in</span> <span class="n">matches</span> <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">target_tags</span> <span class="ow">or</span> <span class="n">target</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">target_tags</span><span class="p">}</span></div>
 
 
 <div class="viewcode-block" id="MetaTagsAggregator.meta_map">

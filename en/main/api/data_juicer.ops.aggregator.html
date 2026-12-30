@@ -269,15 +269,17 @@ are then updated in the input sample’s metadata.</p>
 <dd><p>Initialization method.
 :param api_model: API model name.
 :param meta_tag_key: The key of the meta tag to be mapped.
-:param target_tags: The tags that is supposed to be mapped to.
-:param api_endpoint: URL endpoint for the API.
-:param response_path: Path to extract content from the API response.</p>
+:param target_tags: Allowed output categories. Ignore mappings to other</p>
 <blockquote>
-<div><p>Defaults to ‘choices.0.message.content’.</p>
+<div><p>categories and keep unmapped tags unchanged. If empty or omitted,
+allow the model to generate categories.</p>
 </div></blockquote>
 <dl class="field-list simple">
 <dt class="field-odd">Parameters<span class="colon">:</span></dt>
 <dd class="field-odd"><ul class="simple">
+<li><p><strong>api_endpoint</strong> – URL endpoint for the API.</p></li>
+<li><p><strong>response_path</strong> – Path to extract content from the API response.
+Defaults to ‘choices.0.message.content’.</p></li>
 <li><p><strong>system_prompt</strong> – The system prompt.</p></li>
 <li><p><strong>input_template</strong> – The input template.</p></li>
 <li><p><strong>target_tag_template</strong> – The tap template for target tags.</p></li>

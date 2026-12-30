@@ -4,8 +4,50 @@ from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.text_chunk_mapper import TextChunkMapper
-from data_juicer.utils.constant import DEFAULT_API_MODEL
+from data_juicer.ops.op_fusion import GeneralFusedOP
+from data_juicer.utils.constant import DEFAULT_API_MODEL, Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
+
+
+class TextChunkStatsTest(DataJuicerTestCaseBase):
+
+    def test_fused_filters_use_each_chunks_text(self):
+        for name, key in [('text_length_filter', StatsKeys.text_len),
+                          ('maximum_line_length_filter', StatsKeys.max_line_length)]:
+            with self.subTest(name=name):
+                op = GeneralFusedOP(fused_op_list=[
+                    {'text_chunk_mapper': {'auto_op_parallelism': False}},
+                    {name: {'min_len': 3, 'auto_op_parallelism': False}},
+                ])
+                result = op.process_batched({
+                    'text': ['x\n\nKept', 'Longer\n\ny'],
+                    'id': [1, 2],
+                    Fields.stats: [{}, {}],
+                })
+                self.assertEqual(result['text'], ['Kept', 'Longer'])
+                self.assertEqual(result['id'], [1, 2])
+                self.assertEqual([stats[key] for stats in result[Fields.stats]], [4, 6])
+
+    def test_chunk_lengths_replace_parent_length(self):
+        parent = {StatsKeys.text_len: 7, 'source': 'book'}
+        result = TextChunkMapper().process_batched({
+            'text': ['x\n\nKept'], Fields.stats: [parent],
+        })
+        self.assertEqual(result[Fields.stats], [
+            {StatsKeys.text_len: 1, 'source': 'book'},
+            {StatsKeys.text_len: 4, 'source': 'book'},
+        ])
+        self.assertEqual(parent[StatsKeys.text_len], 7)
+
+    def test_chunk_stats_do_not_share_mutable_values(self):
+        parent = {'tags': ['original']}
+        result = TextChunkMapper().process_batched({
+            'text': ['a\n\nb'], Fields.stats: [parent],
+        })
+        first, second = result[Fields.stats]
+        first['tags'].append('changed')
+        self.assertEqual(parent, {'tags': ['original']})
+        self.assertEqual(second, parent)
 
 
 class TextChunkMapperTest(DataJuicerTestCaseBase):

@@ -23,9 +23,9 @@ class PunctuationNormalizationMapperTest(DataJuicerTestCaseBase):
 
         samples = [{
             'text':
-            '，。、„”“«»＂」「《》´∶：？！（）；–—．～’…━〈〉【】％►',
+            '，。、„”“«»＂」「《》´∶：？！（）；–—．～‘’…━〈〉【】％►',
             'target':
-            ",.,\"\"\"\"\"\"\"\"\"\"'::?!();- - . ~'...-<>[]%-"
+            ",.,\"\"\"\"\"\"\"\"\"\"'::?!();- - . ~''...-<>[]%-"
         }]
 
         self._run_punctuation_normalization(samples)

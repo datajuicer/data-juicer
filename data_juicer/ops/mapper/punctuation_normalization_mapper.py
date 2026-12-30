@@ -53,6 +53,7 @@ class PunctuationNormalizationMapper(Mapper):
             "—": " - ",
             "．": ". ",
             "～": "~",
+            "‘": "'",
             "’": "'",
             "…": "...",
             "━": "-",

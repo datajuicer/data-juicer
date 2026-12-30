@@ -787,16 +787,29 @@ class RayFilterBatchTest(DataJuicerTestCaseBase):
         from data_juicer.ops.filter.text_length_filter import TextLengthFilter
         from data_juicer.utils.constant import StatsKeys
 
+        class RecordingTracer:
+            # Plain methods have no `remote` attribute, so the tracer helpers call them in-process.
+            def __init__(self):
+                self.filter_calls = []
+
+            def should_trace_op(self, op_name):
+                return True
+
+            def is_collection_complete(self, op_name):
+                return False
+
+            def collect_filter_sample(self, op_name, sample, should_keep):
+                self.filter_calls.append((op_name, sample, should_keep))
+
         for op in (
             TextLengthFilter(min_len=2, num_proc=1),
             SpecifiedNumericFieldFilter(field_key=StatsKeys.text_len, min_value=2, num_proc=1),
         ):
-            with self.subTest(op=op._name), patch("data_juicer.core.tracer.is_ray_mode", return_value=False):
-                tracer = MagicMock()
-                tracer.is_collection_complete.return_value = False
+            with self.subTest(op=op._name):
+                tracer = RecordingTracer()
                 decide = self._decision_stage(op, tracer)
                 self.assertTrue(decide(self.batch).equals(self.batch.slice(0, 1)))
-                tracer.collect_filter_sample.assert_called_once_with(op._name, self.batch.to_pylist()[1], False)
+                self.assertEqual(tracer.filter_calls, [(op._name, self.batch.to_pylist()[1], False)])
 
 
 class RayComputeStrategyTest(DataJuicerTestCaseBase):

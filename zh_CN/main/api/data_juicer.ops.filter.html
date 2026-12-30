@@ -2815,7 +2815,10 @@ None: default option, the hidden state of the last token.
 &quot;mean&quot;: uniform mean of hidden states.
 &quot;weighted_mean&quot;: weighted mean of hidden states. <a class="reference external" href="https://arxiv.org/abs/2202.08904">https://arxiv.org/abs/2202.08904</a>
 HF_MODEL specific parameter, i.e., if is_hf_model=False, this parameter will not take effect.</p></li>
-<li><p><strong>input_template</strong> -- Template for building the model input.</p></li>
+<li><p><strong>input_template</strong> -- Template for building the model input, e.g. <code class="docutils literal notranslate"><span class="pre">Query:</span> <span class="pre">{text}.</span></code>.
+If a column is missing, use one message per distinct field in order of
+first appearance. When all columns exist, only null values fall back
+to their corresponding messages, if available.</p></li>
 </ul>
 </dd>
 </dl>

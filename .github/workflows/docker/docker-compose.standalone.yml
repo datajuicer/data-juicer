@@ -13,6 +13,7 @@ x-standalone: &standalone
     TORCH_HOME: /data/torch
     NLTK_DATA: /data/nltk
     DATA_JUICER_CACHE_HOME: /data/dj
+    DATA_JUICER_EXTERNAL_MODELS_HOME: /seed/dj/models
     EASYOCR_MODULE_PATH: /data/EasyOCR
     U2NET_HOME: /data/u2net
     OMP_NUM_THREADS: "1"

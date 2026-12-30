@@ -17,11 +17,9 @@ from data_juicer.utils.job.common import (
 )
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
-from . import isolate_job_logging
+from . import job_logging_hooks
 
-
-def setUpModule():
-    isolate_job_logging()
+setUpModule, tearDownModule = job_logging_hooks()
 
 
 class JobUtilsInitTest(DataJuicerTestCaseBase):

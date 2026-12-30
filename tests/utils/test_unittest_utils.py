@@ -110,7 +110,7 @@ class PartialTestSelectionTest(unittest.TestCase):
                 {
                     "tests/ops/test_base_op.py",
                     "tests/core/executor/test_default_executor.py",
-                    "tests/core/elasticjuicer/test_ray_compute_flow.py",
+                    *(p.as_posix() for p in Path("tests/core/elasticjuicer").rglob("test_*.py")),
                 },
             ),
             (
@@ -124,6 +124,14 @@ class PartialTestSelectionTest(unittest.TestCase):
         ):
             with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
                 self.assertEqual(unittest_utils.get_partial_test_cases(), sorted(baseline | expected))
+
+    def test_shared_modules_include_all_elasticjuicer_contracts(self):
+        suite = {p.as_posix() for p in Path("tests/core/elasticjuicer").rglob("test_*.py")}
+        self.assertIn("tests/core/elasticjuicer/test_ray_adaptive_mapper.py", suite)
+        self.assertIn("tests/core/elasticjuicer/test_compute_flow.py", suite)
+        for path in ("data_juicer/utils/config_utils.py", "data_juicer/ops/base_op.py"):
+            with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
+                self.assertTrue(suite.issubset(unittest_utils.get_partial_test_cases()))
 
     def test_operator_registration_keeps_direct_tests_and_checks_registry(self):
         for op in ("mapper/agent_tool_latency_mapper", "filter/special_characters_filter"):
@@ -190,6 +198,36 @@ class StandaloneShardPlanTest(unittest.TestCase):
         expected = [[cases[1], cases[3]], [cases[0], cases[2], cases[4]]]
         self.assertEqual(split(cases, durations), expected)
         self.assertEqual(split(cases[::-1], durations), [shard[::-1] for shard in expected])
+
+
+@pytest.mark.parametrize("helper", ["conftest.py", "helpers.py", "__init__.py"])
+def test_support_files_select_their_subtree(tmp_path, monkeypatch, helper):
+    monkeypatch.chdir(tmp_path)
+    Path("tests/ops/mapper").mkdir(parents=True)
+    Path("tests/ops/test_local.py").touch()
+    Path("tests/ops/mapper/test_nested.py").touch()
+    Path("tests/test_unrelated.py").touch()
+    changed = Path("tests/ops") / helper
+    changed.touch()
+    with patch.object(unittest_utils, "get_diff_files", return_value=[changed.as_posix()]):
+        assert unittest_utils.get_partial_test_cases() == [
+            "tests/config/test_config.py",
+            "tests/ops/mapper/test_nested.py",
+            "tests/ops/test_local.py",
+        ]
+
+
+@pytest.mark.parametrize(
+    "statement",
+    ["from tests.ops import helpers", "import ops.helpers as h", "from ..ops.helpers import make_op"],
+)
+def test_cross_directory_helper_imports_expand_collection(tmp_path, monkeypatch, statement):
+    monkeypatch.chdir(tmp_path)
+    Path("tests/core").mkdir(parents=True)
+    Path("tests/core/test_other.py").write_text(statement)
+    # Keep detecting imports even if the helper was deleted.
+    with patch.object(unittest_utils, "get_diff_files", return_value=["tests/ops/helpers.py"]):
+        assert unittest_utils.get_partial_test_cases() is None
 
 
 if __name__ == "__main__":

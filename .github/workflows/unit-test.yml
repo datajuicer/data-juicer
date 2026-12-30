@@ -46,13 +46,7 @@ jobs:
       run: |
         for service in standalone-0 standalone-1; do
           docker compose exec -T "$service" bash -euc '
-            mkdir -p /data/huggingface/hub /data/{torch,nltk,EasyOCR,u2net}
-            shopt -s nullglob
-            for model in /seed/huggingface/hub/models--*; do cp -as "$model" /data/huggingface/hub/; done
-            if [ -d /seed/nltk ]; then cp -a /seed/nltk/. /data/nltk/; fi
-            for cache in torch EasyOCR u2net; do
-              if [ -d "/seed/$cache" ]; then cp -as "/seed/$cache/." "/data/$cache/"; fi
-            done
+            bash scripts/ci/seed_standalone.sh /seed /data
             uv pip install --system -e ".[all]"
             python scripts/ci/prepare_opencv.py
           '

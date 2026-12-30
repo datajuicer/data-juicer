@@ -20,7 +20,10 @@ tests in `tests/config/test_config.py`.
 | Operator package `__init__.py` | Check registration against `config_all.yaml` in addition to any explicit dependencies |
 | Shared Python modules in `data_juicer/ops/` | Corresponding tests plus explicitly mapped dependents, such as the Ray fusion tests |
 | Individual operators and other Python modules | Corresponding test file, if present |
+| `data_juicer/utils/config_utils.py` or `data_juicer/ops/base_op.py` | Direct tests, explicit dependents and all of `tests/core/elasticjuicer/` |
 | Individual test files | Changed tests that still exist |
+| Nested `conftest.py` | Tests under its directory, including subdirectories |
+| Other Python test helpers and package initializers | Their directory tree. Root helpers, static imports of that subtree from other test directories, or unparseable sources trigger full collection |
 | `tests/run.py` or `tests/conftest.py` | Full collection |
 
 If a Python source under `data_juicer/` has no matching test, package rule,
@@ -28,7 +31,7 @@ or explicit dependency, the runner logs the unmapped paths and collects the
 full suite for the requested tag. This also covers unmapped old paths when
 files are deleted or renamed. To keep a run targeted, add a corresponding
 test or link existing tests in `_PARTIAL_TEST_DEPENDENCIES`. Partial selection
-does not trace transitive imports. Scheduled regression runs cover all groups.
+does not resolve dynamic imports or trace production dependencies transitively. Scheduled regression runs cover all groups.
 
 ## Choosing a fixture
 

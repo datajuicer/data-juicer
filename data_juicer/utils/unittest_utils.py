@@ -262,12 +262,11 @@ _PARTIAL_TEST_DEPENDENCIES = {
         "tests/core/executor/test_default_executor.py",
         "tests/core/elasticjuicer/test_ray_compute_flow.py",
     ),
-    "data_juicer/ops/op_fusion.py": ("tests/core/executor/test_ray_executor.py",),
+    "data_juicer/ops/op_fusion.py": (
+        "tests/ops/test_mapper_fusion.py",
+        "tests/core/executor/test_ray_executor.py",
+    ),
 }
-
-
-class PartialTestSelectionError(ValueError):
-    pass
 
 
 def get_partial_test_cases():
@@ -276,12 +275,18 @@ def get_partial_test_cases():
     suites = set()
     unmapped = []
     changed_files = get_diff_files()
+    if {"tests/run.py", "tests/conftest.py"}.intersection(changed_files):
+        return None
+
     for path in changed_files:
         test_files.update(_PARTIAL_TEST_DEPENDENCIES.get(path, ()))
         if path.startswith("data_juicer/config/"):
             suites.add("tests/config")
         elif path.startswith("data_juicer/core/"):
             suites.add("tests/core")
+        elif path.startswith("data_juicer/ops/") and path.endswith("/__init__.py"):
+            # Verify that the operators in config_all.yaml are still registered.
+            test_files.add("tests/config/test_config_all_params.py")
         elif path.startswith(("data_juicer/", "tests/")) and path.endswith(".py"):
             test_file = find_corresponding_test_file(path)
             if test_file is not None:
@@ -289,11 +294,7 @@ def get_partial_test_cases():
             elif path.startswith("data_juicer/") and path not in _PARTIAL_TEST_DEPENDENCIES:
                 unmapped.append(path)
     if unmapped:
-        raise PartialTestSelectionError(
-            f"No partial-test mapping for {sorted(unmapped)}. "
-            "Add a corresponding test or link existing tests in _PARTIAL_TEST_DEPENDENCIES."
-        )
-    if {"tests/run.py", "tests/conftest.py"}.intersection(changed_files):
+        logger.warning(f"No partial-test mapping for {sorted(unmapped)}. Running the full suite.")
         return None
     for suite in suites:
         test_files.update(test.as_posix() for test in Path(suite).rglob("test_*.py") if test.is_file())

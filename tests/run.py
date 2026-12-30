@@ -65,12 +65,9 @@ class CollectionRules:
             self.expected_nodeids = plan["shards"][self.args.shard_index]
             self.included_files = {ROOT / nodeid.split("::", 1)[0] for nodeid in self.expected_nodeids}
         elif self.args.mode == "partial":
-            from data_juicer.utils.unittest_utils import PartialTestSelectionError, get_partial_test_cases
+            from data_juicer.utils.unittest_utils import get_partial_test_cases
 
-            try:
-                included_files = get_partial_test_cases()
-            except PartialTestSelectionError as exc:
-                raise pytest.UsageError(str(exc)) from exc
+            included_files = get_partial_test_cases()
             if included_files is not None:
                 self.included_files = {ROOT / path for path in included_files}
 

@@ -100,7 +100,10 @@ class PartialTestSelectionTest(unittest.TestCase):
     def test_shared_ops_add_only_direct_and_explicit_execution_tests(self):
         baseline = {"tests/config/test_config.py"}
         for path, expected in (
-            ("data_juicer/ops/__init__.py", {"tests/ops/test_load_op_plugins.py"}),
+            (
+                "data_juicer/ops/__init__.py",
+                {"tests/ops/test_load_op_plugins.py", "tests/config/test_config_all_params.py"},
+            ),
             ("data_juicer/ops/load.py", {"tests/ops/test_load.py"}),
             (
                 "data_juicer/ops/base_op.py",
@@ -110,19 +113,38 @@ class PartialTestSelectionTest(unittest.TestCase):
                     "tests/core/elasticjuicer/test_ray_compute_flow.py",
                 },
             ),
-            ("data_juicer/ops/op_fusion.py", {"tests/ops/test_op_fusion.py", "tests/core/executor/test_ray_executor.py"}),
+            (
+                "data_juicer/ops/op_fusion.py",
+                {
+                    "tests/ops/test_op_fusion.py",
+                    "tests/ops/test_mapper_fusion.py",
+                    "tests/core/executor/test_ray_executor.py",
+                },
+            ),
         ):
             with self.subTest(path=path), patch.object(unittest_utils, "get_diff_files", return_value=[path]):
                 self.assertEqual(unittest_utils.get_partial_test_cases(), sorted(baseline | expected))
 
-    def test_unmapped_sources_fail_even_if_other_tests_would_run(self):
-        missing = ["data_juicer/removed.py", "data_juicer/utils/no_test_mapping.py"]
-        for extra in ([], ["data_juicer/ops/filter/special_characters_filter.py"], ["tests/conftest.py"]):
-            with self.subTest(extra=extra), patch.object(unittest_utils, "get_diff_files", return_value=missing + extra):
-                with self.assertRaises(unittest_utils.PartialTestSelectionError) as raised:
-                    unittest_utils.get_partial_test_cases()
-                for path in missing:
-                    self.assertIn(path, str(raised.exception))
+    def test_operator_registration_keeps_direct_tests_and_checks_registry(self):
+        for op in ("mapper/agent_tool_latency_mapper", "filter/special_characters_filter"):
+            package, name = op.split("/")
+            test = f"tests/ops/{package}/test_{name}.py"
+            paths = [f"data_juicer/ops/{package}/__init__.py", f"data_juicer/ops/{op}.py", test]
+            with self.subTest(op=op), patch.object(unittest_utils, "get_diff_files", return_value=paths):
+                self.assertEqual(
+                    unittest_utils.get_partial_test_cases(),
+                    ["tests/config/test_config.py", "tests/config/test_config_all_params.py", test],
+                )
+
+    def test_unmapped_sources_fall_back_to_full_collection(self):
+        # --no-renames reports both the removed path and its replacement.
+        for paths in (
+            ["data_juicer/utils/no_test_mapping.py"],
+            ["data_juicer/removed.py", "tests/test_removed.py"],
+            ["data_juicer/ops/filter/old_name.py", "data_juicer/ops/filter/special_characters_filter.py"],
+        ):
+            with self.subTest(paths=paths), patch.object(unittest_utils, "get_diff_files", return_value=paths):
+                self.assertIsNone(unittest_utils.get_partial_test_cases())
 
     def test_unmapped_non_source_paths_do_not_block_partial_collection(self):
         paths = ["tests/removed_test.py", "pyproject.toml"]

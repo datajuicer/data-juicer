@@ -12,7 +12,7 @@ from datasets import Dataset
 
 from data_juicer.core import Exporter
 
-_SCRIPT = Path(__file__).resolve().parents[3] / "demos" / "agent" / "scripts" / "slice_export_by_tier.py"
+_SCRIPT = Path(__file__).resolve().parents[2] / "demos" / "agent" / "scripts" / "slice_export_by_tier.py"
 
 
 class TestSliceExportByTier(unittest.TestCase):

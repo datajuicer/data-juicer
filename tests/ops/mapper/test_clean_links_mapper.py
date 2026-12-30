@@ -202,6 +202,29 @@ class CleanLinksMapperTest(DataJuicerTestCaseBase):
         op = CleanLinksMapper()
         self._run_clean_links(op, samples)
 
+    def test_colon_in_plain_text(self):
+
+        samples = [
+            {
+                'text': 'TODO:fix the python:3.9 image',
+                'target': 'TODO:fix the python:3.9 image',
+            },
+            {
+                'text': 'Note:this key:value pair is not a link',
+                'target': 'Note:this key:value pair is not a link',
+            },
+            {
+                'text': 'Write to mailto:someone@example.com or tel:123456 now',
+                'target': 'Write to  or  now',
+            },
+            {
+                'text': 'Open localhost:8080/index or example.com:8080/index now',
+                'target': 'Open  or  now',
+            },
+        ]
+        op = CleanLinksMapper()
+        self._run_clean_links(op, samples)
+
     def test_no_link_text(self):
 
         samples = [

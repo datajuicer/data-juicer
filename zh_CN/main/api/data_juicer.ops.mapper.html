@@ -2705,6 +2705,69 @@ e.g {'temperature': 0.9, 'top_p': 0.95}</p></li>
 </dd></dl>
 
 <dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.ExtractHtmlContentMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">ExtractHtmlContentMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/extract_html_content_mapper.html#ExtractHtmlContentMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.ExtractHtmlContentMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Extracts the main content and metadata of web pages from raw HTML.</p>
+<p>Unlike <cite>clean_html_mapper</cite>, which keeps all visible text on the page, this
+operator uses Trafilatura to separate the main content from boilerplate such
+as navigation bars, headers, footers, sidebars and cookie notices. The
+extracted content replaces the HTML in the text field, either as plain text
+or as Markdown. Page metadata can optionally be stored in the sample's meta
+field. Samples where no main content can be found get an empty string, so
+they can be removed by a downstream length filter.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.ExtractHtmlContentMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_format</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'txt'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">focus</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'balanced'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">include_tables</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">include_links</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">include_comments</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fast</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">url_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extract_metadata</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">metadata_field_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'html_metadata'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/extract_html_content_mapper.html#ExtractHtmlContentMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.ExtractHtmlContentMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>output_format</strong> -- Format of the extracted content, 'txt' for plain
+text or 'markdown' to keep headings, lists, tables and emphasis.</p></li>
+<li><p><strong>focus</strong> -- Extraction trade-off. 'precision' drops more uncertain
+parts to reduce noise, 'recall' keeps more of them to avoid missing
+content, and 'balanced' sits in between.</p></li>
+<li><p><strong>include_tables</strong> -- Whether to keep tables in the output text.</p></li>
+<li><p><strong>include_links</strong> -- Whether to keep link targets as Markdown-style
+links in both 'txt' and 'markdown' output.</p></li>
+<li><p><strong>include_comments</strong> -- Whether to keep the user comment section of
+the page in addition to the main content.</p></li>
+<li><p><strong>fast</strong> -- Whether to skip the fallback extraction algorithms
+(jusText and readability), which is faster but may extract less
+content from unusual page layouts.</p></li>
+<li><p><strong>url_key</strong> -- Optional field name or dot-separated dictionary path
+holding the page URL. An exact top-level field name takes precedence
+over a nested path. Missing paths, non-string values and URLs that
+cannot be parsed are ignored. The URL helps resolve relative links
+and fills URL metadata.</p></li>
+<li><p><strong>extract_metadata</strong> -- Whether to extract page metadata and store it
+in the sample's meta field.</p></li>
+<li><p><strong>metadata_field_name</strong> -- Field name in meta to store the metadata.</p></li>
+<li><p><strong>args</strong> -- extra args</p></li>
+<li><p><strong>kwargs</strong> -- extra args</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.ExtractHtmlContentMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/extract_html_content_mapper.html#ExtractHtmlContentMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.ExtractHtmlContentMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
 <dt class="sig sig-object py" id="data_juicer.ops.mapper.ExtractNicknameMapper">
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.</span></span><span class="sig-name descname"><span class="pre">ExtractNicknameMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/extract_nickname_mapper.html#ExtractNicknameMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.ExtractNicknameMapper" title="链接到此定义。">¶</a></dt>
 <dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
@@ -9289,6 +9352,11 @@ camera, plus the fraction of steps with all observations available.</p>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.ExtractKeywordMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ExtractKeywordMapper.__init__()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.ExtractKeywordMapper.parse_output"><code class="docutils literal notranslate"><span class="pre">ExtractKeywordMapper.parse_output()</span></code></a></li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.ExtractKeywordMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ExtractKeywordMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.ExtractHtmlContentMapper"><code class="docutils literal notranslate"><span class="pre">ExtractHtmlContentMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.ExtractHtmlContentMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ExtractHtmlContentMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.ExtractHtmlContentMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ExtractHtmlContentMapper.process_single()</span></code></a></li>
 </ul>
 </li>
 <li><a class="reference internal" href="#data_juicer.ops.mapper.ExtractNicknameMapper"><code class="docutils literal notranslate"><span class="pre">ExtractNicknameMapper</span></code></a><ul>

@@ -16,6 +16,7 @@ from data_juicer.core.data.data_validator import (
     DataValidatorRegistry,
 )
 from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry
+from data_juicer.utils.config_utils import redact_sensitive_config
 from data_juicer.utils.file_utils import is_absolute_path
 from data_juicer.utils.sample import random_sample
 
@@ -321,7 +322,7 @@ def rewrite_cli_datapath(dataset_path, max_sample_num=None) -> List:
             ret["configs"].append({"type": "remote", "source": "huggingface", "path": p, "split": "train"})
         else:
             raise ValueError(
-                f"Unable to load the dataset from [{dataset_path}]. "
+                f"Unable to load the dataset from [{redact_sensitive_config(dataset_path)}]. "
                 f"Data-Juicer CLI mode only supports local files "
                 f"w or w/o weights, or huggingface path"
             )

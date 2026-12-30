@@ -167,7 +167,7 @@ override_num_blocks: 64
 
 ### JSONL per-line fault tolerance
 
-For local processing and analysis, set `load_jsonl_lenient: true` in your recipe to skip malformed JSONL lines and process the remaining data:
+For local processing and analysis, set `load_jsonl_lenient: true` in your recipe to skip lines with invalid UTF-8 or malformed JSON and process the remaining data:
 
 ```yaml
 load_jsonl_lenient: true

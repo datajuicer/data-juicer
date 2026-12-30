@@ -87,6 +87,28 @@ def test_tokenization_batch_boundaries(uncached_rows, expected_batch_sizes):
     ]
 
 
+@pytest.mark.parametrize("missing_stats", [None, {StatsKeys.num_token: None}])
+def test_recomputes_only_missing_token_counts(missing_stats):
+    tokenizer = RecordingTokenizer()
+    op = TokenNumFilter(hf_tokenizer="unused", min_num=1, max_num=2)
+    samples = {
+        "text": ["", "a", "long", "b"],
+        Fields.stats: [
+            {StatsKeys.num_token: 0},
+            missing_stats,
+            {StatsKeys.num_token: None, "marker": 7},
+            {StatsKeys.num_token: 2},
+        ],
+    }
+
+    with mock.patch.object(token_num_module, "get_model", return_value=tokenizer):
+        op.compute_stats_batched(samples)
+
+    assert tokenizer.calls == [(["a", "long"], {"add_special_tokens": False})]
+    assert samples[Fields.stats][2] == {StatsKeys.num_token: len(_token_ids("long")), "marker": 7}
+    assert op.process_batched(samples) == [False, True, False, True]
+
+
 def test_fully_cached_batch_bypasses_tokenizer():
     op = TokenNumFilter(hf_tokenizer="unused")
     samples = {

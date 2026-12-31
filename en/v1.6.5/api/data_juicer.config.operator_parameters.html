@@ -469,8 +469,33 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-config-operator-parameters-module">
-<h1>data_juicer.config.operator_parameters module<a class="headerlink" href="#data-juicer-config-operator-parameters-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.config.operator_parameters">
+<span id="data-juicer-config-operator-parameters-module"></span><h1>data_juicer.config.operator_parameters module<a class="headerlink" href="#module-data_juicer.config.operator_parameters" title="Link to this heading">¶</a></h1>
+<p>Operator parameter declarations shared by configuration parsing and discovery.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.config.operator_parameters.add_operator_arguments">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.config.operator_parameters.</span></span><span class="sig-name descname"><span class="pre">add_operator_arguments</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">parser</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cls</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">step_defaults</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/config/operator_parameters.html#add_operator_arguments"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.config.operator_parameters.add_operator_arguments" title="Link to this definition">¶</a></dt>
+<dd><p>Declare an operator on a parser and return its parameter destinations.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.config.operator_parameters.operator_schema">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.config.operator_parameters.</span></span><span class="sig-name descname"><span class="pre">operator_schema</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cls</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/config/operator_parameters.html#operator_schema"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.config.operator_parameters.operator_schema" title="Link to this definition">¶</a></dt>
+<dd><p>Build an isolated parser and index its declared actions by recipe parameter name.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.config.operator_parameters.operator_scalar_type">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.config.operator_parameters.</span></span><span class="sig-name descname"><span class="pre">operator_scalar_type</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">cls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">action</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/config/operator_parameters.html#operator_scalar_type"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.config.operator_parameters.operator_scalar_type" title="Link to this definition">¶</a></dt>
+<dd><p>Resolve the scalar constraint shared by discovery and preflight, including inherited kwargs.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.config.operator_parameters.describe_operator_parameters">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.config.operator_parameters.</span></span><span class="sig-name descname"><span class="pre">describe_operator_parameters</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">name</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cls</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">include_common</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/config/operator_parameters.html#describe_operator_parameters"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.config.operator_parameters.describe_operator_parameters" title="Link to this definition">¶</a></dt>
+<dd><p>Describe an operator’s declared fields, expanding shared parameters on request.</p>
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +504,13 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.config.operator_parameters module</a></li>
+<li><a class="reference internal" href="#">data_juicer.config.operator_parameters module</a><ul>
+<li><a class="reference internal" href="#data_juicer.config.operator_parameters.add_operator_arguments"><code class="docutils literal notranslate"><span class="pre">add_operator_arguments()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.config.operator_parameters.operator_schema"><code class="docutils literal notranslate"><span class="pre">operator_schema()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.config.operator_parameters.operator_scalar_type"><code class="docutils literal notranslate"><span class="pre">operator_scalar_type()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.config.operator_parameters.describe_operator_parameters"><code class="docutils literal notranslate"><span class="pre">describe_operator_parameters()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

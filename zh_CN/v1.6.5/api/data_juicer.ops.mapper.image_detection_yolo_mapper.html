@@ -477,8 +477,52 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-image-detection-yolo-mapper-module">
-<h1>data_juicer.ops.mapper.image_detection_yolo_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-image-detection-yolo-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.image_detection_yolo_mapper">
+<span id="data-juicer-ops-mapper-image-detection-yolo-mapper-module"></span><h1>data_juicer.ops.mapper.image_detection_yolo_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.image_detection_yolo_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.image_detection_yolo_mapper.</span></span><span class="sig-name descname"><span class="pre">ImageDetectionYoloMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_detection_yolo_mapper.html#ImageDetectionYoloMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Perform object detection using YOLO on images and return bounding boxes and class
+labels.</p>
+<p>This operator uses a YOLO model to detect objects in images. It processes each image in
+the sample, returning the bounding boxes and class labels for detected objects. The
+operator sets the <cite>bbox_tag</cite> and <cite>class_label_tag</cite> fields in the sample's metadata. If
+no image is present or no objects are detected, it sets <cite>bbox_tag</cite> to an empty array and
+<cite>class_label_tag</cite> to -1. The operator uses a confidence score threshold and IoU
+(Intersection over Union) score threshold to filter detections.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">imgsz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">640</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conf</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">iou</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'yolo11n.pt'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_detection_yolo_mapper.html#ImageDetectionYoloMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>imgsz</strong> -- resolution for image resizing</p></li>
+<li><p><strong>conf</strong> -- confidence score threshold</p></li>
+<li><p><strong>iou</strong> -- IoU (Intersection over Union) score threshold</p></li>
+<li><p><strong>model_path</strong> -- the path to the YOLO model.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_detection_yolo_mapper.html#ImageDetectionYoloMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +531,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.image_detection_yolo_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.image_detection_yolo_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper"><code class="docutils literal notranslate"><span class="pre">ImageDetectionYoloMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ImageDetectionYoloMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.image_detection_yolo_mapper.ImageDetectionYoloMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ImageDetectionYoloMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

@@ -469,8 +469,33 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-dialog-llm-input-utils-module">
-<h1>data_juicer.ops.mapper.dialog_llm_input_utils module<a class="headerlink" href="#data-juicer-ops-mapper-dialog-llm-input-utils-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.dialog_llm_input_utils">
+<span id="data-juicer-ops-mapper-dialog-llm-input-utils-module"></span><h1>data_juicer.ops.mapper.dialog_llm_input_utils module<a class="headerlink" href="#module-data_juicer.ops.mapper.dialog_llm_input_utils" title="Link to this heading">¶</a></h1>
+<p>Helpers for dialog LLM mappers (intent / topic / sentiment / intensity).</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.dialog_llm_input_utils.build_dialog_turns_for_prompt">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.dialog_llm_input_utils.</span></span><span class="sig-name descname"><span class="pre">build_dialog_turns_for_prompt</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">history_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">query_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/dialog_llm_input_utils.html#build_dialog_turns_for_prompt"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.dialog_llm_input_utils.build_dialog_turns_for_prompt" title="Link to this definition">¶</a></dt>
+<dd><p>Build (user, assistant) turns for dialog LLM mappers.</p>
+<p>Does not mutate <code class="docutils literal notranslate"><span class="pre">sample</span></code>. Merge rules match
+<code class="docutils literal notranslate"><span class="pre">dialog_quality_llm_utils._normalize_dialog_tail</span></code>: after normalize, the last
+turn lives in both <code class="docutils literal notranslate"><span class="pre">dialog_history[-1]</span></code> and <code class="docutils literal notranslate"><span class="pre">query</span></code>/<code class="docutils literal notranslate"><span class="pre">response</span></code>, so those
+fields must not be appended again (would duplicate the final exchange; older
+code that mutated <code class="docutils literal notranslate"><span class="pre">dialog_history</span></code> in place corrupted downstream rows).</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.dialog_llm_input_utils.clip_text_for_dialog_prompt">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.dialog_llm_input_utils.</span></span><span class="sig-name descname"><span class="pre">clip_text_for_dialog_prompt</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">text</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_chars</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">note</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'truncated'</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/dialog_llm_input_utils.html#clip_text_for_dialog_prompt"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.dialog_llm_input_utils.clip_text_for_dialog_prompt" title="Link to this definition">¶</a></dt>
+<dd><p>Truncate long <code class="docutils literal notranslate"><span class="pre">text</span></code> for API prompts when <code class="docutils literal notranslate"><span class="pre">max_chars</span></code> &gt; 0.</p>
+<p>Agent traces often concatenate tool outputs into <code class="docutils literal notranslate"><span class="pre">response</span></code>; formatter
+limits elsewhere do not apply to these mappers’ <code class="docutils literal notranslate"><span class="pre">history_key</span></code> payloads.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.dialog_llm_input_utils.clip_query_response_pair">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.dialog_llm_input_utils.</span></span><span class="sig-name descname"><span class="pre">clip_query_response_pair</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">q</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">object</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">r</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">object</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_query_chars</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_response_chars</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/dialog_llm_input_utils.html#clip_query_response_pair"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.dialog_llm_input_utils.clip_query_response_pair" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
 </section>
 
 
@@ -479,7 +504,12 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.dialog_llm_input_utils module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.dialog_llm_input_utils module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.dialog_llm_input_utils.build_dialog_turns_for_prompt"><code class="docutils literal notranslate"><span class="pre">build_dialog_turns_for_prompt()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.dialog_llm_input_utils.clip_text_for_dialog_prompt"><code class="docutils literal notranslate"><span class="pre">clip_text_for_dialog_prompt()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.dialog_llm_input_utils.clip_query_response_pair"><code class="docutils literal notranslate"><span class="pre">clip_query_response_pair()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

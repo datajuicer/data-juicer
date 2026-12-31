@@ -477,8 +477,68 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-sentence-augmentation-mapper-module">
-<h1>data_juicer.ops.mapper.sentence_augmentation_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-sentence-augmentation-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.sentence_augmentation_mapper">
+<span id="data-juicer-ops-mapper-sentence-augmentation-mapper-module"></span><h1>data_juicer.ops.mapper.sentence_augmentation_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.sentence_augmentation_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.sentence_augmentation_mapper.</span></span><span class="sig-name descname"><span class="pre">SentenceAugmentationMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/sentence_augmentation_mapper.html#SentenceAugmentationMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Augments sentences by generating enhanced versions using a Hugging Face model. This
+operator enhances input sentences by generating new, augmented versions. It is designed
+to work best with individual sentences rather than full documents. For optimal results,
+ensure the input text is at the sentence level. The augmentation process uses a Hugging
+Face model, such as <cite>lmsys/vicuna-13b-v1.5</cite> or <cite>Qwen/Qwen2-7B-Instruct</cite>. The operator
+requires specifying both the primary and secondary text keys, where the augmented
+sentence will be stored in the secondary key. The generation process can be customized
+with parameters like temperature, top-p sampling, and beam search size.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hf_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'Qwen/Qwen2-7B-Instruct'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">system_prompt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">task_sentence</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_new_tokens</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">256</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temperature</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.2</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">top_p</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">num_beams</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">text_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">text_key_second</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/sentence_augmentation_mapper.html#SentenceAugmentationMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.
+:param hf_model: Huggingface model id.
+:param system_prompt: System prompt.
+:param task_sentence: The instruction for the current task.
+:param max_new_tokens: the maximum number of new tokens</p>
+<blockquote>
+<div><p>generated by the model.</p>
+</div></blockquote>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>temperature</strong> -- used to control the randomness of
+generated text. The higher the temperature, the more
+random and creative the generated text will be.</p></li>
+<li><p><strong>top_p</strong> -- randomly select the next word from the group
+of words whose cumulative probability reaches p.</p></li>
+<li><p><strong>num_beams</strong> -- the larger the beam search size, the higher
+the quality of the generated text.</p></li>
+<li><p><strong>text_key</strong> -- the key name used to store the first sentence
+in the text pair. (optional, defalut='text')</p></li>
+<li><p><strong>text_key_second</strong> -- the key name used to store the second sentence
+in the text pair.</p></li>
+<li><p><strong>args</strong> -- extra args</p></li>
+<li><p><strong>kwargs</strong> -- extra args</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/sentence_augmentation_mapper.html#SentenceAugmentationMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +547,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.sentence_augmentation_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.sentence_augmentation_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper"><code class="docutils literal notranslate"><span class="pre">SentenceAugmentationMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper.__init__"><code class="docutils literal notranslate"><span class="pre">SentenceAugmentationMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.sentence_augmentation_mapper.SentenceAugmentationMapper.process_single"><code class="docutils literal notranslate"><span class="pre">SentenceAugmentationMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

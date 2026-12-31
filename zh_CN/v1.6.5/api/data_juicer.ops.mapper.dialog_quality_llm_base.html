@@ -477,8 +477,19 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-dialog-quality-llm-base-module">
-<h1>data_juicer.ops.mapper.dialog_quality_llm_base module<a class="headerlink" href="#data-juicer-ops-mapper-dialog-quality-llm-base-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.dialog_quality_llm_base">
+<span id="data-juicer-ops-mapper-dialog-quality-llm-base-module"></span><h1>data_juicer.ops.mapper.dialog_quality_llm_base module<a class="headerlink" href="#module-data_juicer.ops.mapper.dialog_quality_llm_base" title="链接到此标题。">¶</a></h1>
+<p>Internal base classes for dialog/agent turn- and trace-quality LLM mappers.</p>
+<p>Each concrete mapper performs <strong>one</strong> API call per sample and writes
+<code class="docutils literal notranslate"><span class="pre">meta[META_KEY]</span></code> with <code class="docutils literal notranslate"><span class="pre">score</span></code> (1–5), <code class="docutils literal notranslate"><span class="pre">reason</span></code>, and <code class="docutils literal notranslate"><span class="pre">eval_kind</span></code>.
+Inputs are composable: set <code class="docutils literal notranslate"><span class="pre">history_key</span></code> / <code class="docutils literal notranslate"><span class="pre">query_key</span></code> / <code class="docutils literal notranslate"><span class="pre">response_key</span></code>
+or <code class="docutils literal notranslate"><span class="pre">text_key</span></code> to match your dataset. After <code class="docutils literal notranslate"><span class="pre">agent_dialog_normalize_mapper</span></code>,
+<code class="docutils literal notranslate"><span class="pre">dialog_history[-1]</span></code> matches <code class="docutils literal notranslate"><span class="pre">query</span></code>/<code class="docutils literal notranslate"><span class="pre">response</span></code>; <code class="docutils literal notranslate"><span class="pre">build_dialog_turn_eval_user_content</span></code>
+deduplicates so that final turn is not repeated under both &quot;Earlier turns&quot; and
+&quot;Current&quot; (which previously biased non-repetition and topic-shift judges).
+Override rubrics by subclassing or forking the mapper; rubric text stays English-friendly.
+Pass <code class="docutils literal notranslate"><span class="pre">preferred_output_lang=&quot;zh&quot;</span></code> (YAML) so JSON <code class="docutils literal notranslate"><span class="pre">reason</span></code> and instructions use Chinese;
+<code class="docutils literal notranslate"><span class="pre">&quot;en&quot;</span></code> keeps English (default).</p>
 </section>
 
 

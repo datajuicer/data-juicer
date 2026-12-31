@@ -469,8 +469,75 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-video-camera-pose-megasam-mapper-module">
-<h1>data_juicer.ops.mapper.video_camera_pose_megasam_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-camera-pose-megasam-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.video_camera_pose_megasam_mapper">
+<span id="data-juicer-ops-mapper-video-camera-pose-megasam-mapper-module"></span><h1>data_juicer.ops.mapper.video_camera_pose_megasam_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_camera_pose_megasam_mapper" title="Link to this heading">¶</a></h1>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_camera_pose_megasam_mapper.to_standard_list">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_camera_pose_megasam_mapper.</span></span><span class="sig-name descname"><span class="pre">to_standard_list</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">obj</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_camera_pose_megasam_mapper.html#to_standard_list"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.to_standard_list" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_camera_pose_megasam_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoCameraPoseMegaSaMMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_camera_pose_megasam_mapper.html#VideoCameraPoseMegaSaMMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Extract camera poses by leveraging MegaSaM and MoGe-2.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tag_field_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_camera_pose_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_frames'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">camera_calibration_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'camera_calibration'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_frames</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">droid_buffer</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1024</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">use_prepare_env</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_camera_pose_megasam_mapper.html#VideoCameraPoseMegaSaMMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialization method.
+:param tag_field_name: The field name to store the tags. It’s “video_camera_pose_tags” in default.
+:param frame_field: The field name where the video frames are stored.
+:param camera_calibration_field: The field name where the camera calibration info is stored.
+:param max_frames: Maximum number of frames to save.
+:param droid_buffer: DROID SLAM pre-allocated frame buffer size.</p>
+<blockquote>
+<div><p>Controls GPU memory usage — each buffer slot pre-allocates
+correlation volumes on GPU. Default 1024, sufficient for
+clips up to ~100 frames. Reduce for shorter clips to save
+VRAM, increase for longer videos.</p>
+</div></blockquote>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>save_dir</strong> – Directory to save large numpy arrays (depth,
+cam_c2w) as .npy files instead of storing them inline.
+When set, tag_dict stores file paths (strings) instead of
+numpy arrays, which avoids memory limit.</p></li>
+<li><p><strong>use_prepare_env</strong> – Whether to prepare the environment.</p></li>
+<li><p><strong>args</strong> – extra args</p></li>
+<li><p><strong>kwargs</strong> – extra args</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_camera_pose_megasam_mapper.html#VideoCameraPoseMegaSaMMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_camera_pose_megasam_mapper.droid_args">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_camera_pose_megasam_mapper.</span></span><span class="sig-name descname"><span class="pre">droid_args</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">image_size</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">buffer</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1024</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_camera_pose_megasam_mapper.html#droid_args"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.droid_args" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_camera_pose_megasam_mapper.droid_args.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">image_size</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">buffer</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1024</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_camera_pose_megasam_mapper.html#droid_args.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.droid_args.__init__" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +546,19 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_camera_pose_megasam_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_camera_pose_megasam_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.to_standard_list"><code class="docutils literal notranslate"><span class="pre">to_standard_list()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper"><code class="docutils literal notranslate"><span class="pre">VideoCameraPoseMegaSaMMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoCameraPoseMegaSaMMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.VideoCameraPoseMegaSaMMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoCameraPoseMegaSaMMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.droid_args"><code class="docutils literal notranslate"><span class="pre">droid_args</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_camera_pose_megasam_mapper.droid_args.__init__"><code class="docutils literal notranslate"><span class="pre">droid_args.__init__()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

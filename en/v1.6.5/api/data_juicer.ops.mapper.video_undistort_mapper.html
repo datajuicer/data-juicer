@@ -469,8 +469,68 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-video-undistort-mapper-module">
-<h1>data_juicer.ops.mapper.video_undistort_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-undistort-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.video_undistort_mapper">
+<span id="data-juicer-ops-mapper-video-undistort-mapper-module"></span><h1>data_juicer.ops.mapper.video_undistort_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_undistort_mapper" title="Link to this heading">¶</a></h1>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_undistort_mapper.get_global_intrinsics">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_undistort_mapper.</span></span><span class="sig-name descname"><span class="pre">get_global_intrinsics</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ks</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_undistort_mapper.html#get_global_intrinsics"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_undistort_mapper.get_global_intrinsics" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_undistort_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoUndistortMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_undistort_mapper.html#VideoUndistortMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Undistort raw videos with corresponding camera intrinsics
+and distortion coefficients.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_video_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">undistorted_video_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'undistorted_video'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">camera_calibration_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'camera_calibration'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_size_each_video</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">crf</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">22</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_undistort_mapper.html#VideoUndistortMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>output_video_dir</strong> – Output directory to save undistorted videos.</p></li>
+<li><p><strong>undistorted_video_field</strong> – The field name to store the tags. It’s
+“undistorted_video” in default.</p></li>
+<li><p><strong>camera_calibration_field</strong> – The field name where the camera calibration info is stored.</p></li>
+<li><p><strong>batch_size_each_video</strong> – Number of frames to process and save per
+temporary TS file batch.</p></li>
+<li><p><strong>crf</strong> – Constant Rate Factor (CRF) for FFmpeg encoding quality.</p></li>
+<li><p><strong>args</strong> – extra args</p></li>
+<li><p><strong>kwargs</strong> – extra args</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.concatenate_ts_files">
+<span class="sig-name descname"><span class="pre">concatenate_ts_files</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">folder</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">batch_counts</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_undistort_mapper.html#VideoUndistortMapper.concatenate_ts_files"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.concatenate_ts_files" title="Link to this definition">¶</a></dt>
+<dd><p>Concatenate batch TS files into final mp4.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.create_ffmpeg_writer">
+<span class="sig-name descname"><span class="pre">create_ffmpeg_writer</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">width</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">height</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fps</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">crf</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_undistort_mapper.html#VideoUndistortMapper.create_ffmpeg_writer"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.create_ffmpeg_writer" title="Link to this definition">¶</a></dt>
+<dd><p>Spawn an ffmpeg async encoding process for writing raw frames.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_undistort_mapper.html#VideoUndistortMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +539,17 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_undistort_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_undistort_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_undistort_mapper.get_global_intrinsics"><code class="docutils literal notranslate"><span class="pre">get_global_intrinsics()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper"><code class="docutils literal notranslate"><span class="pre">VideoUndistortMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoUndistortMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.concatenate_ts_files"><code class="docutils literal notranslate"><span class="pre">VideoUndistortMapper.concatenate_ts_files()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.create_ffmpeg_writer"><code class="docutils literal notranslate"><span class="pre">VideoUndistortMapper.create_ffmpeg_writer()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_undistort_mapper.VideoUndistortMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoUndistortMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

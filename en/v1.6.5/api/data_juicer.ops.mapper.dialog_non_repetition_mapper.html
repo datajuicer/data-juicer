@@ -469,8 +469,30 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-dialog-non-repetition-mapper-module">
-<h1>data_juicer.ops.mapper.dialog_non_repetition_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-dialog-non-repetition-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.dialog_non_repetition_mapper">
+<span id="data-juicer-ops-mapper-dialog-non-repetition-mapper-module"></span><h1>data_juicer.ops.mapper.dialog_non_repetition_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.dialog_non_repetition_mapper" title="Link to this heading">¶</a></h1>
+<p>LLM: new info vs prior assistant turns (1–5).</p>
+<p>Inspired by OpenJudge-style repetition checks; DJ: same prompt window only.</p>
+<p>Reference:
+<a class="reference external" href="https://agentscope-ai.github.io/OpenJudge/built_in_graders/multi_turn/">https://agentscope-ai.github.io/OpenJudge/built_in_graders/multi_turn/</a>
+#responserepetitiongrader</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.dialog_non_repetition_mapper.</span></span><span class="sig-name descname"><span class="pre">DialogNonRepetitionMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/dialog_non_repetition_mapper.html#DialogNonRepetitionMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">_DialogTurnQualityMapper</span></code></p>
+<p>New information vs prior assistant turns in the same prompt window.</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper.OP_NAME">
+<span class="sig-name descname"><span class="pre">OP_NAME</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'dialog_non_repetition_mapper'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper.OP_NAME" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper.META_KEY">
+<span class="sig-name descname"><span class="pre">META_KEY</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'dialog_non_repetition'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper.META_KEY" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +501,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.dialog_non_repetition_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.dialog_non_repetition_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper"><code class="docutils literal notranslate"><span class="pre">DialogNonRepetitionMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper.OP_NAME"><code class="docutils literal notranslate"><span class="pre">DialogNonRepetitionMapper.OP_NAME</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.dialog_non_repetition_mapper.DialogNonRepetitionMapper.META_KEY"><code class="docutils literal notranslate"><span class="pre">DialogNonRepetitionMapper.META_KEY</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

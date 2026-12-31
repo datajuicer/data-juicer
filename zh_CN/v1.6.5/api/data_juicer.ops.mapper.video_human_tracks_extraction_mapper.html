@@ -477,8 +477,45 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-video-human-tracks-extraction-mapper-module">
-<h1>data_juicer.ops.mapper.video_human_tracks_extraction_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-human-tracks-extraction-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.video_human_tracks_extraction_mapper">
+<span id="data-juicer-ops-mapper-video-human-tracks-extraction-mapper-module"></span><h1>data_juicer.ops.mapper.video_human_tracks_extraction_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_human_tracks_extraction_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_human_tracks_extraction_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoHumanTracksExtractionMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_extraction_mapper.html#VideoHumanTracksExtractionMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Extract face and human bounding box tracks from videos.</p>
+<p>This operator performs multi-stage processing including scene detection,
+face detection (S3FD), face tracking, and human detection (YOLOv8).
+It eventually generates synchronized face and human tracks and saves
+the bbox sequences into pickle files.</p>
+<p>Source: This operator is a part of HumanVBench (CVPR 2026).</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">face_track_bbox_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'./HumanVBenchRecipe/dj_human_track'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">YOLOv8_human_model_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'./thirdparty/humanvbench_models/YOLOv8_human/weights/best.pt'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">face_detect_S3FD_model_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'./thirdparty/humanvbench_models/Light-ASD/model/faceDetector/s3fd/sfd_face.pth'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag_field_name_human_track_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'human_track_data_path'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag_field_name_people_num</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'number_people_in_video'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_extraction_mapper.html#VideoHumanTracksExtractionMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.get_face_and_human_tracks">
+<span class="sig-name descname"><span class="pre">get_face_and_human_tracks</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">video_array</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">track</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">human_detection_pipeline</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_extraction_mapper.html#VideoHumanTracksExtractionMapper.get_face_and_human_tracks"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.get_face_and_human_tracks" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_extraction_mapper.html#VideoHumanTracksExtractionMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +524,15 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_human_tracks_extraction_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_human_tracks_extraction_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper"><code class="docutils literal notranslate"><span class="pre">VideoHumanTracksExtractionMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoHumanTracksExtractionMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.get_face_and_human_tracks"><code class="docutils literal notranslate"><span class="pre">VideoHumanTracksExtractionMapper.get_face_and_human_tracks()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_extraction_mapper.VideoHumanTracksExtractionMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoHumanTracksExtractionMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

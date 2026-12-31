@@ -477,8 +477,76 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-core-elasticjuicer-stage-profile-module">
-<h1>data_juicer.core.elasticjuicer.stage_profile module<a class="headerlink" href="#data-juicer-core-elasticjuicer-stage-profile-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.core.elasticjuicer.stage_profile">
+<span id="data-juicer-core-elasticjuicer-stage-profile-module"></span><h1>data_juicer.core.elasticjuicer.stage_profile module<a class="headerlink" href="#module-data_juicer.core.elasticjuicer.stage_profile" title="链接到此标题。">¶</a></h1>
+<p>Bounded, job-scoped advisory profiles; no data/checkpoint ownership.</p>
+<p>The pure store is hosted in one unnamed Ray actor. Each item of success/OOM
+evidence has its own receipt-time TTL, so fresh successes cannot rejuvenate an
+old OOM bound. Only observations from delivered outer batches are published.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.validate_prior">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.stage_profile.</span></span><span class="sig-name descname"><span class="pre">validate_prior</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prior</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">request</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#validate_prior"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.validate_prior" title="链接到此定义。">¶</a></dt>
+<dd><p>Validate again at the consumer before touching the local controller.</p>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileStore">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.stage_profile.</span></span><span class="sig-name descname"><span class="pre">StageProfileStore</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">job_id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">manifest</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ttl_seconds</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3600</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_entries</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">256</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;built-in</span> <span class="pre">function</span> <span class="pre">monotonic&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileStore"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">job_id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">manifest</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ttl_seconds</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">3600</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_entries</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">256</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clock</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">&lt;built-in</span> <span class="pre">function</span> <span class="pre">monotonic&gt;</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileStore.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.__init__" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.ready">
+<span class="sig-name descname"><span class="pre">ready</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileStore.ready"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.ready" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.read">
+<span class="sig-name descname"><span class="pre">read</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">request</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileStore.read"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.read" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.publish">
+<span class="sig-name descname"><span class="pre">publish</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">request</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">observations</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">actor_id</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seeded</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileStore.publish"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.publish" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.snapshot">
+<span class="sig-name descname"><span class="pre">snapshot</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileStore.snapshot"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.snapshot" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileSession">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.stage_profile.</span></span><span class="sig-name descname"><span class="pre">StageProfileSession</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">manifest</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">work_dir</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileSession"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<p>Driver-owned service shared by execution groups and actor incarnations.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">manifest</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">work_dir</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileSession.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.__init__" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.start">
+<span class="sig-name descname"><span class="pre">start</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileSession.start"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.start" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.actor_arguments">
+<span class="sig-name descname"><span class="pre">actor_arguments</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stage_id</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileSession.actor_arguments"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.actor_arguments" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.finish">
+<span class="sig-name descname"><span class="pre">finish</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_profile.html#StageProfileSession.finish"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.finish" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +555,25 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.stage_profile module</a></li>
+<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.stage_profile module</a><ul>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.validate_prior"><code class="docutils literal notranslate"><span class="pre">validate_prior()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore"><code class="docutils literal notranslate"><span class="pre">StageProfileStore</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.__init__"><code class="docutils literal notranslate"><span class="pre">StageProfileStore.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.ready"><code class="docutils literal notranslate"><span class="pre">StageProfileStore.ready()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.read"><code class="docutils literal notranslate"><span class="pre">StageProfileStore.read()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.publish"><code class="docutils literal notranslate"><span class="pre">StageProfileStore.publish()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileStore.snapshot"><code class="docutils literal notranslate"><span class="pre">StageProfileStore.snapshot()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession"><code class="docutils literal notranslate"><span class="pre">StageProfileSession</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.__init__"><code class="docutils literal notranslate"><span class="pre">StageProfileSession.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.start"><code class="docutils literal notranslate"><span class="pre">StageProfileSession.start()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.actor_arguments"><code class="docutils literal notranslate"><span class="pre">StageProfileSession.actor_arguments()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_profile.StageProfileSession.finish"><code class="docutils literal notranslate"><span class="pre">StageProfileSession.finish()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

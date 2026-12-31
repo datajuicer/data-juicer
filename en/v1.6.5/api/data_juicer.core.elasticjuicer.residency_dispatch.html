@@ -469,8 +469,46 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-core-elasticjuicer-residency-dispatch-module">
-<h1>data_juicer.core.elasticjuicer.residency_dispatch module<a class="headerlink" href="#data-juicer-core-elasticjuicer-residency-dispatch-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.core.elasticjuicer.residency_dispatch">
+<span id="data-juicer-core-elasticjuicer-residency-dispatch-module"></span><h1>data_juicer.core.elasticjuicer.residency_dispatch module<a class="headerlink" href="#module-data_juicer.core.elasticjuicer.residency_dispatch" title="Link to this heading">¶</a></h1>
+<p>Idle-slot dispatch for a single-model resident pool, with optional setup cost.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.residency_dispatch.</span></span><span class="sig-name descname"><span class="pre">ResidencyDispatch</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/residency_dispatch.html#ResidencyDispatch"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/residency_dispatch.html#ResidencyDispatch.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.__init__" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.observe">
+<span class="sig-name descname"><span class="pre">observe</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">group</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">metadata</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/residency_dispatch.html#ResidencyDispatch.observe"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.observe" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.reserve">
+<span class="sig-name descname"><span class="pre">reserve</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">key</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">group</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">previous</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rows</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">seconds_per_row</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">now</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/residency_dispatch.html#ResidencyDispatch.reserve"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.reserve" title="Link to this definition">¶</a></dt>
+<dd><p>Retain predicted availability only for the profile-seeded policy.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.forecast">
+<span class="sig-name descname"><span class="pre">forecast</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">edges</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">pending</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rates</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/residency_dispatch.html#ResidencyDispatch.forecast"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.forecast" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.choose">
+<span class="sig-name descname"><span class="pre">choose</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">flow</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">idle</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">groups</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ready</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">counts</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">now</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/residency_dispatch.html#ResidencyDispatch.choose"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.choose" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.summary">
+<span class="sig-name descname"><span class="pre">summary</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/residency_dispatch.html#ResidencyDispatch.summary"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.summary" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +517,18 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.residency_dispatch module</a></li>
+<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.residency_dispatch module</a><ul>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch"><code class="docutils literal notranslate"><span class="pre">ResidencyDispatch</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.__init__"><code class="docutils literal notranslate"><span class="pre">ResidencyDispatch.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.observe"><code class="docutils literal notranslate"><span class="pre">ResidencyDispatch.observe()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.reserve"><code class="docutils literal notranslate"><span class="pre">ResidencyDispatch.reserve()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.forecast"><code class="docutils literal notranslate"><span class="pre">ResidencyDispatch.forecast()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.choose"><code class="docutils literal notranslate"><span class="pre">ResidencyDispatch.choose()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.residency_dispatch.ResidencyDispatch.summary"><code class="docutils literal notranslate"><span class="pre">ResidencyDispatch.summary()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

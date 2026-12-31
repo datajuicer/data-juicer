@@ -469,8 +469,24 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-config-recipe-dependencies-module">
-<h1>data_juicer.config.recipe_dependencies module<a class="headerlink" href="#data-juicer-config-recipe-dependencies-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.config.recipe_dependencies">
+<span id="data-juicer-config-recipe-dependencies-module"></span><h1>data_juicer.config.recipe_dependencies module<a class="headerlink" href="#module-data_juicer.config.recipe_dependencies" title="Link to this heading">¶</a></h1>
+<p>Inspect registered operators without starting a job or importing optional dependencies.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.config.recipe_dependencies.dependencies">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.config.recipe_dependencies.</span></span><span class="sig-name descname"><span class="pre">dependencies</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Namespace</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">object</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/config/recipe_dependencies.html#dependencies"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.config.recipe_dependencies.dependencies" title="Link to this definition">¶</a></dt>
+<dd><p>Inspect direct operator requirements in this interpreter without loading data or recipe plugins.</p>
+<p>Reports active distribution constraints, missing packages, version conflicts and unresolved operators.
+Missing packages without operator version constraints use DJ’s installation defaults.
+Does not verify transitive dependencies, imports, hardware, model files or workers.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.config.recipe_dependencies.install">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.config.recipe_dependencies.</span></span><span class="sig-name descname"><span class="pre">install</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Namespace</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">object</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/config/recipe_dependencies.html#install"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.config.recipe_dependencies.install" title="Link to this definition">¶</a></dt>
+<dd><p>Install missing distributions for a trusted recipe in this interpreter and return a fresh report.</p>
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +495,11 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.config.recipe_dependencies module</a></li>
+<li><a class="reference internal" href="#">data_juicer.config.recipe_dependencies module</a><ul>
+<li><a class="reference internal" href="#data_juicer.config.recipe_dependencies.dependencies"><code class="docutils literal notranslate"><span class="pre">dependencies()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.config.recipe_dependencies.install"><code class="docutils literal notranslate"><span class="pre">install()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

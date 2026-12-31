@@ -469,8 +469,37 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-pipeline-ray-repartition-pipeline-module">
-<h1>data_juicer.ops.pipeline.ray_repartition_pipeline module<a class="headerlink" href="#data-juicer-ops-pipeline-ray-repartition-pipeline-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.pipeline.ray_repartition_pipeline">
+<span id="data-juicer-ops-pipeline-ray-repartition-pipeline-module"></span><h1>data_juicer.ops.pipeline.ray_repartition_pipeline module<a class="headerlink" href="#module-data_juicer.ops.pipeline.ray_repartition_pipeline" title="Link to this heading">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.pipeline.ray_repartition_pipeline.</span></span><span class="sig-name descname"><span class="pre">RayRepartitionPipeline</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/pipeline/ray_repartition_pipeline.html#RayRepartitionPipeline"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Pipeline" title="data_juicer.ops.base_op.Pipeline"><code class="xref py py-class docutils literal notranslate"><span class="pre">Pipeline</span></code></a></p>
+<p>Repartition a Ray Dataset into a target number of blocks.</p>
+<p>This operator performs dataset-level block repartitioning through Ray
+Dataset’s <cite>repartition</cite> API. It is intended for Ray executor pipelines only
+because local datasets do not expose Ray Dataset blocks.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">num_blocks</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">shuffle</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/pipeline/ray_repartition_pipeline.html#RayRepartitionPipeline.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>num_blocks</strong> – target number of Ray Dataset blocks.</p></li>
+<li><p><strong>shuffle</strong> – whether to shuffle records during repartition.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline.run">
+<span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">exporter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tracer</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/pipeline/ray_repartition_pipeline.html#RayRepartitionPipeline.run"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline.run" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +508,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.pipeline.ray_repartition_pipeline module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.pipeline.ray_repartition_pipeline module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline"><code class="docutils literal notranslate"><span class="pre">RayRepartitionPipeline</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline.__init__"><code class="docutils literal notranslate"><span class="pre">RayRepartitionPipeline.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.pipeline.ray_repartition_pipeline.RayRepartitionPipeline.run"><code class="docutils literal notranslate"><span class="pre">RayRepartitionPipeline.run()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

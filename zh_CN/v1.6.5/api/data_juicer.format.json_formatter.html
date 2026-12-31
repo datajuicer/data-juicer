@@ -477,8 +477,57 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-format-json-formatter-module">
-<h1>data_juicer.format.json_formatter module<a class="headerlink" href="#data-juicer-format-json-formatter-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.format.json_formatter">
+<span id="data-juicer-format-json-formatter-module"></span><h1>data_juicer.format.json_formatter module<a class="headerlink" href="#module-data_juicer.format.json_formatter" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.format.json_formatter.JsonFormatter">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.format.json_formatter.</span></span><span class="sig-name descname"><span class="pre">JsonFormatter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">suffixes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/format/json_formatter.html#JsonFormatter"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.format.json_formatter.JsonFormatter" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.format.formatter.html#data_juicer.format.formatter.LocalFormatter" title="data_juicer.format.formatter.LocalFormatter"><code class="xref py py-class docutils literal notranslate"><span class="pre">LocalFormatter</span></code></a></p>
+<p>Load json-type files.</p>
+<p>Default suffixes include <code class="docutils literal notranslate"><span class="pre">.json</span></code>, <code class="docutils literal notranslate"><span class="pre">.jsonl</span></code>, gzip/zstd variants.</p>
+<p>Optional lenient JSONL: <code class="docutils literal notranslate"><span class="pre">load_jsonl_lenient:</span> <span class="pre">true</span></code> or env
+<code class="docutils literal notranslate"><span class="pre">DATA_JUICER_JSONL_LENIENT=1</span></code> streams jsonl-only inputs with stdlib
+<code class="xref py py-func docutils literal notranslate"><span class="pre">json.loads()</span></code>, skipping bad lines (avoids HF ujson for those files).</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="data_juicer.format.json_formatter.JsonFormatter.SUFFIXES">
+<span class="sig-name descname"><span class="pre">SUFFIXES</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">['.json',</span> <span class="pre">'.jsonl',</span> <span class="pre">'.json.gz',</span> <span class="pre">'.jsonl.gz',</span> <span class="pre">'.json.zst',</span> <span class="pre">'.jsonl.zst']</span></span><a class="headerlink" href="#data_juicer.format.json_formatter.JsonFormatter.SUFFIXES" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.format.json_formatter.JsonFormatter.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">suffixes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/format/json_formatter.html#JsonFormatter.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.format.json_formatter.JsonFormatter.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>dataset_path</strong> -- a dataset file or a dataset directory</p></li>
+<li><p><strong>suffixes</strong> -- files with specified suffixes to be processed</p></li>
+<li><p><strong>kwargs</strong> -- extra args</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.format.json_formatter.JsonFormatter.load_dataset">
+<span class="sig-name descname"><span class="pre">load_dataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">num_proc</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">global_cfg</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/format/json_formatter.html#JsonFormatter.load_dataset"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.format.json_formatter.JsonFormatter.load_dataset" title="链接到此定义。">¶</a></dt>
+<dd><p>Load a dataset from dataset file or dataset directory, and unify its
+format.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>num_proc</strong> -- number of processes when loading the dataset</p></li>
+<li><p><strong>global_cfg</strong> -- global cfg used in consequent processes,</p></li>
+</ul>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>formatted dataset</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +536,15 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.format.json_formatter module</a></li>
+<li><a class="reference internal" href="#">data_juicer.format.json_formatter module</a><ul>
+<li><a class="reference internal" href="#data_juicer.format.json_formatter.JsonFormatter"><code class="docutils literal notranslate"><span class="pre">JsonFormatter</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.format.json_formatter.JsonFormatter.SUFFIXES"><code class="docutils literal notranslate"><span class="pre">JsonFormatter.SUFFIXES</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.format.json_formatter.JsonFormatter.__init__"><code class="docutils literal notranslate"><span class="pre">JsonFormatter.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.format.json_formatter.JsonFormatter.load_dataset"><code class="docutils literal notranslate"><span class="pre">JsonFormatter.load_dataset()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

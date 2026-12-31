@@ -477,8 +477,61 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-usage-counter-mapper-module">
-<h1>data_juicer.ops.mapper.usage_counter_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-usage-counter-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.usage_counter_mapper">
+<span id="data-juicer-ops-mapper-usage-counter-mapper-module"></span><h1>data_juicer.ops.mapper.usage_counter_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.usage_counter_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.usage_counter_mapper.</span></span><span class="sig-name descname"><span class="pre">UsageCounterMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/usage_counter_mapper.html#UsageCounterMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Write token usage to meta from choices/usage (OpenAI/Anthropic-style).</p>
+<p>Collects every non-empty usage dict found (top-level <code class="docutils literal notranslate"><span class="pre">usage_key</span></code>,
+<code class="docutils literal notranslate"><span class="pre">response_metadata</span></code>, each <code class="docutils literal notranslate"><span class="pre">choices[]</span></code> entry, nested message usage).
+By default, <strong>deduplicates</strong> identical usage snapshots before summing: same
+<code class="docutils literal notranslate"><span class="pre">(prompt_tokens,</span> <span class="pre">completion_tokens,</span> <span class="pre">total_tokens</span> <span class="pre">or</span> <span class="pre">prompt+completion)</span></code>
+only counts once (typical when <code class="docutils literal notranslate"><span class="pre">response_usage</span></code> mirrors <code class="docutils literal notranslate"><span class="pre">choices[0].usage</span></code>).
+Set <code class="docutils literal notranslate"><span class="pre">dedupe_identical_usage:</span> <span class="pre">false</span></code> to restore legacy double-counting.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">choices_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'choices'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">usage_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'usage'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response_metadata_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'response_metadata'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dedupe_identical_usage</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/usage_counter_mapper.html#UsageCounterMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Base class that conducts data editing.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>text_key</strong> -- the key name of field that stores sample texts
+to be processed.</p></li>
+<li><p><strong>image_key</strong> -- the key name of field that stores sample image list
+to be processed</p></li>
+<li><p><strong>audio_key</strong> -- the key name of field that stores sample audio list
+to be processed</p></li>
+<li><p><strong>video_key</strong> -- the key name of field that stores sample video list
+to be processed</p></li>
+<li><p><strong>image_bytes_key</strong> -- the key name of field that stores sample image bytes list
+to be processed</p></li>
+<li><p><strong>query_key</strong> -- the key name of field that stores sample queries</p></li>
+<li><p><strong>response_key</strong> -- the key name of field that stores responses</p></li>
+<li><p><strong>history_key</strong> -- the key name of field that stores history of
+queries and responses</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/usage_counter_mapper.html#UsageCounterMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +540,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.usage_counter_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.usage_counter_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper"><code class="docutils literal notranslate"><span class="pre">UsageCounterMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper.__init__"><code class="docutils literal notranslate"><span class="pre">UsageCounterMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.usage_counter_mapper.UsageCounterMapper.process_single"><code class="docutils literal notranslate"><span class="pre">UsageCounterMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

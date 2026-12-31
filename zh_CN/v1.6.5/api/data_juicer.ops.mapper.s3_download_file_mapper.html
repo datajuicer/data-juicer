@@ -477,8 +477,72 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-s3-download-file-mapper-module">
-<h1>data_juicer.ops.mapper.s3_download_file_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-s3-download-file-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.s3_download_file_mapper">
+<span id="data-juicer-ops-mapper-s3-download-file-mapper-module"></span><h1>data_juicer.ops.mapper.s3_download_file_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.s3_download_file_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.s3_download_file_mapper.</span></span><span class="sig-name descname"><span class="pre">S3DownloadFileMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/s3_download_file_mapper.html#S3DownloadFileMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Mapper to download files from S3 to local files or load them into memory.</p>
+<p>This operator downloads files from S3 URLs (s3://...) or handles local files. It supports:
+- Downloading multiple files concurrently
+- Saving files to a specified directory or loading content into memory
+- Resume download functionality
+- S3 authentication with access keys
+- Custom S3 endpoints (for S3-compatible services like MinIO)</p>
+<p>The operator processes nested lists of URLs/paths, maintaining the original structure
+in the output.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">download_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resume_download</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">timeout</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">30</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_concurrent</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">aws_access_key_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">aws_secret_access_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">aws_session_token</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">aws_region</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint_url</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/s3_download_file_mapper.html#S3DownloadFileMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>download_field</strong> -- The field name to get the URL/path to download.</p></li>
+<li><p><strong>save_dir</strong> -- The directory to save downloaded files.</p></li>
+<li><p><strong>save_field</strong> -- The field name to save the downloaded file content.</p></li>
+<li><p><strong>resume_download</strong> -- Whether to resume download. If True, skip the sample if it exists.</p></li>
+<li><p><strong>timeout</strong> -- (Deprecated) Kept for backward compatibility, not used for S3 downloads.</p></li>
+<li><p><strong>max_concurrent</strong> -- Maximum concurrent downloads.</p></li>
+<li><p><strong>aws_access_key_id</strong> -- AWS access key ID for S3.</p></li>
+<li><p><strong>aws_secret_access_key</strong> -- AWS secret access key for S3.</p></li>
+<li><p><strong>aws_session_token</strong> -- AWS session token for S3 (optional).</p></li>
+<li><p><strong>aws_region</strong> -- AWS region for S3.</p></li>
+<li><p><strong>endpoint_url</strong> -- Custom S3 endpoint URL (for S3-compatible services).</p></li>
+<li><p><strong>args</strong> -- extra args</p></li>
+<li><p><strong>kwargs</strong> -- extra args</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.s3_client">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">s3_client</span></span><a class="headerlink" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.s3_client" title="链接到此定义。">¶</a></dt>
+<dd><p>Lazy initialization of S3 client to avoid serialization issues with Ray.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.download_files_async">
+<span class="property"><span class="k"><span class="pre">async</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">download_files_async</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">urls</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">return_contents</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/s3_download_file_mapper.html#S3DownloadFileMapper.download_files_async"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.download_files_async" title="链接到此定义。">¶</a></dt>
+<dd><p>Download files asynchronously from S3.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.download_nested_urls">
+<span class="property"><span class="k"><span class="pre">async</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">download_nested_urls</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">nested_urls</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_dir</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_field_contents</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/s3_download_file_mapper.html#S3DownloadFileMapper.download_nested_urls"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.download_nested_urls" title="链接到此定义。">¶</a></dt>
+<dd><p>Download nested URLs with structure preservation.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.process_batched">
+<span class="sig-name descname"><span class="pre">process_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/s3_download_file_mapper.html#S3DownloadFileMapper.process_batched"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.process_batched" title="链接到此定义。">¶</a></dt>
+<dd><p>Process a batch of samples.</p>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +551,17 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.s3_download_file_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.s3_download_file_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper"><code class="docutils literal notranslate"><span class="pre">S3DownloadFileMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.__init__"><code class="docutils literal notranslate"><span class="pre">S3DownloadFileMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.s3_client"><code class="docutils literal notranslate"><span class="pre">S3DownloadFileMapper.s3_client</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.download_files_async"><code class="docutils literal notranslate"><span class="pre">S3DownloadFileMapper.download_files_async()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.download_nested_urls"><code class="docutils literal notranslate"><span class="pre">S3DownloadFileMapper.download_nested_urls()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.s3_download_file_mapper.S3DownloadFileMapper.process_batched"><code class="docutils literal notranslate"><span class="pre">S3DownloadFileMapper.process_batched()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

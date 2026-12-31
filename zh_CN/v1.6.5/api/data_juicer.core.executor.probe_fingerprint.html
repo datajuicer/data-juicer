@@ -477,8 +477,31 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-core-executor-probe-fingerprint-module">
-<h1>data_juicer.core.executor.probe_fingerprint module<a class="headerlink" href="#data-juicer-core-executor-probe-fingerprint-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.core.executor.probe_fingerprint">
+<span id="data-juicer-core-executor-probe-fingerprint-module"></span><h1>data_juicer.core.executor.probe_fingerprint module<a class="headerlink" href="#module-data_juicer.core.executor.probe_fingerprint" title="链接到此标题。">¶</a></h1>
+<p>Conservative identities for measured GPU plans, never safety guarantees.</p>
+<p>Unrepresentable inputs disable reuse. Full logical input is hashed on workers;
+configured local assets are content-hashed once per resolve, including weights.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.executor.probe_fingerprint.normalized_config">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.executor.probe_fingerprint.</span></span><span class="sig-name descname"><span class="pre">normalized_config</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/probe_fingerprint.html#normalized_config"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.probe_fingerprint.normalized_config" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.executor.probe_fingerprint.stable_hash">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.executor.probe_fingerprint.</span></span><span class="sig-name descname"><span class="pre">stable_hash</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/probe_fingerprint.html#stable_hash"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.probe_fingerprint.stable_hash" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.executor.probe_fingerprint.input_fingerprint">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.executor.probe_fingerprint.</span></span><span class="sig-name descname"><span class="pre">input_fingerprint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/probe_fingerprint.html#input_fingerprint"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.probe_fingerprint.input_fingerprint" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.executor.probe_fingerprint.cache_contexts">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.executor.probe_fingerprint.</span></span><span class="sig-name descname"><span class="pre">cache_contexts</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ops</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sample_rows</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">extra_runtime</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">()</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/probe_fingerprint.html#cache_contexts"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.probe_fingerprint.cache_contexts" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
 </section>
 
 
@@ -487,7 +510,13 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.executor.probe_fingerprint module</a></li>
+<li><a class="reference internal" href="#">data_juicer.core.executor.probe_fingerprint module</a><ul>
+<li><a class="reference internal" href="#data_juicer.core.executor.probe_fingerprint.normalized_config"><code class="docutils literal notranslate"><span class="pre">normalized_config()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.probe_fingerprint.stable_hash"><code class="docutils literal notranslate"><span class="pre">stable_hash()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.probe_fingerprint.input_fingerprint"><code class="docutils literal notranslate"><span class="pre">input_fingerprint()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.probe_fingerprint.cache_contexts"><code class="docutils literal notranslate"><span class="pre">cache_contexts()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

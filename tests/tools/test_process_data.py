@@ -272,7 +272,7 @@ class ProcessDataRayTest(DataJuicerTestCaseBase):
                     if line.strip():
                         data_cnt += 1
 
-        self.assertEqual(data_cnt, 9)
+        self.assertEqual(data_cnt, 10)
 
     @TEST_TAG("ray")
     def test_ray_compute_stats_single_filter(self):

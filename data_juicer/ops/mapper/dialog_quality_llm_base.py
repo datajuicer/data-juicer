@@ -70,6 +70,11 @@ class _DialogQualityLLMMapperBase(Mapper):
         preferred_output_lang: str = "en",
         **kwargs,
     ):
+        """
+        Initialization method.
+
+        :param truncation_mode: Part of an over-limit input to keep: `head`, `tail` or `head_tail`.
+        """
         super().__init__(text_key=text_key, **kwargs)
         self.history_key = history_key
         self.query_key = query_key

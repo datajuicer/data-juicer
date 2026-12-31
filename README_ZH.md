@@ -116,13 +116,13 @@ dj-skill status                     # 比较当前项目与安装包中的内容
 ## 📰 动态
 
 <details open>
-<summary>[2026-12-31] Release v1.6.5: <b>算子检索与配方校验、Ray Compute Flow 和 13 个新算子</b></summary>
+<summary>[2026-12-31] <b>Data-Juicer v1.6.5 – Agent 集成、Ray Compute Flow 与 13 个全新算子</b></summary>
 
-* **探索与运行配方** — 通过 Python 或统一的 MCP 服务搜索算子、查看参数、校验配方并检查依赖。运行 `dj-skill install` 即可安装内置的智能体技能。
-* **调度 Ray GPU 任务** — 两种 Ray 执行器均可按需启用 `compute_flow`，让符合条件的 Mapper 阶段共享 GPU 预算，并根据队列变化动态分配工作进程。
-* **新增 13 个算子** — 支持从 HTML 提取网页正文、对齐机器人观测与动作、测量智能体工具调用延迟、定位视频中的语音片段、检查代码结构和提高选择题难度等。
-* **控制数据质量** — `data_mixture` 支持按质量采样和按 token 预算分片。文档 MinHash 去重可在合并前复核候选对。
-* **问题修复** — 修复短文本去重误判、重复媒体路径导致的评分错位、TSV 分隔符解析异常等问题，并对配置诊断信息和事件日志中的凭据进行脱敏。
+* **🤖 Agent 集成与自动化数据处理** — Agent 可通过 Python 或统一的 MCP Server 自主检索算子、了解参数用法，将算子组合成数据处理配方，再校验并执行配方。Python 接口还可在本地检查并安装缺失的依赖。运行 `dj-skill install` 即可安装随包提供的 Data-Juicer Skill。
+* **⚡ 调度 Ray GPU 任务** — 两种 Ray 执行器均可按需启用 `compute_flow`，让符合条件的 Mapper 阶段共享 GPU 预算，并根据队列变化动态分配工作进程。
+* **🧩 跨领域新增 13 个算子** — 支持提取 HTML 正文、对齐机器人观测与动作、测量 Agent 工具调用延迟、定位视频中的语音片段、检查代码结构和提高选择题难度等。
+* **📊 数据混合与去重增强** — `data_mixture` 支持按质量采样和按 token 预算分片。文档 MinHash 去重可在合并前复核候选对。
+* **🚀 性能、稳定性与隐私保护** — 支持流式处理 JSON 和流式编码视频。Ray 去重改用批量查询，MinHash 处理长文档时占用更少内存。本次还修复了短文本去重误判，并对配置诊断信息和事件日志中的凭据脱敏。
 </details>
 
 <details open>

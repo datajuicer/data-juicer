@@ -116,13 +116,13 @@ Pass a mapping or YAML path to `dj.recipe.dependencies(source)` for inferred dir
 ## 📰 News
 
 <details open>
-<summary>[2026-12-31] Release v1.6.5: <b>Recipe Discovery, Ray Compute Flow and 13 New Operators</b></summary>
+<summary>[2026-12-31] <b>Data-Juicer v1.6.5 – Agent Integration, Ray Compute Flow, and 13 New Operators</b></summary>
 
-* **Explore and run recipes** — Search operators, inspect parameters, validate recipes and check dependencies from Python or the unified MCP server. Install the bundled agent skill with `dj-skill install`.
-* **Schedule GPU work on Ray** — Opt in to `compute_flow` to share a GPU budget across eligible mapper stages in both Ray executors. The scheduler assigns workers as queues change.
-* **13 new operators** — Extract main content from HTML, align robot observations with actions, measure agent tool latency, ground speech in video, check code structure and generate harder multiple-choice questions.
-* **Control data quality** — Sample by quality and shard by token budget with `data_mixture`. Document MinHash can now verify candidate pairs before merging them.
-* **Reliability and privacy** — Fixes include more accurate short-text deduplication, correct score alignment for repeated media paths, preserved TSV delimiters and credential redaction in configuration diagnostics and event logs.
+* **🤖 Agent Integration** — Agents can find operators, inspect their parameters and combine them into recipes, then validate and run those recipes through Python or the unified MCP server. The Python API can also check and install missing dependencies locally. Install the bundled Data-Juicer Skill with `dj-skill install`.
+* **⚡ Schedule GPU work on Ray** — Opt in to `compute_flow` to share a GPU budget across eligible mapper stages in both Ray executors. The scheduler assigns workers as queues change.
+* **🧩 13 New Operators** — Extract text from HTML, align robot observations with actions, measure agent tool latency, locate speech in videos, check code structure and generate harder multiple-choice questions.
+* **📊 Data Mixing & Deduplication** — Use `data_mixture` to sample by quality and split data into shards by token budget. Document MinHash can now verify candidate pairs before merging them.
+* **🚀 Performance, Reliability & Privacy** — Data-Juicer now streams JSON data and encodes video incrementally. Ray batches deduplication lookups, and MinHash uses less memory for long documents. This release also fixes short-text deduplication errors and redacts credentials in configuration diagnostics and event logs.
 </details>
 
 <details open>

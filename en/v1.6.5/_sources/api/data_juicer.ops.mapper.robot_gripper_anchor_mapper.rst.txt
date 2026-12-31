@@ -1,0 +1,7 @@
+data\_juicer.ops.mapper.robot\_gripper\_anchor\_mapper module
+=============================================================
+
+.. automodule:: data_juicer.ops.mapper.robot_gripper_anchor_mapper
+   :members:
+   :show-inheritance:
+   :undoc-members:

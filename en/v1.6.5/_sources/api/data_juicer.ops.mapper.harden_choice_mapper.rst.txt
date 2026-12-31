@@ -1,0 +1,7 @@
+data\_juicer.ops.mapper.harden\_choice\_mapper module
+=====================================================
+
+.. automodule:: data_juicer.ops.mapper.harden_choice_mapper
+   :members:
+   :show-inheritance:
+   :undoc-members:

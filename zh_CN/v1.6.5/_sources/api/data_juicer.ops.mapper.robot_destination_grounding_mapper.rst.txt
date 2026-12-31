@@ -1,0 +1,7 @@
+data\_juicer.ops.mapper.robot\_destination\_grounding\_mapper module
+====================================================================
+
+.. automodule:: data_juicer.ops.mapper.robot_destination_grounding_mapper
+   :members:
+   :show-inheritance:
+   :undoc-members:

@@ -1,0 +1,7 @@
+data\_juicer.ops.mapper.robot\_depth\_estimation\_mapper module
+===============================================================
+
+.. automodule:: data_juicer.ops.mapper.robot_depth_estimation_mapper
+   :members:
+   :show-inheritance:
+   :undoc-members:

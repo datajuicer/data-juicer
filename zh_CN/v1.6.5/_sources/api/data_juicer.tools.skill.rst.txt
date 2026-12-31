@@ -1,0 +1,7 @@
+data\_juicer.tools.skill module
+===============================
+
+.. automodule:: data_juicer.tools.skill
+   :members:
+   :show-inheritance:
+   :undoc-members:

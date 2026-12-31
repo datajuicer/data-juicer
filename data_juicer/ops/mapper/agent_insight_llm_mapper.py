@@ -7,13 +7,13 @@
 from __future__ import annotations
 
 import json
-import re
 from typing import Any, Dict, List, Optional
 
 from loguru import logger
 from pydantic import PositiveInt
 
 from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
+from data_juicer.ops.mapper.dialog_quality_llm_utils import extract_json_object
 from data_juicer.utils.agent_output_locale import (
     agent_insight_system_prompt,
     normalize_preferred_output_lang,
@@ -100,17 +100,7 @@ def _truncate_record(rec: Any, max_chars: int = 1200) -> Any:
 
 
 def _parse_llm_json(raw: str) -> Optional[dict]:
-    if not raw or not isinstance(raw, str):
-        return None
-    text = raw.strip()
-    m = re.search(r"\{[\s\S]*\}\s*$", text)
-    if m:
-        text = m.group(0)
-    try:
-        return json.loads(text)
-    except (json.JSONDecodeError, TypeError):
-        pass
-    return None
+    return extract_json_object(raw, ("headline", "root_causes"))
 
 
 def _build_evidence_pack(

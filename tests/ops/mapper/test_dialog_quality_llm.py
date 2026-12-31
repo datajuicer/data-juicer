@@ -43,6 +43,27 @@ class TestDialogQualityLlmUtils(DataJuicerTestCaseBase):
         raw = 'x {"score": 4, "reason": "ok"} y'
         self.assertEqual(extract_json_object(raw).get("score"), 4)
 
+    def test_extract_json_with_extra_braces(self):
+        answer = '{"score": 2, "reason": "left {x} unset"}'
+        replies = {
+            "fenced": f"```json\n{answer}\n```",
+            "note before": f"It prints {{name}} literally.\n{answer}",
+            "note after": f"{answer}\nNote: {{name}} was never filled in.",
+            "draft in think": f'<think>Maybe {{"score": 4, "reason": "ok"}}? No.</think>\n{answer}',
+            "code in think, fenced": f"<think>cfg = {{}}</think>\n```json\n{answer}\n```",
+            "draft before answer": f'{{"score": 4, "reason": "draft"}}\n{answer}',
+        }
+        for name, reply in replies.items():
+            with self.subTest(reply=name):
+                self.assertEqual(
+                    extract_json_object(reply, ("score", "reason")), {"score": 2, "reason": "left {x} unset"}
+                )
+
+    def test_extract_json_rejects_cut_off_reply(self):
+        draft = '<think>Maybe {"score": 4, "reason": "ok"}?'
+        self.assertIsNone(extract_json_object(draft + " But the tests", ("score", "reason")))
+        self.assertIsNone(extract_json_object(draft + '</think>\n{"score": 2, "rea', ("score", "reason")))
+
     def test_normalize_score(self):
         out = normalize_score_1_5({"score": 10, "reason": "x"})
         self.assertEqual(out["score"], 5.0)
@@ -133,6 +154,13 @@ class TestDialogQualityMappersSmoke(DataJuicerTestCaseBase):
         meta = out[Fields.meta][MetaKeys.agent_trace_coherence]
         self.assertEqual(meta.get("score"), 4.0)
         self.assertEqual(meta.get("eval_kind"), "agent_trace")
+
+    @patch(_M + ".prepare_model")
+    @patch(_M + ".get_model")
+    def test_score_kept_when_reply_has_extra_braces(self, mock_get, mock_prepare):
+        mock_get.return_value = lambda *a, **k: 'It prints {name}.\n{"score": 1, "reason": "no tests"}'
+        out = AgentTraceCoherenceMapper().process_single({Fields.meta: {}, "text": "user asks"})
+        self.assertEqual(out[Fields.meta][MetaKeys.agent_trace_coherence]["score"], 1.0)
 
     @patch(_M + ".prepare_model")
     @patch(_M + ".get_model")

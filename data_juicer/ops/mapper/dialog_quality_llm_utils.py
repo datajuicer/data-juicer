@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 import re
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from data_juicer.ops.mapper.dialog_llm_input_utils import (
     build_dialog_turns_for_prompt,
@@ -15,15 +15,26 @@ from data_juicer.ops.mapper.dialog_llm_input_utils import (
 )
 from data_juicer.utils.agent_output_locale import dialog_score_json_instruction
 from data_juicer.utils.constant import Fields
+from data_juicer.utils.llm_semantic_ops import _find_last_complete_object
 
 # Backward-compatible alias (English JSON instruction for 1–5 + reason).
 JSON_SCORE_REASON_EN = dialog_score_json_instruction("en")
 
 
-def extract_json_object(text: str) -> Optional[dict]:
+def extract_json_object(text: str, required_keys: Sequence[str] = ()) -> Optional[dict]:
+    """Return the JSON object in an LLM reply, or ``None`` if there is no complete one.
+
+    A leading ``<think>`` block is dropped. If it never closes, the reply was cut off before the answer. When the
+    text from the first ``{`` to the last ``}`` is not valid JSON, use the last object with all ``required_keys``.
+    """
     if not text or not isinstance(text, str):
         return None
     s = text.strip()
+    if s.startswith("<think>"):
+        _, closed, s = s.partition("</think>")
+        if not closed:
+            return None
+        s = s.strip()
     if s.startswith("```"):
         s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.IGNORECASE)
         s = re.sub(r"\s*```\s*$", "", s)
@@ -35,7 +46,7 @@ def extract_json_object(text: str) -> Optional[dict]:
         frag = s[start : end + 1]  # noqa: E203
         return json.loads(frag)
     except json.JSONDecodeError:
-        return None
+        return _find_last_complete_object(s, required_keys) if required_keys else None
 
 
 def _normalize_dialog_tail(

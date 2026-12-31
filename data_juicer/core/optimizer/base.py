@@ -50,9 +50,8 @@ class PlanOptimizer(ABC):
     ) -> List[OP]:
         """Rewrite ``operators`` and return the optimized operator list.
 
-        :param dataset: Dataset instance (``NestedDataset`` or ``RayDataset``),
-            or ``None`` when invoked before dataset materialization (e.g.,
-            during partitioned job preparation).
+        :param dataset: Loaded dataset instance (``NestedDataset`` or
+            ``RayDataset``), or ``None`` in standalone/offline planning contexts.
         :param operators: Ordered list of instantiated operators.
         :param context: Execution context carrying config and executor metadata.
         :return: Optimized list of operators to execute.

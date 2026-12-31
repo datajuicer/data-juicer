@@ -207,22 +207,29 @@ def optimize_plan(
             f"PlanOptimizer '{type(optimizer).__name__}.optimize()' must return a list of OP, "
             f"got {type(optimized).__name__}."
         )
-    validate_parallelism = context.executor_type in ("ray", "ray_partitioned") and not _cfg_get(
-        cfg, "auto_op_parallelism", True
-    )
     for idx, op in enumerate(optimized):
         if not isinstance(op, OP):
             raise TypeError(
                 f"PlanOptimizer '{type(optimizer).__name__}.optimize()' returned a non-OP item "
                 f"at index {idx}: {type(op).__name__}."
             )
-        if validate_parallelism and op.num_proc == -1:
-            raise ValueError(
-                f"PlanOptimizer '{type(optimizer).__name__}' left num_proc=-1 on "
-                f"{type(op).__name__} at index {idx} with auto_op_parallelism=False. "
-                "Set an explicit positive num_proc or enable automatic parallelism."
-            )
     return optimized
+
+
+def validate_execution_plan(
+    cfg: Any,
+    operators: Sequence[OP],
+    executor_type: str,
+) -> None:
+    """Validate framework execution invariants on the finalized operator plan."""
+    if executor_type in ("ray", "ray_partitioned") and not _cfg_get(cfg, "auto_op_parallelism", True):
+        for idx, op in enumerate(operators):
+            if getattr(op, "num_proc", None) == -1:
+                raise ValueError(
+                    f"Execution plan left unresolved num_proc=-1 on "
+                    f"{type(op).__name__} at index {idx} with auto_op_parallelism=False. "
+                    "Set an explicit positive num_proc or enable automatic parallelism."
+                )
 
 
 # Eagerly discover installed external plan-optimizer plugins at import time.
@@ -238,4 +245,5 @@ __all__ = [
     "load_plan_optimizer_plugins",
     "optimize_plan",
     "resolve_plan_optimizer",
+    "validate_execution_plan",
 ]

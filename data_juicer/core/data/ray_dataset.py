@@ -257,11 +257,18 @@ class RayDataset(DJDataset):
         if not isinstance(operators, list):
             operators = [operators]
 
-        from data_juicer.utils.process_utils import calculate_ray_np
+        self.resolve_parallelism(operators)
+        return self.process_prepared(operators, tracer=tracer, stats_only=stats_only)
 
-        if self._auto_proc:
+    def resolve_parallelism(self, operators):
+        """Allocate Ray resources for one complete operator list."""
+        if self._auto_proc and operators:
+            from data_juicer.utils.process_utils import calculate_ray_np
+
             calculate_ray_np(operators)
 
+    def process_prepared(self, operators, *, tracer=None, stats_only=False) -> DJDataset:
+        """Execute operators whose parallelism was resolved before DAG construction."""
         # Cache columns once at start to avoid breaking pipeline with repeated columns() calls
         # Ray's columns() internally does limit(1) which forces execution and breaks streaming
         columns_result = self.data.columns()

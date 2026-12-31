@@ -22,6 +22,7 @@ from data_juicer.core.optimizer import (
     load_plan_optimizer_plugins,
     optimize_plan,
     resolve_plan_optimizer,
+    validate_execution_plan,
 )
 from data_juicer.utils.unittest_utils import TEST_TAG
 
@@ -721,10 +722,358 @@ class PlanOptimizerEndToEndCorrectnessTest(unittest.TestCase):
         for executor_type in ("ray", "ray_partitioned"):
             context = PlanOptimizationContext(cfg=cfg, executor_type=executor_type)
             op = PunctuationNormalizationMapper()
+            # Plan optimization itself only validates the List[OP] SPI contract.
+            optimized = optimize_plan(cfg, None, [op], context)
+            self.assertEqual(optimized, [op])
+            # Framework execution validation enforces Ray parallelism invariants.
             with self.assertRaisesRegex(ValueError, "num_proc=-1"):
-                optimize_plan(cfg, None, [op], context)
+                validate_execution_plan(cfg, optimized, executor_type)
+            validate_execution_plan({**cfg, "auto_op_parallelism": True}, optimized, executor_type)
             op.num_proc = 2
-            self.assertEqual(optimize_plan(cfg, None, [op], context), [op])
+            validate_execution_plan(cfg, optimized, executor_type)
+
+    def test_default_executor_lifecycle_builds_dag_from_optimized_plan_and_validates_after_optimization(self):
+        from data_juicer.core import DefaultExecutor
+        from data_juicer.core.preflight import PipelineRuntimeError
+        from data_juicer.ops.mapper.punctuation_normalization_mapper import (
+            PunctuationNormalizationMapper,
+        )
+
+        PLAN_OPTIMIZERS.register_module("_test_e2e_reorder_fuse", module_cls=_E2EReorderAndFuseOptimizer)
+        opt_out = os.path.join(self.tmpdir.name, "dag_opt_out.jsonl")
+        opt_cfg = self._init_cfg_from_dict(
+            "dag_opt",
+            self._base_cfg_dict(
+                opt_out,
+                os.path.join(self.tmpdir.name, "dag_opt_work"),
+                extra={
+                    "use_dag": True,
+                    "plan_optimizer": "_test_e2e_reorder_fuse",
+                    "plan_optimizer_config": {"batch_size": 4},
+                },
+            ),
+        )
+        executor = DefaultExecutor(opt_cfg)
+        executor.run()
+
+        self.assertIsNotNone(executor.pipeline_dag)
+        self.assertEqual(len(executor.pipeline_dag.nodes), 1)
+        [node] = executor.pipeline_dag.nodes.values()
+        self.assertEqual(node["operation_name"], _E2EReorderAndFuseOptimizer.last_ops[0]._name)
+        self.assertEqual(node["status"], "completed")
+
+        class _BadKeyOptimizer(PlanOptimizer):
+            def optimize(self, dataset, operators, context):
+                return [PunctuationNormalizationMapper(text_key="missing_col_xyz")]
+
+        PLAN_OPTIMIZERS.register_module("_test_bad_key_opt", module_cls=_BadKeyOptimizer)
+        bad_cfg = self._init_cfg_from_dict(
+            "dag_bad",
+            self._base_cfg_dict(
+                os.path.join(self.tmpdir.name, "dag_bad_out.jsonl"),
+                os.path.join(self.tmpdir.name, "dag_bad_work"),
+                extra={
+                    "use_dag": True,
+                    "strict_preflight": True,
+                    "plan_optimizer": "_test_bad_key_opt",
+                },
+            ),
+        )
+        bad_executor = DefaultExecutor(bad_cfg)
+        with self.assertRaises(PipelineRuntimeError):
+            bad_executor.run()
+        self.assertFalse(bad_executor.dag_initialized)
+
+    def test_ray_executor_lifecycle_order_and_validation_before_dag(self):
+        from data_juicer.core.executor.ray_executor import RayExecutor
+        from data_juicer.ops.mapper.punctuation_normalization_mapper import (
+            PunctuationNormalizationMapper,
+        )
+        from data_juicer.ops.mapper.whitespace_normalization_mapper import (
+            WhitespaceNormalizationMapper,
+        )
+
+        op_a = WhitespaceNormalizationMapper(auto_op_parallelism=True)
+        op_b = PunctuationNormalizationMapper(auto_op_parallelism=True)
+        events = []
+        dag_ops_seen = []
+        auto_proc_during_process = []
+
+        executor = RayExecutor.__new__(RayExecutor)
+        executor.executor_type = "ray"
+        executor.work_dir = self.tmpdir.name
+        executor.tmp_dir = os.path.join(self.tmpdir.name, "ray_lifecycle_tmp")
+        executor.cfg = SimpleNamespace(
+            executor_type="ray",
+            process=[],
+            strict_preflight=True,
+            auto_op_parallelism=True,
+            elastic_juicer_adaptive_batching=False,
+            op_fusion=False,
+            plan_optimizer="default",
+            plan_optimizer_paths=None,
+            plan_optimizer_config=None,
+        )
+        executor.op_env_manager = None
+        executor.tracer = None
+        executor.pipeline_dag = None
+        executor.exporter = mock.MagicMock()
+
+        from data_juicer.core.data.ray_dataset import RayDataset
+
+        class _FakeRayDataset(RayDataset):
+            def __init__(self):
+                self._auto_proc = True
+                self.data = mock.MagicMock()
+                self.data.columns.return_value = ["text"]
+                self.data.count.return_value = 2
+                self.data.materialize.return_value = self.data
+
+            def schema(self):
+                return SimpleNamespace(columns=["text"])
+
+            def process_prepared(self, ops, tracer=None):
+                events.append("process_prepared")
+                auto_proc_during_process.append(self._auto_proc)
+                return self
+
+        fake_ds = _FakeRayDataset()
+        executor.datasetbuilder = mock.MagicMock()
+        executor.datasetbuilder.executor_type = "ray"
+        executor.datasetbuilder.load_dataset.return_value = fake_ds
+
+        def _fake_load_ops(*args, **kwargs):
+            events.append("load_ops")
+            return [op_a, op_b]
+
+        def _fake_optimize(cfg, ds, ops, ctx):
+            events.append("optimize_plan")
+            return [op_b, op_a]
+
+        def _fake_post_check(ops, schema, cfg):
+            events.append("post_instantiation_check")
+            self.assertEqual(ops, [op_b, op_a])
+
+        def _fake_validate(cfg, ops, executor_type):
+            events.append("validate_execution_plan")
+            self.assertEqual(ops, [op_b, op_a])
+
+        def _fake_calc(ops):
+            events.append("calculate_ray_np")
+            self.assertEqual(ops, [op_b, op_a])
+
+        def _fake_init_dag(cfg, ops=None):
+            events.append("initialize_dag")
+            dag_ops_seen.append(list(ops))
+
+        def _fake_log_start(job_config, total_partitions):
+            self.assertEqual(total_partitions, 1)
+            self.assertEqual(job_config["operator_count"], 2)
+            events.append("log_job_start")
+
+        with (
+            mock.patch("data_juicer.core.preflight.pre_instantiation_check"),
+            mock.patch("data_juicer.core.executor.ray_executor.load_ops", side_effect=_fake_load_ops),
+            mock.patch("data_juicer.core.executor.ray_executor.optimize_plan", side_effect=_fake_optimize),
+            mock.patch("data_juicer.core.preflight.post_instantiation_check", side_effect=_fake_post_check),
+            mock.patch("data_juicer.core.executor.ray_executor.validate_execution_plan", side_effect=_fake_validate),
+            mock.patch("data_juicer.utils.process_utils.calculate_ray_np", side_effect=_fake_calc),
+            mock.patch.object(executor, "_initialize_dag_execution", side_effect=_fake_init_dag),
+            mock.patch.object(executor, "log_job_start", side_effect=_fake_log_start),
+        ):
+            executor._run_pipeline(None, skip_export=True, skip_return=True, session=None)
+            ordinary_events = events.copy()
+            events.clear()
+            session = mock.Mock()
+            op_b.converge_after = True
+            executor._run_pipeline(None, skip_export=True, skip_return=True, session=session)
+            session.fallback.assert_called_once()
+            session.process.assert_not_called()
+            self.assertEqual(events, ordinary_events)
+
+        self.assertEqual(
+            events,
+            [
+                "load_ops",
+                "optimize_plan",
+                "post_instantiation_check",
+                "validate_execution_plan",
+                "calculate_ray_np",
+                "initialize_dag",
+                "log_job_start",
+                "process_prepared",
+            ],
+        )
+        self.assertEqual(dag_ops_seen, [[op_b, op_a]] * 2)
+        self.assertEqual(auto_proc_during_process, [True, True])
+        self.assertTrue(fake_ds._auto_proc)
+
+        # Unresolved num_proc=-1 with auto_op_parallelism=False must fail before DAG init.
+        executor.cfg.auto_op_parallelism = False
+        fake_ds._auto_proc = False
+        init_dag_called = []
+        with (
+            mock.patch("data_juicer.core.preflight.pre_instantiation_check"),
+            mock.patch("data_juicer.core.executor.ray_executor.load_ops", return_value=[op_a]),
+            mock.patch("data_juicer.core.executor.ray_executor.optimize_plan", return_value=[op_a]),
+            mock.patch("data_juicer.core.preflight.post_instantiation_check"),
+            mock.patch.object(
+                executor, "_initialize_dag_execution", side_effect=lambda *a, **k: init_dag_called.append(True)
+            ),
+        ):
+            with self.assertRaisesRegex(ValueError, "num_proc=-1"):
+                executor._run_pipeline(None, skip_export=True, skip_return=True, session=None)
+        self.assertEqual(init_dag_called, [])
+
+    def test_partitioned_ray_executor_passes_dataset_and_validates_before_partitioning(self):
+        from data_juicer.core.executor.ray_executor_partitioned import (
+            PartitionedRayExecutor,
+        )
+        from data_juicer.ops.mapper.whitespace_normalization_mapper import (
+            WhitespaceNormalizationMapper,
+        )
+
+        op = WhitespaceNormalizationMapper(auto_op_parallelism=True)
+        executor = PartitionedRayExecutor.__new__(PartitionedRayExecutor)
+        executor.executor_type = "ray_partitioned"
+        executor.cfg = SimpleNamespace(
+            executor_type="ray_partitioned",
+            process=[],
+            strict_preflight=False,
+            auto_op_parallelism=False,
+            op_fusion=False,
+            elastic_juicer_adaptive_batching=False,
+            plan_optimizer="default",
+            plan_optimizer_paths=None,
+            plan_optimizer_config=None,
+        )
+
+        dataset = mock.Mock()
+        dataset.schema.return_value.columns = ["text"]
+        executor.datasetbuilder = mock.Mock()
+        executor.datasetbuilder.load_dataset.return_value = dataset
+        executor.ckpt_manager = SimpleNamespace(checkpoint_enabled=False)
+        executor.partition_mode = "auto"
+        executor.num_partitions = 2
+        executor.partition_size_cfg = None
+        executor.job_id = None
+        executor.work_dir = self.tmpdir.name
+        executor.pipeline_dag = None
+        executor.exporter = mock.Mock()
+        executor._log_event = mock.Mock()
+        executor._enable_deterministic_execution = mock.Mock()
+        executor._start_stage_profiles = mock.Mock()
+        executor._start_compute_flow = mock.Mock()
+        executor.log_job_start = mock.Mock()
+        steps = mock.Mock()
+        executor._configure_pre_partition_resources = steps.resources
+        executor._configure_auto_partitioning = steps.partition
+        executor._initialize_dag_execution = steps.dag
+        executor._process_with_simple_partitioning = steps.execute
+        final_ops = [op]
+        with (
+            mock.patch("data_juicer.core.executor.ray_executor_partitioned.load_ops", return_value=[]),
+            mock.patch(
+                "data_juicer.core.executor.ray_executor_partitioned.optimize_plan", return_value=final_ops
+            ) as optimize,
+        ):
+            with self.assertRaisesRegex(ValueError, "num_proc=-1"):
+                executor._process_job(None, False, False, False)
+            self.assertIs(optimize.call_args.args[1], dataset)
+            self.assertEqual(steps.mock_calls, [])
+            op.num_proc = 2
+            executor._process_job(None, False, False, False)
+        executor.log_job_start.assert_called_once()
+        self.assertEqual(executor.log_job_start.call_args.args[0]["operator_count"], 1)
+        self.assertEqual(executor.log_job_start.call_args.args[1], 2)
+        executor._log_event.assert_not_called()
+        self.assertEqual(
+            steps.method_calls,
+            [
+                mock.call.resources(dataset, final_ops),
+                mock.call.partition(dataset, final_ops),
+                mock.call.dag(executor.cfg, ops=final_ops),
+                mock.call.execute(dataset, final_ops),
+            ],
+        )
+
+    def test_repeated_runs_rebuild_dag(self):
+        from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
+
+        executor = DAGExecutionMixin()
+        executor.executor_type = "default"
+        cfg = SimpleNamespace(work_dir=self.tmpdir.name, use_dag=True)
+        ops = [_DummyOp("first"), _DummyOp("second")]
+        executor._initialize_dag_execution(cfg, ops)
+        executor._initialize_dag_execution(cfg, ops[::-1])
+        self.assertEqual([node["operation_name"] for node in executor.pipeline_dag.nodes.values()], ["second", "first"])
+
+    def test_partitioned_checkpoint_requires_matching_custom_plan(self):
+        from data_juicer.core.elasticjuicer.stage_identity import (
+            assign_stage_identities,
+        )
+        from data_juicer.core.executor.ray_executor_partitioned import (
+            PartitionedRayExecutor,
+            PartitioningInfo,
+        )
+
+        executor = PartitionedRayExecutor.__new__(PartitionedRayExecutor)
+        ops = [_DummyOp("first"), _DummyOp("second")]
+        executor.cfg = SimpleNamespace(plan_optimizer="custom", _resolved_stage_identities=assign_stage_identities(ops))
+        info = PartitioningInfo(1, 10, pipeline_fingerprint=executor._checkpoint_plan_fingerprint())
+        saved = PartitioningInfo.from_dict(info.to_dict())
+        executor._validate_checkpoint_plan(saved)
+        executor.cfg._resolved_stage_identities = assign_stage_identities(ops[::-1])
+        with self.assertRaisesRegex(RuntimeError, "optimized plan"):
+            executor._validate_checkpoint_plan(saved)
+        legacy = PartitioningInfo.from_dict({"num_partitions": 1, "total_rows": 10})
+        with self.assertRaisesRegex(RuntimeError, "fingerprint"):
+            executor._validate_checkpoint_plan(legacy)
+        executor.cfg.plan_optimizer = "default"
+        executor._validate_checkpoint_plan(legacy)
+
+    def test_partitioned_checkpoint_reuse_checks_data_before_plan(self):
+        from data_juicer.core.executor.ray_executor_partitioned import (
+            PartitionedRayExecutor,
+            PartitioningInfo,
+        )
+        from data_juicer.utils.ckpt_utils import RayCheckpointManager
+
+        executor = PartitionedRayExecutor.__new__(PartitionedRayExecutor)
+        executor.cfg = SimpleNamespace(
+            plan_optimizer="custom", _resolved_stage_identities={"pipeline_fingerprint": "new"}
+        )
+        executor.num_partitions = 1
+        executor._enable_deterministic_execution = mock.Mock()
+        executor._split_into_row_balanced_partitions = mock.Mock(return_value=[mock.Mock()])
+        executor._validate_partitions = mock.Mock(return_value=True)
+        executor._collect_partition_metadata = mock.Mock(
+            return_value=mock.Mock(end_row=1, row_count=1, first_row_hash="a")
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            executor.ckpt_manager = RayCheckpointManager(tmp)
+            old = PartitioningInfo(1, 1)
+            executor._save_partitioning_info(old)
+            executor._split_dataset_deterministic(None)
+            self.assertEqual(executor._load_partitioning_info().pipeline_fingerprint, "new")
+
+            executor._save_partitioning_info(old)
+            checkpoint = Path(tmp, "checkpoint_op_0000_partition_0000.parquet")
+            checkpoint.touch()
+            with self.assertRaisesRegex(RuntimeError, "optimized plan"):
+                executor._split_dataset_deterministic(None)
+            self.assertTrue(checkpoint.exists())
+
+            Path(executor._get_partitioning_info_path()).unlink()
+            with self.assertRaisesRegex(RuntimeError, "without partition metadata"):
+                executor._split_dataset_deterministic(None)
+            executor._save_partitioning_info(old)
+            executor._validate_partitions.return_value = False
+            executor._save_partitioning_info = mock.Mock()
+            executor._clear_invalid_checkpoints = mock.Mock()
+            _, info = executor._split_dataset_deterministic(None)
+            executor._clear_invalid_checkpoints.assert_called_once()
+            self.assertEqual(info.pipeline_fingerprint, "new")
 
     def test_e2e_default_executor_custom_optimizer_matches_baseline(self):
         from data_juicer.core import DefaultExecutor
@@ -876,7 +1225,8 @@ class PlanOptimizerEndToEndCorrectnessTest(unittest.TestCase):
                     },
                 ),
             )
-            opt_ds = RayExecutor(opt_cfg).run(skip_export=True)
+            opt_executor = RayExecutor(opt_cfg)
+            opt_ds = opt_executor.run(skip_export=True)
             opt_texts = sorted(r["text"] for r in opt_ds.data.take_all())
 
             mod = sys.modules[plugin_pkg_name]
@@ -884,6 +1234,11 @@ class PlanOptimizerEndToEndCorrectnessTest(unittest.TestCase):
             self.assertEqual(mod.RayE2EOptimizer.last_fused_op.num_proc, 2)
             self.assertEqual(mod.RayE2EOptimizer.last_fused_op.batch_size, 4)
             self.assertEqual(opt_texts, base_texts)
+            self.assertIsNotNone(opt_executor.pipeline_dag)
+            self.assertEqual(len(opt_executor.pipeline_dag.nodes), 1)
+            [dag_node] = opt_executor.pipeline_dag.nodes.values()
+            self.assertEqual(dag_node["operation_name"], mod.RayE2EOptimizer.last_fused_op._name)
+            self.assertEqual(dag_node["status"], "completed")
         finally:
             ray.shutdown()
             sys.modules.pop(plugin_pkg_name, None)
@@ -1095,15 +1450,23 @@ class PlanOptimizerEndToEndCorrectnessTest(unittest.TestCase):
                         "ray_address": "local",
                         "auto_op_parallelism": True,
                         "partition": {"mode": "manual", "num_of_partitions": 2},
-                        "checkpoint": {"enabled": False},
+                        "checkpoint": {"enabled": True, "strategy": "every_op"},
                         "plan_optimizer": "_test_part_ray_e2e_opt",
                         "plan_optimizer_paths": [plugin_pkg_dir],
                     },
                 ),
             )
-            opt_ds = PartitionedRayExecutor(opt_cfg).run()
+            opt_executor = PartitionedRayExecutor(opt_cfg)
+            opt_ds = opt_executor.run()
             opt_texts = sorted(r["text"] for r in opt_ds.data.take_all())
             self.assertEqual(opt_texts, base_texts)
+            self.assertIsNotNone(opt_executor.pipeline_dag)
+            saved = opt_executor._load_partitioning_info()
+            self.assertTrue(saved.pipeline_fingerprint)
+            opt_executor._validate_checkpoint_plan(saved)
+            # 1 fused operator across 2 partitions -> 2 DAG nodes (not 3 ops * 2 = 6)
+            self.assertEqual(len(opt_executor.pipeline_dag.nodes), 2)
+            self.assertTrue(all(n["status"] == "completed" for n in opt_executor.pipeline_dag.nodes.values()))
         finally:
             ray.shutdown()
             if prev_ray_env is not None:

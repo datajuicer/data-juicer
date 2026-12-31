@@ -49,7 +49,11 @@ from data_juicer.core.executor.ray_gpu_resources import (
     make_gpu_probe,
     validate_ray_fallback,
 )
-from data_juicer.core.optimizer import PlanOptimizationContext, optimize_plan
+from data_juicer.core.optimizer import (
+    PlanOptimizationContext,
+    optimize_plan,
+    validate_execution_plan,
+)
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, load_ops
 from data_juicer.utils.ckpt_utils import CheckpointStrategy, RayCheckpointManager
@@ -211,6 +215,7 @@ class PartitioningInfo:
     partitions: List[PartitionMetadata] = field(default_factory=list)
     deterministic: bool = True  # Whether deterministic splitting was used
     hash_algorithm: str = _PARTITION_CONTENT_HASH_ALGORITHM
+    pipeline_fingerprint: Optional[str] = None
 
     def to_dict(self) -> Dict:
         return {
@@ -218,6 +223,7 @@ class PartitioningInfo:
             "total_rows": self.total_rows,
             "deterministic": self.deterministic,
             "hash_algorithm": self.hash_algorithm,
+            "pipeline_fingerprint": self.pipeline_fingerprint,
             "partitions": [p.to_dict() for p in self.partitions],
         }
 
@@ -229,6 +235,7 @@ class PartitioningInfo:
             total_rows=data["total_rows"],
             deterministic=data.get("deterministic", True),
             hash_algorithm=data.get("hash_algorithm", _PARTITION_CONTENT_HASH_ALGORITHM),
+            pipeline_fingerprint=data.get("pipeline_fingerprint"),
             partitions=partitions,
         )
 
@@ -980,27 +987,6 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         else:
             logger.info("🔄 Resuming partitioned processing from checkpoints...")
 
-        # Log job start event
-        self._log_event(
-            event_type=EventType.JOB_START,
-            message=(
-                "Starting partitioned dataset processing"
-                if not is_resuming
-                else "Resuming partitioned dataset processing"
-            ),
-            metadata={
-                "num_partitions": self.num_partitions,
-                "checkpoint_enabled": self.ckpt_manager.checkpoint_enabled,
-                "is_resuming": is_resuming,
-                "job_id": self.job_id,
-                "user_provided_job_id": user_provided_job_id,
-                "resume_requested": resume_requested,
-            },
-        )
-
-        # Note: Config validation is handled in _resume_job() if resuming
-
-        # Load the full dataset using a single DatasetBuilder
         # Preflight stage 1: validate config before any expensive I/O
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import pre_instantiation_check
@@ -1022,13 +1008,15 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
         # Prepare operations
         logger.info("Preparing operations...")
-        ops = self._prepare_operators()
+        ops = self._prepare_operators(dataset)
 
         # Preflight stage 2: validate ops against dataset schema and environment
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import post_instantiation_check
 
             post_instantiation_check(ops, dataset_schema, self.cfg)
+
+        validate_execution_plan(self.cfg, ops, getattr(self, "executor_type", "ray_partitioned"))
 
         # Profile unresolved GPU resources and plan per-operator parallelism
         # only after the generic schema/environment validation has succeeded.
@@ -1054,6 +1042,8 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
                     "Explicit resume requires saved partitioning_info.json; "
                     "existing checkpoints were left unchanged."
                 )
+            if self.ckpt_manager.checkpoint_enabled:
+                self._validate_checkpoint_plan(saved_info)
             self.num_partitions = saved_info.num_partitions
             logger.info(f"Using saved partition count for resume: {self.num_partitions}")
         # Handle auto partition mode BEFORE initializing DAG
@@ -1079,24 +1069,17 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         self._start_stage_profiles(ops)
         self._start_compute_flow()
 
-        # Log job start with DAG context
-        # Handle both dataset_path (string) and dataset (dict) configurations
-        dataset_info = {}
-        if hasattr(self.cfg, "dataset_path") and self.cfg.dataset_path:
-            dataset_info["dataset_path"] = self.cfg.dataset_path
-        if hasattr(self.cfg, "dataset") and self.cfg.dataset:
-            dataset_info["dataset"] = self.cfg.dataset
-
-        job_config = {
-            **dataset_info,
-            "work_dir": self.work_dir,
-            "executor_type": self.executor_type,
-            "partition": {"size": self.partition_size_cfg},
-            "dag_node_count": len(self.pipeline_dag.nodes) if self.pipeline_dag else 0,
-            "dag_edge_count": len(self.pipeline_dag.edges) if self.pipeline_dag else 0,
-            "parallel_groups_count": len(self.pipeline_dag.parallel_groups) if self.pipeline_dag else 0,
-        }
-        self.log_job_start(job_config, self.num_partitions)
+        self._log_plan_start(
+            ops,
+            self.num_partitions,
+            partition={"size": self.partition_size_cfg},
+            num_partitions=self.num_partitions,
+            checkpoint_enabled=self.ckpt_manager.checkpoint_enabled,
+            is_resuming=is_resuming,
+            job_id=self.job_id,
+            user_provided_job_id=user_provided_job_id,
+            resume_requested=resume_requested,
+        )
 
         if convergence_points:
             logger.info(f"Found convergence points at operations: {convergence_points}")
@@ -2419,24 +2402,26 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
 
         return "resuming"
 
-    def _prepare_operators(self):
-        """Prepare process operators."""
+    def _prepare_operators(self, dataset=None):
+        """Instantiate process operators and apply plan optimization."""
         ops = load_ops(self.cfg.process)
-        if getattr(self.cfg, "elastic_juicer_adaptive_batching", False):
-            from data_juicer.core.elasticjuicer.ray_adaptive_mapper import (
-                adaptive_batching_enabled,
-            )
-
-            if getattr(self.cfg, "op_fusion", False):
-                raise ValueError("elastic_juicer_adaptive_batching currently requires op_fusion=false")
-            for op in ops:
-                adaptive_batching_enabled(op, True)
+        adaptive_batching = getattr(self.cfg, "elastic_juicer_adaptive_batching", False)
+        if adaptive_batching and getattr(self.cfg, "op_fusion", False):
+            raise ValueError("elastic_juicer_adaptive_batching currently requires op_fusion=false")
 
         opt_context = PlanOptimizationContext(
             cfg=self.cfg,
             executor_type=getattr(self, "executor_type", "ray_partitioned"),
         )
-        ops = optimize_plan(self.cfg, None, ops, opt_context)
+        ops = optimize_plan(self.cfg, dataset, ops, opt_context)
+
+        if adaptive_batching:
+            from data_juicer.core.elasticjuicer.ray_adaptive_mapper import (
+                adaptive_batching_enabled,
+            )
+
+            for op in ops:
+                adaptive_batching_enabled(op, True)
 
         self.cfg._resolved_stage_identities = assign_stage_identities(ops)
         return ops
@@ -2536,6 +2521,34 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
     def _get_partitioning_info_path(self) -> str:
         """Get the path to the partitioning info file."""
         return os.path.join(self.ckpt_manager.ckpt_dir, "partitioning_info.json")
+
+    def _checkpoint_plan_fingerprint(self) -> Optional[str]:
+        """Bind custom plans to the ordered stage identities captured before resource tuning."""
+        if getattr(self.cfg, "plan_optimizer", None) in (None, "", "default"):
+            return None
+        return self.cfg._resolved_stage_identities["pipeline_fingerprint"]
+
+    def _validate_checkpoint_plan(self, saved_info: Optional[PartitioningInfo], *, explicit: bool = True) -> None:
+        fingerprint = self._checkpoint_plan_fingerprint()
+        if fingerprint == (saved_info.pipeline_fingerprint if saved_info else None):
+            return
+
+        if not explicit:
+            # A normal run can reuse partition metadata alone, but never checkpoints from another plan.
+            directory = self.ckpt_manager.ckpt_dir
+            if directory and not is_remote_path(os.fspath(directory)):
+                if not any(Path(directory).glob("checkpoint_op_*_partition_*.parquet")):
+                    if saved_info is not None:
+                        saved_info.pipeline_fingerprint = fingerprint
+                        self._save_partitioning_info(saved_info)
+                    return
+
+        if saved_info is None:
+            raise RuntimeError("Cannot verify the optimized plan for checkpoints without partition metadata.")
+        raise RuntimeError(
+            "Cannot resume: the optimized plan changed or its fingerprint is missing. "
+            "Start a new job to keep the existing checkpoints intact."
+        )
 
     def _save_partitioning_info(self, info: PartitioningInfo) -> None:
         """Save partitioning info alongside checkpoints."""
@@ -2758,11 +2771,15 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
         partitions = self._split_into_row_balanced_partitions(dataset)
         logger.info(f"Created {len(partitions)} partitions (deterministic mode)")
 
-        # If resuming, validate partitions match
-        if saved_info is not None:
+        if saved_info is None:
+            if self.ckpt_manager.checkpoint_enabled:
+                self._validate_checkpoint_plan(None, explicit=False)
+        else:
             logger.info("Found existing partitioning info, validating...")
             if self._validate_partitions(partitions, saved_info):
-                logger.info("Partitions validated successfully - resuming with existing checkpoints")
+                if self.ckpt_manager.checkpoint_enabled:
+                    self._validate_checkpoint_plan(saved_info, explicit=False)
+                logger.info("Partitions validated successfully")
                 return partitions, saved_info
             else:
                 logger.warning(
@@ -2796,6 +2813,7 @@ class PartitionedRayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin)
             num_partitions=self.num_partitions,
             total_rows=total_rows,
             partitions=partition_metadata,
+            pipeline_fingerprint=self._checkpoint_plan_fingerprint(),
             deterministic=True,
         )
 

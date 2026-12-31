@@ -6,10 +6,14 @@ Data-Juicer discovers plan optimizers through the `data_juicer.plan_optimizers` 
 
 A `PlanOptimizer` takes a list of instantiated operators and returns the list to execute. It can reorder operators, fuse them, or tune attributes such as `num_proc`, `num_cpus`, and `batch_size`.
 
+Each executor instantiates the operators, optimizes the plan, and validates the returned list. Ordinary Ray execution resolves parallelism before building the DAG. Partitioned Ray uses the optimized operators for resource allocation, partition sizing, and DAG construction. Monitoring records the final operator count and order.
+
+Compute Flow can allocate resources at runtime using the materialized input of each interval. If the plan is structurally incompatible and fallback is allowed, the executor selects ordinary Ray execution before building the DAG.
+
 By default, `DefaultPlanOptimizer` applies the configured operator fusion and adaptive batch sizing. Ray calculates automatic parallelism after the optimizer returns, preserving explicit `num_proc` settings and allocating resources to the remaining operators.
 
 > **Notes:**
-> - Checkpointing: in `default` executor, `use_checkpoint` is automatically disabled when a custom `plan_optimizer` is configured (mirroring `op_fusion`). In `ray_partitioned` executor, checkpoint recovery assumes a deterministic operator plan across resumes; plugins that dynamically reorder or fuse operators should disable `checkpoint.enabled`.
+> - The default executor disables `use_checkpoint` for custom optimizers. Partitioned Ray stores a fingerprint of the optimized operator order, classes, and initialization arguments. Resuming requires a matching fingerprint. A fresh run can reuse partition metadata alone if no checkpoint files remain. Disable `checkpoint.enabled` if plugin code or state outside those arguments can change the results.
 > - When Ray runs with `auto_op_parallelism: false`, assign plugin-created operators an explicit concurrency rather than leaving `num_proc=-1`.
 
 ## How It Works

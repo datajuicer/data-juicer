@@ -11,9 +11,12 @@ const bot = 'github-actions[bot]';
 const label = (name, login = bot) => ({event: 'labeled', label: {name}, actor: {login}});
 const check = (...items) => items.reduce((body, item) => body.replace('[ ] ' + item, '[X] ' + item), template);
 
-async function run({body = template, current = [], events = [], triage = ai, sha = 'head'} = {}) {
-  const pr = {number: 15, head: {sha: 'head'}, body: template};
-  const data = {state: 'open', head: {sha}, base: {ref: 'main'}, body, labels: current.map(name => ({name}))};
+async function run({
+  body = template, current = [], events = [], triage = ai, sha = 'head',
+  eventTitle = 'fix: local change', title = eventTitle,
+} = {}) {
+  const pr = {number: 15, head: {sha: 'head'}, body: template, title: eventTitle};
+  const data = {state: 'open', head: {sha}, base: {ref: 'main'}, body, title, labels: current.map(name => ({name}))};
   const writes = [];
   const issues = {
     listEvents() {},
@@ -86,6 +89,18 @@ test('failed inference preserves the existing level and security', async () => {
 test('ignore stale runs and unrecognized suggestions', async () => {
   assert.deepEqual(await run({sha: 'new', body: check('L2')}), []);
   assert.deepEqual(await run({triage: {...ai, labels: ['unrelated']}}), []);
+});
+
+test('title edits ignore stale triage without blocking live self-assessment', async () => {
+  const current = [levels[0]];
+  const events = [label(levels[0])];
+  const title = 'feat: local change';
+  const triage = {review: {status: 'rules_only'}, labels: [levels[1]], manual_specialist: true};
+  assert.deepEqual(await run({current, events, title, triage}), []);
+  assert.deepEqual(await run({current, events, title, triage, body: check('L4')}),
+    [['add', levels[3]], ['remove', levels[0]]]);
+  assert.deepEqual(await run({current, events, eventTitle: title, title, triage}),
+    [['add', levels[1], 'security'], ['remove', levels[0]]]);
 });
 
 test('a later successful prediction refreshes only an automated level', async () => {

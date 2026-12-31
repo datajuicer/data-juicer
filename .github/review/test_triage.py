@@ -60,6 +60,15 @@ class TriageTest(unittest.TestCase):
                 self.assertIsNone(result["confidence"])
         predict.assert_not_called()
 
+    @patch.dict(os.environ, {}, clear=True)
+    def test_title_change_refreshes_rule_level(self):
+        self.x["title"] = "fix: improve text processing"
+        self.assertEqual(triage.classify(self.x, self.s)["category"], "L1")
+        self.x["title"] = "feat: improve text processing"
+        result = triage.classify(self.x, self.s)
+        self.assertEqual(result["review"]["status"], "rules_only")
+        self.assertEqual(result["category"], "L2")
+
     @patch.dict(os.environ, {"OCR_LLM_TOKEN": "test"}, clear=True)
     def test_incomplete_configuration(self):
         self.assertEqual(triage.classify(self.x, self.s)["review"]["status"], "model_error")

@@ -23,6 +23,8 @@ module.exports = async function sync(github, context, triage) {
   const {issues, pulls} = github.rest;
   const {data} = await pulls.get({...context.repo, pull_number: pr.number});
   if (data.state !== 'open' || data.head.sha !== pr.head.sha || data.base.ref !== 'main') return;
+  // A title edit can invalidate triage without changing the head commit.
+  if (data.title !== pr.title) triage = null;
 
   const self = assessment(data.body);
   const current = data.labels.map(label => label.name);

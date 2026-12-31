@@ -7,15 +7,20 @@ on:
 
 permissions: {}
 concurrency:
-  # Label-only events must not cancel an in-flight code review.
-  group: ai-review-${{ github.event.pull_request.number }}-${{ (github.event.action == 'edited' || github.event.action == 'labeled') && 'labels' || 'code' }}
+  # Title and label-only updates must not cancel an in-flight code review.
+  group: >-
+    ai-review-${{ github.event.pull_request.number }}-${{
+    github.event.action == 'labeled' && 'labels' ||
+    github.event.action == 'edited' && github.event.changes.base.ref == null &&
+    (github.event.changes.title != null && 'title' || 'labels') || 'code' }}
   cancel-in-progress: true
 
 jobs:
   triage:
     if: >-
       github.repository == 'datajuicer/data-juicer' && vars.OCR_MODE != 'off' &&
-      github.event.action != 'edited' && github.event.action != 'labeled'
+      github.event.action != 'labeled' &&
+      (github.event.action != 'edited' || github.event.changes.title != null || github.event.changes.base.ref != null)
     runs-on: ubuntu-latest
     timeout-minutes: 8
     permissions:
@@ -87,7 +92,8 @@ jobs:
   review:
     if: >-
       github.repository == 'datajuicer/data-juicer' && !github.event.pull_request.draft &&
-      github.event.action != 'edited' && github.event.action != 'labeled' &&
+      github.event.action != 'labeled' &&
+      (github.event.action != 'edited' || github.event.changes.base.ref != null) &&
       github.event.pull_request.user.type != 'Bot' && vars.OCR_MODE != 'off' && vars.OCR_MODE != 'rules'
     runs-on: ubuntu-latest
     timeout-minutes: 12

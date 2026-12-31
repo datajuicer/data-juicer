@@ -116,9 +116,9 @@ dj-skill status                     # 比较当前项目与安装包中的内容
 ## 📰 动态
 
 <details open>
-<summary>[2026-12-31] <b>Data-Juicer v1.6.5 – Agent 集成、Ray Compute Flow 与 13 个全新算子</b></summary>
+<summary>[2026-12-31] <b>Data-Juicer v1.6.5 – 面向 Agent 的自描述接口、Ray Compute Flow 与 13 个全新算子</b></summary>
 
-* **🤖 Agent 集成与自动化数据处理** — Agent 可通过 Python 或统一的 MCP Server 自主检索算子、了解参数用法，将算子组合成数据处理配方，再校验并执行配方。Python 接口还可在本地检查并安装缺失的依赖。运行 `dj-skill install` 即可安装随包提供的 Data-Juicer Skill。
+* **🤖 面向 Agent 的自描述接口** — 通过自描述接口，Agent 可自主检索算子、理解参数，并构建、校验和执行数据处理配方。统一的 MCP Server、开箱可用的 Data-Juicer Skill 以及依赖检查与安装能力进一步完善了这一工作流程。
 * **⚡ 调度 Ray GPU 任务** — 两种 Ray 执行器均可按需启用 `compute_flow`，让符合条件的 Mapper 阶段共享 GPU 预算，并根据队列变化动态分配工作进程。
 * **🧩 跨领域新增 13 个算子** — 支持提取 HTML 正文、对齐机器人观测与动作、测量 Agent 工具调用延迟、定位视频中的语音片段、检查代码结构和提高选择题难度等。
 * **📊 数据混合与去重增强** — `data_mixture` 支持按质量采样和按 token 预算分片。文档 MinHash 去重可在合并前复核候选对。

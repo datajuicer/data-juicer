@@ -116,9 +116,9 @@ Pass a mapping or YAML path to `dj.recipe.dependencies(source)` for inferred dir
 ## 📰 News
 
 <details open>
-<summary>[2026-12-31] <b>Data-Juicer v1.6.5 – Agent Integration, Ray Compute Flow, and 13 New Operators</b></summary>
+<summary>[2026-12-31] <b>Data-Juicer v1.6.5 – Agent-Ready Interfaces, Ray Compute Flow, and 13 New Operators</b></summary>
 
-* **🤖 Agent Integration** — Agents can find operators, inspect their parameters and combine them into recipes, then validate and run those recipes through Python or the unified MCP server. The Python API can also check and install missing dependencies locally. Install the bundled Data-Juicer Skill with `dj-skill install`.
+* **🤖 Agent-Ready Interfaces** — Self-describing interfaces enable AI agents to discover operators, understand their parameters, and compose, validate and execute data processing recipes. A unified MCP server, a bundled Data-Juicer Skill and dependency management support the complete workflow.
 * **⚡ Schedule GPU work on Ray** — Opt in to `compute_flow` to share a GPU budget across eligible mapper stages in both Ray executors. The scheduler assigns workers as queues change.
 * **🧩 13 New Operators** — Extract text from HTML, align robot observations with actions, measure agent tool latency, locate speech in videos, check code structure and generate harder multiple-choice questions.
 * **📊 Data Mixing & Deduplication** — Use `data_mixture` to sample by quality and split data into shards by token budget. Document MinHash can now verify candidate pairs before merging them.

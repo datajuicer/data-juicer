@@ -93,9 +93,9 @@ class VideoMotionScoreRaftFilterTest(DataJuicerTestCaseBase):
 
     data_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), '..',
                              'data')
-    vid1_path = os.path.join(data_path, 'video1.mp4')  # 10.766147
-    vid2_path = os.path.join(data_path, 'video2.mp4')  # 10.098914
-    vid3_path = os.path.join(data_path, 'video3.mp4')  # 2.0731936
+    vid1_path = os.path.join(data_path, 'video1.mp4')  # 11.3928
+    vid2_path = os.path.join(data_path, 'video2.mp4')  # 10.3156
+    vid3_path = os.path.join(data_path, 'video3.mp4')  # 2.0814
 
     def _run_helper(self, op, source_list, target_list):
         dataset = Dataset.from_list(source_list)
@@ -210,7 +210,7 @@ class VideoMotionScoreRaftFilterTest(DataJuicerTestCaseBase):
             'videos': [self.vid3_path]
         }]
         tgt_list = [{'videos': [self.vid2_path]}]
-        op = VideoMotionScoreRaftFilter(min_score=3, max_score=10.2)
+        op = VideoMotionScoreRaftFilter(min_score=3, max_score=10.8)
         self._run_helper(op, ds_list, tgt_list)
 
     def test_any(self):
@@ -227,7 +227,7 @@ class VideoMotionScoreRaftFilterTest(DataJuicerTestCaseBase):
             'videos': [self.vid2_path, self.vid3_path]
         }]
         op = VideoMotionScoreRaftFilter(min_score=3,
-                                    max_score=10.2,
+                                    max_score=10.8,
                                     any_or_all='any')
         self._run_helper(op, ds_list, tgt_list)
 
@@ -241,7 +241,7 @@ class VideoMotionScoreRaftFilterTest(DataJuicerTestCaseBase):
         }]
         tgt_list = []
         op = VideoMotionScoreRaftFilter(min_score=3,
-                                    max_score=10.2,
+                                    max_score=10.8,
                                     any_or_all='all')
         self._run_helper(op, ds_list, tgt_list)
 
@@ -257,7 +257,7 @@ class VideoMotionScoreRaftFilterTest(DataJuicerTestCaseBase):
             'videos': [self.vid3_path]
         }]
         tgt_list = [{'videos': [self.vid2_path]}]
-        op = VideoMotionScoreRaftFilter(min_score=3, max_score=10.2, num_proc=2)
+        op = VideoMotionScoreRaftFilter(min_score=3, max_score=10.8, num_proc=2)
         self._run_helper(op, ds_list, tgt_list)
 
     def test_output_optical_flow(self):

@@ -2,7 +2,7 @@
 sphinx==9.0.4
 myst-parser==5.1.0
 sphinx-copybutton==0.5.2
-linkify-it-py
+linkify-it-py<3
 PyYAML
 
 # Imports used by the API modules in addition to the distributed/tools extras.

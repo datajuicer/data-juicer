@@ -111,6 +111,8 @@ class RayDocumentDeduplicatorTest(DataJuicerTestCaseBase):
     def test_batched_tracer_collects_only_duplicate_rows(self):
         import ray
 
+        from ray.util.scheduling_strategies import NodeAffinitySchedulingStrategy
+
         from data_juicer.core.tracer.ray_tracer import RayTracer
         from data_juicer.ops.base_op import wrap_filter_with_tracer
         from data_juicer.utils.constant import RAY_JOB_ENV_VAR
@@ -118,7 +120,12 @@ class RayDocumentDeduplicatorTest(DataJuicerTestCaseBase):
         op = RayDocumentDeduplicator(dedup_set_num=2)
         batch = op.compute_stats({"text": ["a", "a", "b", "b"], "id": [1, 2, 3, 4]})
         with tempfile.TemporaryDirectory() as work_dir, patch.dict(os.environ, {RAY_JOB_ENV_VAR: "1"}):
-            tracer = RayTracer.remote(work_dir, op_list_to_trace=[op._name])
+            # The driver reads the trace file from a local path, so keep the actor on its node.
+            tracer = RayTracer.options(
+                scheduling_strategy=NodeAffinitySchedulingStrategy(
+                    node_id=ray.get_runtime_context().get_node_id(), soft=False
+                )
+            ).remote(work_dir, op_list_to_trace=[op._name])
             process = wrap_filter_with_tracer(op.process, op._name, tracer, op.is_batched_op())
             self.assertEqual(process(batch), [True, False, True, False])
             ray.get(tracer.finalize_traces.remote())

@@ -92,6 +92,8 @@ class TopkSpecifiedFieldSelector(Selector):
         for idx, item in enumerate(iter_column(dataset, field_keys[0])):
             field_value = item
             for key in field_keys[1:]:
+                if field_value is None:
+                    break  # Rank a null parent the same as a null leaf.
                 assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
                 field_value = field_value[key]
             # keep native numbers as-is so large integers are compared exactly

@@ -139,11 +139,20 @@ class ImageSubplotFilter(Filter):
         sample[Fields.stats][StatsKeys.horizontal_peak_count] = horizontal_line_counts
         sample[Fields.stats][StatsKeys.vertical_peak_count] = vertical_line_counts
 
-        # Determine if any image contains subplots
-        max_confidence = max(subplot_confidences) if subplot_confidences else 0.0
-        sample[Fields.stats][StatsKeys.subplot_detected] = max_confidence >= self.min_confidence
+        # Report a detection if any image qualifies, regardless of the removal strategy.
+        sample[Fields.stats][StatsKeys.subplot_detected] = any(self._subplot_flags(sample[Fields.stats]))
 
         return sample
+
+    def _subplot_flags(self, stats):
+        horizontal_lines = stats[StatsKeys.horizontal_peak_count]
+        vertical_lines = stats[StatsKeys.vertical_peak_count]
+        for i, confidence in enumerate(stats[StatsKeys.image_subplot_confidence]):
+            yield (
+                confidence >= self.min_confidence
+                and horizontal_lines[i] >= self.min_horizontal_lines
+                and vertical_lines[i] >= self.min_vertical_lines
+            )
 
     def process_single(self, sample):
         """Process single sample to determine if it should be filtered.
@@ -151,28 +160,13 @@ class ImageSubplotFilter(Filter):
         :param sample: Single sample.
         :return: True for keeping, False for filtering.
         """
-        subplot_confidences = sample[Fields.stats][StatsKeys.image_subplot_confidence]
-
-        if not subplot_confidences:
+        stats = sample[Fields.stats]
+        confidences = stats[StatsKeys.image_subplot_confidence]
+        if confidences is None or len(confidences) == 0:
             # No images, keep the sample
             return True
 
-        # Apply threshold to determine which images contain subplots
-        subplot_flags = [confidence >= self.min_confidence for confidence in subplot_confidences]
-
-        # Check horizontal and vertical line requirements
-        horizontal_lines = sample[Fields.stats][StatsKeys.horizontal_peak_count]
-        vertical_lines = sample[Fields.stats][StatsKeys.vertical_peak_count]
-
-        valid_subplot_flags = [
-            (
-                has_subplot
-                and horizontal_lines[i] >= self.min_horizontal_lines
-                and vertical_lines[i] >= self.min_vertical_lines
-            )
-            for i, has_subplot in enumerate(subplot_flags)
-        ]
-
+        valid_subplot_flags = self._subplot_flags(stats)
         if self.any:
             # Filter if any image contains valid subplots
             return not any(valid_subplot_flags)

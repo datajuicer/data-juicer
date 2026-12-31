@@ -47,6 +47,31 @@ class RemoveWordsWithIncorrectSubstringsMapperTest(DataJuicerTestCaseBase):
                 op = RemoveWordsWithIncorrectSubstringsMapper(substrings=substrings)
                 self._run_remove_words_with_incorrect_sbstrings([{"text": text, "target": target}], op)
 
+    def test_unicode_spaces_do_not_remove_adjacent_words(self):
+        samples = [
+            {'text': 'read\u00a0https://example.org\u00a0more', 'target': 'read more'},
+            {'text': '正文\u3000www.example.org\u3000下文', 'target': '正文 下文'},
+            {'text': 'intro\u202fhref=foo end', 'target': 'intro end'},
+            {'text': 'www.example.org\u2003suite', 'target': 'suite'},
+            {'text': 'keep\u00a0.com', 'target': 'keep\u00a0.com'},
+        ]
+        self._run_remove_words_with_incorrect_sbstrings(samples, RemoveWordsWithIncorrectSubstringsMapper())
+
+    def test_unicode_spaces_with_multiple_matches_and_columns(self):
+        op = RemoveWordsWithIncorrectSubstringsMapper(substrings=['bad'], text_key='content')
+        samples = {'id': [1, 2], 'content': ['A\tleft\u3000bad1\u3000bad2\u3000right\tB\nC', 'bad\u00a0bad']}
+        self.assertEqual(op.process_batched(samples), {'id': [1, 2], 'content': ['A\tleft right\tB\nC', '']})
+
+    def test_preserve_unmatched_spaces_and_explicit_substrings(self):
+        op = RemoveWordsWithIncorrectSubstringsMapper()
+        samples = [
+            {'text': '10\u202fkg  www.example.org  5\u00a0m', 'target': '10\u202fkg 5\u00a0m'},
+            {'text': 'ok\u3000word', 'target': 'ok\u3000word'},
+        ]
+        self._run_remove_words_with_incorrect_sbstrings(samples, op)
+        op = RemoveWordsWithIncorrectSubstringsMapper(substrings=['bad\u00a0pair'])
+        self.assertEqual(op.process_batched({'text': ['ok bad\u00a0pair']})['text'], ['ok'])
+
     def test_zh_case(self):
 
         samples = [{

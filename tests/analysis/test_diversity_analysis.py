@@ -82,6 +82,19 @@ class GetDiversityTest(DataJuicerTestCaseBase):
         res = get_diversity(pd.DataFrame(rows))
         self.assertTrue(self.list_of_dict_equal(res.to_dict(orient='records'), res_data))
 
+    def test_categorical_top_verbs_only_include_observed_pairs(self):
+        df = pd.DataFrame(self.test_data).astype('category')
+        result = get_diversity(df, top_k_verbs=1)
+        self.assertEqual(result.to_dict(orient='records'), [
+            {'verb': 'watch', 'noun': 'movie', 'count': 3},
+        ])
+
+    def test_empty_categorical_slice(self):
+        df = pd.DataFrame(self.test_data).astype('category')
+        result = get_diversity(df.iloc[:0])
+        self.assertEqual(list(result.columns), ['verb', 'noun', 'count'])
+        self.assertTrue(result.empty)
+
     def test_top_k_verbs(self):
         res_data = [
             {'verb': 'play', 'noun': 'basketball', 'count': 1},

@@ -49,12 +49,14 @@ def _compute_code_stats(text: str) -> Tuple[bool, float, float, float]:
 
     :param text: the code text.
     :return: a tuple of (parse_ok, comment_ratio, avg_function_length,
-        docstring_ratio). When the sample does not parse, the ratios are 0.0.
+        docstring_ratio). On a parse failure, the comment ratio is still
+        available and both function statistics are 0.0.
     """
-    comment_ratio = _comment_ratio(text)
+    comment_ratio = _comment_ratio(text.removeprefix("\ufeff"))
 
     try:
-        tree = ast.parse(text)
+        # The bytes parser checks that a coding declaration agrees with the signature.
+        tree = ast.parse(text.encode("utf-8") if text.startswith("\ufeff") else text)
     except (SyntaxError, ValueError, TypeError):
         return False, comment_ratio, 0.0, 0.0
 
@@ -75,8 +77,10 @@ def _compute_code_stats(text: str) -> Tuple[bool, float, float, float]:
 class CodeStructureFilter(Filter):
     """Filter code samples by deterministic structural statistics.
 
-    For every sample this operator parses the code and writes four statistics
-    to ``Fields.stats``:
+    A leading UTF-8 signature is ignored when counting comments. Python checks
+    any source encoding declaration against the signature during parsing.
+    The operator preserves the original text and writes four statistics to
+    ``Fields.stats``:
 
     - ``code_parse_ok``: whether the sample parses as Python;
     - ``code_comment_ratio``: the share of lines whose stripped form starts

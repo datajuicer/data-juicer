@@ -188,8 +188,7 @@ def run_mixture():
         args.text_keys = [args.text_field]
     # random.Random accepts signed integer seeds by magnitude, while NumPy requires a nonnegative seed.
     dataset_builder = DatasetBuilder(args, sample_seed=abs(args.seed))
-    dataset = dataset_builder.load_dataset(num_proc=args.num_proc, validate_unsampled_sources=args.shard_by_tokens)
-    dataset = _order_dataset(dataset, args)
+    dataset = _order_dataset(dataset_builder.load_dataset(num_proc=args.num_proc), args)
 
     if not args.shard_by_tokens:
         exporter = Exporter(

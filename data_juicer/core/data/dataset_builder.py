@@ -229,7 +229,7 @@ class DatasetBuilder(object):
             self.weights = [1.0] * len(self.load_strategies)
             self.sample_numbers = [None] * len(self.load_strategies)
 
-    def load_dataset(self, *, validate_unsampled_sources: bool = False, **kwargs) -> DJDataset:
+    def load_dataset(self, **kwargs) -> DJDataset:
         if self.require_dataset_arg:
             # should not get into this method
             raise ValueError(
@@ -268,8 +268,7 @@ class DatasetBuilder(object):
         for stra, weight, sample_num in zip(self.load_strategies, self.weights, self.sample_numbers):
             # random_sample treats 0 as "unset" and falls back to the raw weight,
             # so a dataset allotted no samples must be skipped, not sampled
-            skip_sampling = self.max_sample_num is not None and sample_num <= 0
-            if skip_sampling and not validate_unsampled_sources:
+            if self.max_sample_num and sample_num <= 0:
                 continue
 
             try:
@@ -281,9 +280,6 @@ class DatasetBuilder(object):
             # do data validation
             for validator in self.validators:
                 validator.validate(dataset)
-
-            if skip_sampling:
-                continue
 
             # do data sampling, if necessary
             if self.max_sample_num and dataset.num_rows:

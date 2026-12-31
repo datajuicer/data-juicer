@@ -368,13 +368,12 @@ class DataMixtureTest(DataJuicerTestCaseBase):
             payload = shard.read_bytes()
             self.assertEqual([json.loads(line)["content"] for line in payload.splitlines()], ["", "one two"])
 
-            for field, sources, extra, expected_source in (
-                ("contents", [str(source)], [], source),
-                ("content", [str(source), str(missing)], [], missing),
-                ("content", [str(source), str(missing)], ["--max_samples", "1"], missing),
+            for field, sources, expected_source in (
+                ("contents", [str(source)], source),
+                ("content", [str(source), str(missing)], missing),
             ):
-                with self.subTest(field=field, extra=extra):
-                    with patch.object(sys, "argv", [*argv, *extra, "--text_field", field, "--data_path", *sources]):
+                with self.subTest(field=field):
+                    with patch.object(sys, "argv", [*argv, "--text_field", field, "--data_path", *sources]):
                         with self.assertRaises(ValueError) as error:
                             self.mixture.run_mixture()
                     self.assertIn(str(expected_source), str(error.exception))

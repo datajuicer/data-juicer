@@ -477,77 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.extract_support_text_mapper">
-<span id="data-juicer-ops-mapper-extract-support-text-mapper-module"></span><h1>data_juicer.ops.mapper.extract_support_text_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.extract_support_text_mapper" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.extract_support_text_mapper.</span></span><span class="sig-name descname"><span class="pre">ExtractSupportTextMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/extract_support_text_mapper.html#ExtractSupportTextMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Extracts a supporting sub-text from the original text based on a given summary.</p>
-<p>This operator uses an API model to identify and extract a segment of the original text
-that best matches the provided summary. It leverages a system prompt and input template
-to guide the extraction process. The extracted support text is stored in the specified
-meta field key. If the extraction fails or returns an empty string, the original summary
-is used as a fallback. The operator retries the extraction up to a specified number of
-times in case of errors.</p>
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.DEFAULT_SYSTEM_PROMPT">
-<span class="sig-name descname"><span class="pre">DEFAULT_SYSTEM_PROMPT</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'你将扮演一个文本摘录助手的角色。你的主要任务是基于给定的文章（称为“原文”）以及对原文某个部分的简短描述或总结（称为“总结”），准确地识别并提取出与该总结相对应的原文片段。\n要求：\n-</span> <span class="pre">你需要尽可能精确地匹配到最符合总结内容的那部分内容\n-</span> <span class="pre">如果存在多个可能的答案，请选择最贴近总结意思的那个\n-</span> <span class="pre">下面是一个例子帮助理解这一过程：\n###</span> <span class="pre">原文：\n《红楼梦》是中国古典小说四大名著之一，由清代作家曹雪芹创作。它讲述了贾宝玉、林黛玉等人的爱情故事及四大家族的兴衰历程。书中通过复杂的人物关系展现了封建社会的各种矛盾冲突。其中关于贾府内部斗争的部分尤其精彩，特别是王熙凤与尤二姐之间的争斗，生动描绘了权力争夺下的女性形象。此外，《红楼梦》还以其精美的诗词闻名，这些诗词不仅增添了文学色彩，也深刻反映了人物的性格特点和命运走向。\n\n###</span> <span class="pre">总结：\n描述了书中的两个女性角色之间围绕权力展开的竞争。\n\n###</span> <span class="pre">原文摘录：\n其中关于贾府内部斗争的部分尤其精彩，特别是王熙凤与尤二姐之间的争斗，生动描绘了权力争夺下的女性形象。'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.DEFAULT_SYSTEM_PROMPT" title="链接到此定义。">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.DEFAULT_INPUT_TEMPLATE">
-<span class="sig-name descname"><span class="pre">DEFAULT_INPUT_TEMPLATE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'###</span> <span class="pre">原文：\n{text}\n\n###</span> <span class="pre">总结：\n{summary}\n\n###</span> <span class="pre">原文摘录：\n'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.DEFAULT_INPUT_TEMPLATE" title="链接到此定义。">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">api_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'gpt-4o'</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">summary_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'event_description'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">support_text_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'support_text'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">api_endpoint</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">system_prompt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">input_template</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">try_num</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Annotated</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Gt</span><span class="p"><span class="pre">(</span></span><span class="n"><span class="pre">gt</span></span><span class="o"><span class="pre">=</span></span><span class="m"><span class="pre">0</span></span><span class="p"><span class="pre">)</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">drop_text</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sampling_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/extract_support_text_mapper.html#ExtractSupportTextMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Initialization method.
-:param api_model: API model name.
-:param summary_key: The key name to store the input summary in the</p>
-<blockquote>
-<div><p>meta field. It's &quot;event_description&quot; in default.</p>
-</div></blockquote>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>support_text_key</strong> -- The key name to store the output
-support text for the summary in the meta field. It's
-&quot;support_text&quot; in default.</p></li>
-<li><p><strong>api_endpoint</strong> -- URL endpoint for the API.</p></li>
-<li><p><strong>response_path</strong> -- Path to extract content from the API response.
-Defaults to 'choices.0.message.content'.</p></li>
-<li><p><strong>system_prompt</strong> -- System prompt for the task.</p></li>
-<li><p><strong>input_template</strong> -- Template for building the model input.</p></li>
-<li><p><strong>try_num</strong> -- The number of retry attempts when there is an API
-call error or output parsing error.</p></li>
-<li><p><strong>drop_text</strong> -- If drop the text in the output.</p></li>
-<li><p><strong>model_params</strong> -- Parameters for initializing the API model.</p></li>
-<li><p><strong>sampling_params</strong> -- Extra parameters passed to the API call.
-e.g {'temperature': 0.9, 'top_p': 0.95}</p></li>
-<li><p><strong>kwargs</strong> -- Extra keyword arguments.</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/extract_support_text_mapper.html#ExtractSupportTextMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.process_single" title="链接到此定义。">¶</a></dt>
-<dd><p>For sample level, sample --&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-extract-support-text-mapper-module">
+<h1>data_juicer.ops.mapper.extract_support_text_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-extract-support-text-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -556,16 +487,7 @@ e.g {'temperature': 0.9, 'top_p': 0.95}</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.extract_support_text_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper"><code class="docutils literal notranslate"><span class="pre">ExtractSupportTextMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.DEFAULT_SYSTEM_PROMPT"><code class="docutils literal notranslate"><span class="pre">ExtractSupportTextMapper.DEFAULT_SYSTEM_PROMPT</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.DEFAULT_INPUT_TEMPLATE"><code class="docutils literal notranslate"><span class="pre">ExtractSupportTextMapper.DEFAULT_INPUT_TEMPLATE</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ExtractSupportTextMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.extract_support_text_mapper.ExtractSupportTextMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ExtractSupportTextMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.extract_support_text_mapper module</a></li>
 </ul>
 
           </div>

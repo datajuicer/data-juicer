@@ -477,55 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.agent_tool_type_mapper">
-<span id="data-juicer-ops-mapper-agent-tool-type-mapper-module"></span><h1>data_juicer.ops.mapper.agent_tool_type_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.agent_tool_type_mapper" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.agent_tool_type_mapper.</span></span><span class="sig-name descname"><span class="pre">AgentToolTypeMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_tool_type_mapper.html#AgentToolTypeMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Set primary_tool_type and dominant_tool_types from meta.agent_tool_types.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">tool_types_meta_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'agent_tool_types'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">primary_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'primary_tool_type'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dominant_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'dominant_tool_types'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">top_k_dominant</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_tool_type_mapper.html#AgentToolTypeMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Base class that conducts data editing.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>text_key</strong> -- the key name of field that stores sample texts
-to be processed.</p></li>
-<li><p><strong>image_key</strong> -- the key name of field that stores sample image list
-to be processed</p></li>
-<li><p><strong>audio_key</strong> -- the key name of field that stores sample audio list
-to be processed</p></li>
-<li><p><strong>video_key</strong> -- the key name of field that stores sample video list
-to be processed</p></li>
-<li><p><strong>image_bytes_key</strong> -- the key name of field that stores sample image bytes list
-to be processed</p></li>
-<li><p><strong>query_key</strong> -- the key name of field that stores sample queries</p></li>
-<li><p><strong>response_key</strong> -- the key name of field that stores responses</p></li>
-<li><p><strong>history_key</strong> -- the key name of field that stores history of
-queries and responses</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_tool_type_mapper.html#AgentToolTypeMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.process_single" title="链接到此定义。">¶</a></dt>
-<dd><p>For sample level, sample --&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-agent-tool-type-mapper-module">
+<h1>data_juicer.ops.mapper.agent_tool_type_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-agent-tool-type-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -534,14 +487,7 @@ queries and responses</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.agent_tool_type_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper"><code class="docutils literal notranslate"><span class="pre">AgentToolTypeMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.__init__"><code class="docutils literal notranslate"><span class="pre">AgentToolTypeMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.agent_tool_type_mapper.AgentToolTypeMapper.process_single"><code class="docutils literal notranslate"><span class="pre">AgentToolTypeMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.agent_tool_type_mapper module</a></li>
 </ul>
 
           </div>

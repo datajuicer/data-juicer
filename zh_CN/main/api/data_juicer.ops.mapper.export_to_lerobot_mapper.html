@@ -477,97 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.export_to_lerobot_mapper">
-<span id="data-juicer-ops-mapper-export-to-lerobot-mapper-module"></span><h1>data_juicer.ops.mapper.export_to_lerobot_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.export_to_lerobot_mapper" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.export_to_lerobot_mapper.</span></span><span class="sig-name descname"><span class="pre">ExportToLeRobotMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/export_to_lerobot_mapper.html#ExportToLeRobotMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Export processed video data to LeRobot v2.0 dataset format (LIBERO-style).</p>
-<p>Designed for Ray distributed execution: each actor writes files
-independently using UUID-based names (no cross-process coordination).
-After all actors finish, call <cite>finalize_dataset()</cite> once to assign
-sequential episode indices, rename files, and generate metadata.</p>
-<dl>
-<dt>Processing phase (parallel, per actor):</dt><dd><p>staging/
-├── data/{uuid}.parquet
-├── videos/{uuid}.mp4
-└── meta/episodes_{uuid}.jsonl</p>
-</dd>
-<dt>After finalize_dataset() (single-threaded):</dt><dd><p>dataset_dir/
-├── data/chunk-{NNN}/episode_XXXXXX.parquet
-├── videos/chunk-{NNN}/observation.images.image/episode_XXXXXX.mp4
-└── meta/</p>
-<blockquote>
-<div><p>├── info.json
-├── tasks.jsonl
-├── episodes.jsonl
-└── modality.json (only for the LIBERO layout with 8 state and 7 action dimensions)</p>
-</div></blockquote>
-</dd>
-</dl>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'./lerobot_output'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hand_action_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hand_action_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fps</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">robot_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'egodex_hand'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">chunks_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">segment_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_frames'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/export_to_lerobot_mapper.html#ExportToLeRobotMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>output_dir</strong> -- Root directory for the LeRobot dataset output.</p></li>
-<li><p><strong>hand_action_field</strong> -- Meta field with action/state data.
-Used in whole-video mode (segment_field=None).</p></li>
-<li><p><strong>fps</strong> -- Frames per second for the dataset.</p></li>
-<li><p><strong>robot_type</strong> -- Robot type identifier for info.json.</p></li>
-<li><p><strong>chunks_size</strong> -- Max episodes per chunk directory (default 1000).</p></li>
-<li><p><strong>segment_field</strong> -- Meta field storing atomic action segments.
-When set, each segment becomes a separate episode with its
-own caption as task description. When None (default), falls
-back to whole-video export via hand_action_field.</p></li>
-<li><p><strong>frame_field</strong> -- Sample field with extracted frame image paths.
-Used in segment mode to create per-segment videos.</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/export_to_lerobot_mapper.html#ExportToLeRobotMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.process_single" title="链接到此定义。">¶</a></dt>
-<dd><p>For sample level, sample --&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.finalize_dataset">
-<span class="property"><span class="k"><span class="pre">static</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">finalize_dataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">output_dir</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fps</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">robot_type</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'egodex_hand'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">chunks_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1000</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/export_to_lerobot_mapper.html#ExportToLeRobotMapper.finalize_dataset"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.finalize_dataset" title="链接到此定义。">¶</a></dt>
-<dd><p>Merge staged files into final LeRobot dataset structure.</p>
-<p>Must be called ONCE after all Ray actors have finished.
-This is single-threaded — no concurrency issues.
-The StarVLA LIBERO map in <cite>meta/modality.json</cite> is only valid for
-8-dimensional states and 7-dimensional actions.</p>
-<dl class="simple">
-<dt>Steps:</dt><dd><ol class="arabic simple">
-<li><p>Collect all episode metadata fragments from staging</p></li>
-<li><p>Sort by UUID for deterministic ordering</p></li>
-<li><p>Assign sequential episode_index (0, 1, 2, ...)</p></li>
-<li><p>Rewrite parquet files with correct episode_index / index</p></li>
-<li><p>Move video files to chunk directories</p></li>
-<li><p>Write episodes.jsonl, tasks.jsonl, info.json</p></li>
-<li><p>Clean up staging directory</p></li>
-</ol>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-export-to-lerobot-mapper-module">
+<h1>data_juicer.ops.mapper.export_to_lerobot_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-export-to-lerobot-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -576,15 +487,7 @@ The StarVLA LIBERO map in <cite>meta/modality.json</cite> is only valid for
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.export_to_lerobot_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper"><code class="docutils literal notranslate"><span class="pre">ExportToLeRobotMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ExportToLeRobotMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ExportToLeRobotMapper.process_single()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.export_to_lerobot_mapper.ExportToLeRobotMapper.finalize_dataset"><code class="docutils literal notranslate"><span class="pre">ExportToLeRobotMapper.finalize_dataset()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.export_to_lerobot_mapper module</a></li>
 </ul>
 
           </div>

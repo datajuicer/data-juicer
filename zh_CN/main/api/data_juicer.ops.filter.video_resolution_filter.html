@@ -477,78 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.filter.video_resolution_filter">
-<span id="data-juicer-ops-filter-video-resolution-filter-module"></span><h1>data_juicer.ops.filter.video_resolution_filter module<a class="headerlink" href="#module-data_juicer.ops.filter.video_resolution_filter" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.filter.video_resolution_filter.</span></span><span class="sig-name descname"><span class="pre">VideoResolutionFilter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/filter/video_resolution_filter.html#VideoResolutionFilter"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter" title="data_juicer.ops.base_op.Filter"><code class="xref py py-class docutils literal notranslate"><span class="pre">Filter</span></code></a></p>
-<p>Keep data samples whose videos' resolutions are within a specified range.</p>
-<p>This operator filters data samples based on the resolution of the videos they contain.
-It keeps samples if the video resolutions fall within the defined width and height
-ranges. The filtering strategy can be set to 'any' or 'all':
-- 'any': Keeps the sample if any video meets the resolution criteria.
-- 'all': Keeps the sample only if all videos meet the resolution criteria.</p>
-<p>The operator computes and caches the 'video_width' and 'video_height' for each video in
-the sample. If no videos are present, it sets these fields to empty arrays. These cached
-values are used to determine whether to keep or filter out the sample.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">min_width</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_width</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">9223372036854775807</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_height</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_height</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">9223372036854775807</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">any_or_all</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'any'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/filter/video_resolution_filter.html#VideoResolutionFilter.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>min_width</strong> -- The min horizontal resolution.</p></li>
-<li><p><strong>max_width</strong> -- The max horizontal resolution.</p></li>
-<li><p><strong>min_height</strong> -- The min vertical resolution.</p></li>
-<li><p><strong>max_height</strong> -- The max vertical resolution.</p></li>
-<li><p><strong>any_or_all</strong> -- keep this sample with 'any' or 'all' strategy of
-all videos. 'any': keep this sample if any videos meet the
-condition. 'all': keep this sample only if all videos meet the
-condition.</p></li>
-<li><p><strong>args</strong> -- extra args</p></li>
-<li><p><strong>kwargs</strong> -- extra args</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.compute_stats_single">
-<span class="sig-name descname"><span class="pre">compute_stats_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/filter/video_resolution_filter.html#VideoResolutionFilter.compute_stats_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.compute_stats_single" title="链接到此定义。">¶</a></dt>
-<dd><p>Compute stats for the sample which is used as a metric to decide
-whether to filter this sample.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>sample</strong> -- input sample.</p></li>
-<li><p><strong>context</strong> -- whether to store context information of intermediate
-vars in the sample temporarily.</p></li>
-</ul>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>sample with computed stats</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/filter/video_resolution_filter.html#VideoResolutionFilter.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.process_single" title="链接到此定义。">¶</a></dt>
-<dd><p>For sample level, sample --&gt; Boolean.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> -- sample to decide whether to filter</p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>true for keeping and false for filtering</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-filter-video-resolution-filter-module">
+<h1>data_juicer.ops.filter.video_resolution_filter module<a class="headerlink" href="#data-juicer-ops-filter-video-resolution-filter-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -557,15 +487,7 @@ vars in the sample temporarily.</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.filter.video_resolution_filter module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter"><code class="docutils literal notranslate"><span class="pre">VideoResolutionFilter</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.__init__"><code class="docutils literal notranslate"><span class="pre">VideoResolutionFilter.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.compute_stats_single"><code class="docutils literal notranslate"><span class="pre">VideoResolutionFilter.compute_stats_single()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.filter.video_resolution_filter.VideoResolutionFilter.process_single"><code class="docutils literal notranslate"><span class="pre">VideoResolutionFilter.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.filter.video_resolution_filter module</a></li>
 </ul>
 
           </div>

@@ -469,53 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.fused_sequential_batch_op">
-<span id="data-juicer-ops-fused-sequential-batch-op-module"></span><h1>data_juicer.ops.fused_sequential_batch_op module<a class="headerlink" href="#module-data_juicer.ops.fused_sequential_batch_op" title="Link to this heading">¶</a></h1>
-<p>FusedSequentialBatchOp - run multiple batch-local ops in one stage.</p>
-<p>This fused op reduces scheduler/stage overhead by executing a list of
-batch-local sub-operators sequentially inside one dataset map stage. Each
-sub-op receives the batch returned by the previous sub-op, so normal mapper
-and filter chains remain possible, including filters that drop rows.</p>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.fused_sequential_batch_op.</span></span><span class="sig-name descname"><span class="pre">FusedSequentialBatchOp</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/fused_sequential_batch_op.html#FusedSequentialBatchOp"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Run multiple batch-local mapper/filter ops sequentially in one stage.</p>
-<dl class="simple">
-<dt>Supports two initialization modes:</dt><dd><ol class="arabic simple">
-<li><p>op_specs mode: list of {“class_name”: str, “kwargs”: dict}.</p></li>
-<li><p>fused_ops mode: list of pre-built op instances.</p></li>
-</ol>
-</dd>
-</dl>
-<p>This class intentionally does not fan out work across threads. Its primary
-purpose is reducing stage overhead while preserving normal sequential
-semantics.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_specs</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fused_ops</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">group_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cleanup_columns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/fused_sequential_batch_op.html#FusedSequentialBatchOp.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp.__init__" title="Link to this definition">¶</a></dt>
-<dd><dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>op_specs</strong> – sub-op specs. Ray scheduling kwargs are stripped before
-constructing sub-ops.</p></li>
-<li><p><strong>fused_ops</strong> – already-instantiated batch-local ops.</p></li>
-<li><p><strong>group_name</strong> – human-readable label used in logs.</p></li>
-<li><p><strong>cleanup_columns</strong> – top-level columns to remove after all sub-ops
-finish.</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp.process_batched">
-<span class="sig-name descname"><span class="pre">process_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/fused_sequential_batch_op.html#FusedSequentialBatchOp.process_batched"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp.process_batched" title="Link to this definition">¶</a></dt>
-<dd><p>Run sub-ops sequentially, passing each returned batch onward.</p>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-fused-sequential-batch-op-module">
+<h1>data_juicer.ops.fused_sequential_batch_op module<a class="headerlink" href="#data-juicer-ops-fused-sequential-batch-op-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -524,14 +479,7 @@ finish.</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.fused_sequential_batch_op module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp"><code class="docutils literal notranslate"><span class="pre">FusedSequentialBatchOp</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp.__init__"><code class="docutils literal notranslate"><span class="pre">FusedSequentialBatchOp.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.fused_sequential_batch_op.FusedSequentialBatchOp.process_batched"><code class="docutils literal notranslate"><span class="pre">FusedSequentialBatchOp.process_batched()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.fused_sequential_batch_op module</a></li>
 </ul>
 
           </div>

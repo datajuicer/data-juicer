@@ -469,47 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.robot_object_tracking_mapper">
-<span id="data-juicer-ops-mapper-robot-object-tracking-mapper-module"></span><h1>data_juicer.ops.mapper.robot_object_tracking_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.robot_object_tracking_mapper" title="Link to this heading">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.robot_object_tracking_mapper.</span></span><span class="sig-name descname"><span class="pre">RobotObjectTrackingMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_object_tracking_mapper.html#RobotObjectTrackingMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Localize the instructed object with VLM/SAM3 and track the full episode.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">endpoint</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sam3_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'output/episodes'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_object_tracking_mapper.html#RobotObjectTrackingMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.__init__" title="Link to this definition">¶</a></dt>
-<dd><p>Initialize the mapper.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>model</strong> – Served VLM model name. Defaults to VLM_MODEL.</p></li>
-<li><p><strong>endpoint</strong> – OpenAI-compatible VLM endpoint. Defaults to VLM_URL.</p></li>
-<li><p><strong>sam3_model</strong> – SAM3 checkpoint directory or model ID. Defaults to SAM3_MODEL or facebook/sam3.</p></li>
-<li><p><strong>output_dir</strong> – Directory for episode artifacts.</p></li>
-<li><p><strong>args</strong> – Additional positional arguments for Mapper.</p></li>
-<li><p><strong>kwargs</strong> – Additional keyword arguments for Mapper.</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/robot_object_tracking_mapper.html#RobotObjectTrackingMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.process_single" title="Link to this definition">¶</a></dt>
-<dd><p>For sample level, sample –&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-robot-object-tracking-mapper-module">
+<h1>data_juicer.ops.mapper.robot_object_tracking_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-robot-object-tracking-mapper-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -518,14 +479,7 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.robot_object_tracking_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper"><code class="docutils literal notranslate"><span class="pre">RobotObjectTrackingMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.__init__"><code class="docutils literal notranslate"><span class="pre">RobotObjectTrackingMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.robot_object_tracking_mapper.RobotObjectTrackingMapper.process_single"><code class="docutils literal notranslate"><span class="pre">RobotObjectTrackingMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.robot_object_tracking_mapper module</a></li>
 </ul>
 
           </div>

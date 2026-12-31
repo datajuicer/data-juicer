@@ -517,7 +517,7 @@
 
 
 <div class="viewcode-block" id="BenchmarkContaminationFilter">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.BenchmarkContaminationFilter">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.benchmark_contamination_filter.BenchmarkContaminationFilter">[docs]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">BenchmarkContaminationFilter</span><span class="p">(</span><span class="n">Filter</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Filter out samples that are contaminated by a benchmark corpus.</span>
@@ -540,7 +540,7 @@
 <span class="sd">    """</span>
 
 <div class="viewcode-block" id="BenchmarkContaminationFilter.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.BenchmarkContaminationFilter.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.benchmark_contamination_filter.BenchmarkContaminationFilter.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">benchmark_path</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="kc">None</span><span class="p">,</span>
@@ -841,7 +841,7 @@
     <span class="c1"># operator interface</span>
     <span class="c1"># ---------------------------------------------------------------- #</span>
 <div class="viewcode-block" id="BenchmarkContaminationFilter.compute_stats_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.BenchmarkContaminationFilter.compute_stats_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.benchmark_contamination_filter.BenchmarkContaminationFilter.compute_stats_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_stats_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
         <span class="c1"># check if it's computed already</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">contamination_ratio_key</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">]:</span>
@@ -861,7 +861,7 @@
 
 
 <div class="viewcode-block" id="BenchmarkContaminationFilter.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.BenchmarkContaminationFilter.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.benchmark_contamination_filter.html#data_juicer.ops.filter.benchmark_contamination_filter.BenchmarkContaminationFilter.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
         <span class="k">return</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="bp">self</span><span class="o">.</span><span class="n">contamination_ratio_key</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">threshold</span></div>
 </div>

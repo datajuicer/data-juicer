@@ -469,85 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper">
-<span id="data-juicer-ops-mapper-video-human-tracks-face-demographic-mapper-module"></span><h1>data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper" title="Link to this heading">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoHumantrackFaceDemographicMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_face_demographic_mapper.html#VideoHumantrackFaceDemographicMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Mapper to generate samples whose captions are generated based on
-a video-to-text model and sampled video frame.</p>
-<p>Source: This operator is a part of HumanVBench (CVPR 2026).</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">original_data_save_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'./outputs/demographic'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">detect_interval</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag_field_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_facetrack_attribute_demographic'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_face_demographic_mapper.html#VideoHumantrackFaceDemographicMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.__init__" title="Link to this definition">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>hf_video_blip</strong> – video-blip model name on huggingface
-to generate caption</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_face_demographic_mapper.html#VideoHumantrackFaceDemographicMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.process_single" title="Link to this definition">¶</a></dt>
-<dd><p>For sample level, sample –&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.find_median">
-<span class="sig-name descname"><span class="pre">find_median</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">int_list</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_face_demographic_mapper.html#VideoHumantrackFaceDemographicMapper.find_median"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.find_median" title="Link to this definition">¶</a></dt>
-<dd><p>Finds the median of a list of integers.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>int_list</strong> – List of integers.</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>The median of the list.</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.most_frequent_element_ratio">
-<span class="sig-name descname"><span class="pre">most_frequent_element_ratio</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">str_list</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_face_demographic_mapper.html#VideoHumantrackFaceDemographicMapper.most_frequent_element_ratio"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.most_frequent_element_ratio" title="Link to this definition">¶</a></dt>
-<dd><p>Finds the most frequent element in a list of strings and its proportion.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>str_list</strong> – List of strings.</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>A tuple (most_frequent_element, proportion).</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.top_3_emotions">
-<span class="sig-name descname"><span class="pre">top_3_emotions</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">emotion_list</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_human_tracks_face_demographic_mapper.html#VideoHumantrackFaceDemographicMapper.top_3_emotions"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.top_3_emotions" title="Link to this definition">¶</a></dt>
-<dd><p>Calculates the average score for each emotion and returns the top 3 emotions with the highest average scores.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>emotion_list</strong> – List of dictionaries, each containing seven emotions and their corresponding scores.</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>List of tuples containing the top 3 emotions and their average scores.</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-video-human-tracks-face-demographic-mapper-module">
+<h1>data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-human-tracks-face-demographic-mapper-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -556,17 +479,7 @@ to generate caption</p>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.process_single()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.find_median"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.find_median()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.most_frequent_element_ratio"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.most_frequent_element_ratio()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper.VideoHumantrackFaceDemographicMapper.top_3_emotions"><code class="docutils literal notranslate"><span class="pre">VideoHumantrackFaceDemographicMapper.top_3_emotions()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_human_tracks_face_demographic_mapper module</a></li>
 </ul>
 
           </div>

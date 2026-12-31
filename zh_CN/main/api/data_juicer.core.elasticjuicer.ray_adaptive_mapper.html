@@ -477,30 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.core.elasticjuicer.ray_adaptive_mapper">
-<span id="data-juicer-core-elasticjuicer-ray-adaptive-mapper-module"></span><h1>data_juicer.core.elasticjuicer.ray_adaptive_mapper module<a class="headerlink" href="#module-data_juicer.core.elasticjuicer.ray_adaptive_mapper" title="链接到此标题。">¶</a></h1>
-<p>Optional microbatch execution inside PR1054's existing Ray actor pools.</p>
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_adaptive_mapper.adaptive_batching_enabled">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.ray_adaptive_mapper.</span></span><span class="sig-name descname"><span class="pre">adaptive_batching_enabled</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">enabled</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_adaptive_mapper.html#adaptive_batching_enabled"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_adaptive_mapper.adaptive_batching_enabled" title="链接到此定义。">¶</a></dt>
-<dd><p>Validate an opted-in, row-preserving, slice-independent GPU Mapper.</p>
-</dd></dl>
-
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_adaptive_mapper.RayAdaptiveMapperActor">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.ray_adaptive_mapper.</span></span><span class="sig-name descname"><span class="pre">RayAdaptiveMapperActor</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_class</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_args</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_kwargs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_batch_size</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stage_id</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile_store</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile_request</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile_resource_envelope</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_adaptive_mapper.html#RayAdaptiveMapperActor"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_adaptive_mapper.RayAdaptiveMapperActor" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
-<p>Keep one model and local batch-size state across Ray outer batches.</p>
-<p>Ray resource reservations and outer batch size stay fixed. Opt-in asserts
-row/order preservation, slice independence and retry safety. External side
-effects and operator-owned OOM swallowing are not compatible.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_adaptive_mapper.RayAdaptiveMapperActor.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_class</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_args</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_kwargs</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_batch_size</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">stage_id</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile_store</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile_request</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">profile_resource_envelope</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">initial_batch_size</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_adaptive_mapper.html#RayAdaptiveMapperActor.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_adaptive_mapper.RayAdaptiveMapperActor.__init__" title="链接到此定义。">¶</a></dt>
-<dd></dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-core-elasticjuicer-ray-adaptive-mapper-module">
+<h1>data_juicer.core.elasticjuicer.ray_adaptive_mapper module<a class="headerlink" href="#data-juicer-core-elasticjuicer-ray-adaptive-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -509,14 +487,7 @@ effects and operator-owned OOM swallowing are not compatible.</p>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.ray_adaptive_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_adaptive_mapper.adaptive_batching_enabled"><code class="docutils literal notranslate"><span class="pre">adaptive_batching_enabled()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_adaptive_mapper.RayAdaptiveMapperActor"><code class="docutils literal notranslate"><span class="pre">RayAdaptiveMapperActor</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_adaptive_mapper.RayAdaptiveMapperActor.__init__"><code class="docutils literal notranslate"><span class="pre">RayAdaptiveMapperActor.__init__()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.ray_adaptive_mapper module</a></li>
 </ul>
 
           </div>

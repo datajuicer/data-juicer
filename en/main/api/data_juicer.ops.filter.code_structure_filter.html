@@ -476,8 +476,10 @@
 <span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.filter.code_structure_filter.</span></span><span class="sig-name descname"><span class="pre">CodeStructureFilter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/filter/code_structure_filter.html#CodeStructureFilter"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.filter.code_structure_filter.CodeStructureFilter" title="Link to this definition">¶</a></dt>
 <dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter" title="data_juicer.ops.base_op.Filter"><code class="xref py py-class docutils literal notranslate"><span class="pre">Filter</span></code></a></p>
 <p>Filter code samples by deterministic structural statistics.</p>
-<p>For every sample this operator parses the code and writes four statistics
-to <code class="docutils literal notranslate"><span class="pre">Fields.stats</span></code>:</p>
+<p>A leading UTF-8 signature is ignored when counting comments. Python checks
+any source encoding declaration against the signature during parsing.
+The operator preserves the original text and writes four statistics to
+<code class="docutils literal notranslate"><span class="pre">Fields.stats</span></code>:</p>
 <ul class="simple">
 <li><p><code class="docutils literal notranslate"><span class="pre">code_parse_ok</span></code>: whether the sample parses as Python;</p></li>
 <li><p><code class="docutils literal notranslate"><span class="pre">code_comment_ratio</span></code>: the share of lines whose stripped form starts

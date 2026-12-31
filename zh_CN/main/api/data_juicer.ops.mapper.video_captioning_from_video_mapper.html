@@ -477,127 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.video_captioning_from_video_mapper">
-<span id="data-juicer-ops-mapper-video-captioning-from-video-mapper-module"></span><h1>data_juicer.ops.mapper.video_captioning_from_video_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_captioning_from_video_mapper" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_captioning_from_video_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoCaptioningFromVideoMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_from_video_mapper.html#VideoCaptioningFromVideoMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Generates video captions using a Hugging Face video-to-text model and sampled video
-frames.</p>
-<p>This operator processes video samples to generate captions based on the provided video
-frames.
-It uses a Hugging Face video-to-text model, such as 'kpyu/video-blip-opt-2.7b-ego4d',
-to generate multiple caption candidates for each video. The number of generated
-captions and the strategy to keep or filter these candidates can be configured. The
-operator supports different frame sampling methods, including extracting all
-keyframes or uniformly sampling a specified number of frames. Additionally, it allows
-for horizontal and vertical flipping of the frames. The final output can include both
-the original sample and the generated captions, depending on the configuration.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hf_video_blip</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'kpyu/video-blip-opt-2.7b-ego4d'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trust_remote_code</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">caption_num</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Annotated</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Gt</span><span class="p"><span class="pre">(</span></span><span class="n"><span class="pre">gt</span></span><span class="o"><span class="pre">=</span></span><span class="m"><span class="pre">0</span></span><span class="p"><span class="pre">)</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">1</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">keep_candidate_mode</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'random_any'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">keep_original_sample</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prompt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prompt_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_sampling_method</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'all_keyframes'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_num</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Annotated</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Gt</span><span class="p"><span class="pre">(</span></span><span class="n"><span class="pre">gt</span></span><span class="o"><span class="pre">=</span></span><span class="m"><span class="pre">0</span></span><span class="p"><span class="pre">)</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">horizontal_flip</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">vertical_flip</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">text_update_strategy</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'rewrite'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">caption_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">legacy_split_by_text_token</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_from_video_mapper.html#VideoCaptioningFromVideoMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>hf_video_blip</strong> -- video-blip model name on huggingface
-to generate caption</p></li>
-<li><p><strong>trust_remote_code</strong> -- whether to trust the remote code of HF models.</p></li>
-<li><p><strong>caption_num</strong> -- how many candidate captions to generate
-for each video</p></li>
-<li><p><strong>keep_candidate_mode</strong> -- <p>retain strategy for the generated
-$caption_num$ candidates.</p>
-<p>'random_any': Retain the random one from generated captions</p>
-<dl class="simple">
-<dt>'similar_one_simhash': Retain the generated one that is most</dt><dd><p>similar to the original caption</p>
-</dd>
-</dl>
-<p>'all': Retain all generated captions by concatenation</p>
-</p></li>
-</ul>
-</dd>
-</dl>
-<div class="admonition note">
-<p class="admonition-title">备注</p>
-<p>This is a batched_OP, whose input and output type are
-both list. Suppose there are $N$ list of input samples, whose batch
-size is $b$, and denote caption_num as $M$.
-The number of total samples after generation is $2Nb$ when
-keep_original_sample is True and $Nb$ when keep_original_sample is
-False. For 'random_any' and 'similar_one_simhash' mode,
-it's $(1+M)Nb$ for 'all' mode when keep_original_sample is True
-and $MNb$ when keep_original_sample is False.</p>
-</div>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>keep_original_sample</strong> -- whether to keep the original sample. If
-it's set to False, there will be only generated captions in the
-final datasets and the original captions will be removed. It's True
-in default.</p></li>
-<li><p><strong>prompt</strong> -- a string prompt to guide the generation of video-blip
-model for all samples globally. It's None in default, which means
-no prompt provided.</p></li>
-<li><p><strong>prompt_key</strong> -- the key name of fields in samples to store prompts
-for each sample. It's used for set different prompts for different
-samples. If it's none, use prompt in parameter &quot;prompt&quot;. It's None
-in default.</p></li>
-<li><p><strong>frame_field</strong> -- the field name of video frames to generate caption.
-If frame_field is None, extract frames from the video field.</p></li>
-<li><p><strong>frame_sampling_method</strong> -- sampling method of extracting frame
-videos from the videos. Should be one of [&quot;all_keyframes&quot;, &quot;uniform&quot;].
-Only works when &quot;frame_field&quot; is none.
-The former one extracts all key frames (the number
-of which depends on the duration of the video) and the latter
-one extract specified number of frames uniformly from the video.
-Default: &quot;all_keyframes&quot;.</p></li>
-<li><p><strong>frame_num</strong> -- the number of frames to be extracted uniformly from the video frames.
-Only works when &quot;frame_sampling_method&quot; is &quot;uniform&quot; or &quot;frame_field&quot; is given. If
-it's 1, only the middle frame will be extracted. If it's 2, only
-the first and the last frames will be extracted. If it's larger
-than 2, in addition to the first and the last frames, other frames
-will be extracted uniformly within the video duration.</p></li>
-<li><p><strong>horizontal_flip</strong> -- flip frame video horizontally (left to right).</p></li>
-<li><p><strong>vertical_flip</strong> -- flip frame video vertically (top to bottom).</p></li>
-<li><p><strong>text_update_strategy</strong> -- strategy to update the text field after caption
-generation. Can be one of ['keep_origin', 'rewrite'].
-'keep_origin': keep the original text unchanged.
-'rewrite': rewrite the text field with the generated captions concated by special tokens.</p></li>
-<li><p><strong>caption_field</strong> -- the field name to save the generated captions.</p></li>
-<li><p><strong>legacy_split_by_text_token</strong> -- Whether to split by special tokens (e.g. &lt;__dj__video&gt;)
-in the text field and read videos in order, or use the 'videos' or 'frames' field directly.</p></li>
-<li><p><strong>args</strong> -- extra args</p></li>
-<li><p><strong>kwargs</strong> -- extra args</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper.process_batched">
-<span class="sig-name descname"><span class="pre">process_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_from_video_mapper.html#VideoCaptioningFromVideoMapper.process_batched"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper.process_batched" title="链接到此定义。">¶</a></dt>
-<dd><dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>samples</strong></p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p></p>
-</dd>
-</dl>
-<div class="admonition note">
-<p class="admonition-title">备注</p>
-<p>This is a batched_OP, whose the input and output type are
-both list. Suppose there are $N$ input sample list with batch
-size as $b$, and denote caption_num as $M$.
-the number of total samples after generation is $2Nb$
-for 'random_any' and 'similar_one' mode,
-and $(1+M)Nb$ for 'all' mode.</p>
-</div>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-video-captioning-from-video-mapper-module">
+<h1>data_juicer.ops.mapper.video_captioning_from_video_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-captioning-from-video-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -606,14 +487,7 @@ and $(1+M)Nb$ for 'all' mode.</p>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_captioning_from_video_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFromVideoMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFromVideoMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_from_video_mapper.VideoCaptioningFromVideoMapper.process_batched"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFromVideoMapper.process_batched()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_captioning_from_video_mapper module</a></li>
 </ul>
 
           </div>

@@ -514,7 +514,7 @@
 
 
 <div class="viewcode-block" id="convert_list_dict_to_dict_list">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.convert_list_dict_to_dict_list">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.convert_list_dict_to_dict_list">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">convert_list_dict_to_dict_list</span><span class="p">(</span><span class="n">samples</span><span class="p">):</span>
     <span class="c1"># reconstruct samples from "list of dicts" to "dict of lists"</span>
     <span class="n">keys</span> <span class="o">=</span> <span class="n">samples</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span>
@@ -526,7 +526,7 @@
 
 
 <div class="viewcode-block" id="convert_dict_list_to_list_dict">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.convert_dict_list_to_list_dict">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.convert_dict_list_to_list_dict">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">convert_dict_list_to_list_dict</span><span class="p">(</span><span class="n">samples</span><span class="p">):</span>
     <span class="c1"># reconstruct samples from "dict of lists" to "list of dicts"</span>
     <span class="n">reconstructed_samples</span> <span class="o">=</span> <span class="p">[]</span>
@@ -539,7 +539,7 @@
 
 
 <div class="viewcode-block" id="convert_arrow_to_python">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.convert_arrow_to_python">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.convert_arrow_to_python">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">convert_arrow_to_python</span><span class="p">(</span><span class="n">method</span><span class="p">):</span>
     <span class="nd">@wraps</span><span class="p">(</span><span class="n">method</span><span class="p">)</span>
     <span class="k">def</span><span class="w"> </span><span class="nf">wrapper</span><span class="p">(</span><span class="n">sample</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
@@ -552,7 +552,7 @@
 
 
 <div class="viewcode-block" id="catch_map_batches_exception">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.catch_map_batches_exception">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.catch_map_batches_exception">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">catch_map_batches_exception</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">skip_op_error</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">op_name</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    For batched-map sample-level fault tolerance.</span>
@@ -584,7 +584,7 @@
 
 
 <div class="viewcode-block" id="sample_to_dict">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.sample_to_dict">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.sample_to_dict">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">sample_to_dict</span><span class="p">(</span><span class="n">sample</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Convert sample to dict.</span>
@@ -601,7 +601,7 @@
 
 
 <div class="viewcode-block" id="wrap_mapper_with_tracer">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.wrap_mapper_with_tracer">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.wrap_mapper_with_tracer">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">wrap_mapper_with_tracer</span><span class="p">(</span><span class="n">process_method</span><span class="p">,</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">text_key</span><span class="p">,</span> <span class="n">tracer</span><span class="p">,</span> <span class="n">is_batched_op</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Wrap a mapper's process method to collect sample-level changes.</span>
@@ -685,7 +685,7 @@
 
 
 <div class="viewcode-block" id="wrap_filter_with_tracer">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.wrap_filter_with_tracer">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.wrap_filter_with_tracer">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">wrap_filter_with_tracer</span><span class="p">(</span><span class="n">process_method</span><span class="p">,</span> <span class="n">op_name</span><span class="p">,</span> <span class="n">tracer</span><span class="p">,</span> <span class="n">is_batched_op</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    Wrap a filter's process method to collect sample-level changes.</span>
@@ -746,7 +746,7 @@
 
 
 <div class="viewcode-block" id="catch_map_single_exception">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.catch_map_single_exception">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.catch_map_single_exception">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">catch_map_single_exception</span><span class="p">(</span><span class="n">method</span><span class="p">,</span> <span class="n">return_sample</span><span class="o">=</span><span class="kc">True</span><span class="p">,</span> <span class="n">skip_op_error</span><span class="o">=</span><span class="kc">False</span><span class="p">,</span> <span class="n">op_name</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""</span>
 <span class="sd">    For single-map sample-level fault tolerance.</span>
@@ -796,7 +796,7 @@
 
 
 <div class="viewcode-block" id="OPMetaClass">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OPMetaClass">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OPMetaClass">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">OPMetaClass</span><span class="p">(</span><span class="n">ABCMeta</span><span class="p">):</span>
     <span class="k">def</span><span class="w"> </span><span class="fm">__call__</span><span class="p">(</span><span class="bp">cls</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
         <span class="n">instance</span> <span class="o">=</span> <span class="nb">super</span><span class="p">()</span><span class="o">.</span><span class="fm">__call__</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
@@ -807,7 +807,7 @@
 
 
 <div class="viewcode-block" id="OP">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">OP</span><span class="p">(</span><span class="n">metaclass</span><span class="o">=</span><span class="n">OPMetaClass</span><span class="p">):</span>
     <span class="c1"># the name of this operator. Automatically set by the registry</span>
     <span class="n">_name</span> <span class="o">=</span> <span class="s2">""</span>
@@ -945,7 +945,7 @@
         <span class="k">return</span> <span class="n">dill</span><span class="o">.</span><span class="n">dumps</span><span class="p">(</span><span class="n">state</span><span class="p">)</span>
 
 <div class="viewcode-block" id="OP.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class of operators.</span>
@@ -1114,13 +1114,13 @@
         <span class="k">return</span> <span class="n">analyze_lazy_loaded_requirements_for_code_file</span><span class="p">(</span><span class="n">inspect</span><span class="o">.</span><span class="n">getfile</span><span class="p">(</span><span class="bp">cls</span><span class="p">),</span> <span class="n">include_optional_imports</span><span class="o">=</span><span class="kc">True</span><span class="p">)</span>
 
 <div class="viewcode-block" id="OP.get_env_spec">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.get_env_spec">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.get_env_spec">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_env_spec</span><span class="p">(</span><span class="bp">self</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="n">OPEnvSpec</span><span class="p">:</span>
         <span class="k">return</span> <span class="n">op_requirements_to_op_env_spec</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_name</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_requirements</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">_infer_requirements</span><span class="p">())</span></div>
 
 
 <div class="viewcode-block" id="OP.use_auto_proc">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.use_auto_proc">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.use_auto_proc">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">use_auto_proc</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">is_ray_mode</span><span class="p">()</span> <span class="ow">and</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">use_ray_actor</span><span class="p">():</span>  <span class="c1"># ray task</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">num_proc</span> <span class="o">==</span> <span class="o">-</span><span class="mi">1</span>
@@ -1129,7 +1129,7 @@
 
 
 <div class="viewcode-block" id="OP.is_batched_op">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.is_batched_op">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.is_batched_op">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">is_batched_op</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">batch_mode</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
             <span class="k">if</span> <span class="ow">not</span> <span class="bp">self</span><span class="o">.</span><span class="n">batch_mode</span> <span class="ow">and</span> <span class="bp">self</span><span class="o">.</span><span class="n">_batched_op</span><span class="p">:</span>
@@ -1141,7 +1141,7 @@
 
 
 <div class="viewcode-block" id="OP.use_ray_actor">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.use_ray_actor">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.use_ray_actor">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">use_ray_actor</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">ray_execution_mode</span><span class="p">:</span>
             <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">ray_execution_mode</span> <span class="o">==</span> <span class="s2">"actor"</span>
@@ -1150,19 +1150,19 @@
 
 
 <div class="viewcode-block" id="OP.process">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.process">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.process">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span></div>
 
 
 <div class="viewcode-block" id="OP.use_cuda">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.use_cuda">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.use_cuda">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">use_cuda</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">accelerator</span> <span class="o">==</span> <span class="s2">"cuda"</span> <span class="ow">and</span> <span class="n">is_cuda_available</span><span class="p">()</span></div>
 
 
 <div class="viewcode-block" id="OP.runtime_np">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.runtime_np">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.runtime_np">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">runtime_np</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="c1"># Local import to avoid logger being serialized in multiprocessing</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">loguru</span><span class="w"> </span><span class="kn">import</span> <span class="n">logger</span>
@@ -1179,7 +1179,7 @@
 
 
 <div class="viewcode-block" id="OP.remove_extra_parameters">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.remove_extra_parameters">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.remove_extra_parameters">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">remove_extra_parameters</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">param_dict</span><span class="p">,</span> <span class="n">keys</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        at the beginning of the init of the mapper op, call</span>
@@ -1196,7 +1196,7 @@
 
 
 <div class="viewcode-block" id="OP.add_parameters">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.add_parameters">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.add_parameters">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">add_parameters</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">init_parameter_dict</span><span class="p">,</span> <span class="o">**</span><span class="n">extra_param_dict</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        add parameters for each sample, need to keep extra_param_dict</span>
@@ -1208,7 +1208,7 @@
 
 
 <div class="viewcode-block" id="OP.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
         <span class="kn">from</span><span class="w"> </span><span class="nn">data_juicer.core.data</span><span class="w"> </span><span class="kn">import</span> <span class="n">NestedDataset</span>
 
@@ -1259,7 +1259,7 @@
 
 
 <div class="viewcode-block" id="OP.empty_history">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.OP.empty_history">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP.empty_history">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">empty_history</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
         <span class="k">if</span> <span class="n">is_ray_mode</span><span class="p">():</span>
             <span class="k">return</span> <span class="p">[]</span>
@@ -1270,7 +1270,7 @@
 
 
 <div class="viewcode-block" id="Mapper">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Mapper">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Mapper</span><span class="p">(</span><span class="n">OP</span><span class="p">):</span>
     <span class="c1"># Opt-in contract: row/order preserving, slice independent and retry safe.</span>
     <span class="n">_supports_adaptive_batching</span> <span class="o">=</span> <span class="kc">False</span>
@@ -1280,7 +1280,7 @@
     <span class="n">_supported_exec_modes</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"default"</span><span class="p">,</span> <span class="s2">"ray"</span><span class="p">,</span> <span class="s2">"ray_partitioned"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Mapper.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Mapper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class that conducts data editing.</span>
@@ -1367,7 +1367,7 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Mapper.process_batched">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Mapper.process_batched">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper.process_batched">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_batched</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">samples</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
         <span class="n">keys</span> <span class="o">=</span> <span class="n">samples</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span>
         <span class="n">first_key</span> <span class="o">=</span> <span class="nb">next</span><span class="p">(</span><span class="nb">iter</span><span class="p">(</span><span class="n">keys</span><span class="p">))</span>
@@ -1404,7 +1404,7 @@
 
 
 <div class="viewcode-block" id="Mapper.process_single">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Mapper.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        For sample level, sample --&gt; sample</span>
@@ -1420,7 +1420,7 @@
         <span class="k">return</span> <span class="p">{}</span>
 
 <div class="viewcode-block" id="Mapper.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Mapper.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">exporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tracer</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="nb">super</span><span class="p">(</span><span class="n">Mapper</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="n">source_features</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">features</span> <span class="k">if</span> <span class="nb">getattr</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="s2">"drop_text"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span> <span class="k">else</span> <span class="kc">None</span>
@@ -1470,7 +1470,7 @@
 
 
 <div class="viewcode-block" id="Filter">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Filter</span><span class="p">(</span><span class="n">OP</span><span class="p">):</span>
     <span class="n">_supported_exec_modes</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"default"</span><span class="p">,</span> <span class="s2">"ray"</span><span class="p">,</span> <span class="s2">"ray_partitioned"</span><span class="p">)</span>
 
@@ -1483,7 +1483,7 @@
     <span class="p">}</span>
 
 <div class="viewcode-block" id="Filter.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class that removes specific info.</span>
@@ -1554,7 +1554,7 @@
         <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">compute_stats</span><span class="p">(</span><span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Filter.get_keep_boolean">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter.get_keep_boolean">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter.get_keep_boolean">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">get_keep_boolean</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">val</span><span class="p">,</span> <span class="n">min_val</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">max_val</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">res_bool</span> <span class="o">=</span> <span class="kc">True</span>
         <span class="k">if</span> <span class="n">min_val</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span><span class="p">:</span>
@@ -1567,7 +1567,7 @@
 
 
 <div class="viewcode-block" id="Filter.compute_stats_batched">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter.compute_stats_batched">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter.compute_stats_batched">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_stats_batched</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">samples</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
         <span class="n">keys</span> <span class="o">=</span> <span class="n">samples</span><span class="o">.</span><span class="n">keys</span><span class="p">()</span>
         <span class="n">num_samples</span> <span class="o">=</span> <span class="nb">len</span><span class="p">(</span><span class="n">samples</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">])</span>
@@ -1582,13 +1582,13 @@
 
 
 <div class="viewcode-block" id="Filter.process_batched">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter.process_batched">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter.process_batched">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_batched</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">samples</span><span class="p">):</span>
         <span class="k">return</span> <span class="nb">map</span><span class="p">(</span><span class="k">lambda</span> <span class="n">stat</span><span class="p">:</span> <span class="bp">self</span><span class="o">.</span><span class="n">process_single</span><span class="p">({</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">:</span> <span class="n">stat</span><span class="p">}),</span> <span class="n">samples</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">])</span></div>
 
 
 <div class="viewcode-block" id="Filter.compute_stats_single">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter.compute_stats_single">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter.compute_stats_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_stats_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Compute stats for the sample which is used as a metric to decide</span>
@@ -1603,7 +1603,7 @@
 
 
 <div class="viewcode-block" id="Filter.process_single">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        For sample level, sample --&gt; Boolean.</span>
@@ -1615,7 +1615,7 @@
 
 
 <div class="viewcode-block" id="Filter.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Filter.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Filter.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">exporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tracer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">reduce</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="nb">super</span><span class="p">(</span><span class="n">Filter</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="n">new_dataset</span> <span class="o">=</span> <span class="n">dataset</span><span class="o">.</span><span class="n">map</span><span class="p">(</span>
@@ -1654,7 +1654,7 @@
 
 
 <div class="viewcode-block" id="produces_stats">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.produces_stats">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.produces_stats">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">produces_stats</span><span class="p">(</span><span class="n">op</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Apply the same filter selection to registered classes and runtime instances."""</span>
     <span class="bp">cls</span> <span class="o">=</span> <span class="n">op</span> <span class="k">if</span> <span class="nb">isinstance</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="nb">type</span><span class="p">)</span> <span class="k">else</span> <span class="nb">type</span><span class="p">(</span><span class="n">op</span><span class="p">)</span>
@@ -1663,7 +1663,7 @@
 
 
 <div class="viewcode-block" id="produces_meta">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.produces_meta">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.produces_meta">[docs]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">produces_meta</span><span class="p">(</span><span class="n">op</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Fused instances can contain tagging operators even when the wrapper is unregistered."""</span>
     <span class="k">return</span> <span class="n">op</span><span class="o">.</span><span class="n">_name</span> <span class="ow">in</span> <span class="n">TAGGING_OPS</span><span class="o">.</span><span class="n">modules</span> <span class="ow">or</span> <span class="nb">getattr</span><span class="p">(</span><span class="n">op</span><span class="p">,</span> <span class="s2">"_contains_tagging_ops"</span><span class="p">,</span> <span class="kc">False</span><span class="p">)</span></div>
@@ -1671,13 +1671,13 @@
 
 
 <div class="viewcode-block" id="Deduplicator">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Deduplicator">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Deduplicator">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Deduplicator</span><span class="p">(</span><span class="n">OP</span><span class="p">):</span>
     <span class="n">_supported_exec_modes</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"default"</span><span class="p">,)</span>
     <span class="n">_inline_single_cpu_hash</span> <span class="o">=</span> <span class="kc">False</span>
 
 <div class="viewcode-block" id="Deduplicator.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Deduplicator.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Deduplicator.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class that conducts deduplication.</span>
@@ -1711,7 +1711,7 @@
 
 
 <div class="viewcode-block" id="Deduplicator.compute_hash">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Deduplicator.compute_hash">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Deduplicator.compute_hash">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_hash</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Compute hash values for the sample.</span>
@@ -1723,7 +1723,7 @@
 
 
 <div class="viewcode-block" id="Deduplicator.process">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Deduplicator.process">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Deduplicator.process">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="n">show_num</span><span class="o">=</span><span class="mi">0</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        For doc-level, dataset --&gt; dataset.</span>
@@ -1737,7 +1737,7 @@
 
 
 <div class="viewcode-block" id="Deduplicator.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Deduplicator.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Deduplicator.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">exporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tracer</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">reduce</span><span class="o">=</span><span class="kc">True</span><span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="nb">super</span><span class="p">(</span><span class="n">Deduplicator</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="n">num_proc</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">runtime_np</span><span class="p">()</span>
@@ -1760,10 +1760,10 @@
 
 
 <div class="viewcode-block" id="Selector">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Selector">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Selector">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Selector</span><span class="p">(</span><span class="n">OP</span><span class="p">):</span>
 <div class="viewcode-block" id="Selector.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Selector.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Selector.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class that conducts selection in dataset-level.</span>
@@ -1787,7 +1787,7 @@
 
 
 <div class="viewcode-block" id="Selector.process">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Selector.process">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Selector.process">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Dataset --&gt; dataset.</span>
@@ -1799,7 +1799,7 @@
 
 
 <div class="viewcode-block" id="Selector.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Selector.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Selector.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">exporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tracer</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="nb">super</span><span class="p">(</span><span class="n">Selector</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="n">new_dataset</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
@@ -1814,10 +1814,10 @@
 
 
 <div class="viewcode-block" id="Grouper">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Grouper">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Grouper">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Grouper</span><span class="p">(</span><span class="n">OP</span><span class="p">):</span>
 <div class="viewcode-block" id="Grouper.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Grouper.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Grouper.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class that group samples.</span>
@@ -1841,7 +1841,7 @@
 
 
 <div class="viewcode-block" id="Grouper.process">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Grouper.process">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Grouper.process">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Dataset --&gt; dataset.</span>
@@ -1853,7 +1853,7 @@
 
 
 <div class="viewcode-block" id="Grouper.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Grouper.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Grouper.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">exporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tracer</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="nb">super</span><span class="p">(</span><span class="n">Grouper</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="n">batched_samples</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">process</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
@@ -1871,10 +1871,10 @@
 
 
 <div class="viewcode-block" id="Aggregator">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Aggregator">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Aggregator">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Aggregator</span><span class="p">(</span><span class="n">OP</span><span class="p">):</span>
 <div class="viewcode-block" id="Aggregator.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Aggregator.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Aggregator.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class that group samples.</span>
@@ -1901,7 +1901,7 @@
 
 
 <div class="viewcode-block" id="Aggregator.process_single">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Aggregator.process_single">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Aggregator.process_single">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        For sample level, batched sample --&gt; sample,</span>
@@ -1914,7 +1914,7 @@
 
 
 <div class="viewcode-block" id="Aggregator.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Aggregator.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Aggregator.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">,</span> <span class="o">*</span><span class="p">,</span> <span class="n">exporter</span><span class="o">=</span><span class="kc">None</span><span class="p">,</span> <span class="n">tracer</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
         <span class="n">dataset</span> <span class="o">=</span> <span class="nb">super</span><span class="p">(</span><span class="n">Aggregator</span><span class="p">,</span> <span class="bp">self</span><span class="p">)</span><span class="o">.</span><span class="n">run</span><span class="p">(</span><span class="n">dataset</span><span class="p">)</span>
         <span class="c1"># add batched meta field for OPs that produce aggregations</span>
@@ -1946,14 +1946,14 @@
 
 
 <div class="viewcode-block" id="Pipeline">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Pipeline">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Pipeline">[docs]</a>
 <span class="k">class</span><span class="w"> </span><span class="nc">Pipeline</span><span class="p">(</span><span class="n">OP</span><span class="p">):</span>
 <span class="w">    </span><span class="sd">"""Base class for Operators that represent a data processing pipeline."""</span>
 
     <span class="n">_supported_exec_modes</span> <span class="o">=</span> <span class="p">(</span><span class="s2">"default"</span><span class="p">,</span> <span class="s2">"ray"</span><span class="p">,</span> <span class="s2">"ray_partitioned"</span><span class="p">)</span>
 
 <div class="viewcode-block" id="Pipeline.__init__">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Pipeline.__init__">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Pipeline.__init__">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="o">*</span><span class="n">args</span><span class="p">,</span> <span class="o">**</span><span class="n">kwargs</span><span class="p">):</span>
 <span class="w">        </span><span class="sd">"""</span>
 <span class="sd">        Base class of operators.</span>
@@ -1979,7 +1979,7 @@
 
 
 <div class="viewcode-block" id="Pipeline.run">
-<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.Pipeline.run">[docs]</a>
+<a class="viewcode-back" href="../../../api/data_juicer.ops.base_op.html#data_juicer.ops.base_op.Pipeline.run">[docs]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">run</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">dataset</span><span class="p">):</span>
         <span class="k">raise</span> <span class="ne">NotImplementedError</span></div>
 </div>

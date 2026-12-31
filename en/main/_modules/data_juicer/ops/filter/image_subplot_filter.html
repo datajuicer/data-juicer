@@ -617,12 +617,21 @@
         <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">horizontal_peak_count</span><span class="p">]</span> <span class="o">=</span> <span class="n">horizontal_line_counts</span>
         <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">vertical_peak_count</span><span class="p">]</span> <span class="o">=</span> <span class="n">vertical_line_counts</span>
 
-        <span class="c1"># Determine if any image contains subplots</span>
-        <span class="n">max_confidence</span> <span class="o">=</span> <span class="nb">max</span><span class="p">(</span><span class="n">subplot_confidences</span><span class="p">)</span> <span class="k">if</span> <span class="n">subplot_confidences</span> <span class="k">else</span> <span class="mf">0.0</span>
-        <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">subplot_detected</span><span class="p">]</span> <span class="o">=</span> <span class="n">max_confidence</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_confidence</span>
+        <span class="c1"># Report a detection if any image qualifies, regardless of the removal strategy.</span>
+        <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">subplot_detected</span><span class="p">]</span> <span class="o">=</span> <span class="nb">any</span><span class="p">(</span><span class="bp">self</span><span class="o">.</span><span class="n">_subplot_flags</span><span class="p">(</span><span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">]))</span>
 
         <span class="k">return</span> <span class="n">sample</span></div>
 
+
+    <span class="k">def</span><span class="w"> </span><span class="nf">_subplot_flags</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">stats</span><span class="p">):</span>
+        <span class="n">horizontal_lines</span> <span class="o">=</span> <span class="n">stats</span><span class="p">[</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">horizontal_peak_count</span><span class="p">]</span>
+        <span class="n">vertical_lines</span> <span class="o">=</span> <span class="n">stats</span><span class="p">[</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">vertical_peak_count</span><span class="p">]</span>
+        <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">confidence</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">stats</span><span class="p">[</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">image_subplot_confidence</span><span class="p">]):</span>
+            <span class="k">yield</span> <span class="p">(</span>
+                <span class="n">confidence</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_confidence</span>
+                <span class="ow">and</span> <span class="n">horizontal_lines</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_horizontal_lines</span>
+                <span class="ow">and</span> <span class="n">vertical_lines</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_vertical_lines</span>
+            <span class="p">)</span>
 
 <div class="viewcode-block" id="ImageSubplotFilter.process_single">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.image_subplot_filter.html#data_juicer.ops.filter.image_subplot_filter.ImageSubplotFilter.process_single">[docs]</a>
@@ -632,28 +641,13 @@
 <span class="sd">        :param sample: Single sample.</span>
 <span class="sd">        :return: True for keeping, False for filtering.</span>
 <span class="sd">        """</span>
-        <span class="n">subplot_confidences</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">image_subplot_confidence</span><span class="p">]</span>
-
-        <span class="k">if</span> <span class="ow">not</span> <span class="n">subplot_confidences</span><span class="p">:</span>
+        <span class="n">stats</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">]</span>
+        <span class="n">confidences</span> <span class="o">=</span> <span class="n">stats</span><span class="p">[</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">image_subplot_confidence</span><span class="p">]</span>
+        <span class="k">if</span> <span class="n">confidences</span> <span class="ow">is</span> <span class="kc">None</span> <span class="ow">or</span> <span class="nb">len</span><span class="p">(</span><span class="n">confidences</span><span class="p">)</span> <span class="o">==</span> <span class="mi">0</span><span class="p">:</span>
             <span class="c1"># No images, keep the sample</span>
             <span class="k">return</span> <span class="kc">True</span>
 
-        <span class="c1"># Apply threshold to determine which images contain subplots</span>
-        <span class="n">subplot_flags</span> <span class="o">=</span> <span class="p">[</span><span class="n">confidence</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_confidence</span> <span class="k">for</span> <span class="n">confidence</span> <span class="ow">in</span> <span class="n">subplot_confidences</span><span class="p">]</span>
-
-        <span class="c1"># Check horizontal and vertical line requirements</span>
-        <span class="n">horizontal_lines</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">horizontal_peak_count</span><span class="p">]</span>
-        <span class="n">vertical_lines</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">vertical_peak_count</span><span class="p">]</span>
-
-        <span class="n">valid_subplot_flags</span> <span class="o">=</span> <span class="p">[</span>
-            <span class="p">(</span>
-                <span class="n">has_subplot</span>
-                <span class="ow">and</span> <span class="n">horizontal_lines</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_horizontal_lines</span>
-                <span class="ow">and</span> <span class="n">vertical_lines</span><span class="p">[</span><span class="n">i</span><span class="p">]</span> <span class="o">&gt;=</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_vertical_lines</span>
-            <span class="p">)</span>
-            <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">has_subplot</span> <span class="ow">in</span> <span class="nb">enumerate</span><span class="p">(</span><span class="n">subplot_flags</span><span class="p">)</span>
-        <span class="p">]</span>
-
+        <span class="n">valid_subplot_flags</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_subplot_flags</span><span class="p">(</span><span class="n">stats</span><span class="p">)</span>
         <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">any</span><span class="p">:</span>
             <span class="c1"># Filter if any image contains valid subplots</span>
             <span class="k">return</span> <span class="ow">not</span> <span class="nb">any</span><span class="p">(</span><span class="n">valid_subplot_flags</span><span class="p">)</span>

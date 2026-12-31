@@ -469,107 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper">
-<span id="data-juicer-ops-mapper-video-hand-reconstruction-hawor-mapper-module"></span><h1>data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper" title="Link to this heading">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoHandReconstructionHaworMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_reconstruction_hawor_mapper.html#VideoHandReconstructionHaworMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Use HaWoR and MoGe-2 for hand reconstruction.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hawor_model_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hawor.ckpt'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hawor_config_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'model_config.yaml'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hawor_detector_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'detector.pt'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mano_right_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'path_to_mano_right_pkl'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mano_left_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'path_to_mano_left_pkl'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_frames'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">camera_calibration_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'camera_calibration'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag_field_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hand_reconstruction_hawor_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">thresh</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.2</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_reconstruction_hawor_mapper.html#VideoHandReconstructionHaworMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.__init__" title="Link to this definition">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>hawor_model_path</strong> – The path to ‘hawor.ckpt’. for the HaWoR
-model.</p></li>
-<li><p><strong>hawor_config_path</strong> – The path to ‘model_config.yaml’ for the
-HaWoR model.</p></li>
-<li><p><strong>hawor_detector_path</strong> – The path to ‘detector.pt’ for the HaWoR
-model.</p></li>
-<li><p><strong>mano_right_path</strong> – The path to ‘MANO_RIGHT.pkl’. Users need to
-download this file from <a class="reference external" href="https://mano.is.tue.mpg.de/">https://mano.is.tue.mpg.de/</a> and comply
-with the MANO license.</p></li>
-<li><p><strong>mano_left_path</strong> – The path to ‘MANO_LEFT.pkl’. Users need to
-download this file from <a class="reference external" href="https://mano.is.tue.mpg.de/">https://mano.is.tue.mpg.de/</a> and comply
-with the MANO license. Used for accurate left-hand wrist
-offset computation (with shapedirs bug-fix).</p></li>
-<li><p><strong>frame_field</strong> – The field name where the video frames are stored.</p></li>
-<li><p><strong>camera_calibration_field</strong> – The field name where the camera calibration info is stored.</p></li>
-<li><p><strong>tag_field_name</strong> – The field name to store the tags. It’s
-“hand_reconstruction_hawor_tags” in default.</p></li>
-<li><p><strong>thresh</strong> – The confidence threshold for hand detection. Default is 0.2.</p></li>
-<li><p><strong>args</strong> – extra args</p></li>
-<li><p><strong>kwargs</strong> – extra args</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.detect_track">
-<span class="sig-name descname"><span class="pre">detect_track</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">imgfiles</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hand_det_model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">thresh</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.5</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">tuple</span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_reconstruction_hawor_mapper.html#VideoHandReconstructionHaworMapper.detect_track"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.detect_track" title="Link to this definition">¶</a></dt>
-<dd><p>Detects and tracks hands across a sequence of images using YOLO.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>imgfiles</strong> (<em>list</em>) – List of image frames.</p></li>
-<li><p><strong>hand_det_model</strong> (<em>YOLO</em>) – The initialized YOLO hand detection model.</p></li>
-<li><p><strong>thresh</strong> (<em>float</em>) – Confidence threshold for detection.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>(list of boxes (unused in original logic), dict of tracks)</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>tuple</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.hawor_motion_estimation">
-<span class="sig-name descname"><span class="pre">hawor_motion_estimation</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">imgfiles</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tracks</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">img_focal</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_file_paths</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">single_image</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span></span></span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_reconstruction_hawor_mapper.html#VideoHandReconstructionHaworMapper.hawor_motion_estimation"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.hawor_motion_estimation" title="Link to this definition">¶</a></dt>
-<dd><p>Performs HAWOR 3D hand reconstruction on detected and tracked hand regions.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>imgfiles</strong> (<em>list</em>) – List of decoded image frames (numpy arrays).</p></li>
-<li><p><strong>tracks</strong> (<em>dict</em>) – Dictionary mapping track ID to a list of detection objects.</p></li>
-<li><p><strong>model</strong> (<a class="reference internal" href="data_juicer.ops.common.hawor_func.html#data_juicer.ops.common.hawor_func.HAWOR" title="data_juicer.ops.common.hawor_func.HAWOR"><em>HAWOR</em></a>) – The initialized HAWOR model.</p></li>
-<li><p><strong>img_focal</strong> (<em>float</em>) – Camera focal length.</p></li>
-<li><p><strong>frame_file_paths</strong> (<em>list</em>) – List of file paths readable by HaWoR
-(pre-materialized on disk if input was bytes).</p></li>
-<li><p><strong>single_image</strong> (<em>bool</em>) – Flag for single-image processing mode.</p></li>
-</ul>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Reconstructed parameters (‘left’ and ‘right’ hand results).</p>
-</dd>
-<dt class="field-odd">Return type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>dict</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_reconstruction_hawor_mapper.html#VideoHandReconstructionHaworMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.process_single" title="Link to this definition">¶</a></dt>
-<dd><p>For sample level, sample –&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-video-hand-reconstruction-hawor-mapper-module">
+<h1>data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-hand-reconstruction-hawor-mapper-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -578,16 +479,7 @@ offset computation (with shapedirs bug-fix).</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper"><code class="docutils literal notranslate"><span class="pre">VideoHandReconstructionHaworMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoHandReconstructionHaworMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.detect_track"><code class="docutils literal notranslate"><span class="pre">VideoHandReconstructionHaworMapper.detect_track()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.hawor_motion_estimation"><code class="docutils literal notranslate"><span class="pre">VideoHandReconstructionHaworMapper.hawor_motion_estimation()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper.VideoHandReconstructionHaworMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoHandReconstructionHaworMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_hand_reconstruction_hawor_mapper module</a></li>
 </ul>
 
           </div>

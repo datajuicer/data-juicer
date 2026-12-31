@@ -469,98 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.calibrate_qa_mapper">
-<span id="data-juicer-ops-mapper-calibrate-qa-mapper-module"></span><h1>data_juicer.ops.mapper.calibrate_qa_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.calibrate_qa_mapper" title="Link to this heading">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.calibrate_qa_mapper.</span></span><span class="sig-name descname"><span class="pre">CalibrateQAMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/calibrate_qa_mapper.html#CalibrateQAMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Calibrates question-answer pairs based on reference text using an API model.</p>
-<p>This operator uses a specified API model to calibrate question-answer pairs, making them
-more detailed and accurate. It constructs the input prompt by combining the reference
-text and the question-answer pair, then sends it to the API for calibration. The output
-is parsed to extract the calibrated question and answer. The operator retries the API
-call and parsing up to a specified number of times in case of errors. The default system
-prompt, input templates, and output pattern can be customized. The operator supports
-additional parameters for model initialization and sampling.</p>
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_SYSTEM_PROMPT">
-<span class="sig-name descname"><span class="pre">DEFAULT_SYSTEM_PROMPT</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'请根据提供的【参考信息】对【问题】和【回答】进行校准，使其更加详细、准确。\n按照以下格式输出：\n【问题】\n校准后的问题\n【回答】\n校准后的回答'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_SYSTEM_PROMPT" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_INPUT_TEMPLATE">
-<span class="sig-name descname"><span class="pre">DEFAULT_INPUT_TEMPLATE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'{reference}\n{qa_pair}'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_INPUT_TEMPLATE" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_REFERENCE_TEMPLATE">
-<span class="sig-name descname"><span class="pre">DEFAULT_REFERENCE_TEMPLATE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'【参考信息】\n{}'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_REFERENCE_TEMPLATE" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_QA_PAIR_TEMPLATE">
-<span class="sig-name descname"><span class="pre">DEFAULT_QA_PAIR_TEMPLATE</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'【问题】\n{}\n【回答】\n{}'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_QA_PAIR_TEMPLATE" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_OUTPUT_PATTERN">
-<span class="sig-name descname"><span class="pre">DEFAULT_OUTPUT_PATTERN</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'【问题】\\s*(.*?)\\s*【回答】\\s*(.*)'</span></span><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_OUTPUT_PATTERN" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">api_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'gpt-4o'</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">api_endpoint</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">system_prompt</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">input_template</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">reference_template</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">qa_pair_template</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_pattern</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">try_num</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Annotated</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Gt</span><span class="p"><span class="pre">(</span></span><span class="n"><span class="pre">gt</span></span><span class="o"><span class="pre">=</span></span><span class="m"><span class="pre">0</span></span><span class="p"><span class="pre">)</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">sampling_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/calibrate_qa_mapper.html#CalibrateQAMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.__init__" title="Link to this definition">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>api_model</strong> – API model name.</p></li>
-<li><p><strong>api_endpoint</strong> – URL endpoint for the API.</p></li>
-<li><p><strong>response_path</strong> – Path to extract content from the API response.
-Defaults to ‘choices.0.message.content’.</p></li>
-<li><p><strong>system_prompt</strong> – System prompt for the calibration task.</p></li>
-<li><p><strong>input_template</strong> – Template for building the model input.</p></li>
-<li><p><strong>reference_template</strong> – Template for formatting the reference text.</p></li>
-<li><p><strong>qa_pair_template</strong> – Template for formatting question-answer pairs.</p></li>
-<li><p><strong>output_pattern</strong> – Regular expression for parsing model output.</p></li>
-<li><p><strong>try_num</strong> – The number of retry attempts when there is an API
-call error or output parsing error.</p></li>
-<li><p><strong>model_params</strong> – Parameters for initializing the API model.</p></li>
-<li><p><strong>sampling_params</strong> – Extra parameters passed to the API call.
-e.g {‘temperature’: 0.9, ‘top_p’: 0.95}</p></li>
-<li><p><strong>kwargs</strong> – Extra keyword arguments.</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.build_input">
-<span class="sig-name descname"><span class="pre">build_input</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/calibrate_qa_mapper.html#CalibrateQAMapper.build_input"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.build_input" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.parse_output">
-<span class="sig-name descname"><span class="pre">parse_output</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">raw_output</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/calibrate_qa_mapper.html#CalibrateQAMapper.parse_output"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.parse_output" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/calibrate_qa_mapper.html#CalibrateQAMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.process_single" title="Link to this definition">¶</a></dt>
-<dd><p>For sample level, sample –&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-calibrate-qa-mapper-module">
+<h1>data_juicer.ops.mapper.calibrate_qa_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-calibrate-qa-mapper-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -569,21 +479,7 @@ e.g {‘temperature’: 0.9, ‘top_p’: 0.95}</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.calibrate_qa_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_SYSTEM_PROMPT"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.DEFAULT_SYSTEM_PROMPT</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_INPUT_TEMPLATE"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.DEFAULT_INPUT_TEMPLATE</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_REFERENCE_TEMPLATE"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.DEFAULT_REFERENCE_TEMPLATE</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_QA_PAIR_TEMPLATE"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.DEFAULT_QA_PAIR_TEMPLATE</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.DEFAULT_OUTPUT_PATTERN"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.DEFAULT_OUTPUT_PATTERN</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.__init__"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.build_input"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.build_input()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.parse_output"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.parse_output()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.calibrate_qa_mapper.CalibrateQAMapper.process_single"><code class="docutils literal notranslate"><span class="pre">CalibrateQAMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.calibrate_qa_mapper module</a></li>
 </ul>
 
           </div>

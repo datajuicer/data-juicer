@@ -469,80 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.video_trajectory_overlay_mapper">
-<span id="data-juicer-ops-mapper-video-trajectory-overlay-mapper-module"></span><h1>data_juicer.ops.mapper.video_trajectory_overlay_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_trajectory_overlay_mapper" title="Link to this heading">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_trajectory_overlay_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoTrajectoryOverlayMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_trajectory_overlay_mapper.html#VideoTrajectoryOverlayMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Prepare VLM-ready frames by sampling and overlaying hand trajectories.</p>
-<p>Implements the visualization step from paper <a class="reference external" href="https://arxiv.org/pdf/2510.21571">https://arxiv.org/pdf/2510.21571</a>:</p>
-<blockquote>
-<div><p>“From each segment, we evenly sample 8 frames and highlight hand
-trajectories on each frame by projecting the world-space trajectory
-of the hand palm from the current frame to the end of the clip.”</p>
-</div></blockquote>
-<p>For each atomic action segment (output of
-<code class="docutils literal notranslate"><span class="pre">VideoAtomicActionSegmentMapper</span></code>), this operator:</p>
-<ol class="arabic simple">
-<li><p>Evenly samples <code class="docutils literal notranslate"><span class="pre">n_sample_frames</span></code> frames from the segment.</p></li>
-<li><p>For each sampled frame, projects the <strong>future</strong> world-space wrist
-trajectory (from the current frame to the end of the segment) onto
-the image using camera intrinsics and cam_c2w.</p></li>
-<li><p>Draws the trajectory as a colored line with a dot at the current
-wrist position.</p></li>
-<li><p>Saves the overlay images and stores their paths in the segment.</p></li>
-</ol>
-<p>The output is written back into each segment dict under
-<code class="docutils literal notranslate"><span class="pre">&quot;overlay_frames&quot;</span></code>, ready to be consumed by the VLM captioning
-operator.</p>
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.PALM_JOINT_INDEX">
-<span class="sig-name descname"><span class="pre">PALM_JOINT_INDEX</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">9</span></span><a class="headerlink" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.PALM_JOINT_INDEX" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">segment_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'atomic_action_segments'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">camera_pose_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_camera_pose_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moge_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'camera_calibration_moge_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_frames'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">n_sample_frames</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">palm_joint_index</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">9</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dot_radius</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">line_thickness</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">4</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trajectory_alpha</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.7</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_trajectory_overlay_mapper.html#VideoTrajectoryOverlayMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.__init__" title="Link to this definition">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>segment_field</strong> – Meta field storing atomic action segments.</p></li>
-<li><p><strong>camera_pose_field</strong> – Meta field storing camera pose (cam_c2w).</p></li>
-<li><p><strong>moge_field</strong> – Meta field storing MoGe calibration (for fov_x).</p></li>
-<li><p><strong>frame_field</strong> – Field storing frame image paths.</p></li>
-<li><p><strong>save_dir</strong> – Directory to save overlay images.  If None, uses
-a temp directory derived from the first frame path.</p></li>
-<li><p><strong>n_sample_frames</strong> – Number of frames to evenly sample from
-each segment.</p></li>
-<li><p><strong>palm_joint_index</strong> – MANO joint index for the palm position.
-Default 9 = middle finger MCP (palm center proxy).
-Joint 0 = wrist root.</p></li>
-<li><p><strong>dot_radius</strong> – Radius of the dot at the current wrist position.</p></li>
-<li><p><strong>line_thickness</strong> – Thickness of the trajectory line.</p></li>
-<li><p><strong>trajectory_alpha</strong> – Alpha blending for the trajectory overlay.</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_trajectory_overlay_mapper.html#VideoTrajectoryOverlayMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.process_single" title="Link to this definition">¶</a></dt>
-<dd><p>For sample level, sample –&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-video-trajectory-overlay-mapper-module">
+<h1>data_juicer.ops.mapper.video_trajectory_overlay_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-trajectory-overlay-mapper-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -551,15 +479,7 @@ Joint 0 = wrist root.</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_trajectory_overlay_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper"><code class="docutils literal notranslate"><span class="pre">VideoTrajectoryOverlayMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.PALM_JOINT_INDEX"><code class="docutils literal notranslate"><span class="pre">VideoTrajectoryOverlayMapper.PALM_JOINT_INDEX</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoTrajectoryOverlayMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_trajectory_overlay_mapper.VideoTrajectoryOverlayMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoTrajectoryOverlayMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_trajectory_overlay_mapper module</a></li>
 </ul>
 
           </div>

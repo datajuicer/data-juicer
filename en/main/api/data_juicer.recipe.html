@@ -469,46 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.recipe">
-<span id="data-juicer-recipe-module"></span><h1>data_juicer.recipe module<a class="headerlink" href="#module-data_juicer.recipe" title="Link to this heading">¶</a></h1>
-<p>Validate, run, and analyze Data-Juicer recipes.</p>
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.recipe.validate">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.recipe.</span></span><span class="sig-name descname"><span class="pre">validate</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Path</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">operation</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Literal</span><span class="p"><span class="pre">[</span></span><span class="s"><span class="pre">'processing'</span></span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="s"><span class="pre">'analysis'</span></span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'processing'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">input_columns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">list</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">include_details</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">object</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/recipe.html#validate"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.recipe.validate" title="Link to this definition">¶</a></dt>
-<dd><p>Check a recipe mapping or YAML path without initializing a job. YAML locations are one-based.</p>
-<p>input_columns contains sampled column names per input, in binding order. Empty lists
-mean unknown. Missing columns are advisory. include_details reports export settings.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.recipe.dependencies">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.recipe.</span></span><span class="sig-name descname"><span class="pre">dependencies</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Namespace</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">object</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/config/recipe_dependencies.html#dependencies"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.recipe.dependencies" title="Link to this definition">¶</a></dt>
-<dd><p>Inspect direct operator requirements in this interpreter without loading data or recipe plugins.</p>
-<p>Reports active distribution constraints, missing packages, version conflicts and unresolved operators.
-Missing packages without operator version constraints use DJ’s installation defaults.
-Does not verify transitive dependencies, imports, hardware, model files or workers.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.recipe.install">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.recipe.</span></span><span class="sig-name descname"><span class="pre">install</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Namespace</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">object</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/config/recipe_dependencies.html#install"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.recipe.install" title="Link to this definition">¶</a></dt>
-<dd><p>Install missing distributions for a trusted recipe in this interpreter and return a fresh report.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.recipe.run">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.recipe.</span></span><span class="sig-name descname"><span class="pre">run</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Namespace</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">run_options</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/recipe.html#run"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.recipe.run" title="Link to this definition">¶</a></dt>
-<dd><p>Process a recipe from a mapping, file path, or initialized configuration.</p>
-<p>Return the executor result (normally a dataset for local processing).
-Query dj.job.status separately with the resolved work directory including the job ID.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.recipe.analyze">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.recipe.</span></span><span class="sig-name descname"><span class="pre">analyze</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">source</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">dict</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Path</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">Namespace</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">run_options</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/recipe.html#analyze"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.recipe.analyze" title="Link to this definition">¶</a></dt>
-<dd><p>Analyze filter statistics and tagging metadata. The CLI also accepts –auto –dataset_path PATH.</p>
-</dd></dl>
-
+  <section id="data-juicer-recipe-module">
+<h1>data_juicer.recipe module<a class="headerlink" href="#data-juicer-recipe-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -517,14 +479,7 @@ Query dj.job.status separately with the resolved work directory including the jo
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.recipe module</a><ul>
-<li><a class="reference internal" href="#data_juicer.recipe.validate"><code class="docutils literal notranslate"><span class="pre">validate()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.recipe.dependencies"><code class="docutils literal notranslate"><span class="pre">dependencies()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.recipe.install"><code class="docutils literal notranslate"><span class="pre">install()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.recipe.run"><code class="docutils literal notranslate"><span class="pre">run()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.recipe.analyze"><code class="docutils literal notranslate"><span class="pre">analyze()</span></code></a></li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.recipe module</a></li>
 </ul>
 
           </div>

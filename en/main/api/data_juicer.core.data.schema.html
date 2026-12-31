@@ -469,95 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.core.data.schema">
-<span id="data-juicer-core-data-schema-module"></span><h1>data_juicer.core.data.schema module<a class="headerlink" href="#module-data_juicer.core.data.schema" title="Link to this heading">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.data.schema.</span></span><span class="sig-name descname"><span class="pre">Schema</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">column_types</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">columns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/schema.html#Schema"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.data.schema.Schema" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
-<p>Dataset schema representation.</p>
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema.column_types">
-<span class="sig-name descname"><span class="pre">column_types</span></span><a class="headerlink" href="#data_juicer.core.data.schema.Schema.column_types" title="Link to this definition">¶</a></dt>
-<dd><p>Mapping of column names to their types</p>
-<dl class="field-list simple">
-<dt class="field-odd">Type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>Dict[str, Any]</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema.columns">
-<span class="sig-name descname"><span class="pre">columns</span></span><a class="headerlink" href="#data_juicer.core.data.schema.Schema.columns" title="Link to this definition">¶</a></dt>
-<dd><p>List of column names in order</p>
-<dl class="field-list simple">
-<dt class="field-odd">Type<span class="colon">:</span></dt>
-<dd class="field-odd"><p>List[str]</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="id0">
-<span class="sig-name descname"><span class="pre">column_types</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#id0" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py attribute">
-<dt class="sig sig-object py" id="id1">
-<span class="sig-name descname"><span class="pre">columns</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><a class="headerlink" href="#id1" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema.from_hf_features">
-<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">from_hf_features</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">features</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Features</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/schema.html#Schema.from_hf_features"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.data.schema.Schema.from_hf_features" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema.from_ray_schema">
-<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">from_ray_schema</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">schema</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/schema.html#Schema.from_ray_schema"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.data.schema.Schema.from_ray_schema" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema.map_hf_type_to_python">
-<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">map_hf_type_to_python</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">feature</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/schema.html#Schema.map_hf_type_to_python"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.data.schema.Schema.map_hf_type_to_python" title="Link to this definition">¶</a></dt>
-<dd><p>Map HuggingFace feature type to Python type.</p>
-<p>Recursively maps nested types (e.g., List[str], Dict[str, int]).</p>
-<p class="rubric">Examples</p>
-<p>Value(‘string’) -&gt; str
-Sequence(Value(‘int32’)) -&gt; List[int]
-Dict({‘text’: Value(‘string’)}) -&gt; Dict[str, Any]</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>feature</strong> – HuggingFace feature type</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Corresponding Python type</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema.map_ray_type_to_python">
-<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">map_ray_type_to_python</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ray_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">DataType</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/data/schema.html#Schema.map_ray_type_to_python"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.data.schema.Schema.map_ray_type_to_python" title="Link to this definition">¶</a></dt>
-<dd><p>Map Ray/Arrow data type to Python type.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>ray_type</strong> – PyArrow DataType</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>Corresponding Python type</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.data.schema.Schema.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">column_types</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">columns</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="headerlink" href="#data_juicer.core.data.schema.Schema.__init__" title="Link to this definition">¶</a></dt>
-<dd></dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-core-data-schema-module">
+<h1>data_juicer.core.data.schema module<a class="headerlink" href="#data-juicer-core-data-schema-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -566,21 +479,7 @@ Dict({‘text’: Value(‘string’)}) -&gt; Dict[str, Any]</p>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.data.schema module</a><ul>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema"><code class="docutils literal notranslate"><span class="pre">Schema</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema.column_types"><code class="docutils literal notranslate"><span class="pre">Schema.column_types</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema.columns"><code class="docutils literal notranslate"><span class="pre">Schema.columns</span></code></a></li>
-<li><a class="reference internal" href="#id0"><code class="docutils literal notranslate"><span class="pre">Schema.column_types</span></code></a></li>
-<li><a class="reference internal" href="#id1"><code class="docutils literal notranslate"><span class="pre">Schema.columns</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema.from_hf_features"><code class="docutils literal notranslate"><span class="pre">Schema.from_hf_features()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema.from_ray_schema"><code class="docutils literal notranslate"><span class="pre">Schema.from_ray_schema()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema.map_hf_type_to_python"><code class="docutils literal notranslate"><span class="pre">Schema.map_hf_type_to_python()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema.map_ray_type_to_python"><code class="docutils literal notranslate"><span class="pre">Schema.map_ray_type_to_python()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.data.schema.Schema.__init__"><code class="docutils literal notranslate"><span class="pre">Schema.__init__()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.core.data.schema module</a></li>
 </ul>
 
           </div>

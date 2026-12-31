@@ -477,69 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.core.elasticjuicer.ray_compute_flow">
-<span id="data-juicer-core-elasticjuicer-ray-compute-flow-module"></span><h1>data_juicer.core.elasticjuicer.ray_compute_flow module<a class="headerlink" href="#module-data_juicer.core.elasticjuicer.ray_compute_flow" title="链接到此标题。">¶</a></h1>
-<p>Resident GPU execution for Ray datasets and checkpoint intervals.</p>
-<p>The caller owns partitions, checkpoint barriers, recovery and final export.
-This module never starts/stops Ray, checkpoints rows, or retries whole tasks.</p>
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.segment_rejection">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.ray_compute_flow.</span></span><span class="sig-name descname"><span class="pre">segment_rejection</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ops</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">options</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#segment_rejection"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.segment_rejection" title="链接到此定义。">¶</a></dt>
-<dd><p>Return a fallback reason before any resident operator has executed.</p>
-</dd></dl>
-
-<dl class="py function">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.pool_resources">
-<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.ray_compute_flow.</span></span><span class="sig-name descname"><span class="pre">pool_resources</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ops</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">options</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">nodes</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#pool_resources"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.pool_resources" title="链接到此定义。">¶</a></dt>
-<dd><p>Check that one GPU node can host the whole pool and input work.</p>
-</dd></dl>
-
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.ray_compute_flow.</span></span><span class="sig-name descname"><span class="pre">RayComputeFlowSession</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">options</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">work_dir</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfg</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
-<p>One job-wide pool. The caller selects ordered execution intervals.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">options</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">work_dir</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfg</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">settings</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.__init__" title="链接到此定义。">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.fallback">
-<span class="sig-name descname"><span class="pre">fallback</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reason</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">required</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession.fallback"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.fallback" title="链接到此定义。">¶</a></dt>
-<dd></dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.plan_pool">
-<span class="sig-name descname"><span class="pre">plan_pool</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ops</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rows</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession.plan_pool"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.plan_pool" title="链接到此定义。">¶</a></dt>
-<dd><p>Wait for probe reservations to return before sizing the next interval.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.process">
-<span class="sig-name descname"><span class="pre">process</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ops</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">required</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">preflight_manual</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession.process"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.process" title="链接到此定义。">¶</a></dt>
-<dd><p>Execute one interval while retaining the caller's RayDataset settings.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.execute">
-<span class="sig-name descname"><span class="pre">execute</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ops</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">required</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession.execute"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.execute" title="链接到此定义。">¶</a></dt>
-<dd><p>Return a materialized Dataset, or None for a pre-execution fallback.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.release">
-<span class="sig-name descname"><span class="pre">release</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">before_replan</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession.release"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.release" title="链接到此定义。">¶</a></dt>
-<dd><p>Drain has finished; release reservations before another GPU path.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.finish">
-<span class="sig-name descname"><span class="pre">finish</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/ray_compute_flow.html#RayComputeFlowSession.finish"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.finish" title="链接到此定义。">¶</a></dt>
-<dd></dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-core-elasticjuicer-ray-compute-flow-module">
+<h1>data_juicer.core.elasticjuicer.ray_compute_flow module<a class="headerlink" href="#data-juicer-core-elasticjuicer-ray-compute-flow-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -548,21 +487,7 @@ This module never starts/stops Ray, checkpoints rows, or retries whole tasks.</p
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.ray_compute_flow module</a><ul>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.segment_rejection"><code class="docutils literal notranslate"><span class="pre">segment_rejection()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.pool_resources"><code class="docutils literal notranslate"><span class="pre">pool_resources()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.__init__"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.fallback"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession.fallback()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.plan_pool"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession.plan_pool()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.process"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession.process()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.execute"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession.execute()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.release"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession.release()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.ray_compute_flow.RayComputeFlowSession.finish"><code class="docutils literal notranslate"><span class="pre">RayComputeFlowSession.finish()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.ray_compute_flow module</a></li>
 </ul>
 
           </div>

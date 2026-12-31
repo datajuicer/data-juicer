@@ -497,7 +497,7 @@
 
 <span class="c1"># run NMF to decompose the signal and noise from the input audio</span>
 <div class="viewcode-block" id="separate_signal_noise">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.separate_signal_noise">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.audio_nmf_snr_filter.separate_signal_noise">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">separate_signal_noise</span><span class="p">(</span><span class="n">audio</span><span class="p">,</span> <span class="n">n_components</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">nmf_iter</span><span class="o">=</span><span class="mi">500</span><span class="p">):</span>
     <span class="c1"># convert spectral domain using Short-time Fourier transform</span>
     <span class="n">S</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">abs</span><span class="p">(</span><span class="n">librosa</span><span class="o">.</span><span class="n">stft</span><span class="p">(</span><span class="n">audio</span><span class="p">))</span>
@@ -509,9 +509,9 @@
     <span class="n">signal</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">W</span><span class="p">[:,</span> <span class="mi">0</span><span class="p">:</span><span class="mi">1</span><span class="p">],</span> <span class="n">H</span><span class="p">[</span><span class="mi">0</span><span class="p">:</span><span class="mi">1</span><span class="p">,</span> <span class="p">:])</span>
     <span class="n">noise</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">dot</span><span class="p">(</span><span class="n">W</span><span class="p">[:,</span> <span class="mi">1</span><span class="p">:</span><span class="mi">2</span><span class="p">],</span> <span class="n">H</span><span class="p">[</span><span class="mi">1</span><span class="p">:</span><span class="mi">2</span><span class="p">,</span> <span class="p">:])</span>
 
-    <span class="c1"># convert back to time domain</span>
-    <span class="n">signal_audio</span> <span class="o">=</span> <span class="n">librosa</span><span class="o">.</span><span class="n">istft</span><span class="p">(</span><span class="n">signal</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">angle</span><span class="p">(</span><span class="n">S</span><span class="p">)))</span>
-    <span class="n">noise_audio</span> <span class="o">=</span> <span class="n">librosa</span><span class="o">.</span><span class="n">istft</span><span class="p">(</span><span class="n">noise</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">angle</span><span class="p">(</span><span class="n">S</span><span class="p">)))</span>
+    <span class="c1"># Centered ISTFT otherwise discards the final partial hop, even the entire clip for short inputs.</span>
+    <span class="n">signal_audio</span> <span class="o">=</span> <span class="n">librosa</span><span class="o">.</span><span class="n">istft</span><span class="p">(</span><span class="n">signal</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">angle</span><span class="p">(</span><span class="n">S</span><span class="p">)),</span> <span class="n">length</span><span class="o">=</span><span class="n">audio</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
+    <span class="n">noise_audio</span> <span class="o">=</span> <span class="n">librosa</span><span class="o">.</span><span class="n">istft</span><span class="p">(</span><span class="n">noise</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">exp</span><span class="p">(</span><span class="mi">1</span><span class="n">j</span> <span class="o">*</span> <span class="n">np</span><span class="o">.</span><span class="n">angle</span><span class="p">(</span><span class="n">S</span><span class="p">)),</span> <span class="n">length</span><span class="o">=</span><span class="n">audio</span><span class="o">.</span><span class="n">shape</span><span class="p">[</span><span class="o">-</span><span class="mi">1</span><span class="p">])</span>
 
     <span class="k">return</span> <span class="n">signal_audio</span><span class="p">,</span> <span class="n">noise_audio</span></div>
 
@@ -519,7 +519,7 @@
 
 <span class="c1"># compute the SNR of an audio with NMF algorithm</span>
 <div class="viewcode-block" id="compute_nmf_snr">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.compute_nmf_snr">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.audio_nmf_snr_filter.compute_nmf_snr">[文档]</a>
 <span class="k">def</span><span class="w"> </span><span class="nf">compute_nmf_snr</span><span class="p">(</span><span class="n">audio_data</span><span class="p">,</span> <span class="n">nmf_iter</span><span class="o">=</span><span class="mi">500</span><span class="p">):</span>
     <span class="c1"># separate the signal and noise parts from the original audio</span>
     <span class="n">signal</span><span class="p">,</span> <span class="n">noise</span> <span class="o">=</span> <span class="n">separate_signal_noise</span><span class="p">(</span><span class="n">audio_data</span><span class="p">,</span> <span class="n">n_components</span><span class="o">=</span><span class="mi">2</span><span class="p">,</span> <span class="n">nmf_iter</span><span class="o">=</span><span class="n">nmf_iter</span><span class="p">)</span>
@@ -539,7 +539,7 @@
 
 
 <div class="viewcode-block" id="AudioNMFSNRFilter">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.AudioNMFSNRFilter">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.audio_nmf_snr_filter.AudioNMFSNRFilter">[文档]</a>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="nd">@LOADED_AUDIOS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">AudioNMFSNRFilter</span><span class="p">(</span><span class="n">Filter</span><span class="p">):</span>
@@ -556,7 +556,7 @@
 <span class="sd">    array. The key metric is stored in the 'audio_nmf_snr' field."""</span>
 
 <div class="viewcode-block" id="AudioNMFSNRFilter.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.AudioNMFSNRFilter.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.audio_nmf_snr_filter.AudioNMFSNRFilter.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">min_snr</span><span class="p">:</span> <span class="nb">float</span> <span class="o">=</span> <span class="mi">0</span><span class="p">,</span>
@@ -595,7 +595,7 @@
 
 
 <div class="viewcode-block" id="AudioNMFSNRFilter.compute_stats_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.AudioNMFSNRFilter.compute_stats_single">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.audio_nmf_snr_filter.AudioNMFSNRFilter.compute_stats_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">compute_stats_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">,</span> <span class="n">context</span><span class="o">=</span><span class="kc">False</span><span class="p">):</span>
         <span class="c1"># check if it's computed already</span>
         <span class="k">if</span> <span class="n">StatsKeys</span><span class="o">.</span><span class="n">audio_nmf_snr</span> <span class="ow">in</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">]:</span>
@@ -619,7 +619,7 @@
 
 
 <div class="viewcode-block" id="AudioNMFSNRFilter.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.AudioNMFSNRFilter.process_single">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.filter.audio_nmf_snr_filter.html#data_juicer.ops.filter.audio_nmf_snr_filter.AudioNMFSNRFilter.process_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
         <span class="n">audio_snrs</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="n">Fields</span><span class="o">.</span><span class="n">stats</span><span class="p">][</span><span class="n">StatsKeys</span><span class="o">.</span><span class="n">audio_nmf_snr</span><span class="p">]</span>
         <span class="n">keep_bools</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">array</span><span class="p">([</span><span class="bp">self</span><span class="o">.</span><span class="n">get_keep_boolean</span><span class="p">(</span><span class="n">snr</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">min_snr</span><span class="p">,</span> <span class="bp">self</span><span class="o">.</span><span class="n">max_snr</span><span class="p">)</span> <span class="k">for</span> <span class="n">snr</span> <span class="ow">in</span> <span class="n">audio_snrs</span><span class="p">])</span>

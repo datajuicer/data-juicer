@@ -469,57 +469,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.grouper.key_value_grouper">
-<span id="data-juicer-ops-grouper-key-value-grouper-module"></span><h1>data_juicer.ops.grouper.key_value_grouper module<a class="headerlink" href="#module-data_juicer.ops.grouper.key_value_grouper" title="Link to this heading">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.grouper.key_value_grouper.</span></span><span class="sig-name descname"><span class="pre">KeyValueGrouper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/grouper/key_value_grouper.html#KeyValueGrouper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper" title="Link to this definition">¶</a></dt>
-<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Grouper" title="data_juicer.ops.base_op.Grouper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Grouper</span></code></a></p>
-<p>Groups samples into batches based on values in specified keys.</p>
-<p>This operator groups samples by the values of the given keys, which can be nested. If no
-keys are provided, it defaults to using the text key. It uses a naive grouping strategy
-to batch samples with identical key values. The resulting dataset is a list of batched
-samples, where each batch contains samples that share the same key values. This is
-useful for organizing data by specific attributes or features.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">group_by_keys</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/grouper/key_value_grouper.html#KeyValueGrouper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.__init__" title="Link to this definition">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>group_by_keys</strong> – group samples according values in the keys.
-Support for nested keys such as “__dj__stats__.text_len”.
-It is [self.text_key] in default.</p></li>
-<li><p><strong>args</strong> – extra args</p></li>
-<li><p><strong>kwargs</strong> – extra args</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.process">
-<span class="sig-name descname"><span class="pre">process</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/grouper/key_value_grouper.html#KeyValueGrouper.process"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.process" title="Link to this definition">¶</a></dt>
-<dd><p>Dataset –&gt; dataset.</p>
-<dl class="field-list simple">
-<dt class="field-odd">Parameters<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>dataset</strong> – input dataset</p>
-</dd>
-<dt class="field-even">Returns<span class="colon">:</span></dt>
-<dd class="field-even"><p>dataset of batched samples.</p>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.run_ray">
-<span class="sig-name descname"><span class="pre">run_ray</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/grouper/key_value_grouper.html#KeyValueGrouper.run_ray"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.run_ray" title="Link to this definition">¶</a></dt>
-<dd><p>Group across Ray blocks. Each group must fit in memory on one worker.</p>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-grouper-key-value-grouper-module">
+<h1>data_juicer.ops.grouper.key_value_grouper module<a class="headerlink" href="#data-juicer-ops-grouper-key-value-grouper-module" title="Link to this heading">¶</a></h1>
 </section>
 
 
@@ -528,15 +479,7 @@ It is [self.text_key] in default.</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.grouper.key_value_grouper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper"><code class="docutils literal notranslate"><span class="pre">KeyValueGrouper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.__init__"><code class="docutils literal notranslate"><span class="pre">KeyValueGrouper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.process"><code class="docutils literal notranslate"><span class="pre">KeyValueGrouper.process()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.grouper.key_value_grouper.KeyValueGrouper.run_ray"><code class="docutils literal notranslate"><span class="pre">KeyValueGrouper.run_ray()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.grouper.key_value_grouper module</a></li>
 </ul>
 
           </div>

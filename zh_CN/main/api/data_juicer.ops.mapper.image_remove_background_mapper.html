@@ -477,65 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.image_remove_background_mapper">
-<span id="data-juicer-ops-mapper-image-remove-background-mapper-module"></span><h1>data_juicer.ops.mapper.image_remove_background_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.image_remove_background_mapper" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.image_remove_background_mapper.</span></span><span class="sig-name descname"><span class="pre">ImageRemoveBackgroundMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_remove_background_mapper.html#ImageRemoveBackgroundMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Mapper to remove the background of images.</p>
-<p>This operator processes each image in the sample, removing its background. It uses the
-<cite>rembg</cite> library to perform the background removal. If <cite>alpha_matting</cite> is enabled, it
-applies alpha matting with specified thresholds and erosion size. The resulting images
-are saved in PNG format. The <cite>bgcolor</cite> parameter can be set to specify a custom
-background color for the cutout image. The processed images are stored in the directory
-specified by <cite>save_dir</cite>, or in the same directory as the input files if <cite>save_dir</cite> is
-not provided. For files written to a new path, <cite>source_file</cite> records
-the input paths. Samples without images are retained with an empty
-<cite>source_file</cite> list.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">alpha_matting</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alpha_matting_foreground_threshold</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">240</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alpha_matting_background_threshold</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">alpha_matting_erode_size</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">bgcolor</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Tuple</span><span class="p"><span class="pre">[</span></span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">int</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">save_dir</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_remove_background_mapper.html#ImageRemoveBackgroundMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>alpha_matting</strong> -- (bool, optional)
-Flag indicating whether to use alpha matting. Defaults to False.</p></li>
-<li><p><strong>alpha_matting_foreground_threshold</strong> -- (int, optional)
-Foreground threshold for alpha matting. Defaults to 240.</p></li>
-<li><p><strong>alpha_matting_background_threshold</strong> -- (int, optional)
-Background threshold for alpha matting. Defaults to 10.</p></li>
-<li><p><strong>alpha_matting_erode_size</strong> -- (int, optional)
-Erosion size for alpha matting. Defaults to 10.</p></li>
-<li><p><strong>bgcolor</strong> -- (Optional[Tuple[int, int, int, int]], optional)
-Background color for the cutout image. Defaults to None.</p></li>
-<li><p><strong>save_dir</strong> -- The directory where generated image files will be stored.
-If not specified, outputs will be saved in the same directory as their corresponding input files.
-This path can alternatively be defined by setting the <cite>DJ_PRODUCED_DATA_DIR</cite> environment variable.</p></li>
-</ul>
-</dd>
-</dl>
-<p><a href="#id1"><span class="problematic" id="id2">*</span></a>args (Optional[Any]): Additional positional arguments.
-<a href="#id3"><span class="problematic" id="id4">**</span></a>kwargs (Optional[Any]): Additional keyword arguments.</p>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_remove_background_mapper.html#ImageRemoveBackgroundMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper.process_single" title="链接到此定义。">¶</a></dt>
-<dd><p>For sample level, sample --&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-image-remove-background-mapper-module">
+<h1>data_juicer.ops.mapper.image_remove_background_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-image-remove-background-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -544,14 +487,7 @@ This path can alternatively be defined by setting the <cite>DJ_PRODUCED_DATA_DIR
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.image_remove_background_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper"><code class="docutils literal notranslate"><span class="pre">ImageRemoveBackgroundMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ImageRemoveBackgroundMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.image_remove_background_mapper.ImageRemoveBackgroundMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ImageRemoveBackgroundMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.image_remove_background_mapper module</a></li>
 </ul>
 
           </div>

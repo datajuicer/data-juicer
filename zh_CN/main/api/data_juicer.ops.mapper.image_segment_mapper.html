@@ -477,54 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.image_segment_mapper">
-<span id="data-juicer-ops-mapper-image-segment-mapper-module"></span><h1>data_juicer.ops.mapper.image_segment_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.image_segment_mapper" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.image_segment_mapper.</span></span><span class="sig-name descname"><span class="pre">ImageSegmentMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_segment_mapper.html#ImageSegmentMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Perform segment-anything on images and return the bounding boxes.</p>
-<p>This operator uses a FastSAM model to detect and segment objects in images, returning
-their bounding boxes. It processes each image in the sample, and stores the bounding
-boxes in the 'bbox_tag' field under the 'meta' key. If no images are present in the
-sample, an empty array is stored instead. The operator allows setting the image
-resolution, confidence threshold, and IoU (Intersection over Union) score threshold for
-the segmentation process. Bounding boxes are represented as N x M x 4 arrays, where N is
-the number of images, M is the number of detected boxes, and 4 represents the
-coordinates.</p>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">imgsz</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">1024</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">conf</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.05</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">iou</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">0.5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'FastSAM-x.pt'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_segment_mapper.html#ImageSegmentMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>imgsz</strong> -- resolution for image resizing</p></li>
-<li><p><strong>conf</strong> -- confidence score threshold</p></li>
-<li><p><strong>iou</strong> -- IoU (Intersection over Union) score threshold</p></li>
-<li><p><strong>model_path</strong> -- the path to the FastSAM model. Model name should be
-one of ['FastSAM-x.pt', 'FastSAM-s.pt'].</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/image_segment_mapper.html#ImageSegmentMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper.process_single" title="链接到此定义。">¶</a></dt>
-<dd><p>For sample level, sample --&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-image-segment-mapper-module">
+<h1>data_juicer.ops.mapper.image_segment_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-image-segment-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -533,14 +487,7 @@ one of ['FastSAM-x.pt', 'FastSAM-s.pt'].</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.image_segment_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper"><code class="docutils literal notranslate"><span class="pre">ImageSegmentMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper.__init__"><code class="docutils literal notranslate"><span class="pre">ImageSegmentMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.image_segment_mapper.ImageSegmentMapper.process_single"><code class="docutils literal notranslate"><span class="pre">ImageSegmentMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.image_segment_mapper module</a></li>
 </ul>
 
           </div>

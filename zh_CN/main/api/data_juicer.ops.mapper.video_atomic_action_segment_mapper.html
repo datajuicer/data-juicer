@@ -477,88 +477,8 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="module-data_juicer.ops.mapper.video_atomic_action_segment_mapper">
-<span id="data-juicer-ops-mapper-video-atomic-action-segment-mapper-module"></span><h1>data_juicer.ops.mapper.video_atomic_action_segment_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_atomic_action_segment_mapper" title="链接到此标题。">¶</a></h1>
-<dl class="py class">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper">
-<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_atomic_action_segment_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoAtomicActionSegmentMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_atomic_action_segment_mapper.html#VideoAtomicActionSegmentMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper" title="链接到此定义。">¶</a></dt>
-<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
-<p>Segment a unified hand trajectory into atomic action clips.</p>
-<p>Implements the algorithm from paper <a class="reference external" href="https://arxiv.org/pdf/2510.21571">https://arxiv.org/pdf/2510.21571</a>:</p>
-<blockquote>
-<div><p>&quot;we detect speed minima of the 3D hand wrists in the world space
-and use them as cutting points.  We smooth the hand trajectory and
-select points that are local speed minima within a fixed window
-centered on each point.&quot;</p>
-</div></blockquote>
-<p>The operator reads the merged hand_action_tags (output of
-<code class="docutils literal notranslate"><span class="pre">VideoClipReassemblyMapper</span></code>) and produces a list of segments.
-Each segment contains the start and end frame indices, plus sliced
-states / actions / joints for that segment.</p>
-<p>Segmentation is applied <strong>independently</strong> for left and right hands.
-A frame is a cutting point if it is a speed local minimum within a
-window of <code class="docutils literal notranslate"><span class="pre">min_window</span></code> frames on each side.</p>
-<p>Output field (<code class="docutils literal notranslate"><span class="pre">segment_field</span></code>) structure:</p>
-<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="p">[</span>
-    <span class="p">{</span>
-        <span class="s2">"hand_type"</span><span class="p">:</span> <span class="s2">"right"</span><span class="p">,</span>
-        <span class="s2">"segment_id"</span><span class="p">:</span> <span class="mi">0</span><span class="p">,</span>
-        <span class="s2">"start_frame"</span><span class="p">:</span> <span class="mi">10</span><span class="p">,</span>
-        <span class="s2">"end_frame"</span><span class="p">:</span> <span class="mi">45</span><span class="p">,</span>
-        <span class="s2">"states"</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">],</span>
-        <span class="s2">"actions"</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">],</span>
-        <span class="s2">"valid_frame_ids"</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">],</span>
-        <span class="s2">"joints_world"</span><span class="p">:</span> <span class="p">[</span><span class="o">...</span><span class="p">],</span>
-    <span class="p">},</span>
-    <span class="o">...</span>
-<span class="p">]</span>
-</pre></div>
-</div>
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper.__init__">
-<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hand_action_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hand_action_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">segment_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'atomic_action_segments'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">speed_smooth_window</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_window</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">15</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_segment_frames</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">8</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">max_segment_frames</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">300</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hand_type</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'both'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_atomic_action_segment_mapper.html#VideoAtomicActionSegmentMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper.__init__" title="链接到此定义。">¶</a></dt>
-<dd><p>Initialization method.</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><ul class="simple">
-<li><p><strong>hand_action_field</strong> -- Meta field storing merged hand action
-results (output of VideoClipReassemblyMapper).</p></li>
-<li><p><strong>segment_field</strong> -- Output meta field for atomic segments.</p></li>
-<li><p><strong>speed_smooth_window</strong> -- Window size for Savitzky-Golay
-smoothing of the speed signal before minima detection.
-Must be odd.</p></li>
-<li><p><strong>min_window</strong> -- Half-window size for local minima detection.
-A frame is a local minimum only if it is the minimum
-within <code class="docutils literal notranslate"><span class="pre">[t</span> <span class="pre">-</span> <span class="pre">min_window,</span> <span class="pre">t</span> <span class="pre">+</span> <span class="pre">min_window]</span></code>.
-Larger values → fewer, longer segments.</p></li>
-<li><p><strong>min_segment_frames</strong> -- Minimum frames per segment.
-Segments shorter than this are merged with neighbors.</p></li>
-<li><p><strong>max_segment_frames</strong> -- Maximum frames per segment.
-Segments longer than this are forcibly split at
-the deepest speed minimum.</p></li>
-<li><p><strong>hand_type</strong> -- Which hand(s) to segment: 'left', 'right',
-or 'both'.</p></li>
-</ul>
-</dd>
-</dl>
-</dd></dl>
-
-<dl class="py method">
-<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper.process_single">
-<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_atomic_action_segment_mapper.html#VideoAtomicActionSegmentMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper.process_single" title="链接到此定义。">¶</a></dt>
-<dd><p>For sample level, sample --&gt; sample</p>
-<dl class="field-list simple">
-<dt class="field-odd">参数<span class="colon">:</span></dt>
-<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
-</dd>
-<dt class="field-even">返回<span class="colon">:</span></dt>
-<dd class="field-even"><p>processed sample</p>
-</dd>
-</dl>
-</dd></dl>
-
-</dd></dl>
-
+  <section id="data-juicer-ops-mapper-video-atomic-action-segment-mapper-module">
+<h1>data_juicer.ops.mapper.video_atomic_action_segment_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-atomic-action-segment-mapper-module" title="链接到此标题。">¶</a></h1>
 </section>
 
 
@@ -567,14 +487,7 @@ or 'both'.</p></li>
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_atomic_action_segment_mapper module</a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper"><code class="docutils literal notranslate"><span class="pre">VideoAtomicActionSegmentMapper</span></code></a><ul>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoAtomicActionSegmentMapper.__init__()</span></code></a></li>
-<li><a class="reference internal" href="#data_juicer.ops.mapper.video_atomic_action_segment_mapper.VideoAtomicActionSegmentMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoAtomicActionSegmentMapper.process_single()</span></code></a></li>
-</ul>
-</li>
-</ul>
-</li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_atomic_action_segment_mapper module</a></li>
 </ul>
 
           </div>

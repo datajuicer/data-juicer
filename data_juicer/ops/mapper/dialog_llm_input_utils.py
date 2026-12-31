@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from typing import List, Tuple
 
+TRUNCATION_MODES = ("head", "tail", "head_tail")
+
 
 def build_dialog_turns_for_prompt(
     sample: dict,
@@ -52,8 +54,11 @@ def clip_text_for_dialog_prompt(
     text: str,
     max_chars: int,
     note: str = "truncated",
+    mode: str = "head",
 ) -> str:
     """Truncate long ``text`` for API prompts when ``max_chars`` > 0.
+
+    ``mode`` is the part to keep: ``head``, ``tail``, or ``head_tail`` for half from each end.
 
     Agent traces often concatenate tool outputs into ``response``; formatter
     limits elsewhere do not apply to these mappers' ``history_key`` payloads.
@@ -64,11 +69,14 @@ def clip_text_for_dialog_prompt(
         return text
     if len(text) <= max_chars:
         return text
-    suffix = f"\n…[{note}]…"
-    take = max_chars - len(suffix)
-    if take <= 0:
-        return text[: max_chars - 1] + "…"
-    return text[:take] + suffix
+    marker = f"\n…[{note}]…"
+    if mode != "head":
+        marker += "\n"
+    if max_chars <= len(marker):
+        marker = "…"
+    take = max_chars - len(marker)
+    head = {"head": take, "tail": 0, "head_tail": take // 2}[mode]
+    return text[:head] + marker + text[len(text) - (take - head) :]  # noqa: E203
 
 
 def clip_query_response_pair(
@@ -76,14 +84,16 @@ def clip_query_response_pair(
     r: object,
     max_query_chars: int,
     max_response_chars: int,
+    mode: str = "head",
 ) -> Tuple[str, str]:
     qs = "" if q is None else str(q)
     rs = "" if r is None else str(r)
     return (
-        clip_text_for_dialog_prompt(qs, max_query_chars, "query truncated"),
+        clip_text_for_dialog_prompt(qs, max_query_chars, "query truncated", mode),
         clip_text_for_dialog_prompt(
             rs,
             max_response_chars,
             "response truncated",
+            mode,
         ),
     )

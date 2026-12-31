@@ -166,6 +166,35 @@ class TestDialogQualityMappersSmoke(DataJuicerTestCaseBase):
         self.assertEqual(meta.get("score"), 2.0)
         self.assertEqual(meta.get("eval_kind"), "agent_tool")
 
+    @patch(_M + ".prepare_model")
+    @patch(_M + ".get_model")
+    def test_truncation_mode(self, mock_get, mock_prepare):
+        prompts = []
+
+        def fake_client(messages, **kwargs):
+            prompts.append(messages[1]["content"])
+            return '{"score": 3, "reason": "test"}'
+
+        mock_get.return_value = fake_client
+        long_text = "START" + "x" * 500 + "END"
+        limits = {
+            "max_query_chars_for_prompt": 100,
+            "max_response_chars_for_prompt": 100,
+            "trajectory_text_max_chars": 100,
+        }
+        expected = {"head": (True, False), "tail": (False, True), "head_tail": (True, True)}
+        for cls in [c for c, _ in _DIALOG_TURN_MAPPERS] + [AgentTraceCoherenceMapper, AgentToolRelevanceMapper]:
+            for mode, (has_start, has_end) in expected.items():
+                with self.subTest(mapper=cls.__name__, mode=mode):
+                    sample = {Fields.meta: {}, "text": long_text, "query": long_text, "response": long_text}
+                    cls(truncation_mode=mode, **limits).process_single(sample)
+                    self.assertEqual("START" in prompts[-1], has_start)
+                    self.assertEqual("END" in prompts[-1], has_end)
+            cls(**limits).process_single({Fields.meta: {}, "text": long_text, "query": long_text, "response": long_text})
+            self.assertTrue("START" in prompts[-1] and "END" in prompts[-1])
+        with self.assertRaises(ValueError):
+            AgentTraceCoherenceMapper(truncation_mode="middle")
+
 
 if __name__ == "__main__":
     unittest.main()

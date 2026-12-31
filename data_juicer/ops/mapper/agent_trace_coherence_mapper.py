@@ -47,4 +47,5 @@ class AgentTraceCoherenceMapper(_DialogQualityLLMMapperBase):
             sample,
             text_key=self.text_key,
             max_chars=self.trajectory_text_max_chars,
+            truncation_mode=self.truncation_mode,
         )

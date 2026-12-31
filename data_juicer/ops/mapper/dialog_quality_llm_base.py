@@ -12,6 +12,8 @@ deduplicates so that final turn is not repeated under both "Earlier turns" and
 Override rubrics by subclassing or forking the mapper; rubric text stays English-friendly.
 Pass ``preferred_output_lang="zh"`` (YAML) so JSON ``reason`` and instructions use Chinese;
 ``"en"`` keeps English (default).
+Inputs over the length limits are cut by ``truncation_mode``: ``head`` keeps the beginning, ``tail`` keeps the
+end, and ``head_tail`` (default) keeps half from each end.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ from loguru import logger
 from pydantic import NonNegativeInt, PositiveInt
 
 from data_juicer.ops.base_op import Mapper
+from data_juicer.ops.mapper.dialog_llm_input_utils import TRUNCATION_MODES
 from data_juicer.ops.mapper.dialog_quality_llm_utils import (
     build_dialog_turn_eval_user_content,
     extract_json_object,
@@ -57,6 +60,7 @@ class _DialogQualityLLMMapperBase(Mapper):
         max_query_chars_for_prompt: NonNegativeInt = 6000,
         max_response_chars_for_prompt: NonNegativeInt = 8000,
         trajectory_text_max_chars: NonNegativeInt = 12000,
+        truncation_mode: str = "head_tail",
         tool_types_key: str = MetaKeys.agent_tool_types,
         primary_tool_key: str = MetaKeys.primary_tool_type,
         try_num: PositiveInt = 2,
@@ -74,6 +78,9 @@ class _DialogQualityLLMMapperBase(Mapper):
         self.max_query_chars_for_prompt = int(max_query_chars_for_prompt)
         self.max_response_chars_for_prompt = int(max_response_chars_for_prompt)
         self.trajectory_text_max_chars = int(trajectory_text_max_chars)
+        if truncation_mode not in TRUNCATION_MODES:
+            raise ValueError(f"truncation_mode must be one of {TRUNCATION_MODES}, got {truncation_mode!r}")
+        self.truncation_mode = truncation_mode
         self.tool_types_key = tool_types_key
         self.primary_tool_key = primary_tool_key
         self.try_num = int(try_num)
@@ -162,4 +169,5 @@ class _DialogTurnQualityMapper(_DialogQualityLLMMapperBase):
             max_round=self.max_round,
             max_query_chars=self.max_query_chars_for_prompt,
             max_response_chars=self.max_response_chars_for_prompt,
+            truncation_mode=self.truncation_mode,
         )

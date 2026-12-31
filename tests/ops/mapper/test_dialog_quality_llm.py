@@ -182,16 +182,26 @@ class TestDialogQualityMappersSmoke(DataJuicerTestCaseBase):
             "max_response_chars_for_prompt": 100,
             "trajectory_text_max_chars": 100,
         }
+
+        def build_prompt(cls, **kwargs):
+            sample = {
+                Fields.meta: {},
+                "text": long_text,
+                "dialog_history": [("earlier " + long_text, long_text)],
+                "query": long_text,
+                "response": long_text,
+            }
+            cls(**limits, **kwargs).process_single(sample)
+            return prompts[-1]
+
         expected = {"head": (True, False), "tail": (False, True), "head_tail": (True, True)}
         for cls in [c for c, _ in _DIALOG_TURN_MAPPERS] + [AgentTraceCoherenceMapper, AgentToolRelevanceMapper]:
             for mode, (has_start, has_end) in expected.items():
                 with self.subTest(mapper=cls.__name__, mode=mode):
-                    sample = {Fields.meta: {}, "text": long_text, "query": long_text, "response": long_text}
-                    cls(truncation_mode=mode, **limits).process_single(sample)
-                    self.assertEqual("START" in prompts[-1], has_start)
-                    self.assertEqual("END" in prompts[-1], has_end)
-            cls(**limits).process_single({Fields.meta: {}, "text": long_text, "query": long_text, "response": long_text})
-            self.assertTrue("START" in prompts[-1] and "END" in prompts[-1])
+                    prompt = build_prompt(cls, truncation_mode=mode)
+                    self.assertEqual("START" in prompt, has_start)
+                    self.assertEqual("END" in prompt, has_end)
+            self.assertEqual(build_prompt(cls), build_prompt(cls, truncation_mode="head_tail"))
         with self.assertRaises(ValueError):
             AgentTraceCoherenceMapper(truncation_mode="middle")
 

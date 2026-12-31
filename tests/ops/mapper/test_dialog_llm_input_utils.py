@@ -21,9 +21,7 @@ class TestBuildDialogTurnsForPrompt(DataJuicerTestCaseBase):
         text = "a" * 50 + "b" * 50
         self.assertEqual(clip_text_for_dialog_prompt(text, 40, "cut"), "a" * 32 + "\n…[cut]…")
         self.assertEqual(clip_text_for_dialog_prompt(text, 40, "cut", "tail"), "\n…[cut]…\n" + "b" * 31)
-        self.assertEqual(
-            clip_text_for_dialog_prompt(text, 40, "cut", "head_tail"), "a" * 15 + "\n…[cut]…\n" + "b" * 16
-        )
+        self.assertEqual(clip_text_for_dialog_prompt(text, 40, "cut", "head_tail"), "a" * 15 + "\n…[cut]…\n" + "b" * 16)
 
     def test_clip_modes_respect_limit(self):
         for mode in TRUNCATION_MODES:

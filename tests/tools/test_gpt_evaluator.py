@@ -99,6 +99,19 @@ class GPTEvaluatorTest(DataJuicerTestCaseBase):
         self.assertIsNone(rows[1]["score1"])
         self.assertEqual(rows[1]["score2"], [6.0, 6.0])
 
+    def test_last_nonblank_score_line_counts(self):
+        rows, summary, _ = self.run_evaluator(["review\r\n 8,6  \r\n  \t", OK_B])
+        self.assertEqual(rows[0]["score1"], [8.0, 6.0])
+        self.assertEqual(summary, [{"target": 9.0, "baseline": 5.0}])
+
+    def test_nonfinite_scores_do_not_poison_averages(self):
+        for score in ("nan", "Inf", "-Infinity", "1e500"):
+            with self.subTest(score=score):
+                rows, summary, out = self.run_evaluator([OK_A, OK_B, OK_C, f"review\n6,{score}"])
+                self.assertIsNone(rows[1]["score2"])
+                self.assertEqual(summary, [{"target": 9.0, "baseline": 5.0}])
+                self.assertIn("1/2", out)
+
     def test_all_comparisons_failed_reports_no_averages(self):
         rows, summary, out = self.run_evaluator(["error", "error", "error", "error"])
         self.assertEqual(summary, [])

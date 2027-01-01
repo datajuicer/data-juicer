@@ -74,6 +74,28 @@ class FileUtilsTest(DataJuicerTestCaseBase):
             result_txt[suffix] = sorted(result_txt[suffix])
         self.assertEqual(result_txt, expected_txt)
 
+    def test_find_files_with_suffix_dotless_filenames(self):
+        fn_list = ["Dockerfile", "makefile", "notes.txt", "Dockerfile.dev"]
+        for fn in fn_list:
+            with open(os.path.join(self.temp_output_path, fn), "w") as f:
+                f.write(fn)
+
+        result = find_files_with_suffix(self.temp_output_path, ["Dockerfile", "Makefile", ".txt"])
+        expected = {
+            ".dockerfile": [os.path.join(self.temp_output_path, "Dockerfile")],
+            ".makefile": [os.path.join(self.temp_output_path, "makefile")],
+            ".txt": [os.path.join(self.temp_output_path, "notes.txt")],
+        }
+        for suffix in result:
+            result[suffix] = sorted(result[suffix])
+        self.assertEqual(result, expected)
+
+        result_single = find_files_with_suffix(os.path.join(self.temp_output_path, "Dockerfile"), "Dockerfile")
+        self.assertEqual(
+            result_single,
+            {".dockerfile": [os.path.join(self.temp_output_path, "Dockerfile")]},
+        )
+
     def test_is_absolute_path(self):
         # relative paths -> False
         self.assertFalse(is_absolute_path("relative/path"))

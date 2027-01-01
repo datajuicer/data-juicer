@@ -567,6 +567,30 @@ class CkptUtilsEdgeCaseTest(DataJuicerTestCaseBase):
             mgr.checkpoint_exists(os.path.join(self.tmp_dir, "no_such_file"))
         )
 
+    def test_resumed_selection_keeps_matching_checkpoint_and_ops(self):
+        ops = [{"load": {}}, {"select": {}}]
+        original = CheckpointManager(self.tmp_dir, ops)
+        original.record(ops[0])
+        original.save_checkpoint(NestedDataset.from_dict({"text": ["a", "b", "c"]}))
+
+        resumed = CheckpointManager(self.tmp_dir, ops)
+        selected = resumed.load_checkpoint().select([2, 0])
+        resumed.record(ops[1])
+        self.assertIsNone(resumed.save_checkpoint(selected))
+        self.assertEqual(list(selected["text"]), ["c", "a"])
+
+        restored = CheckpointManager(self.tmp_dir, ops)
+        self.assertEqual(restored.get_left_process_list(), ops[1:])
+        self.assertEqual(list(restored.load_checkpoint()["text"]), ["a", "b", "c"])
+
+    def test_save_dataset_backed_by_another_directory(self):
+        source = CheckpointManager(os.path.join(self.tmp_dir, "source"), [])
+        source.save_checkpoint(NestedDataset.from_dict({"text": ["a", "b"]}))
+        target = CheckpointManager(os.path.join(self.tmp_dir, "target"), [])
+        selected = source.load_checkpoint().select([1])
+        self.assertEqual(target.save_checkpoint(selected), target.ckpt_ds_dir)
+        self.assertEqual(list(target.load_checkpoint()["text"]), ["b"])
+
     def test_save_checkpoint_empty_dataset(self):
         """Saving an empty dataset logs warning and still writes op record."""
         ckpt_path = os.path.join(self.tmp_dir, "ckpt_empty")
@@ -582,6 +606,19 @@ class CkptUtilsEdgeCaseTest(DataJuicerTestCaseBase):
         with open(mgr.ckpt_op_record) as f:
             ops = json.load(f)
         self.assertEqual(ops, [{"op_a": {}}])
+
+    def test_empty_save_preserves_previous_checkpoint(self):
+        ops = [{"mapper": {}}, {"filter": {}}]
+        dataset = NestedDataset.from_dict({"text": ["short"]})
+        manager = CheckpointManager(self.tmp_dir, ops)
+        manager.record(ops[0])
+        manager.save_checkpoint(dataset)
+        manager.record(ops[1])
+        manager.save_checkpoint(dataset.select([]))
+
+        resumed = CheckpointManager(self.tmp_dir, ops)
+        self.assertEqual(resumed.get_left_process_list(), ops[1:])
+        self.assertDatasetEqual(resumed.load_checkpoint(), dataset)
 
     def test_should_checkpoint_unknown_strategy(self):
         """Unknown strategy logs warning and defaults to True."""

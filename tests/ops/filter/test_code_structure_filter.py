@@ -55,6 +55,40 @@ class CodeStructureFilterTest(DataJuicerTestCaseBase):
         op = CodeStructureFilter()
         self._run_code_structure_filter(ds_list, ds_list, op)
 
+    def test_python_source_with_utf8_signature(self):
+        # A plain UTF-8 decode preserves the signature as a leading character.
+        signed = CODE_WITH_DOCS.encode("utf-8-sig").decode("utf-8")
+        rows = [{"text": text} for text in (CODE_WITH_DOCS, signed)]
+        op = CodeStructureFilter(min_comment_ratio=0.25, min_docstring_ratio=1.0)
+        dataset = self._run_code_structure_filter(rows, rows, op)
+        self.assertEqual(dataset[0][Fields.stats], dataset[1][Fields.stats])
+
+    def test_signature_does_not_mask_invalid_python(self):
+        valid = {"text": CODE_WITH_DOCS}
+        rows = [
+            valid,
+            {"text": "\ufeff" + CODE_SYNTAX_ERROR},
+            {"text": "\ufeff\ufeff" + CODE_WITH_DOCS},
+            {"text": "pass\n\ufeff" + CODE_WITH_DOCS},
+        ]
+        self._run_code_structure_filter(rows, [valid], CodeStructureFilter())
+
+    def test_source_encoding_declarations(self):
+        op = CodeStructureFilter()
+        shebang = "#!/usr/bin/env python\n"
+        for header, expected in (
+            ("\ufeff# coding: latin-1\n", False),
+            ("\ufeff" + shebang + "# -*- coding: iso-8859-1 -*-\n", False),
+            ("\ufeff" + shebang + "# coding: utf-8\n", True),
+            ("# coding: unknown\n", True),  # Unsigned strings are already decoded.
+        ):
+            with self.subTest(header=header):
+                source = header + "answer = 42\n"
+                sample = op.compute_stats_single({"text": source})
+                self.assertIs(sample[Fields.stats][StatsKeys.code_parse_ok], expected)
+                self.assertEqual(op.process_single(sample), expected)
+                self.assertEqual(sample["text"], source)
+
     def test_require_parse_drops_syntax_error(self):
         ds_list = [{"text": CODE_WITH_DOCS}, {"text": CODE_SYNTAX_ERROR}]
         target = [{"text": CODE_WITH_DOCS}]

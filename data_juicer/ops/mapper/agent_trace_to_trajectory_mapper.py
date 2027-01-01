@@ -44,7 +44,10 @@ def _assemble_turn(messages, start, stop):
                 paired += 1
 
     last = messages[stop - 1]
-    has_response = last["role"] == "assistant" and not last.get("tool_calls") and bool(last.get("content"))
+    content = last.get("content")
+    if isinstance(content, str):
+        content = content.strip()
+    has_response = last["role"] == "assistant" and not last.get("tool_calls") and bool(content)
     orphaned = result_count - paired
     return {
         "user_message_index": start,

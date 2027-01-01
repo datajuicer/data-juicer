@@ -3,6 +3,7 @@ import math
 import os
 
 import pandas as pd
+from loguru import logger
 from tqdm import tqdm
 
 from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
@@ -120,6 +121,10 @@ class ColumnWiseAnalysis:
             col_name for col_name in stats_and_meta.columns.to_list() if col_name in self.overall_result.columns
         ]
         num = len(all_columns)
+        if num == 0:
+            # e.g. only tagging OPs whose meta fields are not analyzed
+            logger.warning("There is no stats or meta column to plot, so the column-wise analysis is skipped.")
+            return
 
         # get the recommended "best" number of columns and rows
         rec_row, rec_col, grid_indexes = get_row_col(num, num_subcol)
@@ -154,7 +159,9 @@ class ColumnWiseAnalysis:
             # a non-NaN `top` in overall_result but must be treated as numeric
             # for histogram/boxplot — numpy.histogram does not support boolean
             # subtraction, and wordcloud requires string keys.
-            is_bool = pd.api.types.is_bool_dtype(data)
+            is_bool = pd.api.types.is_bool_dtype(data) or (
+                data.dtype == object and pd.api.types.infer_dtype(data, skipna=False) == "boolean"
+            )
             sampled_top = self.overall_result[column_name].get("top")
             if pd.isna(sampled_top) or is_bool:
                 if is_bool:

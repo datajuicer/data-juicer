@@ -65,6 +65,24 @@ def validate(
         )
     )
     resolve_dataset_input(cfg, cfg.executor_type, issues=issues)
+    if operation == "processing" and not any(
+        i["path"] in {"executor_type", "export_path", "export_type"} for i in issues
+    ):
+        from data_juicer.core import Exporter, RayExporter
+
+        backend = data_backend(cfg.executor_type)
+        exporter = RayExporter if backend == "ray" else Exporter
+        if not cfg.export_path:
+            issues.append(_issue("invalid_value", "export_path", "Expected a non-empty output path."))
+        else:
+            try:
+                exporter.resolve_format(cfg.export_path, cfg.export_type)
+            except (ValueError, NotImplementedError):
+                # The resolved path can contain the MCP server's working directory.
+                field = "export_type" if cfg.export_type is not None else "export_path"
+                formats = RayExporter._SUPPORTED_FORMATS if backend == "ray" else Exporter._router()
+                message = f"Set export_type to one of {sorted(formats)} for the {backend} backend."
+                issues.append(_issue("invalid_export_format", field, message))
     status = "valid"
     blocking = [issue for issue in issues if issue.get("severity") != "warning"]
     if blocking:

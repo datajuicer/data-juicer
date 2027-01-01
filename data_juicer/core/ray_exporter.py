@@ -63,12 +63,7 @@ class RayExporter:
         self.export_shard_size = export_shard_size
         self.keep_stats_in_res_ds = keep_stats_in_res_ds
         self.keep_hashes_in_res_ds = keep_hashes_in_res_ds
-        self.export_format = self._get_export_format(export_path) if export_type is None else export_type
-        if self.export_format not in self._SUPPORTED_FORMATS:
-            raise NotImplementedError(
-                f'export data format "{self.export_format}" is not supported '
-                f"for now. Only support {self._SUPPORTED_FORMATS}. Please check export_type or export_path."
-            )
+        self.export_format = self.resolve_format(export_path, export_type)
         self.export_extra_args = kwargs if kwargs is not None else {}
 
         # Set up encryption for local export
@@ -124,7 +119,19 @@ class RayExporter:
                 f"slower."
             )
 
-    def _get_export_format(self, export_path):
+    @classmethod
+    def resolve_format(cls, export_path, export_type=None):
+        """Resolve and validate the output format without constructing an exporter."""
+        fmt = cls._get_export_format(export_path) if export_type is None else export_type
+        if fmt not in cls._SUPPORTED_FORMATS:
+            raise NotImplementedError(
+                f'export data format "{fmt}" is not supported '
+                f"for now. Only support {cls._SUPPORTED_FORMATS}. Please check export_type or export_path."
+            )
+        return fmt
+
+    @staticmethod
+    def _get_export_format(export_path):
         """
         Get the suffix of export path and check if it's supported.
         We only support ["jsonl", "json", "parquet"] for now.

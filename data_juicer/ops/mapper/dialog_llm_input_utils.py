@@ -21,6 +21,8 @@ def build_dialog_turns_for_prompt(
     turn lives in both ``dialog_history[-1]`` and ``query``/``response``, so those
     fields must not be appended again (would duplicate the final exchange; older
     code that mutated ``dialog_history`` in place corrupted downstream rows).
+    Fill an unanswered tail in place. A repeated query with a different reply
+    after a completed turn is a new exchange.
     """
     dialog: List[Tuple[str, str]] = []
     raw = sample.get(history_key)
@@ -35,16 +37,10 @@ def build_dialog_turns_for_prompt(
         r = sample.get(response_key) or ""
         qs = "" if q is None else str(q)
         rs = "" if r is None else str(r)
-        if not dialog:
+        if dialog and dialog[-1] == (qs, ""):
+            dialog[-1] = (qs, rs)
+        elif not dialog or dialog[-1] != (qs, rs):
             dialog.append((qs, rs))
-        else:
-            lu, la = dialog[-1]
-            if lu == qs and la == rs:
-                pass
-            elif lu == qs:
-                dialog[-1] = (qs, rs)
-            else:
-                dialog.append((qs, rs))
     return dialog
 
 

@@ -1,9 +1,12 @@
 import numbers
-from typing import List
+from typing import Literal
 
 from data_juicer.utils.common_utils import iter_column
 
 from ..base_op import OPERATORS, Selector
+
+# jsonargparse tries NoneType before str in unions, which would turn a quoted "null" into None.
+_Tag = str | int | float | Literal[None]
 
 
 @OPERATORS.register_module("tags_specified_field_selector")
@@ -23,7 +26,7 @@ class TagsSpecifiedFieldSelector(Selector):
     - If the dataset has fewer than two samples or if `field_key` is empty, the dataset is
       returned unchanged."""
 
-    def __init__(self, field_key: str = "", target_tags: List[str] = None, *args, **kwargs):
+    def __init__(self, field_key: str = "", target_tags: list[_Tag] | None = None, *args, **kwargs):
         """
         Initialization method.
 
@@ -31,7 +34,7 @@ class TagsSpecifiedFieldSelector(Selector):
             corresponding to the target key. The target key
             corresponding to multi-level field information need to be
             separated by '.'.
-        :param target_tags: Target tags to be select.
+        :param target_tags: Strings, numbers or null values to match. Quote numeric strings in CLI overrides.
         :param args: extra args
         :param kwargs: extra args
         """

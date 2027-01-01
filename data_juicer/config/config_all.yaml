@@ -163,6 +163,9 @@ process:
   - agent_trace_to_trajectory_mapper:
       messages_field: messages
       trajectory_field: trajectory
+  - agent_trajectory_trim_mapper:                           # keep the complete turns at the start of an agent trajectory
+      messages_field: messages                                # field with the ordered messages
+      trajectory_field: trajectory                            # field written by agent_trace_to_trajectory_mapper
   - audio_add_gaussian_noise_mapper:                        # Mapper to add Gaussian noise to audio.
       min_amplitude: 0.001                                    # Default: 0.001. Minimum noise amplification factor.
       max_amplitude: 0.015                                    # Default: 0.015. Maximum noise amplification factor.

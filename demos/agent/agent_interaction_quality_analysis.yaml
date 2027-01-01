@@ -61,7 +61,7 @@ process:
       # mask_id_cards: false
       # mask_platform_open_ids: true  # 飞书 ou_xxx、钉钉/企业微信等 open_id
       mask_urls: false
-      redact_keys: ["text", "query", "response", "dialog_history", "messages"]
+      redact_keys: ["text", "query", "response", "dialog_history", "messages", "choices", "response_choices"]
       messages_key: "messages"
 
 

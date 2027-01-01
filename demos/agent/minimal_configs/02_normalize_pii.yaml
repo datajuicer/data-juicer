@@ -21,5 +21,5 @@ process:
       mask_ids: true
       mask_channel_ids: true
       mask_platform_open_ids: true
-      redact_keys: ["text", "query", "response", "dialog_history", "messages"]
+      redact_keys: ["text", "query", "response", "dialog_history", "messages", "choices", "response_choices"]
       messages_key: "messages"

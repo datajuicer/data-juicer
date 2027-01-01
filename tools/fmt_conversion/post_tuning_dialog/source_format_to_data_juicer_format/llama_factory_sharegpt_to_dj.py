@@ -110,6 +110,20 @@ def llama_factory_sharegpt_to_dj(
         query = ""
         response = ""
         history = []
+    elif all(conv[from_key] in ("human", "user", "gpt", "assistant") for conv in conversations):
+        # A greeting or a follow-up from the same speaker must not swap all later roles.
+        history = []
+        pending_query = False
+        for conv in conversations:
+            is_query = conv[from_key] in ("human", "user")
+            if is_query:
+                history.append([conv[value_key], ""])
+            elif pending_query:
+                history[-1][1] = conv[value_key]
+            else:
+                history.append(["", conv[value_key]])
+            pending_query = is_query
+        query, response = history.pop()
     elif conv_num % 2 == 0:
         # the last 2 sentences are query and response
         query = conversations[-2][value_key]
@@ -157,6 +171,9 @@ def main(
     """
     Convert a LLaMA-Factory ShareGPT-like dataset to the Data-Juicer
     query-response format.
+
+    For user/human and assistant/gpt messages, an unpaired message gets
+    an empty string on the other side. Other role names retain positional pairing.
 
     :param src_ds_path: the path to the source dataset.
     :param tgt_ds_path: the path to store the converted target dataset.

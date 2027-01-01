@@ -38,11 +38,11 @@ class TextLengthFilter(Filter):
         samples_list = samples[self.text_key]
         samples_stats = samples[Fields.stats]
         for i, stat in enumerate(samples_stats):
-            # check if it's computed already
-            if StatsKeys.text_len in stat:
+            if stat is None:
+                samples_stats[i] = {}
+            elif stat.get(StatsKeys.text_len) is not None:
                 continue
-            else:
-                samples_stats[i][StatsKeys.text_len] = len(samples_list[i])
+            samples_stats[i][StatsKeys.text_len] = len(samples_list[i])
 
         return samples
 

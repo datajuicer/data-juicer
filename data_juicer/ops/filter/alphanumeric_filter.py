@@ -59,12 +59,15 @@ class AlphanumericFilter(Filter):
     def compute_stats_batched(self, samples):
         samples_list = samples[self.text_key]
         samples_stats = samples[Fields.stats]
+        ratio_key = StatsKeys.alpha_token_ratio if self.tokenization else StatsKeys.alnum_ratio
 
         for idx, stat in enumerate(samples_stats):
+            if stat is None:
+                samples_stats[idx] = {}
+            elif stat.get(ratio_key) is not None:
+                continue
             cur_text = samples_list[idx]
             if self.tokenization:
-                if StatsKeys.alpha_token_ratio in stat:
-                    continue
                 alpha_count = sum(1 for char in cur_text if char.isalpha())
                 tokenizer = get_model(self.model_key)
                 token_count = len(
@@ -74,8 +77,6 @@ class AlphanumericFilter(Filter):
                     (alpha_count / token_count) if token_count != 0 else 0.0
                 )
             else:
-                if StatsKeys.alnum_ratio in stat:
-                    continue
                 if type(cur_text) is str and cur_text.isascii():
                     alnum_count = len(cur_text.translate(_ASCII_NON_ALNUM))
                 else:

@@ -262,8 +262,12 @@ It requires at least one worker per stage; otherwise the interval uses the
 existing execution path. Static mode uses identical data transport and local
 adaptive batching. `startup_timeout_seconds` defaults to 120 and is one shared
 budget for pool admission, resource release and actor readiness (with no separate
-five-second resource-wait cap). `task_timeout_seconds` defaults to 600; a timeout
-after submitting mapper work fails the interval rather than replaying it.
+five-second resource-wait cap).
+
+`task_timeout_seconds` defaults to 600. The driver measures each task from
+submission until it observes that the task's metadata reference is ready.
+Subsequent `ray.get()` and completion event handling do not count toward that
+task's timeout. A timeout fails the interval without replaying the work.
 
 Each run has a unique directory under `work_dir/compute_flow/`, preserving failed
 run evidence across resume. `events.jsonl` records actual pool instances,
@@ -280,6 +284,7 @@ PYTHONPATH=.:tests python -m pytest -q \
   tests/core/elasticjuicer/test_auto_plan.py \
   tests/core/elasticjuicer/test_compute_flow.py \
   tests/core/elasticjuicer/test_ray_compute_flow.py \
+  tests/core/elasticjuicer/test_ray_compute_flow_timeout.py \
   tests/core/elasticjuicer/test_partitioned_ray_compute_flow.py
 ```
 

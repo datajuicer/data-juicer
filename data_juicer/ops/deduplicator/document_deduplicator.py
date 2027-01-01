@@ -51,10 +51,7 @@ class DocumentDeduplicator(Deduplicator):
         :param sample: input sample
         :return: sample with md5 hash value.
         """
-        # check if it's computed already
-        if HashKeys.hash in sample:
-            return sample
-
+        # Rows derived from one sample, such as chunks, inherit its hash, so never reuse it.
         text = sample[self.text_key]
         if self.lowercase:
             text = text.lower()

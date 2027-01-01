@@ -6,6 +6,7 @@ from data_juicer.ops.deduplicator.document_simhash_deduplicator import (
     DocumentSimhashDeduplicator,
     simhash,
 )
+from data_juicer.ops.mapper.text_chunk_mapper import TextChunkMapper
 from data_juicer.utils.constant import HashKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -1602,6 +1603,22 @@ class DocumentSimhashDeduplicatorTest(DataJuicerTestCaseBase):
         dataset = Dataset.from_list(ds_list)
         op = DocumentSimhashDeduplicator()
         self._run_simhash_dedup(dataset, tgt_list, op)
+
+    def test_rehash_chunks_that_inherit_the_document_simhash(self):
+        dataset = Dataset.from_list(
+            [
+                {"text": "Alpha intro.\n\nShared footer."},
+                {"text": "Beta intro.\n\nShared footer."},
+                {"text": "Alpha intro.\n\nShared footer."},
+            ]
+        )
+        op = DocumentSimhashDeduplicator(accelerator="cpu", auto_op_parallelism=False, num_proc=1)
+        chunker = TextChunkMapper(split_pattern="\n\n", accelerator="cpu", auto_op_parallelism=False, num_proc=1)
+
+        dataset = chunker.run(op.run(dataset))
+        result = op.run(dataset)
+
+        self.assertEqual(list(result["text"]), ["Alpha intro.", "Shared footer.", "Beta intro."])
 
 
 if __name__ == "__main__":

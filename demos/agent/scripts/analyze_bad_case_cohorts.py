@@ -10,7 +10,6 @@ Example:
 from __future__ import annotations
 
 import argparse
-import json
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -20,7 +19,7 @@ _SCRIPTS_DIR = Path(__file__).resolve().parent
 if str(_SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPTS_DIR))
 
-from dj_export_row import get_dj_meta, iter_merged_export_rows
+from dj_export_row import _parse_if_string, get_dj_meta, iter_merged_export_rows
 
 
 def load_merged_rows(
@@ -84,19 +83,20 @@ def _aggregate_pandas(rows: List[dict]) -> "Any":
     records = []
     for row in rows:
         meta = get_dj_meta(row)
-        insight = meta.get("agent_insight_llm") or {}
+        insight = _parse_if_string(meta.get("agent_insight_llm"))
+        priority = insight.get("human_review_priority") if isinstance(insight, dict) else None
         records.append(
             {
                 "model": meta.get("agent_request_model"),
                 "pt": meta.get("agent_pt"),
                 "tier": meta.get("agent_bad_case_tier"),
-                "priority": insight.get("human_review_priority"),
-                "headline": (insight.get("headline") or "")[:120],
+                "priority": priority.strip().upper() if isinstance(priority, str) else None,
             }
         )
-    df = pd.DataFrame(records)
-    g = df.groupby(["model", "pt", "tier"], dropna=False).size().reset_index(name="count")
-    return g
+    keys = ["model", "pt", "tier", "priority"]
+    # Group by the text written to CSV, where missing values and empty strings share a cell.
+    df = pd.DataFrame(records, columns=keys, dtype="string").replace("", pd.NA)
+    return df.groupby(keys, dropna=False).size().reset_index(name="count")
 
 
 def main() -> None:
@@ -107,7 +107,8 @@ def main() -> None:
     ap.add_argument(
         "--pandas-priority",
         action="store_true",
-        help="Use pandas groupby (needs pandas); adds human_review_priority slice",
+        help="Group by model, pt, tier and human_review_priority (pandas). "
+        "Priorities are trimmed and uppercased. Missing or blank priorities share one blank CSV cell per cohort.",
     )
     args = ap.parse_args()
 

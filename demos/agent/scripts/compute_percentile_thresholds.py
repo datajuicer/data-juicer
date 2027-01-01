@@ -29,6 +29,16 @@ if str(_SCRIPTS_DIR) not in sys.path:
 from dj_export_row import get_dj_meta, get_dj_stats, iter_merged_export_rows
 
 
+def _append_finite(values: List[float], raw: Any) -> None:
+    """Skip missing, non-numeric and non-finite values, which cannot be ranked."""
+    try:
+        number = float(raw)
+    except (TypeError, ValueError, OverflowError):
+        return
+    if math.isfinite(number):
+        values.append(number)
+
+
 def _percentile(sorted_vals: List[float], p: float) -> Optional[float]:
     if not sorted_vals:
         return None
@@ -57,17 +67,9 @@ def _gather(
         if by_pt:
             key = f"{model} | pt={pt}"
         t = meta.get("total_tokens")
-        if t is not None:
-            try:
-                buckets[key]["tokens"].append(float(t))
-            except (TypeError, ValueError):
-                pass
+        _append_finite(buckets[key]["tokens"], t)
         lat = meta.get("agent_total_cost_time_ms")
-        if lat is not None:
-            try:
-                buckets[key]["latency"].append(float(lat))
-            except (TypeError, ValueError):
-                pass
+        _append_finite(buckets[key]["latency"], lat)
         n += 1
     return buckets, n
 
@@ -83,23 +85,11 @@ def _gather_by_request_model_only(path: str) -> Tuple[Dict[str, Dict[str, List[f
         stats = get_dj_stats(row)
         model = str(meta.get("agent_request_model") or "_unknown_model")
         t = meta.get("total_tokens")
-        if t is not None:
-            try:
-                buckets[model]["tokens"].append(float(t))
-            except (TypeError, ValueError):
-                pass
+        _append_finite(buckets[model]["tokens"], t)
         lat = meta.get("agent_total_cost_time_ms")
-        if lat is not None:
-            try:
-                buckets[model]["latency"].append(float(lat))
-            except (TypeError, ValueError):
-                pass
+        _append_finite(buckets[model]["latency"], lat)
         ppl = stats.get("perplexity")
-        if ppl is not None:
-            try:
-                buckets[model]["perplexity"].append(float(ppl))
-            except (TypeError, ValueError):
-                pass
+        _append_finite(buckets[model]["perplexity"], ppl)
         n += 1
     return dict(buckets), n
 

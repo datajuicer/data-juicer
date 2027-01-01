@@ -1,10 +1,34 @@
 import unittest
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
 
 from data_juicer.ops.filter.alphanumeric_filter import AlphanumericFilter
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase, TEST_TAG
 
 
 class AlphanumericFilterTest(DataJuicerTestCaseBase):
+
+    def test_tokenization_with_local_tokenizer_without_model_config(self):
+        from transformers import AutoProcessor, BertTokenizerFast
+
+        with (
+            TemporaryDirectory() as temp_dir,
+            patch.object(AutoProcessor, "from_pretrained", wraps=AutoProcessor.from_pretrained) as load_processor,
+        ):
+            model_home = Path(temp_dir) / "media" / "git"
+            tokenizer_dir = model_home / "EleutherAI" / "pythia-6.9b-deduped"
+            tokenizer_dir.mkdir(parents=True)
+            vocab = tokenizer_dir / "vocab.txt"
+            vocab.write_text("[PAD]\n[UNK]\n[CLS]\n[SEP]\n[MASK]\nlocal\n!\n")
+            BertTokenizerFast(vocab_file=str(vocab)).save_pretrained(tokenizer_dir)
+            with patch("data_juicer.utils.model_utils.DJEMH", str(model_home)):
+                dataset = self.generate_dataset([{"text": "!"}, {"text": "Local!"}])
+                op = AlphanumericFilter(tokenization=True, min_ratio=0, max_ratio=0, num_proc=1)
+                result = self.run_single_op(dataset, op, ["text"])
+                load_processor.assert_not_called()
+
+        self.assertEqual(result, [{"text": "!"}])
 
     @TEST_TAG("standalone", "ray")
     def test_case(self):

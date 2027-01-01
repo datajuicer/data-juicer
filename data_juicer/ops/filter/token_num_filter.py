@@ -62,7 +62,10 @@ class TokenNumFilter(Filter):
         self.max_num = max_num
         self.hf_tokenizer = hf_tokenizer
         self.model_key = prepare_model(
-            model_type="huggingface", pretrained_model_name_or_path=hf_tokenizer, return_model=False
+            model_type="huggingface",
+            pretrained_model_name_or_path=hf_tokenizer,
+            return_model=False,
+            allow_tokenizer_only=True,
         )
 
     def compute_stats_batched(self, samples, *args, **kwargs):

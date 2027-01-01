@@ -950,7 +950,13 @@ def prepare_fasttext_model(model_name="lid.176.bin", **model_params):
 
 
 def prepare_huggingface_model(
-    pretrained_model_name_or_path, *, return_model=True, return_pipe=False, pipe_task="text-generation", **model_params
+    pretrained_model_name_or_path,
+    *,
+    return_model=True,
+    return_pipe=False,
+    pipe_task="text-generation",
+    allow_tokenizer_only=False,
+    **model_params,
 ):
     """
     Prepare and load a huggingface model.
@@ -959,8 +965,9 @@ def prepare_huggingface_model(
     :param return_model: return model or not
     :param return_pipe: return pipeline or not
     :param pipe_task: task for pipeline
+    :param allow_tokenizer_only: load a local tokenizer directly when there is no model config
     :return: a tuple (model, processor) if `return_model` is True;
-        otherwise, only the processor is returned.
+        otherwise, return the processor or tokenizer.
     """
     # Check if we need accelerate for device_map
     if "device" in model_params:
@@ -974,6 +981,14 @@ def prepare_huggingface_model(
                 logger.warning("accelerate not found, using device directly")
 
     pretrained_model_name_or_path = check_model_home(pretrained_model_name_or_path)
+    if (
+        allow_tokenizer_only
+        and not return_model
+        and os.path.isfile(os.path.join(pretrained_model_name_or_path, "tokenizer_config.json"))
+        and not os.path.exists(os.path.join(pretrained_model_name_or_path, "config.json"))
+    ):
+        return transformers.AutoTokenizer.from_pretrained(pretrained_model_name_or_path, **model_params)
+
     processor = transformers.AutoProcessor.from_pretrained(pretrained_model_name_or_path, **model_params)
 
     if return_model:

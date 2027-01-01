@@ -1,9 +1,10 @@
 import copy
+import math
 import os
 import re
 import uuid
+from fractions import Fraction
 
-import numpy as np
 from datasets import List, Value
 from loguru import logger
 
@@ -18,6 +19,13 @@ from data_juicer.utils.video_utils import create_video_reader
 
 from ..base_op import OPERATORS, Mapper
 from ..op_fusion import LOADED_VIDEOS
+
+
+def _seconds(value):
+    # Recover common frame intervals (e.g. 8/30) only if they round back to the same float.
+    exact = Fraction(str(value))
+    interval = exact.limit_denominator()
+    return interval if float(interval) == value else exact
 
 
 def create_replacer(replacements):
@@ -143,8 +151,9 @@ class VideoSplitByDurationMapper(Mapper):
         }
 
     def split_videos_by_duration(self, container, video_key: str = None):
-        video_duration = container.metadata.duration
-        fits_one_clip = video_duration <= self.split_duration
+        video_duration = _seconds(container.metadata.duration)
+        split_duration = _seconds(self.split_duration)
+        fits_one_clip = video_duration <= split_duration
         if fits_one_clip:
             if video_key:
                 return [video_key]
@@ -153,10 +162,8 @@ class VideoSplitByDurationMapper(Mapper):
 
         # Step size: split_duration - overlap_duration
         # e.g. split=20, overlap=5 → step=15 → starts=[0, 15, 30, ...]
-        step = self.split_duration - self.overlap_duration
-        start_times = np.arange(0, video_duration, step).tolist()
-
-        count = 0
+        step = split_duration - _seconds(self.overlap_duration)
+        min_last = _seconds(self.min_last_split_duration)
         split_video_keys = []
 
         if video_key:
@@ -176,23 +183,18 @@ class VideoSplitByDurationMapper(Mapper):
         else:
             kwargs = {}
 
-        for start in start_times:
-            end = start + self.split_duration
-
-            if end >= video_duration:
-                # Last segment: check minimum duration
-                remaining = video_duration - start
-                if fits_one_clip or remaining >= self.min_last_split_duration:
-                    split_video_key = add_suffix_to_filename(unique_video_key, f"_{count}")
-                    if container.extract_clip(start, None, split_video_key, **kwargs):
-                        split_video_keys.append(split_video_key)
-                        count += 1
+        for i in range(math.ceil(video_duration / step)):
+            start = i * step
+            end = start + split_duration
+            last = end >= video_duration
+            if last and not fits_one_clip and video_duration - start < min_last:
                 break
-            else:
-                split_video_key = add_suffix_to_filename(unique_video_key, f"_{count}")
-                if container.extract_clip(start, end, split_video_key, **kwargs):
-                    split_video_keys.append(split_video_key)
-                    count += 1
+
+            split_video_key = add_suffix_to_filename(unique_video_key, f"_{len(split_video_keys)}")
+            if container.extract_clip(float(start), None if last else float(end), split_video_key, **kwargs):
+                split_video_keys.append(split_video_key)
+            if last:
+                break
 
         return split_video_keys
 

@@ -243,6 +243,88 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
         op = VideoSplitByDurationMapper(keep_original_sample=False, ffmpeg_extra_args='-movflags frag_keyframe+empty_moov')
         self._run_video_split_by_duration_mapper(op, ds_list, tgt_list)
 
+    def _split_decimal_tail(self, minimum, overlap=0, split=0.2, count=3, origin=0, rate=10):
+        from fractions import Fraction
+
+        import av
+        import numpy as np
+
+        source_dir = tempfile.TemporaryDirectory()
+        self.addCleanup(source_dir.cleanup)
+        source = os.path.join(source_dir.name, "source.mkv" if rate == 10 else "source.mp4")
+        with av.open(source, "w") as container:
+            stream = container.add_stream("ffv1" if rate == 10 else "mpeg4", rate=rate)
+            stream.width = stream.height = 16
+            stream.thread_count = 1
+            stream.pix_fmt = "yuv420p"
+            for i in range(count):
+                frame = av.VideoFrame.from_ndarray(np.full((16, 16, 3), (i * 20) % 256, dtype=np.uint8), format="rgb24")
+                frame.pts = origin + i
+                frame.time_base = Fraction(1, rate)
+                container.mux(stream.encode(frame))
+            container.mux(stream.encode())
+
+        op = VideoSplitByDurationMapper(
+            split_duration=split,
+            overlap_duration=overlap,
+            min_last_split_duration=minimum,
+            video_backend="av",
+            keep_original_sample=False,
+            save_dir=source_dir.name,
+            save_field="clips",
+            num_proc=1,
+            skip_op_error=False,
+        )
+        dataset = Dataset.from_list([{"text": SpecialTokens.video, "videos": [source]}])
+        [result] = op.run(dataset).to_list()
+        self.assertEqual(result[Fields.source_file], [source] * len(result["clips"]))
+        self.assertEqual(result["text"].count(SpecialTokens.video), len(result["clips"]))
+        return result["clips"]
+
+    def test_decimal_tail_frame_rate_duration(self):
+        import av
+
+        for rate, window in [(30, 8), (24, 4)]:
+            with self.subTest(rate=rate):
+                clips = self._split_decimal_tail(
+                    window / rate, split=window / rate, count=window * 2, origin=3, rate=rate
+                )
+                self.assertEqual(len(clips), 2)
+                with av.open(clips[-1]) as container:
+                    container.streams.video[0].thread_count = 1
+                    self.assertEqual(len(list(container.decode(video=0))), window)
+
+    def test_decimal_tail_equal_to_minimum(self):
+        import av
+
+        clips = self._split_decimal_tail(0.1)
+        self.assertEqual(len(clips), 2)
+        with av.open(clips[-1]) as container:
+            container.streams.video[0].thread_count = 1
+            [last] = container.decode(video=0)
+            self.assertAlmostEqual(last.to_ndarray(format="rgb24").mean(), 40, delta=2)
+
+    def test_decimal_tail_equal_to_minimum_with_overlap(self):
+        self.assertEqual(len(self._split_decimal_tail(0.2, overlap=0.1)), 2)
+
+    def test_decimal_tail_below_minimum(self):
+        self.assertEqual(len(self._split_decimal_tail(0.100001)), 1)
+
+    def test_decimal_tail_with_nonzero_stream_start(self):
+        import av
+        import numpy as np
+
+        clips = self._split_decimal_tail(0.6, overlap=0.4, split=0.6, count=8, origin=4)
+        self.assertEqual(len(clips), 2)
+        with av.open(clips[-1]) as container:
+            container.streams.video[0].thread_count = 1
+            values = [frame.to_ndarray(format="rgb24").mean() for frame in container.decode(video=0)]
+        np.testing.assert_allclose(values, [40, 60, 80, 100, 120, 140], atol=2)
+
+    def test_decimal_tail_with_nonzero_stream_start_below_minimum(self):
+        clips = self._split_decimal_tail(0.600001, overlap=0.4, split=0.6, count=8, origin=4)
+        self.assertEqual(len(clips), 1)
+
     def test_min_last_split_duration(self):
         ds_list = [{
             'text': f'{SpecialTokens.video} 白色的小羊站在一旁讲话。旁边还有两只灰色猫咪和一只拉着灰狼的猫咪。',

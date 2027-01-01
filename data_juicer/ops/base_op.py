@@ -1250,6 +1250,9 @@ class Grouper(OP):
 
 
 class Aggregator(OP):
+    # Optional type of the value written to batch_meta[output_key].
+    _batch_meta_dtype = None
+
     def __init__(self, *args, **kwargs):
         """
         Base class that group samples.
@@ -1297,8 +1300,23 @@ class Aggregator(OP):
                 batch_size=self.batch_size,
                 desc="Adding new column for aggregation",
             )
+
+        features = None
+        if self._batch_meta_dtype is not None:
+            from datasets import Value
+
+            # Each shard can start with a group that produces no output. Declare the
+            # nullable field before Arrow fixes the schema from the first group.
+            features = dataset.features
+            meta = features.get(Fields.batch_meta)
+            if meta == Value("null"):
+                meta = {}
+            if isinstance(meta, dict) and meta.get(self.output_key) in (None, Value("null")):
+                features[Fields.batch_meta] = {**meta, self.output_key: Value(self._batch_meta_dtype)}
+
         new_dataset = dataset.map(
             self.process,
+            features=features,
             num_proc=self.runtime_np(),
             with_rank=self.use_cuda(),
             batch_size=self.batch_size,

@@ -24,7 +24,7 @@ dependencies = [
     "loguru", # logging
     "tqdm", # progress bars
     "rank-bm25>=0.2.2", # operator search
-    "jsonargparse[signatures]", # configuration
+    "jsonargparse[signatures]<5",  # configuration; 5.0.0 removed namespace_to_dict
     "jsonlines", # JSONL handling
     "zstandard", # compression
     "lz4", # compression

@@ -120,6 +120,20 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
             self.assertTrue(result['clips'])
             self.assertTrue(all(os.path.isfile(path) for path in result['clips']))
 
+    def test_direct_video_preserves_custom_caption(self):
+        with tempfile.TemporaryDirectory() as save_dir:
+            op = VideoSplitByDurationMapper(
+                split_duration=4, save_dir=save_dir, video_backend='av',
+                text_key='caption', legacy_split_by_text_token=False,
+                keep_original_sample=True,
+            )
+            result = op.process_batched({'caption': ['dog playing'], 'videos': [[self.vid1_path]]})
+            self.assertEqual(result['caption'], ['dog playing', 'dog playing'])
+            original, clips = result['videos']
+            self.assertEqual(original, [self.vid1_path])
+            self.assertEqual(len(clips), 3)
+            self.assertTrue(all(os.path.isfile(clip) for clip in clips))
+
     def test_keep_original_sample_preserves_save_field(self):
         dataset = Dataset.from_list([
             {'text': 'no video', 'videos': []},
@@ -566,7 +580,7 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
     def test_overlap_non_legacy_save_field(self):
         """Overlap with non-legacy mode (save_field, no text token update)."""
         ds_list = [{
-            'text': '',
+            'text': 'dog playing',
             'videos': [self.vid3_path]
         }]
         save_field = "clips"
@@ -584,6 +598,7 @@ class VideoSplitByDurationMapperTest(DataJuicerTestCaseBase):
 
         # video3(49.58s), split=10, overlap=5 → 9 clips
         self.assertEqual(len(res[save_field]), 9)
+        self.assertEqual(res['text'], ds_list[0]['text'])
         # Original videos field untouched
         self.assertEqual(res['videos'], [self.vid3_path])
 

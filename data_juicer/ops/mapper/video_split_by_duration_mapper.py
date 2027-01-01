@@ -209,8 +209,6 @@ class VideoSplitByDurationMapper(Mapper):
 
         # the split results
         split_sample = copy.deepcopy(sample)
-        if self.text_key in sample:
-            split_sample[self.text_key] = ""
         split_sample[Fields.source_file] = []
 
         # load all video(s)
@@ -225,6 +223,7 @@ class VideoSplitByDurationMapper(Mapper):
         split_video_keys = []
 
         if self.legacy_split_by_text_token:
+            split_sample[self.text_key] = ""
             offset = 0
             # split each video chunk by chunk
             for chunk in sample[self.text_key].split(SpecialTokens.eoc):
@@ -255,7 +254,6 @@ class VideoSplitByDurationMapper(Mapper):
                     split_sample[self.text_key] += f"{new_split_text_per_chunk}{SpecialTokens.eoc}"  # noqa: E501
                     offset += video_count
         else:
-            # TODO: handle the text field update
             for video_idx, video in videos.items():
                 if is_video_path:
                     video_path = loaded_videos[video_idx]

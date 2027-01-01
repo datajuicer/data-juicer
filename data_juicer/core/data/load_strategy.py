@@ -60,6 +60,66 @@ def _ray_csv_options(data_format):
     return {}
 
 
+_COMPRESSED_EXTENSIONS = (".gz", ".zst")
+
+_DEFAULT_FILE_EXTENSION_MAP = {
+    ".json": "json",
+    ".jsonl": "json",
+    ".json.gz": "json",
+    ".jsonl.gz": "json",
+    ".json.zst": "json",
+    ".jsonl.zst": "json",
+    ".txt": "text",
+    ".csv": "csv",
+    ".csv.gz": "csv",
+    ".csv.zst": "csv",
+    ".tsv": "tsv",
+    ".tsv.gz": "tsv",
+    ".tsv.zst": "tsv",
+    ".parquet": "parquet",
+}
+
+_FILE_EXTENSION_MAP = {
+    **_DEFAULT_FILE_EXTENSION_MAP,
+    ".npy": "numpy",
+    ".tfrecords": "tfrecords",
+    ".lance": "lance",
+}
+
+
+def _extract_file_extension(path: str) -> str:
+    """Return the normalized lowercase extension, preserving .gz/.zst compound suffixes."""
+    root, ext = os.path.splitext(path)
+    ext_lower = ext.lower()
+    if ext_lower in _COMPRESSED_EXTENSIONS:
+        inner_ext = os.path.splitext(root)[1].lower()
+        if not inner_ext:
+            base = os.path.basename(root)
+            if base.startswith(".") and len(base) > 1:
+                inner_ext = base.lower()
+        if inner_ext:
+            return f"{inner_ext}{ext_lower}"
+    return ext_lower
+
+
+def _resolve_format_name(specified_format, file_extension_map):
+    """Resolve an explicit format name, suffix, or filename to a canonical format key."""
+    if not isinstance(specified_format, str) or not specified_format:
+        return None
+    normalized = specified_format.strip().lower()
+    if not normalized:
+        return None
+    if normalized in file_extension_map.values():
+        return normalized
+    ext = _extract_file_extension(normalized)
+    if ext in file_extension_map:
+        return file_extension_map[ext]
+    dotted = "." + normalized.lstrip(".")
+    if dotted in file_extension_map:
+        return file_extension_map[dotted]
+    return None
+
+
 class DataLoadStrategy(ABC, ConfigValidator):
     """
     abstract class for data load strategy
@@ -253,29 +313,8 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
 
         logger.info(f"Using resolved path for loading ray dataset: {path}")
 
-        file_extension_map = {
-            ".json": "json",
-            ".jsonl": "json",
-            ".txt": "text",
-            ".csv": "csv",
-            ".tsv": "tsv",
-            ".parquet": "parquet",
-            ".npy": "numpy",
-            ".tfrecords": "tfrecords",
-            ".lance": "lance",
-        }
-        auto_detect = False
-        data_source = self.ds_config.get("source", None)
-        if data_source is None:
-            auto_detect = True
-        else:
-            suffix = os.path.splitext(data_source)[1]
-            if suffix in file_extension_map:
-                data_format = file_extension_map[suffix]
-            elif "." + data_source in file_extension_map:
-                data_format = file_extension_map["." + data_source]
-            else:
-                auto_detect = True
+        data_format = _resolve_format_name(self.ds_config.get("source", None), _FILE_EXTENSION_MAP)
+        auto_detect = data_format is None
         if auto_detect:
             item_path = path
             if os.path.isdir(item_path):
@@ -292,9 +331,9 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
                         elif os.path.isfile(item_path):
                             not_found = False
                             break
-            file_extension = os.path.splitext(item_path)[1]
+            file_extension = _extract_file_extension(item_path)
             # by default, we use json type to load data
-            data_format = file_extension_map.get(file_extension, "json")
+            data_format = _FILE_EXTENSION_MAP.get(file_extension, "json")
             logger.info(f"Try to load data as {data_format}.")
         else:
             logger.info(f"Loading {data_format} data.")
@@ -308,8 +347,10 @@ class RayLocalJsonDataLoadStrategy(RayDataLoadStrategy):
                     read_kwargs["read_options"] = read_options
             if data_format == "tsv":
                 read_kwargs.update(_ray_csv_options(data_format))
-                data_format = "csv"
-            dataset = RayDataset.read(data_format, path, **read_kwargs)
+                reader_format = "csv"
+            else:
+                reader_format = data_format
+            dataset = RayDataset.read(reader_format, path, **read_kwargs)
             return RayDataset(dataset, dataset_path=path, cfg=self.cfg)
         except Exception as e:
             if auto_detect:
@@ -517,8 +558,6 @@ class DefaultS3DataLoadStrategy(DefaultDataLoadStrategy):
     }
 
     def load_data(self, **kwargs):
-        import os
-
         import datasets
 
         from data_juicer.format.formatter import unify_format
@@ -535,16 +574,8 @@ class DefaultS3DataLoadStrategy(DefaultDataLoadStrategy):
         logger.info(f"Loading dataset from S3: {path}")
 
         # Determine file format from extension (reuse logic from RayLocalJsonDataLoadStrategy)
-        file_extension = os.path.splitext(path)[1].lower()
-        file_extension_map = {
-            ".json": "json",
-            ".jsonl": "json",
-            ".txt": "text",
-            ".csv": "csv",
-            ".tsv": "tsv",
-            ".parquet": "parquet",
-        }
-        data_format = file_extension_map.get(file_extension, "json")  # Default to json
+        file_extension = _extract_file_extension(path)
+        data_format = _DEFAULT_FILE_EXTENSION_MAP.get(file_extension, "json")  # Default to json
         logger.info(f"Detected format: {data_format} for S3 path: {path}")
 
         # Create S3FileSystem with credentials from config
@@ -663,26 +694,10 @@ class DefaultHdfsDataLoadStrategy(DefaultDataLoadStrategy):
         logger.info(f"Loading dataset from HDFS: {path}")
 
         # Determine file format from extension or config
-        file_extension_map = {
-            ".json": "json",
-            ".jsonl": "json",
-            ".txt": "text",
-            ".csv": "csv",
-            ".tsv": "tsv",
-            ".parquet": "parquet",
-        }
-        data_format = self.ds_config.get("format", None)
-        valid_formats = set(file_extension_map.values())
-        if data_format is None or data_format not in valid_formats:
-            # try to interpret it as an extension/suffix, else auto-detect from path
-            suffix = None
-            if data_format is not None:
-                suffix = os.path.splitext(data_format)[1] or ("." + data_format)
-            if suffix in file_extension_map:
-                data_format = file_extension_map[suffix]
-            else:
-                file_extension = os.path.splitext(path)[1].lower()
-                data_format = file_extension_map.get(file_extension, "json")
+        data_format = _resolve_format_name(self.ds_config.get("format", None), _DEFAULT_FILE_EXTENSION_MAP)
+        if data_format is None:
+            file_extension = _extract_file_extension(path)
+            data_format = _DEFAULT_FILE_EXTENSION_MAP.get(file_extension, "json")
         logger.info(f"Detected format: {data_format} for HDFS path: {path}")
 
         # Build storage_options using ArrowFSWrapper, consistent with
@@ -764,42 +779,13 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
         logger.info(f"Loading dataset from S3: {path}")
 
         # Determine file format from extension or config
-        file_extension_map = {
-            ".json": "json",
-            ".jsonl": "json",
-            ".txt": "text",
-            ".csv": "csv",
-            ".tsv": "tsv",
-            ".parquet": "parquet",
-            ".npy": "numpy",
-            ".tfrecords": "tfrecords",
-            ".lance": "lance",
-        }
-
-        auto_detect = False
-        data_format = self.ds_config.get("format", None)
-        if data_format is None:
-            auto_detect = True
-        else:
-            # First check if it's already a valid format name
-            valid_formats = set(file_extension_map.values())
-            if data_format in valid_formats:
-                pass  # It's a valid format name, use it as is
-            else:
-                # Try to interpret as an extension or filename
-                suffix = os.path.splitext(data_format)[1]
-                if suffix in file_extension_map:
-                    data_format = file_extension_map[suffix]
-                elif "." + data_format in file_extension_map:
-                    data_format = file_extension_map["." + data_format]
-                else:
-                    auto_detect = True
-
+        data_format = _resolve_format_name(self.ds_config.get("format", None), _FILE_EXTENSION_MAP)
+        auto_detect = data_format is None
         if auto_detect:
             # Extract extension from path
-            file_extension = os.path.splitext(path)[1]
-            if file_extension in file_extension_map:
-                data_format = file_extension_map[file_extension]
+            file_extension = _extract_file_extension(path)
+            if file_extension in _FILE_EXTENSION_MAP:
+                data_format = _FILE_EXTENSION_MAP[file_extension]
                 logger.info(f"Auto-detected data format: {data_format} from extension: {file_extension}")
             else:
                 data_format = "parquet"
@@ -817,7 +803,7 @@ class RayS3DataLoadStrategy(RayDataLoadStrategy):
 
             # Use ray.data functions directly with PyArrow filesystem support
             # Ray's read functions support filesystem parameter via PyArrow
-            if data_format in {"json", "jsonl", "json.gz", "jsonl.gz", "json.zst", "jsonl.zst"}:
+            if data_format == "json":
                 # For JSON, we need to use read_json_stream with filesystem
                 from data_juicer.core.data.ray_dataset import read_json_stream
 
@@ -895,42 +881,13 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
         logger.info(f"Loading dataset from HDFS: {path}")
 
         # Determine file format from extension or config
-        file_extension_map = {
-            ".json": "json",
-            ".jsonl": "json",
-            ".txt": "text",
-            ".csv": "csv",
-            ".tsv": "tsv",
-            ".parquet": "parquet",
-            ".npy": "numpy",
-            ".tfrecords": "tfrecords",
-            ".lance": "lance",
-        }
-
-        auto_detect = False
-        data_format = self.ds_config.get("format", None)
-        if data_format is None:
-            auto_detect = True
-        else:
-            # First check if it's already a valid format name
-            valid_formats = set(file_extension_map.values())
-            if data_format in valid_formats:
-                pass  # It's a valid format name, use it as is
-            else:
-                # Try to interpret as an extension or filename
-                suffix = os.path.splitext(data_format)[1]
-                if suffix in file_extension_map:
-                    data_format = file_extension_map[suffix]
-                elif "." + data_format in file_extension_map:
-                    data_format = file_extension_map["." + data_format]
-                else:
-                    auto_detect = True
-
+        data_format = _resolve_format_name(self.ds_config.get("format", None), _FILE_EXTENSION_MAP)
+        auto_detect = data_format is None
         if auto_detect:
             # Extract extension from path
-            file_extension = os.path.splitext(path)[1]
-            if file_extension in file_extension_map:
-                data_format = file_extension_map[file_extension]
+            file_extension = _extract_file_extension(path)
+            if file_extension in _FILE_EXTENSION_MAP:
+                data_format = _FILE_EXTENSION_MAP[file_extension]
                 logger.info(f"Auto-detected data format: {data_format} from extension: {file_extension}")
             else:
                 data_format = "json"
@@ -951,7 +908,7 @@ class RayHdfsDataLoadStrategy(RayDataLoadStrategy):
         try:
             import ray.data
 
-            if data_format in {"json", "jsonl", "json.gz", "jsonl.gz", "json.zst", "jsonl.zst"}:
+            if data_format == "json":
                 from data_juicer.core.data.ray_dataset import read_json_stream
 
                 # read_json_stream normalizes dict/None read_options itself.

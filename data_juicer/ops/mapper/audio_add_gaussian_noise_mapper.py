@@ -4,7 +4,7 @@ import numpy as np
 
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.file_utils import transfer_filename
-from data_juicer.utils.mm_utils import load_audio, load_data_with_context
+from data_juicer.utils.mm_utils import load_audio
 
 from ...utils.lazy_loader import LazyLoader
 from ..base_op import OPERATORS, Mapper
@@ -78,7 +78,6 @@ class AudioAddGaussianNoiseMapper(Mapper):
 
         # load audio
         loaded_audio_keys = sample[self.audio_key]
-        sample, audios = load_data_with_context(sample, context, loaded_audio_keys, load_audio)
         processed = {}
 
         for audio_key in loaded_audio_keys:
@@ -88,14 +87,15 @@ class AudioAddGaussianNoiseMapper(Mapper):
             new_audio_key = transfer_filename(audio_key, OP_NAME, self.save_dir, **self._init_parameters)
             if new_audio_key.endswith(".ogg"):
                 new_audio_key = new_audio_key.replace(".ogg", ".wav")
-            if not os.path.exists(new_audio_key) or new_audio_key not in audios.keys():
-                audio_array, audio_sample_rate = audios[audio_key]
+            if not os.path.exists(new_audio_key) or new_audio_key not in loaded_audio_keys:
+                # A shared filter context may contain only a mono mix of this file.
+                audio_array, audio_sample_rate = load_audio(audio_key, mono=False)
                 audio_augment = self.audio_transform(audio_array, sample_rate=audio_sample_rate)
-                audio_augment = np.asarray(audio_augment)
-                sf.write(new_audio_key, audio_augment, audio_sample_rate)
-                audios[new_audio_key] = (audio_augment, audio_sample_rate)
+                # audiomentations uses channels first, soundfile uses frames first.
+                sf.write(new_audio_key, np.asarray(audio_augment).T, audio_sample_rate)
                 if context:
-                    sample[Fields.context][new_audio_key] = audios
+                    # Encoding can quantize samples. Let the next reader cache the file as written.
+                    sample[Fields.context].pop(new_audio_key, None)
             processed[audio_key] = new_audio_key
 
         # when the file is modified, its source file needs to be updated.

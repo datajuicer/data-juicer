@@ -67,6 +67,35 @@ class RobotEpisodeAlignmentMapperTest(unittest.TestCase):
         self.assertEqual(steps[2]["state"], {"state": None, "timestamp_ms": None, "delay_ms": None, "valid": False})
         self.assertEqual([camera["valid"] for camera in steps[2]["cameras"]], [False, False])
 
+    def test_null_observations_break_valid_segments(self):
+        from data_juicer.ops.mapper import RobotValidSegmentMapper
+
+        episode = {
+            "actions": [{"timestamp_ms": i, "action": [i]} for i in range(6)],
+            "states": [{"timestamp_ms": i, "state": None if i == 2 else [i]} for i in range(6)],
+            "cameras": [
+                {
+                    "name": "front",
+                    "frames": [{"timestamp_ms": i, "frame_index": None if i == 3 else i} for i in range(6)],
+                }
+            ],
+        }
+        aligned = RobotEpisodeAlignmentMapper(max_delay_ms=2)(pa.Table.from_pylist([{"episode": episode}]))
+        steps = aligned["steps"][0].as_py()
+        self.assertTrue(steps[0]["cameras"][0]["valid"])
+        self.assertEqual(steps[0]["cameras"][0]["frame_index"], 0)
+        with self.subTest(stream="state"):
+            self.assertEqual(
+                steps[2]["state"], {"state": None, "timestamp_ms": None, "delay_ms": None, "valid": False}
+            )
+        with self.subTest(stream="camera"):
+            self.assertEqual(
+                steps[3]["cameras"][0],
+                {"name": "front", "frame_index": None, "timestamp_ms": None, "delay_ms": None, "valid": False},
+            )
+        segments = RobotValidSegmentMapper()(aligned)["valid_segments"][0].as_py()
+        self.assertEqual([(s["start_index"], s["end_index"]) for s in segments], [(0, 2), (4, 6)])
+
     def test_empty_streams_and_action_order(self):
         episode = self.sample["episode"]
         episode["actions"].reverse()

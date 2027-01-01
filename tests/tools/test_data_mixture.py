@@ -295,6 +295,26 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                 rows.extend(shard_rows)
             self.assertEqual(len(rows), 20)
 
+    def _run_token_manifest(self, output, sources, *extra_args, text_field="content"):
+        argv = [
+            "data_mixture.py",
+            "--data_path",
+            *map(str, sources),
+            "--export_path",
+            str(output),
+            "--num_proc",
+            "1",
+            "--shard_by_tokens",
+            "--token_budget",
+            "2",
+            "--text_field",
+            text_field,
+            "--publish_manifest",
+            *extra_args,
+        ]
+        with patch.object(sys, "argv", argv):
+            self.mixture.run_mixture()
+
     def test_token_shards_use_selected_text_column(self):
         rows = [{"id": 1, "content": "one two"}, {"id": 2, "content": "three four"}]
         for suffix in ("jsonl", "parquet"):
@@ -309,23 +329,7 @@ class DataMixtureTest(DataJuicerTestCaseBase):
                         pq.write_table(pa.Table.from_pylist(inputs), source)
 
                     output = root / "mixed.jsonl"
-                    argv = [
-                        "data_mixture.py",
-                        "--data_path",
-                        str(source),
-                        "--export_path",
-                        str(output),
-                        "--num_proc",
-                        "1",
-                        "--shard_by_tokens",
-                        "--token_budget",
-                        "2",
-                        "--text_field",
-                        "content",
-                        "--publish_manifest",
-                    ]
-                    with patch.object(sys, "argv", argv):
-                        self.mixture.run_mixture()
+                    self._run_token_manifest(output, [source])
 
                     manifest = json.loads(shard_manifest_path(output).read_text(encoding="utf-8"))
                     self.assertEqual((manifest["rows"], manifest["tokens"]), (2, 4))
@@ -346,19 +350,7 @@ class DataMixtureTest(DataJuicerTestCaseBase):
             missing = root / "missing.parquet"
             pq.write_table(pa.table({"text": ["x"]}), missing)
             output = root / "mixed.jsonl"
-            argv = [
-                "data_mixture.py",
-                "--export_path",
-                str(output),
-                "--num_proc",
-                "1",
-                "--shard_by_tokens",
-                "--token_budget",
-                "2",
-                "--publish_manifest",
-            ]
-            with patch.object(sys, "argv", [*argv, "--text_field", "content", "--data_path", str(source)]):
-                self.mixture.run_mixture()
+            self._run_token_manifest(output, [source])
 
             manifest = shard_manifest_path(output)
             previous = manifest.read_bytes()
@@ -369,13 +361,12 @@ class DataMixtureTest(DataJuicerTestCaseBase):
             self.assertEqual([json.loads(line)["content"] for line in payload.splitlines()], ["", "one two"])
 
             for field, sources, expected_source in (
-                ("contents", [str(source)], source),
-                ("content", [str(source), str(missing)], missing),
+                ("contents", [source], source),
+                ("content", [source, missing], missing),
             ):
                 with self.subTest(field=field):
-                    with patch.object(sys, "argv", [*argv, "--text_field", field, "--data_path", *sources]):
-                        with self.assertRaises(ValueError) as error:
-                            self.mixture.run_mixture()
+                    with self.assertRaises(ValueError) as error:
+                        self._run_token_manifest(output, sources, text_field=field)
                     self.assertIn(str(expected_source), str(error.exception))
                     self.assertIn(f"[{field}]", str(error.exception))
                     self.assertEqual(manifest.read_bytes(), previous)
@@ -387,25 +378,7 @@ class DataMixtureTest(DataJuicerTestCaseBase):
             source = root / "input.jsonl"
             source.write_text('{"text":"x","content":null}\n', encoding="utf-8")
             output = root / "mixed.jsonl"
-            argv = [
-                "data_mixture.py",
-                "--data_path",
-                str(source),
-                "--export_path",
-                str(output),
-                "--num_proc",
-                "1",
-                "--shard_by_tokens",
-                "--token_budget",
-                "2",
-                "--text_field",
-                "content",
-                "--max_samples",
-                "1",
-                "--publish_manifest",
-            ]
-            with patch.object(sys, "argv", argv):
-                self.mixture.run_mixture()
+            self._run_token_manifest(output, [source], "--max_samples", "1")
             manifest = json.loads(shard_manifest_path(output).read_text(encoding="utf-8"))
             self.assertEqual((manifest["shards"], manifest["rows"], manifest["tokens"]), ([], 0, 0))
 

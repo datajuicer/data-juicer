@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 import data_juicer as dj
 from data_juicer.core.preflight import process_issues
-from data_juicer.ops.deduplicator.document_minhash_deduplicator import DocumentMinhashDeduplicator
+from data_juicer.ops.deduplicator.document_minhash_deduplicator import (
+    DocumentMinhashDeduplicator,
+)
 
 OP = "document_minhash_deduplicator"
 
@@ -60,9 +62,12 @@ class TestMinhashParameterConstraints(unittest.TestCase):
                 self.assertEqual([issue.message for issue in issues], [str(exc.exception)])
 
     def test_automatic_exact_partial_and_inherited_bands(self):
-        for params in [{}, {"num_bands": None, "num_rows_per_band": None},
-                       {"num_bands": 8, "num_rows_per_band": 4, "num_permutations": 32},
-                       {"num_bands": 8, "num_rows_per_band": 4, "num_permutations": 33}]:
+        for params in [
+            {},
+            {"num_bands": None, "num_rows_per_band": None},
+            {"num_bands": 8, "num_rows_per_band": 4, "num_permutations": 32},
+            {"num_bands": 8, "num_rows_per_band": 4, "num_permutations": 33},
+        ]:
             self.assertEqual(process_issues([{OP: params}]), [])
         self.assertEqual(process_issues([{OP: {"num_bands": 8}}], overrides={OP: {"num_rows_per_band": 4}}), [])
 

@@ -486,6 +486,39 @@ def test_input_errors_match_builder_before_io(tmp_path, monkeypatch, backend, fi
     assert str(error.value) == issue["message"]
 
 
+@pytest.mark.parametrize(
+    "path, generated, source, ignored",
+    [
+        ("", None, "dataset", []),
+        ("org/full", None, "dataset_path", ["dataset"]),
+        ("org/full", {"type": "EmptyFormatter", "length": 2}, "generated_dataset_config", ["dataset_path", "dataset"]),
+    ],
+)
+def test_ignored_dataset_sources_match_builder(monkeypatch, path, generated, source, ignored):
+    from jsonargparse import Namespace
+
+    from data_juicer.core.data import dataset_builder
+
+    dataset = {"max_sample_num": 1, "configs": [{"type": "local", "path": "org/sample.jsonl"}]}
+    data = {"dataset_path": path, "generated_dataset_config": generated, "dataset": dataset}
+    warnings = []
+    monkeypatch.setattr(dataset_builder.logger, "warning", warnings.append)
+    report = recipe.validate(data)
+    assert not warnings
+    assert report["status"] == "valid"
+    assert [issue["path"] for issue in report["issues"]] == ignored
+    for issue in report["issues"]:
+        assert (issue["code"], issue["severity"]) == ("ignored_dataset_source", "warning")
+        assert f"`{source}`" in issue["message"] and f"`{issue['path']}`" in issue["message"]
+        assert "org/" not in issue["message"]
+
+    builder = dataset_builder.DatasetBuilder(Namespace(**data))
+    assert builder.use_generated_dataset_config == (source == "generated_dataset_config")
+    if not builder.use_generated_dataset_config:
+        assert builder.sample_numbers == ([1] if source == "dataset" else [None])
+    assert warnings == [issue["message"] for issue in report["issues"]]
+
+
 def test_dataset_path_backend_is_resolved_at_execution(tmp_path, monkeypatch):
     from jsonargparse import Namespace
 

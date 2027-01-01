@@ -75,12 +75,20 @@ def validate_dataset_config(ds_configs):
         raise ConfigValidationError("Multiple remote datasets are not supported")
 
 
-def dataset_source(cfg):
-    """Select the input specification using the builder's precedence."""
-    for key in ("generated_dataset_config", "dataset_path", "dataset"):
-        if getattr(cfg, key, None):
-            return key
-    return None
+def dataset_source(cfg, *, issues=None):
+    """Select the highest-priority input and warn about any ignored sources."""
+    keys = ("generated_dataset_config", "dataset_path", "dataset")
+    sources = [key for key in keys if getattr(cfg, key, None)]
+    if not sources:
+        return None
+    source, *ignored = sources
+    for key in ignored:
+        message = f"Ignoring `{key}` because `{source}` takes precedence. Set only the input you want to use."
+        if issues is None:
+            logger.warning(message)
+        else:
+            issues.append(dict(code="ignored_dataset_source", severity="warning", path=key, message=message))
+    return source
 
 
 def data_backend(executor_type):
@@ -130,7 +138,7 @@ def resolve_dataset_input(cfg, executor_type, *, issues=None):
             raise error
         issues.append(dict(code=code, path=path, message=str(error)))
 
-    source = dataset_source(cfg)
+    source = dataset_source(cfg, issues=issues)
     result = DatasetInput(source)
     for i, config in enumerate(getattr(cfg, "validators", None) or []):
         path = f"validators[{i}]"

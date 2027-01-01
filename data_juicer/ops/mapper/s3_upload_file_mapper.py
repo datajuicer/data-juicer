@@ -168,15 +168,6 @@ class S3UploadFileMapper(Mapper):
             # Check if file already exists in S3
             if self.skip_existing and self._check_s3_exists(s3_key):
                 logger.debug(f"File already exists in S3, skipping: {s3_url}")
-
-                # Delete local file if configured
-                if self.remove_local:
-                    try:
-                        os.remove(local_path)
-                        logger.debug(f"Removed local file: {local_path}")
-                    except Exception as e:
-                        logger.warning(f"Failed to remove local file {local_path}: {e}")
-
                 return "exists", s3_url, None
 
             # Upload to S3

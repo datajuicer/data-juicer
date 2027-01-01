@@ -10,9 +10,16 @@ from data_juicer.utils.common_utils import is_string_list
 from data_juicer.utils.constant import BatchMetaKeys, Fields, MetaKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
 
-from ..common import split_text_by_punctuation
-
 OP_NAME = "most_relevant_entities_aggregator"
+
+# the entities in the list are separated by line breaks, list separators or
+# Chinese full stops. Other punctuation, e.g. in "Jean-Luc Picard", "AT&T" or
+# "William T. Riker", is part of the entity
+ENTITY_SEPARATOR_PATTERN = re.compile(r"[\n,，、;；。|]")
+# list markers before an entity, e.g. "-", "1.", "2)", "3、" or "(4)"
+LIST_MARKER_PATTERN = re.compile(r"(?m)^[ \t]*(?:[-*•]+|\d+[ \t]*(?:[.．](?!\d)|[)、])|[(（]\d+[)）])[ \t]*")
+# emphasis, quotes and sentence-end punctuation around an entity
+ENTITY_STRIP_CHARS = " \t*_`\"'“”‘’。.!！?？"
 
 
 # TODO: LLM-based inference.
@@ -124,13 +131,14 @@ class MostRelevantEntitiesAggregator(Aggregator):
             result = matches[0].strip()
         else:
             result = ""
-        # no entity list in the response: return nothing so that the caller
-        # retries, since split_text_by_punctuation("") returns [""]
-        if not result:
-            return []
-        result = split_text_by_punctuation(result)
-
-        return result
+        entities = []
+        for item in ENTITY_SEPARATOR_PATTERN.split(LIST_MARKER_PATTERN.sub("", result)):
+            item = item.strip(ENTITY_STRIP_CHARS)
+            # skip placeholders without any word character, e.g. "..."
+            if re.search(r"\w", item):
+                entities.append(item)
+        # an empty list makes the caller retry
+        return entities
 
     def query_most_relevant_entities(self, sub_docs, rank=None):
         if not sub_docs:

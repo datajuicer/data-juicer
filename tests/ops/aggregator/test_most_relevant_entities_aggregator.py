@@ -23,6 +23,50 @@ class MostRelevantEntitiesAggregatorUnitTest(DataJuicerTestCaseBase):
             list(op.parse_output("## 列表\nrolea, roleb")), ["rolea", "roleb"]
         )
 
+    def test_parse_output_keeps_whole_entity_names(self):
+        op = MostRelevantEntitiesAggregator(
+            api_model="any-model",
+            entity="李莲花",
+            query_entity_type="人物",
+        )
+        cases = {
+            # the requested comma-separated format, with punctuation in names
+            "## 分析\n...\n## 列表\nJean-Luc Picard, William T. Riker, Miles O'Brien":
+                ["Jean-Luc Picard", "William T. Riker", "Miles O'Brien"],
+            "## 列表\nAT&T, Procter & Gamble": ["AT&T", "Procter & Gamble"],
+            # numbered, line-separated and bulleted lists
+            "## 列表\n1. 方多病\n2. 笛飞声\n3. 乔婉娩": ["方多病", "笛飞声", "乔婉娩"],
+            "## 列表\n方多病\n笛飞声\n乔婉娩": ["方多病", "笛飞声", "乔婉娩"],
+            "## 列表\n- **方多病**\n- **笛飞声**": ["方多病", "笛飞声"],
+            "## 列表\n1、Jean-Luc\n 2、AT&T\n3、3.14": ["Jean-Luc", "AT&T", "3.14"],
+            # Chinese separators and the ellipsis of the requested format
+            "## 列表\n方多病、笛飞声，乔婉娩；李相夷。肖紫衿, ...":
+                ["方多病", "笛飞声", "乔婉娩", "李相夷", "肖紫衿"],
+        }
+        for response, entities in cases.items():
+            with self.subTest(response=response):
+                self.assertEqual(list(op.parse_output(response)), entities)
+
+    def test_numbered_list_in_batch_meta(self):
+        op = MostRelevantEntitiesAggregator(
+            api_model="any-model",
+            entity="李莲花",
+            query_entity_type="人物",
+        )
+        model = MagicMock(return_value="## 分析\n...\n## 列表\n1. 方多病\n2. 笛飞声")
+        tokenizer = MagicMock()
+        tokenizer.encode.side_effect = lambda text: list(text)
+        sample = {
+            Fields.meta: [{op.input_key: "doc1"}, {op.input_key: "doc2"}],
+            Fields.batch_meta: {},
+        }
+        with patch(
+            "data_juicer.ops.aggregator.most_relevant_entities_aggregator.get_model",
+            return_value=(model, tokenizer),
+        ):
+            op.process_single(sample)
+        self.assertEqual(list(sample[Fields.batch_meta][op.output_key]), ["方多病", "笛飞声"])
+
     def test_parse_output_returns_empty_without_entity_list(self):
         op = MostRelevantEntitiesAggregator(
             api_model="any-model",

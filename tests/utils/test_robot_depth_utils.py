@@ -56,6 +56,29 @@ class RobotDepthUtilsTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "frame indices"):
             depth.tracked_depth(self.root, {"views": {"left": {"frames": records}}}, "left", view, {})
 
+    def test_tracked_depth_preserves_subpixel_centers(self):
+        np.savez(self.root / "depth.npz", depth=np.arange(1, 9).reshape(2, 4))
+        frame = {"sample_index": 0, "source_frame_index": 42, "path": "depth.npz", "units": "relative"}
+        manifest = {"views": {"left": {"frames": [frame]}}}
+        view = {"frame_indices": [42], "image_size": {"width": 1920, "height": 1080}}
+        tracks = {
+            "object": {0: [958, 538, 961, 541]},  # Center just before both grid boundaries.
+            "gripper": {0: [959, 539, 961, 541]},  # Center exactly on both boundaries.
+        }
+
+        [item] = depth.tracked_depth(self.root, manifest, "left", view, tracks)
+
+        self.assertEqual(item["gripper"], 7.0)
+        self.assertEqual(item["object"], 2.0)
+
+    def test_normalized_depth_point_with_unsigned_coordinates(self):
+        values = np.arange(1, 449).reshape(1, 448)
+        self.assertEqual(depth.sample_depth(values, np.array([500, 500], dtype=np.uint16)), 225.0)
+
+    def test_normalized_depth_point_on_cell_boundary(self):
+        values = np.arange(1, 101).reshape(1, 100)
+        self.assertEqual(depth.sample_depth(values, [290, 0]), 30.0)
+
     def test_sample_depth_handles_boundaries_and_invalid_values(self):
         values = np.array([[1.0, np.nan], [0.0, 4.0]])
         self.assertEqual(depth.sample_depth(values, [0, 0]), 1)

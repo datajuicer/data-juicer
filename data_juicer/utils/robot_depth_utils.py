@@ -38,13 +38,15 @@ def calibrated_depth(depth, model_name, intrinsics):
     return result
 
 
-def sample_depth(depth, point):
+def sample_depth(depth, point, source_size=(1000, 1000)):
+    """Map a point from (width, height) coordinates, defaulting to the 0–1000 grid."""
     (x, y) = point
-    if not (0 <= x <= 1000 and 0 <= y <= 1000):
+    (source_width, source_height) = source_size
+    if not (0 <= x <= source_width and 0 <= y <= source_height):
         return None
     (height, width) = depth.shape
-    col = min(width - 1, int(x / 1000 * width))
-    row = min(height - 1, int(y / 1000 * height))
+    col = min(width - 1, int(float(x) * width / source_width))
+    row = min(height - 1, int(float(y) * height / source_height))
     value = float(depth[row, col])
     return value if np.isfinite(value) and value > 0 else None
 
@@ -94,12 +96,13 @@ def save_prediction_batch(prediction, entries, directory, source_size, model_nam
 
 def tracked_depth(root, manifest, camera, view, tracks):
     """Sample model depth at tracked centers, retaining both frame timelines."""
-    from data_juicer.utils.robot_utils import normalized_center
+    from data_juicer.utils.robot_utils import bbox_center
 
     records = manifest["views"][camera]["frames"]
     if len(records) != len(view["frame_indices"]):
         raise ValueError("Depth and tracking frame counts differ")
     size = view["image_size"]
+    source_size = (size["width"], size["height"])
     output = []
     for index, record in enumerate(records):
         if record["sample_index"] != index or record["source_frame_index"] != view["frame_indices"][index]:
@@ -109,10 +112,6 @@ def tracked_depth(root, manifest, camera, view, tracks):
             item = {"sample_index": index, "source_frame_index": record["source_frame_index"], "units": record["units"]}
             for name, boxes in tracks.items():
                 box = boxes.get(index)
-                item[name] = (
-                    sample_depth(data["depth"], normalized_center(box, size["width"], size["height"]))
-                    if box is not None
-                    else None
-                )
+                item[name] = sample_depth(data["depth"], bbox_center(box), source_size) if box is not None else None
         output.append(item)
     return output

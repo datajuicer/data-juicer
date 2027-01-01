@@ -633,7 +633,8 @@ class FilterRunOptionsTest(DataJuicerTestCaseBase):
             initialized.data.column('text').chunk(0).buffers()[2].address,
             dataset.data.column('text').chunk(0).buffers()[2].address,
         )
-        self.assertEqual(op.run(dataset).to_list(), [
+        # Iterate to decode stats when Datasets stores them as a JSON feature.
+        self.assertEqual(list(op.run(dataset)), [
             {'text': 'hello world', Fields.stats: {'text_len': 11}},
             {'text': 'another', Fields.stats: {'text_len': 7}},
         ])
@@ -644,7 +645,7 @@ class FilterRunOptionsTest(DataJuicerTestCaseBase):
         dataset = NestedDataset.from_dict({'text': ['hi', 'hello world', 'another']})
         indexed = dataset.select([2, 0, 1, 2])
         result = LengthFilter(auto_op_parallelism=False).run(indexed)
-        self.assertEqual(result.to_list(), [
+        self.assertEqual(list(result), [
             {'text': 'another', Fields.stats: {'text_len': 7}},
             {'text': 'hello world', Fields.stats: {'text_len': 11}},
             {'text': 'another', Fields.stats: {'text_len': 7}},

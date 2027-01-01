@@ -100,17 +100,18 @@ class MinhashFalsePositiveCheckTest(unittest.TestCase):
 
     def test_large_bucket_preserves_order_threshold_and_partial_block(self):
         op = DocumentMinhashDeduplicator(
-            window_size=1, num_permutations=4, num_bands=4, num_rows_per_band=1,
-            check_false_positive=True, jaccard_threshold=0.75,
+            window_size=1,
+            num_permutations=4,
+            num_bands=4,
+            num_rows_per_band=1,
+            check_false_positive=True,
+            jaccard_threshold=0.75,
         )
         op._reset_hash_tables()
         query = bands(signature(1, 2, 3, 4), 1)
         # Even keys meet the threshold exactly. Multiple bands point to
         # the same candidates, including the final incomplete block.
-        bucket = [
-            b"".join(bands(signature(1, 2, 3 + i % 2, i + 10), 1))
-            for i in range(515)
-        ]
+        bucket = [b"".join(bands(signature(1, 2, 3 + i % 2, i + 10), 1)) for i in range(515)]
         signatures = {raw: i for i, raw in enumerate(bucket)}
         for index in (0, 1):
             op.hash_tables[index][query[index]] = bucket.copy()

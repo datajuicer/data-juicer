@@ -9,7 +9,7 @@ from tqdm import tqdm
 from data_juicer.utils.constant import DEFAULT_PREFIX, Fields
 from data_juicer.utils.lazy_loader import LazyLoader
 
-from .overall_analysis import OverallAnalysis
+from .overall_analysis import OverallAnalysis, _records_to_frame
 
 fm = LazyLoader("matplotlib.font_manager")
 plt = LazyLoader("matplotlib.pyplot")
@@ -78,8 +78,8 @@ class ColumnWiseAnalysis:
         plt.rcParams["font.sans-serif"] = [self.font]
         plt.rcParams["axes.unicode_minus"] = False
 
-        self.stats = pd.DataFrame(dataset[Fields.stats])
-        self.meta = pd.DataFrame(dataset[Fields.meta])
+        self.stats = _records_to_frame(dataset[Fields.stats])
+        self.meta = _records_to_frame(dataset[Fields.meta])
         # remove non-tag columns
         meta_columns = self.meta.columns
         for col_name in meta_columns:

@@ -4,7 +4,7 @@
 
 from collections import deque
 from hashlib import md5
-from itertools import islice
+from itertools import combinations, islice
 from struct import Struct
 from typing import Dict, Optional
 
@@ -20,11 +20,19 @@ from ..base_op import OPERATORS, Deduplicator
 from ..common.helper_func import split_on_whitespace
 
 simhash = LazyLoader("simhash", "simhash-pybind")
+sparse = LazyLoader("scipy.sparse", "scipy")
+csgraph = LazyLoader("scipy.sparse.csgraph", "scipy")
 
 OP_NAME = "document_simhash_deduplicator"
 
 _HASH_BATCH_SIZE = 8192
 _HASH_PREFIX = Struct(">Q")
+_MATCH_BATCH_EDGES = 1 << 20
+_MATCH_CHUNK_PAIRS = 1 << 18
+_SIEVE_MIN_SIZE = 2048
+_SIEVE_MAX_BITS = 20
+_SIEVE_MIX = np.uint64(0x9E3779B97F4A7C15)
+_BYTE_POPCOUNT = np.array([bin(byte).count("1") for byte in range(256)], dtype=np.uint8)
 
 
 def _stream_simhash(shingles):
@@ -41,6 +49,172 @@ def _stream_simhash(shingles):
 
     # Only a strict majority sets a bit, including across batch boundaries.
     return int.from_bytes(np.packbits(ones > count // 2).tobytes(), "big")
+
+
+def _popcount_bytes(values):
+    return _BYTE_POPCOUNT[values.view(np.uint8)].reshape(-1, 8).sum(axis=1)
+
+
+# np.bitwise_count needs NumPy 2.0
+_popcount = getattr(np, "bitwise_count", _popcount_bytes)
+
+
+def _block_masks(num_blocks):
+    """Split the 64 bits into num_blocks contiguous blocks."""
+    masks, start = [], 0
+    for block in range(num_blocks):
+        width = 64 // num_blocks + (block < 64 % num_blocks)
+        masks.append(((1 << width) - 1) << start)
+        start += width
+    return masks
+
+
+def _roots(parent, nodes):
+    """Follow parent links until every node reaches its root."""
+    roots = parent[nodes]
+    while True:
+        above = parent[roots]
+        if np.array_equal(above, roots):
+            return roots
+        roots = above
+
+
+def _unmerged_runs(positions, offset, order, parent):
+    """Drop the runs whose remaining pairs are already in one component.
+
+    Consecutive positions belong to the same run of equal keys, and the pairs
+    still to compare are (p, p + offset) for each position p.
+    """
+    if not positions.size:
+        return positions
+    starts = np.flatnonzero(np.diff(positions, prepend=-2) != 1)
+    left, right = _roots(parent, order[positions]), _roots(parent, order[positions + offset])
+    low = np.minimum.reduceat(np.minimum(left, right), starts)
+    high = np.maximum.reduceat(np.maximum(left, right), starts)
+    mixed = np.repeat(low != high, np.diff(np.append(starts, len(positions))))
+    return positions[mixed]
+
+
+def _cluster_simhashes(hashes, num_blocks, hamming_distance):
+    """Group the distinct hashes linked by Hamming distances within a bound.
+
+    The components are the same as merging every pair that simhash.find_all
+    returns, but the pairs are never all kept. Two hashes within the distance
+    are equal on at least num_blocks - hamming_distance blocks, so they share
+    a run after sorting by those blocks. Matches found in the runs are merged
+    into the components in batches of bounded size, and runs whose hashes are
+    already connected are skipped.
+
+    :param hashes: uint64 SimHash values, possibly repeated.
+    :param num_blocks: number of blocks of the 64 bits.
+    :param hamming_distance: max Hamming distance of a match.
+    :return: dict that maps every distinct hash with a match to the smallest
+        hash of its component.
+    """
+    values = np.unique(hashes)
+    size = len(values)
+    if size <= 1:
+        return {}
+    index_type = np.int32 if size < 2**31 else np.int64
+    batch_edges = max(_MATCH_BATCH_EDGES, size)
+    sieve_bits = min(max((size * 16).bit_length() - 1, 12), _SIEVE_MAX_BITS)
+    sieve_size = 1 << sieve_bits
+    use_sieve = size >= _SIEVE_MIN_SIZE and size * 2 <= sieve_size
+    sieve_shift = np.uint64(64 - sieve_bits)
+    # Values are sorted. A root is the smallest index of its component, and
+    # links only point to smaller indices.
+    parent = np.arange(size, dtype=index_type)
+    pending = []
+    pending_edges = 0
+    merges = 0
+
+    def merge():
+        nonlocal pending, pending_edges, merges
+        left = _roots(parent, np.concatenate([edge[0] for edge in pending]))
+        right = _roots(parent, np.concatenate([edge[1] for edge in pending]))
+        nodes = np.unique(np.concatenate([left, right]))
+        rows, cols = np.searchsorted(nodes, left), np.searchsorted(nodes, right)
+        graph = sparse.csr_matrix((np.ones(len(rows), dtype=np.int8), (rows, cols)), shape=(len(nodes), len(nodes)))
+        _, components = csgraph.connected_components(graph, directed=False)
+        _, first = np.unique(components, return_index=True)
+        parent[nodes] = nodes[first[components]]
+        # point every value at its root, so equal parents mean connected
+        parent[:] = _roots(parent, np.arange(size, dtype=index_type))
+        pending, pending_edges = [], 0
+        merges += 1
+
+    for blocks in combinations(_block_masks(num_blocks), num_blocks - hamming_distance):
+        mask = np.uint64(sum(blocks))
+        run_len = size
+        if use_sieve:
+            # Hash masked keys into a bounded table so sparse tables only sort
+            # colliding buckets. Equal masked keys always share a bucket.
+            keys = values & mask
+            buckets = keys ^ (keys >> np.uint64(32))
+            del keys
+            buckets *= _SIEVE_MIX
+            buckets >>= sieve_shift
+            buckets = buckets.astype(np.uint32)
+            counts = np.bincount(buckets, minlength=sieve_size)
+            cand = np.flatnonzero(counts[buckets] > 1)
+            del counts, buckets
+            if not cand.size:
+                continue
+            if cand.size <= size // 2:
+                cand_idx = cand.astype(index_type)
+                run_len = cand.size
+                sub_keys = values[cand_idx] & mask
+                sub_order = np.argsort(sub_keys)
+                order = cand_idx[sub_order]
+                keys = sub_keys[sub_order]
+                del cand_idx, sub_keys, sub_order
+            else:
+                keys = values & mask
+                order = np.argsort(keys).astype(index_type)
+                keys = keys[order]
+        else:
+            keys = values & mask
+            order = np.argsort(keys).astype(index_type)
+            keys = keys[order]
+        # same[p]: sorted positions p and p + 1 share their key
+        same = keys[1:] == keys[:-1]
+        del keys
+        offset = 1
+        positions = np.flatnonzero(same).astype(index_type)
+        if merges and positions.size:
+            positions = _unmerged_runs(positions, offset, order, parent)
+        while positions.size:
+            merges_before = merges
+            # bound the temporary arrays of one offset
+            for start in range(0, positions.size, _MATCH_CHUNK_PAIRS):
+                chunk = positions[start : start + _MATCH_CHUNK_PAIRS]
+                left, right = order[chunk], order[chunk + offset]
+                # roots since the last merge; equal ones are already connected
+                unlinked = parent[left] != parent[right]
+                left, right = left[unlinked], right[unlinked]
+                match = _popcount(values[left] ^ values[right]) <= hamming_distance
+                if match.any():
+                    pending.append((left[match], right[match]))
+                    pending_edges += len(pending[-1][0])
+                    if pending_edges >= batch_edges:
+                        merge()
+            if merges != merges_before:
+                positions = _unmerged_runs(positions, offset, order, parent)
+            # p and p + offset share a key, so p and p + offset + 1 do when
+            # p + offset and p + offset + 1 do
+            positions = positions[positions + offset < run_len - 1]
+            positions = positions[same[positions + offset]]
+            offset += 1
+    if pending:
+        merge()
+    if not merges:
+        return {}
+
+    # merge() leaves every value pointing at its root
+    linked = parent != np.arange(size, dtype=index_type)
+    matched = linked.copy()
+    matched[parent[linked]] = True
+    return dict(zip(values[matched].tolist(), values[parent[matched]].tolist()))
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -196,46 +370,16 @@ class DocumentSimhashDeduplicator(Deduplicator):
         simhashes_str = dataset[HashKeys.simhash][:]
         # convert to uint64 for faster integer-keyed dicts
         simhashes = np.uint64(simhashes_str)
+        # release the strings for the hash sets below
+        del simhashes_str
 
         # find matches
         logger.info(f"Start querying {len(dataset)} samples.")
-        matches = simhash.find_all(
-            simhashes,
-            self.num_blocks,
-            self.hamming_distance,
-        )
-        logger.info(f"Querying done, found {len(matches)} matches.")
-
-        # Merge matches directly instead of storing both directions of every
-        # edge in an adjacency graph. Dense duplicate clusters need O(V) extra
-        # clustering state rather than O(V + E), excluding find_all's output.
-        parent = {}
-        sizes = {}
-
-        def find_root(value):
-            while parent[value] != value:
-                parent[value] = parent[parent[value]]
-                value = parent[value]
-            return value
-
-        for x, y in matches:
-            px = parent.setdefault(x, x)
-            py = parent.setdefault(y, y)
-            # Most edges in a dense cluster join already merged nodes.
-            if px == py:
-                continue
-            if parent[px] != px:
-                px = find_root(px)
-            if parent[py] != py:
-                py = find_root(py)
-            if px == py:
-                continue
-            sx, sy = sizes.get(px, 1), sizes.get(py, 1)
-            if sx < sy:
-                px, py = py, px
-            parent[py] = px
-            sizes[px] = sx + sy
-        del matches, sizes
+        # Matching pairs are merged in bounded batches: a dense duplicate
+        # cluster can contain millions of pairs, which simhash.find_all would
+        # return all at once.
+        parent = _cluster_simhashes(simhashes, self.num_blocks, self.hamming_distance)
+        logger.info(f"Querying done, found {len(parent)} hashes with matches.")
 
         # Keep the previous set-pop traversal order for cluster numbering and
         # show_num sampling; union roots must not determine which traces win.
@@ -248,8 +392,6 @@ class DocumentSimhashDeduplicator(Deduplicator):
             if hash_val not in parent:
                 continue
             root = parent[hash_val]
-            if parent[root] != root:
-                root = find_root(root)
             if root not in root2cluster:
                 cluster_id = len(root2cluster)
                 root2cluster[root] = cluster_id

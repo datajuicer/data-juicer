@@ -118,10 +118,18 @@ class TagsSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 with self.assertRaisesRegex(AssertionError, "The 0 item"):
                     op.process(dataset)
 
-    def test_existing_single_row_and_empty_field_noops(self):
-        dataset = Dataset.from_list([{"tags": ["math"]}])
+    def test_single_row_is_matched_against_the_target_tags(self):
+        single = Dataset.from_list([{"tags": ["math"]}])
+        dropped = TagsSpecifiedFieldSelector(field_key="tags", target_tags=["code"]).process(single)
+        self.assertEqual(len(dropped), 0)
+        self.assertEqual(dropped.features, single.features)
+        kept = TagsSpecifiedFieldSelector(field_key="tags", target_tags=["math"]).process(single)
+        self.assertEqual(kept.to_list(), single.to_list())
+
+    def test_empty_dataset_and_empty_field_key_noops(self):
+        empty = Dataset.from_dict({"tags": []})
         op = TagsSpecifiedFieldSelector(field_key="tags", target_tags=["code"])
-        self.assertEqual(op.process(dataset).to_list(), dataset.to_list())
+        self.assertEqual(op.process(empty).to_list(), [])
         dataset = Dataset.from_list([{"tags": ["math"]}, {"tags": ["code"]}])
         op = TagsSpecifiedFieldSelector(target_tags=["code"])
         self.assertEqual(op.process(dataset).to_list(), dataset.to_list())

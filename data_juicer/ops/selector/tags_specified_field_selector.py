@@ -20,8 +20,8 @@ class TagsSpecifiedFieldSelector(Selector):
 
     - The `field_key` parameter specifies the field to check.
     - The `target_tags` parameter is a list of tags to match against the field value.
-    - If the dataset has fewer than two samples or if `field_key` is empty, the dataset is
-      returned unchanged."""
+    - If the dataset is empty or if `field_key` is empty, the dataset is returned unchanged.
+      A single sample is matched against the target tags like any other sample."""
 
     def __init__(self, field_key: str = "", target_tags: List[str] = None, *args, **kwargs):
         """
@@ -40,7 +40,7 @@ class TagsSpecifiedFieldSelector(Selector):
         self.target_tags = set(target_tags or [])
 
     def process(self, dataset):
-        if len(dataset) <= 1 or not self.field_key:
+        if len(dataset) == 0 or not self.field_key:
             return dataset
 
         field_keys = self.field_key.split(".")

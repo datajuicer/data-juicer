@@ -3,7 +3,8 @@ import sys
 
 from data_juicer.utils.constant import Fields
 
-from ..base_op import OPERATORS, Filter
+from ..base_op import OPERATORS
+from .specified_field_filter import _FieldStatsFilter
 
 
 def is_number(s):
@@ -18,7 +19,7 @@ OP_NAME = "specified_numeric_field_filter"
 
 
 @OPERATORS.register_module(OP_NAME)
-class SpecifiedNumericFieldFilter(Filter):
+class SpecifiedNumericFieldFilter(_FieldStatsFilter):
     """Filter samples based on a specified numeric field value.
 
     This operator filters out samples if the numeric value in the specified field is not
@@ -55,21 +56,6 @@ class SpecifiedNumericFieldFilter(Filter):
         self.field_key = field_key
         self.min_value = min_value
         self.max_value = max_value
-
-    def compute_stats_single(self, sample):
-        # no field to filter on, so there is nothing to compute
-        if not self.field_key:
-            return sample
-
-        # get the value from the original field
-        field_value = sample
-        for key in self.field_key.split("."):
-            assert key in field_value.keys(), "'{}' not in {}".format(key, field_value.keys())
-            field_value = field_value[key]
-        # copy it into the stats field
-        if self.field_key not in sample[Fields.stats]:
-            sample[Fields.stats][self.field_key] = field_value
-        return sample
 
     def process_single(self, sample):
         if not self.field_key:

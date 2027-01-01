@@ -16,6 +16,7 @@ from data_juicer.core.data.data_validator import (
     DataValidatorRegistry,
 )
 from data_juicer.core.data.load_strategy import DataLoadStrategyRegistry
+from data_juicer.format.formatter import MissingTextKeyError
 from data_juicer.utils.config_utils import redact_sensitive_config
 from data_juicer.utils.file_utils import is_absolute_path
 from data_juicer.utils.sample import random_sample
@@ -270,15 +271,18 @@ class DatasetBuilder(object):
             if self.max_sample_num and sample_num <= 0:
                 continue
 
-            # load dataset with its load strategy
-            dataset = stra.load_data(**load_kwargs)
+            try:
+                dataset = stra.load_data(**load_kwargs)
+            except MissingTextKeyError as exc:
+                source = redact_sensitive_config(stra.ds_config["path"])
+                raise MissingTextKeyError(f"Dataset source {source!r}: {exc}") from exc
 
             # do data validation
             for validator in self.validators:
                 validator.validate(dataset)
 
             # do data sampling, if necessary
-            if self.max_sample_num:
+            if self.max_sample_num and dataset.num_rows:
                 dataset = random_sample(dataset, weight, sample_num, seed=self.sample_seed)
 
             _datasets.append(dataset)

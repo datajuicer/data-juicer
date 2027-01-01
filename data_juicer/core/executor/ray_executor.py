@@ -17,9 +17,13 @@ from data_juicer.core.elasticjuicer.compute_flow import compute_flow_config
 from data_juicer.core.executor import ExecutorBase
 from data_juicer.core.executor.dag_execution_mixin import DAGExecutionMixin
 from data_juicer.core.executor.event_logging_mixin import EventLoggingMixin
+from data_juicer.core.optimizer import (
+    PlanOptimizationContext,
+    optimize_plan,
+    validate_execution_plan,
+)
 from data_juicer.core.ray_exporter import RayExporter
 from data_juicer.ops import Filter, Mapper, OPEnvManager, load_ops
-from data_juicer.ops.op_fusion import fuse_operators
 from data_juicer.utils.lazy_loader import LazyLoader
 
 ray = LazyLoader("ray")
@@ -80,7 +84,7 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
 
         from data_juicer.utils.ray_utils import initialize_ray
 
-        initialize_ray(cfg=cfg, force=True)
+        initialize_ray(cfg=self.cfg, force=True)
 
         self.tmp_dir = os.path.join(self.work_dir, ".tmp", ray.get_runtime_context().get_job_id())
 
@@ -205,11 +209,18 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
         )
         columns = dataset.data.columns()
 
-        # 2. extract processes
+        # 2. instantiate process operators and optimize the execution plan
         logger.info("Preparing process operators...")
         ops = load_ops(self.cfg.process, self.op_env_manager)
 
-        # Preflight stage 2: validate ops against dataset schema and environment
+        opt_context = PlanOptimizationContext(
+            cfg=self.cfg,
+            executor_type=getattr(self, "executor_type", "ray"),
+            tracer=self.tracer,
+        )
+        ops = optimize_plan(self.cfg, dataset, ops, opt_context)
+
+        # Validate the finalized execution plan and resolve operator resources
         if getattr(self.cfg, "strict_preflight", True):
             from data_juicer.core.preflight import post_instantiation_check
 
@@ -220,38 +231,11 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
             if dataset_schema:
                 post_instantiation_check(ops, dataset_schema, self.cfg)
 
+        validate_execution_plan(self.cfg, ops, getattr(self, "executor_type", "ray"))
+
         if not ops:
             logger.warning(
                 "No process operators configured. " "The dataset will be exported as-is without any processing."
-            )
-
-        # Initialize DAG execution planning (pass ops to avoid redundant loading)
-        self._initialize_dag_execution(self.cfg, ops=ops)
-
-        # Log job start with DAG context
-        # Handle both dataset_path (string) and dataset (dict) configurations
-        dataset_info = {}
-        if hasattr(self.cfg, "dataset_path") and self.cfg.dataset_path:
-            dataset_info["dataset_path"] = self.cfg.dataset_path
-        if hasattr(self.cfg, "dataset") and self.cfg.dataset:
-            dataset_info["dataset"] = self.cfg.dataset
-
-        job_config = {
-            **dataset_info,
-            "work_dir": self.work_dir,
-            "executor_type": self.executor_type,
-            "dag_node_count": len(self.pipeline_dag.nodes) if self.pipeline_dag else 0,
-            "dag_edge_count": len(self.pipeline_dag.edges) if self.pipeline_dag else 0,
-            "parallel_groups_count": len(self.pipeline_dag.parallel_groups) if self.pipeline_dag else 0,
-        }
-        self.log_job_start(job_config, len(ops))
-
-        if self.cfg.op_fusion:
-            logger.info(f"Start OP fusion and reordering with strategy " f"[{self.cfg.fusion_strategy}]...")
-            ops = fuse_operators(
-                ops,
-                mapper_fusion=getattr(self.cfg, "mapper_fusion", True),
-                mapper_fusion_vram_limit=getattr(self.cfg, "mapper_fusion_vram_limit", 0.9),
             )
 
         if session is not None or getattr(self.cfg, "elastic_juicer_adaptive_batching", False):
@@ -260,6 +244,25 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
             )
 
             self.cfg._resolved_stage_identities = assign_stage_identities(ops)
+
+        # Compute Flow plans admitted intervals on their materialized inputs.
+        # A structural fallback can use the ordinary Ray path from the start.
+        if session is not None:
+            self._dag_ops = ops
+            linear = all(
+                isinstance(op, (Mapper, Filter)) and not getattr(op, "_requires_shared_arrow_schema", False)
+                for op in ops
+            )
+            if not linear or self._detect_convergence_points(self.cfg):
+                session.fallback("compute_flow requires a linear Mapper/Filter pipeline")
+                session = None
+        if session is None:
+            dataset.resolve_parallelism(ops)
+
+        # Initialize DAG execution planning from the optimized operator list
+        self._initialize_dag_execution(self.cfg, ops=ops)
+
+        self._log_plan_start(ops)
 
         with TempDirManager(self.tmp_dir):
             # 3. data process with DAG monitoring
@@ -275,18 +278,9 @@ class RayExecutor(ExecutorBase, DAGExecutionMixin, EventLoggingMixin):
                 self._pre_execute_operations_with_dag_monitoring(ops)
 
             if session is None:
-                dataset = dataset.process(ops, tracer=self.tracer)
+                dataset = dataset.process_prepared(ops, tracer=self.tracer)
             else:
-                self._dag_ops = ops
-                linear = all(
-                    isinstance(op, (Mapper, Filter)) and not getattr(op, "_requires_shared_arrow_schema", False)
-                    for op in ops
-                )
-                if not linear or self._detect_convergence_points(self.cfg):
-                    session.fallback("compute_flow requires a linear Mapper/Filter pipeline")
-                    dataset = dataset.process(ops, tracer=self.tracer)
-                else:
-                    dataset = session.process(dataset, ops, preflight_manual=True)
+                dataset = session.process(dataset, ops, preflight_manual=True)
 
             # Force materialization to get real execution
             logger.info("Materializing dataset to collect real metrics...")

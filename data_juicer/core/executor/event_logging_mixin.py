@@ -471,7 +471,25 @@ class EventLoggingMixin:
         logger.debug(f"Successfully logged event: {event_type.value}")
 
     # Add new logging methods for job, partition, and op events
-    def log_job_start(self, config, total_partitions):
+    def _log_plan_start(self, ops, total_partitions=1, partition=None, **metadata):
+        """Report the physical operator count independently of partition count."""
+        dag = self.pipeline_dag
+        config = {
+            "work_dir": self.work_dir,
+            "executor_type": self.executor_type,
+            "operator_count": len(ops),
+            "dag_node_count": len(dag.nodes) if dag else 0,
+            "dag_edge_count": len(dag.edges) if dag else 0,
+            "parallel_groups_count": len(dag.parallel_groups) if dag else 0,
+        }
+        if partition is not None:
+            config["partition"] = partition
+        for key in ("dataset_path", "dataset"):
+            if getattr(self.cfg, key, None):
+                config[key] = getattr(self.cfg, key)
+        self.log_job_start(config, total_partitions, **metadata)
+
+    def log_job_start(self, config, total_partitions, **job_metadata):
         """Log job start with detailed configuration."""
         # Handle both dataset_path (string) and dataset (dict) configurations
         dataset_info = {}
@@ -483,6 +501,7 @@ class EventLoggingMixin:
         partition_cfg = config.get("partition", {})
         partition_size = partition_cfg.get("size") if partition_cfg is not None else None
         metadata = {
+            **job_metadata,
             "total_partitions": total_partitions,
             "config_summary": {
                 **dataset_info,

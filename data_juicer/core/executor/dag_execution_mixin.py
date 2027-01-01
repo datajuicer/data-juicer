@@ -73,8 +73,16 @@ class DAGExecutionMixin:
         distributed/partitioned executors where execution planning and monitoring
         provide significant value.
         """
-        if self.dag_initialized:
+        if self.dag_initialized and ops is None:
             return
+
+        # A new run can produce a different plan on the same executor.
+        self._dag_ops = ops
+        self.pipeline_dag = None
+        self.dag_execution_strategy = None
+        self.dag_initialized = False
+        self.current_dag_nodes.clear()
+        self.current_dag_node = None
 
         # Check if DAG execution is enabled (default: True for distributed executors, False for standalone)
         use_dag = getattr(cfg, "use_dag", None)
@@ -88,9 +96,6 @@ class DAGExecutionMixin:
             return
 
         logger.info("Initializing DAG execution planning...")
-
-        # Store ops for reuse (avoid redundant loading)
-        self._dag_ops = ops
 
         # Determine execution strategy based on executor type
         self.dag_execution_strategy = self._create_execution_strategy(cfg)

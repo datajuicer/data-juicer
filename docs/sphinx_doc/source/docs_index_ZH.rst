@@ -49,6 +49,7 @@
    :caption: 扩展与开发
 
    docs/OperatorPlugins_ZH
+   docs/PlanOptimizerPlugins_ZH
    docs/DJ_service_ZH
    docs/DJ_SORA_ZH
    docs/Juicer_ZH

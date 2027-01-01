@@ -68,7 +68,7 @@ def _build_ray_resource_kwargs(op) -> Dict[str, Any]:
 
 
 def get_abs_path(path, dataset_dir):
-    if is_remote_path(path):
+    if not isinstance(path, str) or not path or is_remote_path(path):
         return path
     if is_remote_path(dataset_dir) and not os.path.isabs(path):
         return posixpath.join(dataset_dir, path)
@@ -81,9 +81,27 @@ def get_abs_path(path, dataset_dir):
 
 
 def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):
+    """Resolve paths without inferring a new schema from the contents of each batch."""
+    if not samples.num_rows:
+        return samples
     for key in path_keys:
         col_idx = samples.schema.get_field_index(key)
+        if col_idx < 0:
+            continue
         cols = samples.column(col_idx)
+        field = samples.schema.field(col_idx)
+        value_type = field.type
+        types = pyarrow.types
+        if types.is_list(value_type) or types.is_large_list(value_type) or types.is_fixed_size_list(value_type):
+            value_type = value_type.value_type
+        if types.is_dictionary(value_type):
+            value_type = value_type.value_type
+        if not (
+            types.is_string(value_type)
+            or types.is_large_string(value_type)
+            or (hasattr(types, "is_string_view") and types.is_string_view(value_type))
+        ):
+            continue
 
         def _process_paths():
             for col in cols:
@@ -95,7 +113,7 @@ def convert_to_absolute_paths(samples: pyarrow.Table, dataset_dir, path_keys):
                 else:
                     yield path
 
-        samples = samples.set_column(col_idx, key, pyarrow.array(_process_paths()))
+        samples = samples.set_column(col_idx, field, pyarrow.array(_process_paths(), type=field.type))
     return samples
 
 
@@ -115,11 +133,13 @@ def set_dataset_to_absolute_path(dataset, dataset_path, cfg):
         if key in columns:
             path_keys.append(key)
     if len(path_keys) > 0:
+        dataset_path = os.fspath(dataset_path)
         if is_remote_path(dataset_path):
             scheme, remote_path = dataset_path.split("://", 1)
             dataset_dir = f"{scheme}://{posixpath.dirname(remote_path) or remote_path}"
         else:
-            dataset_dir = os.path.dirname(dataset_path)
+            # A local dataset may be a directory of shards, not a manifest.
+            dataset_dir = dataset_path if os.path.isdir(dataset_path) else os.path.dirname(dataset_path)
         logger.info(f"dataset_dir: {dataset_dir}")
         dataset = dataset.map_batches(
             partial(convert_to_absolute_paths, dataset_dir=dataset_dir, path_keys=path_keys),

@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -154,7 +155,9 @@ def normalize_score_1_5(obj: Optional[dict]) -> Dict[str, Any]:
     raw = obj.get("score")
     try:
         s = float(raw)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
+        s = None
+    if s is None or not math.isfinite(s):
         return {
             "error": "bad_score",
             "score": None,

@@ -79,8 +79,6 @@ def llama_factory_sharegpt_to_dj(
     multimodal_keys: Union[str, List[str]] = None,
 ):
     modified_keys = {conversations_key}
-    if multimodal_keys:
-        modified_keys = modified_keys.union(set(multimodal_keys))
     new_sample = {key: sample[key] for key in sample if key not in modified_keys}
 
     # conversations to query, response, history
@@ -132,13 +130,13 @@ def llama_factory_sharegpt_to_dj(
         }
     )
 
-    # update multimodal data
-    if multimodal_keys:
-        for mm_key in multimodal_keys:
-            if not isinstance(sample[mm_key], list):
-                new_sample[mm_key] = [sample[mm_key]]
-            else:
-                new_sample[mm_key] = sample[mm_key]
+    # A mixed dataset can have different media fields on each row.
+    if isinstance(multimodal_keys, str):
+        multimodal_keys = [multimodal_keys]
+    for mm_key in multimodal_keys or []:
+        value = new_sample.get(mm_key)
+        if value is not None and not isinstance(value, list):
+            new_sample[mm_key] = [value]
 
     return new_sample
 
@@ -165,7 +163,7 @@ def main(
     :param value_key: the field key to store the sentence content.
     :param system_role: the field key to store the system prompt.
     :param instruction_role: the field key to store the instruction content.
-    :param multimodal_keys: optional keys to store multimodal data.
+    :param multimodal_keys: media field name or list of names. Absent and null fields stay unchanged.
     """
 
     # check arguments
@@ -177,9 +175,6 @@ def main(
     if os.path.dirname(tgt_ds_path) and not os.path.exists(os.path.dirname(tgt_ds_path)):
         logger.info(f"Create directory [{os.path.dirname(tgt_ds_path)}] " f"for the target dataset.")
         os.makedirs(os.path.dirname(tgt_ds_path))
-
-    if isinstance(multimodal_keys, str):
-        multimodal_keys = [multimodal_keys]
 
     # load dataset
     logger.info("Loading original dataset.")

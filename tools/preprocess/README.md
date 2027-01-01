@@ -6,7 +6,9 @@ The scripts in [`tools/preprocess`](.) are used to convert various raw data (arX
 
 ### Split datasets to sub-datasets by language
 
-This tool will split raw dataset to different sub-datasets by language information.
+This tool will split raw dataset to different sub-datasets by language information. Each sub-dataset is saved as `<lang>.jsonl` with the input columns (keeping and updating `__dj__stats__` as JSON objects when already present in the input).
+
+Parquet shards retain decimal values as JSON numbers. Use a decimal-aware reader to avoid rounding on reload. Dates, times and timestamps use ISO 8601, durations use whole milliseconds, and binary fields must contain valid UTF-8. Relative media paths resolve from the input root.
 
 
 ```shell
@@ -23,7 +25,7 @@ python tools/preprocess/dataset_split_by_language.py --help
 - `src_dir`: you just need to set this argument to the path which stores your datasets.
 - `target_dir`: result directory to store the converted jsonl files.
 - `text_key`: key name of field that stores sample text. Default: text
-- `suffixes`: the suffix of files that will be read. Default: None
+- `suffixes`: the suffix(es) of files that will be read (single format family, e.g. `.jsonl` or `[".jsonl", ".json"]`; mixing formats such as `.jsonl` and `.csv` raises an error). Default: None
 - `num_proc` (optional): number of process workers. Default it's 1.
 
 ### Convert raw arXiv data to jsonl

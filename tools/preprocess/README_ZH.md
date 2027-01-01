@@ -6,7 +6,9 @@
 
 ### 按语言将数据集拆分为子数据集
 
-该工具将根据语言信息将原始数据集拆分为不同的子数据集。
+该工具将根据语言信息将原始数据集拆分为不同的子数据集。每个子数据集保存为 `<lang>.jsonl`，保留输入数据的字段（若输入已包含 `__dj__stats__`，则以 JSON 对象形式保留并更新）。
+
+Parquet 分片中的十进制数以 JSON 数字写入，回读时请使用支持十进制定点数的解析器以避免舍入。日期、时间和时间戳采用 ISO 8601 格式，时长以整毫秒表示，二进制字段须为有效的 UTF-8。媒体相对路径以输入根目录为基准。
 
 ```shell
 python tools/preprocess/dataset_split_by_language.py        \
@@ -23,7 +25,7 @@ python tools/preprocess/dataset_split_by_language.py --help
 - `src_dir`: 将此参数设置为存储数据集的路径即可。
 - `target_dir`: 用于存储转换后的 jsonl 文件的结果目录。
 - `text_key`: 存储示例文本的字段的 key，默认为 text。
-- `suffixes`: 待读取文件的后缀名，默认为 None。
+- `suffixes`: 待读取文件的后缀名（仅支持单一格式家族，如 `.jsonl` 或 `[".jsonl", ".json"]`；混用如 `.jsonl` 与 `.csv` 会报错）。默认为 None。
 - `num_proc` (可选): worker 进程数量，默认为 1。
 
 ### 将原始 arXiv 数据转换为 jsonl

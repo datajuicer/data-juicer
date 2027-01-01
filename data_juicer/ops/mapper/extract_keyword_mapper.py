@@ -4,10 +4,11 @@ import re
 from typing import Dict, Optional
 
 import numpy as np
+from datasets import List, Value
 from loguru import logger
 from pydantic import PositiveInt
 
-from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
+from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
 from data_juicer.utils.text_field_utils import (
@@ -16,6 +17,7 @@ from data_juicer.utils.text_field_utils import (
 )
 
 from ..common import split_text_by_punctuation
+from .extraction_cache import CachedExtractionMapper
 
 OP_NAME = "extract_keyword_mapper"
 
@@ -23,12 +25,13 @@ OP_NAME = "extract_keyword_mapper"
 # TODO: LLM-based inference.
 @TAGGING_OPS.register_module(OP_NAME)
 @OPERATORS.register_module(OP_NAME)
-class ExtractKeywordMapper(Mapper):
+class ExtractKeywordMapper(CachedExtractionMapper):
     """Generate keywords for the text.
 
     This operator uses a specified API model to generate high-level keywords that summarize
     the main concepts, themes, or topics of the input text. The generated keywords are
-    stored in the meta field under the key specified by `keyword_key`. The operator retries
+    stored in the meta field under the key specified by `keyword_key`. Missing or null
+    keywords are generated again. An empty list is a cached result. The operator retries
     the API call up to `try_num` times in case of errors. If `drop_text` is set to True, the
     original text is removed from the sample after processing. The operator uses a default
     prompt template and completion delimiter, which can be customized. The output is parsed
@@ -161,6 +164,7 @@ Output:
 
         self.try_num = try_num
         self.drop_text = drop_text
+        self._extraction_features = {self.keyword_key: List(Value("string"))}
 
     def parse_output(self, raw_output):
         keywords = []
@@ -174,8 +178,7 @@ Output:
         return keywords
 
     def process_single(self, sample, rank=None):
-        # check if it's generated already
-        if self.keyword_key in sample[Fields.meta]:
+        if self._has_cached_output(sample):
             return remove_text_from_sample(sample, self.text_key) if self.drop_text else sample
 
         client = get_model(self.model_key, rank=rank)

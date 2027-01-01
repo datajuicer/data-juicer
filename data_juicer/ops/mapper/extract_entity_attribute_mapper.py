@@ -2,10 +2,12 @@ import re
 from typing import Dict, List, Optional
 
 import numpy as np
+from datasets import List as FeatureList
+from datasets import Value
 from loguru import logger
 from pydantic import PositiveInt
 
-from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
+from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
 from data_juicer.utils.text_field_utils import (
@@ -13,21 +15,23 @@ from data_juicer.utils.text_field_utils import (
     remove_text_from_sample,
 )
 
+from .extraction_cache import CachedExtractionMapper
+
 OP_NAME = "extract_entity_attribute_mapper"
 
 
 # TODO: LLM-based inference.
 @TAGGING_OPS.register_module(OP_NAME)
 @OPERATORS.register_module(OP_NAME)
-class ExtractEntityAttributeMapper(Mapper):
+class ExtractEntityAttributeMapper(CachedExtractionMapper):
     """Extracts attributes for given entities from the text and stores them in the sample's
     metadata.
 
     This operator uses an API model to extract specified attributes for given entities from
     the input text. It constructs prompts based on provided templates and parses the model's
     output to extract attribute descriptions and supporting text. The extracted data is
-    stored in the sample's metadata under the specified keys. If the required metadata
-    fields already exist, the operator skips processing for that sample. The operator
+    stored in the sample's metadata under the specified keys. A sample is skipped only
+    when all four outputs are non-null. Empty lists count as cached outputs. The operator
     retries the API call and parsing up to a specified number of times in case of errors.
     The default system prompt, input template, and parsing patterns are used if not
     provided."""
@@ -141,6 +145,13 @@ class ExtractEntityAttributeMapper(Mapper):
         self.try_num = try_num
         self.require_support_demos = bool(require_support_demos)
         self.drop_text = drop_text
+        strings = FeatureList(Value("string"))
+        self._extraction_features = {
+            self.entity_key: strings,
+            self.attribute_key: strings,
+            self.attribute_desc_key: strings,
+            self.support_text_key: FeatureList(strings),
+        }
 
     def parse_output(self, raw_output, attribute_name):
         attribute_pattern = self.attr_pattern_template.format(attribute=re.escape(attribute_name))
@@ -191,10 +202,7 @@ class ExtractEntityAttributeMapper(Mapper):
         return entities, attributes, descs, demo_lists
 
     def process_single(self, sample, rank=None):
-        # check if it's generated already
-        if set([self.entity_key, self.attribute_key, self.attribute_desc_key, self.support_text_key]) <= set(
-            sample[Fields.meta].keys()
-        ):
+        if self._has_cached_output(sample):
             return remove_text_from_sample(sample, self.text_key) if self.drop_text else sample
 
         res = self._process_single_text(read_text_from_sample(sample, self.text_key), rank=rank)

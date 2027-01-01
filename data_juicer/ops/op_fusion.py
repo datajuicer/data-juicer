@@ -62,14 +62,14 @@ def fuse_operators(ops, probe_res=None, mapper_fusion=True, mapper_fusion_vram_l
     fused_ops = []
     filter_group = []
     for op, op_probe in zip(ops, probe_res):
-        if isinstance(op, Filter):
+        # A stats overwrite must stay between earlier predicates and later consumers, even under probe reordering.
+        if isinstance(op, Filter) and not op._recompute_stats:
             filter_group.append((op, op_probe))
         else:
             if filter_group:
                 # got a filter group, try to fuse them
                 fused_ops.extend(fuse_filter_group(filter_group))
                 filter_group = []
-            # and add the current non-filter op into fused_ops
             fused_ops.append(op)
     # the final filter group, try to fuse them
     if filter_group:

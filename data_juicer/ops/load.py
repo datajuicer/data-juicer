@@ -1,4 +1,4 @@
-from .base_op import OPERATORS
+from .base_op import OPERATORS, Filter
 
 
 def load_ops(process_list, op_env_manager=None):
@@ -19,9 +19,16 @@ def load_ops(process_list, op_env_manager=None):
         ops.append(OPERATORS.modules[op_name](**args))
         new_process_list.append(process)
 
-    # store the OP configs into each OP
+    stat_sources = {}
     for op_cfg, op in zip(new_process_list, ops):
         op._op_cfg = op_cfg
+        if isinstance(op, Filter) and op._stat_source is not None:
+            key, source = op._stat_source
+            if key in stat_sources and stat_sources[key] != source:
+                op._recompute_stats = True
+                # Ray actors reconstruct the operator from its constructor arguments.
+                op._init_kwargs["_recompute_stats"] = True
+            stat_sources[key] = source
 
     # update op runtime environment if OPEnvManager is enabled
     if op_env_manager:

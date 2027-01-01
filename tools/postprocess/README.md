@@ -90,6 +90,30 @@ a separate directory. Previous directories remain available to readers that
 already opened an older manifest. Retire them only after their readers finish.
 Keep the manifest and its referenced directories together when moving an export.
 
+##### Verify a published shard manifest read-only
+
+After copying or moving a published export, verify its shards in manifest order
+without writing any files or recomputing token counts:
+
+```shell
+python tools/postprocess/data_mixture.py --verify_manifest output/mixed.jsonl.manifest.json
+
+# Check shards relocated under another base directory or emit machine-readable JSON
+python tools/postprocess/data_mixture.py \
+    --verify_manifest output/mixed.jsonl.manifest.json \
+    --shards_dir /mnt/relocated_root \
+    --json
+```
+
+The verifier accepts local regular shard files matching manifest v1 and streams
+each shard in fixed-size chunks to check path containment, uniqueness, byte
+size, SHA-256 checksum, `\n` line count, and top-level `rows`/`tokens`
+summaries without writing files, parsing per-line JSON/UTF-8 syntax, or
+recomputing token counts (exits `0` when consistent, `1` on any mismatch or
+invalid manifest, and `2` for invalid arguments or remote paths). The same
+check is available programmatically via
+`data_juicer.utils.data_mixture.verify_jsonl_manifest`.
+
 ### Deserialize meta fields in jsonl file
 
 This tool is usually used with [serialize_meta.py](../preprocess/serialize_meta.py) to deserialize the specified field into the original format.

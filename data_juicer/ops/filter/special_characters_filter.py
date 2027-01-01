@@ -59,8 +59,10 @@ class SpecialCharactersFilter(Filter):
         super().__init__(*args, **kwargs)
         self.min_ratio = min_ratio
         self.max_ratio = max_ratio
+        self._stat_source = (StatsKeys.special_char_ratio, self.text_key)
 
     def compute_stats_batched(self, samples):
+        self._invalidate_stale_stat(samples)
         samples_list = samples[self.text_key]
         samples_stats = samples[Fields.stats]
 

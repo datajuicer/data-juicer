@@ -919,6 +919,9 @@ class Mapper(OP):
 
 class Filter(OP):
     _supported_exec_modes = ("default", "ray", "ray_partitioned")
+    # Opt in with (stat key, inputs that determine its value), excluding thresholds.
+    _stat_source = None
+    _recompute_stats = False
 
     _BASE_PARAMS = {
         **OP._BASE_PARAMS,
@@ -928,7 +931,7 @@ class Filter(OP):
         "reversed_range": (bool, False),
     }
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, _recompute_stats=False, **kwargs):
         """
         Base class that removes specific info.
 
@@ -955,6 +958,8 @@ class Filter(OP):
             It's False by default.
         """
         super(Filter, self).__init__(*args, **kwargs)
+        if _recompute_stats:
+            self._recompute_stats = True
         self.stats_export_path = kwargs.get("stats_export_path", None)
 
         # filter strategy related
@@ -995,6 +1000,13 @@ class Filter(OP):
 
     def __call__(self, *args, **kwargs):
         return self.compute_stats(*args, **kwargs)
+
+    def _invalidate_stale_stat(self, samples):
+        if self._recompute_stats:
+            key, _ = self._stat_source
+            for stat in samples[Fields.stats]:
+                if stat is not None:
+                    stat.pop(key, None)
 
     def get_keep_boolean(self, val, min_val=None, max_val=None):
         res_bool = True

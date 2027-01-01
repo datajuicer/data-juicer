@@ -33,8 +33,10 @@ class TextLengthFilter(Filter):
         super().__init__(*args, **kwargs)
         self.min_len = min_len
         self.max_len = max_len
+        self._stat_source = (StatsKeys.text_len, self.text_key)
 
     def compute_stats_batched(self, samples):
+        self._invalidate_stale_stat(samples)
         samples_list = samples[self.text_key]
         samples_stats = samples[Fields.stats]
         for i, stat in enumerate(samples_stats):

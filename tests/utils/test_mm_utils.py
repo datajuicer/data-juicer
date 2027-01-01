@@ -1,8 +1,10 @@
 import os
+import struct
 import unittest
 import numpy as np
 import av
 import io
+from fractions import Fraction
 from typing import Iterator
 
 from PIL import ImageFilter
@@ -21,6 +23,7 @@ from data_juicer.utils.mm_utils import (
     extract_video_frames_uniformly_by_seconds, extract_video_frames_uniformly,
     extract_audio_from_video, size_to_bytes, insert_texts_after_placeholders,
     timecode_string_to_seconds, parse_string_to_roi, image_to_bytes,
+    get_video_frame_transpose,
 )
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -245,6 +248,94 @@ class MMTest(DataJuicerTestCaseBase):
             res_audio = [p for p in res.demux(res.streams.audio[0]) if p.dts is not None]
             self.assertEqual(len(res_audio), len(src_audio))
             self.assertAlmostEqual(get_video_duration(res), get_video_duration(src), delta=0.1)
+
+    def _write_rotated_video_with_audio(self, path, frame_pts):
+        # 64x32 H.264 at 5 fps with AAC audio and a 90-degree display
+        # matrix, like a phone video stored sideways; the audio packets
+        # are muxed before the video frames
+        container = av.open(path, 'w')
+        video_stream = container.add_stream('libx264', rate=5)
+        video_stream.width, video_stream.height = 64, 32
+        video_stream.pix_fmt = 'yuv420p'
+        audio_stream = container.add_stream('aac', rate=44100)
+        audio_stream.codec_context.layout = 'stereo'
+        for i in range(44):  # about one second of silence
+            audio_frame = av.AudioFrame.from_ndarray(
+                np.zeros((2, 1024), dtype=np.int16), format='s16p', layout='stereo')
+            audio_frame.sample_rate = 44100
+            audio_frame.pts = i * 1024
+            audio_frame.time_base = Fraction(1, 44100)
+            for packet in audio_stream.encode(audio_frame):
+                container.mux(packet)
+        for packet in audio_stream.encode():
+            container.mux(packet)
+        for i, pts in enumerate(frame_pts):
+            frame = av.VideoFrame.from_ndarray(
+                np.full((32, 64, 3), i * 40, dtype=np.uint8), format='rgb24')
+            frame.pts = pts
+            frame.time_base = Fraction(1, 5)
+            for packet in video_stream.encode(frame):
+                container.mux(packet)
+        for packet in video_stream.encode():
+            container.mux(packet)
+        container.close()
+
+        # PyAV can't write a display matrix, so set it in the video
+        # track header box (the first tkhd): turn 90 degrees clockwise
+        with open(path, 'rb') as f:
+            data = bytearray(f.read())
+        tkhd = data.find(b'tkhd')
+        self.assertEqual(data[tkhd + 4], 0)  # version 0 box
+        matrix = (0, 1, -1, 0, 32, 0)
+        a, b, c, d, x, y = matrix
+        data[tkhd + 44:tkhd + 80] = struct.pack(
+            '>9i', a << 16, b << 16, 0, c << 16, d << 16, 0, x << 16, y << 16, 1 << 30)
+        with open(path, 'wb') as f:
+            f.write(data)
+
+    def _turn_upright(self, frame):
+        transpose = get_video_frame_transpose(frame)
+        image = frame.to_image()
+        if transpose is not None:
+            image = image.transpose(transpose)
+        return av.VideoFrame.from_image(image)
+
+    def test_process_each_frame_rotated_video_with_audio(self):
+        # turning the frames upright swaps width and height; the output
+        # stream must carry the swapped size before any packet is muxed,
+        # or encoding fails when audio packets come first
+        input_path = os.path.join(self.temp_output_path, 'rotated_audio.mp4')
+        output_path = os.path.join(self.temp_output_path, 'rotated_audio_res.mp4')
+        self._write_rotated_video_with_audio(input_path, list(range(5)))
+
+        self.assertEqual(process_each_frame(input_path, output_path, self._turn_upright), output_path)
+        with av.open(output_path) as res:
+            self.assertEqual(len(res.streams.audio), 1)
+            self.assertEqual(res.streams.video[0].codec_context.width, 32)
+            self.assertEqual(res.streams.video[0].codec_context.height, 64)
+            frames = list(res.decode(video=0))
+            self.assertEqual(len(frames), 5)
+            self.assertEqual([(f.width, f.height) for f in frames], [(32, 64)] * 5)
+        with av.open(output_path) as res:
+            audio_packets = [p for p in res.demux(res.streams.audio[0]) if p.dts is not None]
+            self.assertGreater(len(audio_packets), 0)
+
+    def test_process_each_frame_rotated_vfr_video_with_audio(self):
+        # recreated frames must keep their timestamps, or variable
+        # frame rate spacing (and A/V sync) is lost
+        input_path = os.path.join(self.temp_output_path, 'rotated_vfr_audio.mp4')
+        output_path = os.path.join(self.temp_output_path, 'rotated_vfr_audio_res.mp4')
+        frame_pts = [0, 1, 3, 6, 10]  # at 5 fps: 0, 0.2, 0.6, 1.2, 2.0 seconds
+        self._write_rotated_video_with_audio(input_path, frame_pts)
+
+        self.assertEqual(process_each_frame(input_path, output_path, self._turn_upright), output_path)
+        with av.open(output_path) as res:
+            self.assertEqual(len(res.streams.audio), 1)
+            frames = list(res.decode(video=0))
+            self.assertEqual(len(frames), 5)
+            self.assertEqual([(f.width, f.height) for f in frames], [(32, 64)] * 5)
+            for frame, pts in zip(frames, frame_pts):
+                self.assertAlmostEqual(frame.time, pts / 5, delta=0.05)
 
     def test_extract_key_frames(self):
         input_path = self.vid_path  # 11.75s

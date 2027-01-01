@@ -86,6 +86,8 @@ Example output (`sample_trace-words_num_filter.jsonl`):
 
 Only samples that fail the filter are collected; samples passing the filter are skipped.
 
+With `op_fusion: true`, filters fused into one `OpFusion:(...)` operator are still traced under their own names. A sample rejected by several fused filters is recorded once, by the first of them in the recipe, as when the filters run one by one.
+
 ### Deduplicator Tracing
 
 For Deduplicator operators, the Tracer records pairs of near-duplicate samples. Each record contains:

@@ -20,6 +20,12 @@ python execute_hpo_3sigma.py --config configs/process.yaml
 python execute_hpo_3sigma.py --config configs/process.yaml --path_3sigma_recipe configs/process_3sigma.yaml
 ```
 
+该工具会调整菜谱中 Filter 的数值型 `min_*` 和 `max_*` 上下界。
+每个上下界取其所限制统计量的均值减去或加上三倍标准差，例如 `image_shape_filter` 的 `min_width` 使用 `image_width`。
+其他参数、`min_closed_interval` 等开关以及设置了 `reversed_range: true` 的 Filter 保持不变。
+整数参数的上下界会向保留区间内取整。
+保存的菜谱是输入的菜谱文件加上调整后的上下界，复用时请重新传入其他命令行参数。
+
 
 ## 基于WandB进行Auto-HPO
 

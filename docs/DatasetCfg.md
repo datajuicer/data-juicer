@@ -80,6 +80,8 @@ The default executor combines sources listed in `dataset.configs` in two ways:
 - With `dataset.max_sample_num`: allocate the total sample budget by source weight, then sample and combine the results. An allocation larger than a source is filled by repeating samples.
 - With `dataset.max_sample_num` omitted: concatenate all rows from each source.
 
+When local sources have differing but compatible schemas, the default executor aligns them before concatenation using PyArrow permissive schema unification (matching Ray loading): compatible numeric promotions (such as `int64` + `float64` or `list<int32>` + `list<float32>`), Arrow string/binary width differences (`string` + `large_string`, `binary` + `large_binary`, `list` + `large_list`), all-null scalar columns and nested all-null struct fields (including `Value("null")` and all-missing CSV columns), struct field unions, and optional columns while preserving compatible HuggingFace semantic features (such as `ClassLabel`). Arrow safe casts can reject integers outside the exact range of the promoted floating-point type. Incompatible or ambiguous types (such as non-null numeric or IEEE `NaN` vs. string, `bool` vs. `int`, `string` vs. `binary`, `datasets.Json` vs. `struct`/string, empty typed lists vs. incompatible list elements, or conflicting `ClassLabel` definitions) raise a `ValueError` instead of silently converting or dropping values.
+
 The Ray executor loads a single source through this configuration.
 
 ```yaml

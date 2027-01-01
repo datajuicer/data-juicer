@@ -1,6 +1,6 @@
 # Postprocess tools
 
-The scripts in [`tools/postprocess`](.) are used for additional processing of your processed dataset using Data-Juicer, such as token counting, data mixing, and meta-field deserialization.
+The scripts in [`tools/postprocess`](.) are used for additional processing of your processed dataset using Data-Juicer, such as token counting, data mixing, meta-field deserialization, and offline stats regression checks.
 
 ## Usage
 
@@ -111,3 +111,26 @@ python tools/postprocess/deserialize_meta.py --help
 - `num_proc` (optional): number of process workers. Default it's 1.
 
 **Note:** After deserialization, all serialized fields in the original file will be placed in `'serialized_key'`, this is to ensure that the fields generated after data-juicer processing will not conflict with the original meta fields.
+
+### Compare stats JSONL exports
+
+Use [compare_stats.py](compare_stats.py) to stream two explicit Data-Juicer `*_stats.jsonl` / `.jsonl.gz` exports and print a strict JSON comparison of coverage, value counts (`valid`/`missing`/`non_finite`/`invalid`), and means to stdout without writing files or emitting raw samples.
+
+```shell
+python tools/postprocess/compare_stats.py \
+    --baseline v1/result_stats.jsonl \
+    --candidate v2/result_stats.jsonl \
+    --metrics text_len lang_score \
+    --max_abs_diff text_len=20 \
+    --max_coverage_drop lang_score=0.01
+
+# get help
+python tools/postprocess/compare_stats.py --help
+```
+
+- `--baseline` / `--candidate`: one or more explicit `.jsonl` / `.jsonl.gz` file paths (directories, empty paths, and `.zst` are rejected).
+- `--metrics`: numeric metric names to compare; supports nested dotted keys (e.g. `llm_semantic_usage.total_tokens`) and optional `<stats_field>.` prefixes (e.g. `__dj__stats__.text_len`).
+- `--stats_field`: container field storing stats (default: `__dj__stats__`, without top-level fallback; non-dict containers count as `invalid_count`). Pass `""` to read top-level fields.
+- Coverage uses each side's `total_rows` (`null` on empty `.jsonl`). Without thresholds the CLI runs in report-only mode (exit `0`); missing or non-finite values reduce coverage and are excluded from `mean`.
+- Optional per-metric thresholds (repeatable `METRIC=VALUE`): `--max_abs_diff` and `--max_coverage_drop` (fail-closed when `mean_diff` or `coverage_delta` is unavailable).
+- Exit codes: `0` pass/report, `1` threshold failure (JSON report still emitted to stdout), `2` invalid arguments or unreadable/malformed input (including 0-byte or corrupt `.jsonl.gz`).

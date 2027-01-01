@@ -36,7 +36,7 @@ class GenerateQAFromExamplesMapper(Mapper):
     ROUGE-L metric. The operator requires a seed file in chatml format, which provides the
     initial QA examples. The generated QA pairs must follow specific formatting rules, such
     as maintaining the same format as the input examples and ensuring that questions and
-    answers are paired correctly."""
+    answers are paired correctly. Only complete pairs enter similarity scoring and history."""
 
     DEFAULT_SYSTEM_PROMPT = (
         "请你仔细观察多个示例数据的输入和输出，按照你的理解，总结出相应规矩，然后写出一个新的【问题】和【回答】。"
@@ -50,7 +50,8 @@ class GenerateQAFromExamplesMapper(Mapper):
     DEFAULT_INPUT_TEMPLATE = "{}"
     DEFAULT_EXAMPLE_TEMPLATE = "\n如下是一条示例数据：\n{}"
     DEFAULT_QA_PAIR_TEMPLATE = "【问题】\n{}\n【回答】\n{}\n"
-    DEFAULT_OUTPUT_PATTERN = r"【问题】(.*?)【回答】(.*?)(?=【问题】|$)"
+    # End an unanswered turn at the next question instead of consuming its answer.
+    DEFAULT_OUTPUT_PATTERN = r"【问题】(.*?)(?:【回答】(.*?))?(?=【问题】|$)"
 
     _accelerator = "cuda"
 
@@ -198,9 +199,10 @@ class GenerateQAFromExamplesMapper(Mapper):
         logger.debug(raw_output)
         output_qa_pairs = []
         matches = re.findall(self.output_pattern, raw_output, re.DOTALL)
-        for match in matches:
-            question, answer = match
-            output_qa_pairs.append((question.strip(), answer.strip()))
+        for question, answer in matches:
+            question, answer = question.strip(), answer.strip()
+            if question and answer:
+                output_qa_pairs.append((question, answer))
         return output_qa_pairs
 
     def process_single(self, sample, rank=None):

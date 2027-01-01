@@ -469,8 +469,69 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-agent-dialog-normalize-mapper-module">
-<h1>data_juicer.ops.mapper.agent_dialog_normalize_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-agent-dialog-normalize-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.agent_dialog_normalize_mapper">
+<span id="data-juicer-ops-mapper-agent-dialog-normalize-mapper-module"></span><h1>data_juicer.ops.mapper.agent_dialog_normalize_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.agent_dialog_normalize_mapper" title="Link to this heading">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.agent_dialog_normalize_mapper.</span></span><span class="sig-name descname"><span class="pre">AgentDialogNormalizeMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_dialog_normalize_mapper.html#AgentDialogNormalizeMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Normalize agent format (messages + choices) to DJ fields.</p>
+<p>Outputs: text, dialog_history, query, response; optionally meta tags
+agent_tool_types, agent_skill_types, agent_turn_count. When
+<code class="docutils literal notranslate"><span class="pre">copy_lineage_fields</span></code> is True, also copies request_model, pt,
+total_cost_time, and (when <code class="docutils literal notranslate"><span class="pre">copy_request_id</span></code>) the first non-empty
+id among <code class="docutils literal notranslate"><span class="pre">request_id_keys</span></code> from the sample root into meta for cohort
+analysis and stable drill-down links. Always records last user/assistant
+message indices (in the raw <code class="docutils literal notranslate"><span class="pre">messages</span></code> list) when present.
+Supports multi-format tool_calls (e.g. tool_calls[].function.name as in
+OpenAI / demos/local/demo-agent-data-content.json) and configurable
+user/assistant labels.
+Optional <code class="docutils literal notranslate"><span class="pre">history_*_max_chars</span></code> caps keep head+tail with an explicit
+middle-omitted marker so <code class="docutils literal notranslate"><span class="pre">dialog_history</span></code>, flattened <code class="docutils literal notranslate"><span class="pre">text</span></code>, and last
+<code class="docutils literal notranslate"><span class="pre">query</span></code> / <code class="docutils literal notranslate"><span class="pre">response</span></code> stay aligned; <code class="docutils literal notranslate"><span class="pre">meta.agent_dialog_history_compressed</span></code>
+is set when any cap fires.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">messages_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'messages'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">choices_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'choices'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">text_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'text'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">history_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'dialog_history'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">query_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'query'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">response_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'response'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">extract_tool_skill_tags</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">include_system_in_first_user</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">user_label</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'User'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">assistant_label</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'Assistant'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">copy_lineage_fields</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">copy_request_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">request_id_keys</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">['request_id',</span> <span class="pre">'trace_id',</span> <span class="pre">'id']</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">history_tool_result_max_chars</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">10000</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">history_max_assistant_trace_chars</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">history_max_user_chars</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">history_compress_head_ratio</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">0.62</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_dialog_normalize_mapper.html#AgentDialogNormalizeMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Base class that conducts data editing.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>text_key</strong> – the key name of field that stores sample texts
+to be processed.</p></li>
+<li><p><strong>image_key</strong> – the key name of field that stores sample image list
+to be processed</p></li>
+<li><p><strong>audio_key</strong> – the key name of field that stores sample audio list
+to be processed</p></li>
+<li><p><strong>video_key</strong> – the key name of field that stores sample video list
+to be processed</p></li>
+<li><p><strong>image_bytes_key</strong> – the key name of field that stores sample image bytes list
+to be processed</p></li>
+<li><p><strong>query_key</strong> – the key name of field that stores sample queries</p></li>
+<li><p><strong>response_key</strong> – the key name of field that stores responses</p></li>
+<li><p><strong>history_key</strong> – the key name of field that stores history of
+queries and responses</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/agent_dialog_normalize_mapper.html#AgentDialogNormalizeMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +540,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.agent_dialog_normalize_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.agent_dialog_normalize_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper"><code class="docutils literal notranslate"><span class="pre">AgentDialogNormalizeMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper.__init__"><code class="docutils literal notranslate"><span class="pre">AgentDialogNormalizeMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.agent_dialog_normalize_mapper.AgentDialogNormalizeMapper.process_single"><code class="docutils literal notranslate"><span class="pre">AgentDialogNormalizeMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

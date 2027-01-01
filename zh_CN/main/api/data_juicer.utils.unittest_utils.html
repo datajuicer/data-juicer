@@ -477,8 +477,108 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-utils-unittest-utils-module">
-<h1>data_juicer.utils.unittest_utils module<a class="headerlink" href="#data-juicer-utils-unittest-utils-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.utils.unittest_utils">
+<span id="data-juicer-utils-unittest-utils-module"></span><h1>data_juicer.utils.unittest_utils module<a class="headerlink" href="#module-data_juicer.utils.unittest_utils" title="链接到此标题。">¶</a></h1>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.TEST_TAG">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">TEST_TAG</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">tags</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#TEST_TAG"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.TEST_TAG" title="链接到此定义。">¶</a></dt>
+<dd><p>Tags for test case.
+Currently, <cite>standalone</cite>, <cite>ray</cite> are supported.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.set_clear_model_flag">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">set_clear_model_flag</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">flag</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#set_clear_model_flag"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.set_clear_model_flag" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.set_from_fork_flag">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">set_from_fork_flag</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">flag</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#set_from_fork_flag"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.set_from_fork_flag" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.skip_if_from_fork">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">skip_if_from_fork</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">reason</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#skip_if_from_fork"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.skip_if_from_fork" title="链接到此定义。">¶</a></dt>
+<dd><p>Decorator that skips test if running from a fork, evaluated at runtime.</p>
+</dd></dl>
+
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">DataJuicerTestCaseBase</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">methodName</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'runTest'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<code class="xref py py-class docutils literal notranslate"><span class="pre">TestCase</span></code></p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.setUpClass">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">setUpClass</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.setUpClass"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.setUpClass" title="链接到此定义。">¶</a></dt>
+<dd><p>Hook method for setting up class fixture before running tests in the class.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.tearDownClass">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">tearDownClass</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hf_model_name</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.tearDownClass"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.tearDownClass" title="链接到此定义。">¶</a></dt>
+<dd><p>Hook method for deconstructing the class fixture after running all tests in the class.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.setUp">
+<span class="sig-name descname"><span class="pre">setUp</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.setUp"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.setUp" title="链接到此定义。">¶</a></dt>
+<dd><p>Hook method for setting up the test fixture before exercising it.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.tearDown">
+<span class="sig-name descname"><span class="pre">tearDown</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.tearDown"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.tearDown" title="链接到此定义。">¶</a></dt>
+<dd><p>Hook method for deconstructing the test fixture after testing it.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.generate_dataset">
+<span class="sig-name descname"><span class="pre">generate_dataset</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">data</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="data_juicer.core.data.dj_dataset.html#data_juicer.core.data.dj_dataset.DJDataset" title="data_juicer.core.data.dj_dataset.DJDataset"><span class="pre">DJDataset</span></a></span></span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.generate_dataset"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.generate_dataset" title="链接到此定义。">¶</a></dt>
+<dd><p>Generate dataset for a specific executor.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>type</strong> (<em>str</em><em>, </em><em>optional</em>) -- &quot;standalone&quot; or &quot;ray&quot;.</p></li>
+<li><p><strong>&quot;standalone&quot;.</strong> (<em>Defaults to</em>)</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.run_single_op">
+<span class="sig-name descname"><span class="pre">run_single_op</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="data_juicer.core.data.dj_dataset.html#data_juicer.core.data.dj_dataset.DJDataset" title="data_juicer.core.data.dj_dataset.DJDataset"><span class="pre">DJDataset</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">op</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">column_names</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.run_single_op"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.run_single_op" title="链接到此定义。">¶</a></dt>
+<dd><p>Run operator in the specific executor.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.assertDatasetEqual">
+<span class="sig-name descname"><span class="pre">assertDatasetEqual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">first</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.assertDatasetEqual"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.assertDatasetEqual" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.assertListOfDictEqual">
+<span class="sig-name descname"><span class="pre">assertListOfDictEqual</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">first</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Dict</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">second</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Dict</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ignore_order</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#DataJuicerTestCaseBase.assertListOfDictEqual"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.assertListOfDictEqual" title="链接到此定义。">¶</a></dt>
+<dd><p>Assert two list of dicts are equal</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.get_diff_files">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">get_diff_files</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">prefix_filter</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">['data_juicer/',</span> <span class="pre">'tests/']</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#get_diff_files"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.get_diff_files" title="链接到此定义。">¶</a></dt>
+<dd><p>Get git diff files in target dirs except the __init__.py files</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.find_corresponding_test_file">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">find_corresponding_test_file</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">file_path</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#find_corresponding_test_file"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.find_corresponding_test_file" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.utils.unittest_utils.get_partial_test_cases">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.utils.unittest_utils.</span></span><span class="sig-name descname"><span class="pre">get_partial_test_cases</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/utils/unittest_utils.html#get_partial_test_cases"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.utils.unittest_utils.get_partial_test_cases" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
 </section>
 
 
@@ -487,7 +587,27 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.utils.unittest_utils module</a></li>
+<li><a class="reference internal" href="#">data_juicer.utils.unittest_utils module</a><ul>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.TEST_TAG"><code class="docutils literal notranslate"><span class="pre">TEST_TAG()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.set_clear_model_flag"><code class="docutils literal notranslate"><span class="pre">set_clear_model_flag()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.set_from_fork_flag"><code class="docutils literal notranslate"><span class="pre">set_from_fork_flag()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.skip_if_from_fork"><code class="docutils literal notranslate"><span class="pre">skip_if_from_fork()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.setUpClass"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.setUpClass()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.tearDownClass"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.tearDownClass()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.setUp"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.setUp()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.tearDown"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.tearDown()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.generate_dataset"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.generate_dataset()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.run_single_op"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.run_single_op()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.assertDatasetEqual"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.assertDatasetEqual()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.DataJuicerTestCaseBase.assertListOfDictEqual"><code class="docutils literal notranslate"><span class="pre">DataJuicerTestCaseBase.assertListOfDictEqual()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.get_diff_files"><code class="docutils literal notranslate"><span class="pre">get_diff_files()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.find_corresponding_test_file"><code class="docutils literal notranslate"><span class="pre">find_corresponding_test_file()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.utils.unittest_utils.get_partial_test_cases"><code class="docutils literal notranslate"><span class="pre">get_partial_test_cases()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

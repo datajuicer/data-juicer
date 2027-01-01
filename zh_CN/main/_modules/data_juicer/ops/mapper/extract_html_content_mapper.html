@@ -506,7 +506,7 @@
 
 
 <div class="viewcode-block" id="ExtractHtmlContentMapper">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ExtractHtmlContentMapper">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.extract_html_content_mapper.html#data_juicer.ops.mapper.extract_html_content_mapper.ExtractHtmlContentMapper">[文档]</a>
 <span class="nd">@TAGGING_OPS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="nd">@OPERATORS</span><span class="o">.</span><span class="n">register_module</span><span class="p">(</span><span class="n">OP_NAME</span><span class="p">)</span>
 <span class="k">class</span><span class="w"> </span><span class="nc">ExtractHtmlContentMapper</span><span class="p">(</span><span class="n">Mapper</span><span class="p">):</span>
@@ -521,7 +521,7 @@
 <span class="sd">    they can be removed by a downstream length filter."""</span>
 
 <div class="viewcode-block" id="ExtractHtmlContentMapper.__init__">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ExtractHtmlContentMapper.__init__">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.extract_html_content_mapper.html#data_juicer.ops.mapper.extract_html_content_mapper.ExtractHtmlContentMapper.__init__">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="fm">__init__</span><span class="p">(</span>
         <span class="bp">self</span><span class="p">,</span>
         <span class="n">output_format</span><span class="p">:</span> <span class="nb">str</span> <span class="o">=</span> <span class="s2">"txt"</span><span class="p">,</span>
@@ -641,7 +641,7 @@
         <span class="k">return</span> <span class="n">value</span>
 
 <div class="viewcode-block" id="ExtractHtmlContentMapper.process_single">
-<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.html#data_juicer.ops.mapper.ExtractHtmlContentMapper.process_single">[文档]</a>
+<a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.extract_html_content_mapper.html#data_juicer.ops.mapper.extract_html_content_mapper.ExtractHtmlContentMapper.process_single">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_single</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">sample</span><span class="p">):</span>
         <span class="n">html</span> <span class="o">=</span> <span class="n">sample</span><span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">text_key</span><span class="p">]</span>
         <span class="n">metadata</span><span class="p">,</span> <span class="n">write_metadata</span> <span class="o">=</span> <span class="bp">self</span><span class="o">.</span><span class="n">_initialize_metadata</span><span class="p">(</span><span class="n">sample</span><span class="p">)</span>

@@ -477,8 +477,73 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-video-hand-motion-smooth-mapper-module">
-<h1>data_juicer.ops.mapper.video_hand_motion_smooth_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-hand-motion-smooth-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.video_hand_motion_smooth_mapper">
+<span id="data-juicer-ops-mapper-video-hand-motion-smooth-mapper-module"></span><h1>data_juicer.ops.mapper.video_hand_motion_smooth_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_hand_motion_smooth_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_hand_motion_smooth_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoHandMotionSmoothMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_motion_smooth_mapper.html#VideoHandMotionSmoothMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Apply smoothing to world-space hand motions and remove outliers.</p>
+<p>Reads hand action results (states, actions, joints_world) produced by
+<code class="docutils literal notranslate"><span class="pre">VideoHandActionComputeMapper</span></code> and applies:</p>
+<ol class="arabic simple">
+<li><p><strong>Extreme outlier replacement</strong> — frames whose instantaneous wrist
+speed exceeds <code class="docutils literal notranslate"><span class="pre">median</span> <span class="pre">+</span> <span class="pre">outlier_velocity_threshold</span> <span class="pre">*</span> <span class="pre">MAD</span></code> are
+replaced by linear interpolation from neighbors (not deleted).</p></li>
+<li><p><strong>Savitzky-Golay smoothing</strong> — positions are smoothed with a
+Savitzky-Golay filter that preserves motion peaks while removing
+high-frequency jitter.</p></li>
+<li><p><strong>Quaternion smoothing</strong> — orientations are smoothed in quaternion
+space to avoid gimbal lock and discontinuities.</p></li>
+<li><p><strong>Action recomputation</strong> — 7-DoF actions are re-derived from the
+smoothed states so they stay consistent.</p></li>
+</ol>
+<dl class="simple">
+<dt>Reference (paper §3.1):</dt><dd><p>&quot;we apply spline smoothing to the world-space hand motions and remove
+outliers&quot;</p>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hand_action_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hand_action_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">savgol_window</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">11</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">savgol_polyorder</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">3</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">outlier_velocity_threshold</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">5.0</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">min_frames_for_smoothing</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">5</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">smooth_joints</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_motion_smooth_mapper.html#VideoHandMotionSmoothMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>hand_action_field</strong> -- Meta field storing hand action results
+(output of VideoHandActionComputeMapper).</p></li>
+<li><p><strong>savgol_window</strong> -- Window length for Savitzky-Golay filter.
+Must be odd.  Larger = smoother but may lose fast motions.</p></li>
+<li><p><strong>savgol_polyorder</strong> -- Polynomial order for Savitzky-Golay filter.
+Must be less than savgol_window.</p></li>
+<li><p><strong>outlier_velocity_threshold</strong> -- Frames whose wrist speed exceeds
+<code class="docutils literal notranslate"><span class="pre">median</span> <span class="pre">+</span> <span class="pre">threshold</span> <span class="pre">*</span> <span class="pre">MAD</span></code> are replaced by interpolation.
+Higher = more conservative (fewer replacements).</p></li>
+<li><p><strong>min_frames_for_smoothing</strong> -- Minimum number of valid frames
+required to apply smoothing.</p></li>
+<li><p><strong>smooth_joints</strong> -- Whether to also smooth <code class="docutils literal notranslate"><span class="pre">joints_world</span></code>
+(21-joint MANO skeleton in world space).</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_hand_motion_smooth_mapper.html#VideoHandMotionSmoothMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +552,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_hand_motion_smooth_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_hand_motion_smooth_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper"><code class="docutils literal notranslate"><span class="pre">VideoHandMotionSmoothMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoHandMotionSmoothMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_hand_motion_smooth_mapper.VideoHandMotionSmoothMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoHandMotionSmoothMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

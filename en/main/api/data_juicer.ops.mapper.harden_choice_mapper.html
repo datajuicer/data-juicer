@@ -469,8 +469,51 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-harden-choice-mapper-module">
-<h1>data_juicer.ops.mapper.harden_choice_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-harden-choice-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.harden_choice_mapper">
+<span id="data-juicer-ops-mapper-harden-choice-mapper-module"></span><h1>data_juicer.ops.mapper.harden_choice_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.harden_choice_mapper" title="Link to this heading">¶</a></h1>
+<p>Make single-answer multiple-choice questions harder by editing distractors.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.harden_choice_mapper.</span></span><span class="sig-name descname"><span class="pre">HardenChoiceMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/harden_choice_mapper.html#HardenChoiceMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Propose harder distractors and retain only independently verified changes.</p>
+<p>Input is one text question per row. The original fields are never overwritten.
+An OpenAI-compatible chat server must be explicitly configured via OPENAI_BASE_URL.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">api_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">review_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">question_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'question'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">options_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'options'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">answer_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'answer'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">context_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">output_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hardened_options'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">status_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hardening_status'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/harden_choice_mapper.html#HardenChoiceMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>api_model</strong> – Chat model used to propose replacements.</p></li>
+<li><p><strong>review_model</strong> – Blind reviewer on the same server. Defaults to api_model.</p></li>
+<li><p><strong>question_key</strong> – Column containing the question text.</p></li>
+<li><p><strong>options_key</strong> – Column containing a list of texts or an ID-to-text mapping.</p></li>
+<li><p><strong>answer_key</strong> – Column containing a zero-based list index or the correct option ID.</p></li>
+<li><p><strong>context_key</strong> – Optional column containing supporting text.</p></li>
+<li><p><strong>output_key</strong> – New column containing verified options or the original options.</p></li>
+<li><p><strong>status_key</strong> – New column indicating whether the rewrite was accepted.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/harden_choice_mapper.html#HardenChoiceMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +522,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.harden_choice_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.harden_choice_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper"><code class="docutils literal notranslate"><span class="pre">HardenChoiceMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.__init__"><code class="docutils literal notranslate"><span class="pre">HardenChoiceMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.harden_choice_mapper.HardenChoiceMapper.process_single"><code class="docutils literal notranslate"><span class="pre">HardenChoiceMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

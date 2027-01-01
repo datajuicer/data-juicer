@@ -469,8 +469,43 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-video-captioning-from-human-tracks-mapper-module">
-<h1>data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-captioning-from-human-tracks-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper">
+<span id="data-juicer-ops-mapper-video-captioning-from-human-tracks-mapper-module"></span><h1>data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper" title="Link to this heading">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoCaptioningFromHumanTracksMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_from_human_tracks_mapper.html#VideoCaptioningFromHumanTracksMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Mapper to generate samples whose captions are generated based on
+a video-to-text model and sampled video frame.</p>
+<p>Source: This operator is a part of HumanVBench (CVPR 2026).</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">human_track_query</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">&quot;Descibe</span> <span class="pre">the</span> <span class="pre">person's</span> <span class="pre">apperance.</span> <span class="pre">Less</span> <span class="pre">than</span> <span class="pre">80</span> <span class="pre">words.</span> <span class="pre">&quot;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trust_remote_code</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">video_describe_model_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'DAMO-NLP-SG/VideoLLaMA3-7B'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">temp_video_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag_field_name_track_video_caption</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'track_video_caption'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">tag_field_name_video_track_is_child</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_track_is_child'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_from_human_tracks_mapper.html#VideoCaptioningFromHumanTracksMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>hf_video_blip</strong> – video-blip model name on huggingface
+to generate caption</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_from_human_tracks_mapper.html#VideoCaptioningFromHumanTracksMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +514,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFromHumanTracksMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFromHumanTracksMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_from_human_tracks_mapper.VideoCaptioningFromHumanTracksMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFromHumanTracksMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

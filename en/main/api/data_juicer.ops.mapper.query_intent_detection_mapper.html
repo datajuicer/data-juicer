@@ -469,8 +469,49 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-query-intent-detection-mapper-module">
-<h1>data_juicer.ops.mapper.query_intent_detection_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-query-intent-detection-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.query_intent_detection_mapper">
+<span id="data-juicer-ops-mapper-query-intent-detection-mapper-module"></span><h1>data_juicer.ops.mapper.query_intent_detection_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.query_intent_detection_mapper" title="Link to this heading">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.query_intent_detection_mapper.</span></span><span class="sig-name descname"><span class="pre">QueryIntentDetectionMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/query_intent_detection_mapper.html#QueryIntentDetectionMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Predicts the user’s intent label and corresponding score for a given query. The operator
+uses a Hugging Face model to classify the intent of the input query. If the query is in
+Chinese, it can optionally be translated to English using another Hugging Face
+translation model before classification. The predicted intent label and its confidence
+score are stored in the meta field with the keys ‘query_intent_label’ and
+‘query_intent_score’, respectively. If these keys already exist in the meta field, the
+operator will skip processing for those samples.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hf_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'bespin-global/klue-roberta-small-3i4k-intent-classification'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">zh_to_en_hf_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'Helsinki-NLP/opus-mt-zh-en'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">zh_to_en_model_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">label_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'query_intent_label'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">score_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'query_intent_label_score'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/query_intent_detection_mapper.html#QueryIntentDetectionMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>hf_model</strong> – Huggingface model ID to predict intent label.</p></li>
+<li><p><strong>zh_to_en_hf_model</strong> – Translation model from Chinese to English.
+If not None, translate the query from Chinese to English.</p></li>
+<li><p><strong>model_params</strong> – model param for hf_model.</p></li>
+<li><p><strong>zh_to_en_model_params</strong> – model param for zh_to_hf_model.</p></li>
+<li><p><strong>label_key</strong> – The key name in the meta field to store the
+output label. It is ‘query_intent_label’ in default.</p></li>
+<li><p><strong>score_key</strong> – The key name in the meta field to store the
+corresponding label score. It is ‘query_intent_label_score’
+in default.</p></li>
+<li><p><strong>kwargs</strong> – Extra keyword arguments.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper.process_batched">
+<span class="sig-name descname"><span class="pre">process_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/query_intent_detection_mapper.html#QueryIntentDetectionMapper.process_batched"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper.process_batched" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +520,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.query_intent_detection_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.query_intent_detection_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper"><code class="docutils literal notranslate"><span class="pre">QueryIntentDetectionMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper.__init__"><code class="docutils literal notranslate"><span class="pre">QueryIntentDetectionMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.query_intent_detection_mapper.QueryIntentDetectionMapper.process_batched"><code class="docutils literal notranslate"><span class="pre">QueryIntentDetectionMapper.process_batched()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

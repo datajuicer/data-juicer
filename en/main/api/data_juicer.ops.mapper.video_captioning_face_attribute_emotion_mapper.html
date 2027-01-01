@@ -469,8 +469,44 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-video-captioning-face-attribute-emotion-mapper-module">
-<h1>data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-captioning-face-attribute-emotion-mapper-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper">
+<span id="data-juicer-ops-mapper-video-captioning-face-attribute-emotion-mapper-module"></span><h1>data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper" title="Link to this heading">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoCaptioningFaceAttributeEmotionMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_face_attribute_emotion_mapper.html#VideoCaptioningFaceAttributeEmotionMapper"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Generate facial attribute and emotion descriptions for each person
+tracked in a video using a video-to-text model.</p>
+<p>Source: This operator is a part of HumanVBench (CVPR 2026).</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">face_track_query</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">&quot;Please</span> <span class="pre">describe</span> <span class="pre">the</span> <span class="pre">person's</span> <span class="pre">facial</span> <span class="pre">expression,</span> <span class="pre">tell</span> <span class="pre">me</span> <span class="pre">the</span> <span class="pre">person's</span> <span class="pre">emotion</span> <span class="pre">through</span> <span class="pre">the</span> <span class="pre">video,</span> <span class="pre">like</span> <span class="pre">Happiness,</span> <span class="pre">Excitement,</span> <span class="pre">Love,</span> <span class="pre">Gratitude,</span> <span class="pre">Relief,</span> <span class="pre">Pride,</span> <span class="pre">Anger,</span> <span class="pre">Sadness,</span> <span class="pre">Fear,</span> <span class="pre">Guilt,</span> <span class="pre">Shame,</span> <span class="pre">Disgust,</span> <span class="pre">Surprise,</span> <span class="pre">Confusion,</span> <span class="pre">Curiosity,</span> <span class="pre">Boredom</span> <span class="pre">...&quot;</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">trust_remote_code</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">bool</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">cropping_face_video_temp_path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'./temp_video_path'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">video_describe_model_path</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'DAMO-NLP-SG/VideoLLaMA3-7B'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">video_facetrack_attribute_emotion</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_facetrack_attribute_emotion'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_face_attribute_emotion_mapper.html#VideoCaptioningFaceAttributeEmotionMapper.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>hf_video_blip</strong> – video-blip model name on huggingface
+to generate caption</p>
+</dd>
+</dl>
+<p>Source: This operator is a part of HumanVBench (CVPR 2026).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_captioning_face_attribute_emotion_mapper.html#VideoCaptioningFaceAttributeEmotionMapper.process_single"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper.process_single" title="Link to this definition">¶</a></dt>
+<dd><p>For sample level, sample –&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> – sample to process</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +515,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFaceAttributeEmotionMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFaceAttributeEmotionMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_captioning_face_attribute_emotion_mapper.VideoCaptioningFaceAttributeEmotionMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoCaptioningFaceAttributeEmotionMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

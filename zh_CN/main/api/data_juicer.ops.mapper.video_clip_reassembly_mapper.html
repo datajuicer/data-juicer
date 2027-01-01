@@ -477,8 +477,78 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-video-clip-reassembly-mapper-module">
-<h1>data_juicer.ops.mapper.video_clip_reassembly_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-video-clip-reassembly-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.video_clip_reassembly_mapper">
+<span id="data-juicer-ops-mapper-video-clip-reassembly-mapper-module"></span><h1>data_juicer.ops.mapper.video_clip_reassembly_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.video_clip_reassembly_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.video_clip_reassembly_mapper.</span></span><span class="sig-name descname"><span class="pre">VideoClipReassemblyMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_clip_reassembly_mapper.html#VideoClipReassemblyMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Reassemble hand-action results from overlapping video clips.</p>
+<p>When long videos are chopped into overlapping clips (e.g. 5 s with 2 s
+overlap via <code class="docutils literal notranslate"><span class="pre">VideoSplitByDurationMapper</span></code>), each clip is processed
+independently through the 3-D motion labelling pipeline.  This operator
+merges the per-clip results back into <strong>one unified result</strong> per original
+video, including:</p>
+<ul class="simple">
+<li><p><code class="docutils literal notranslate"><span class="pre">hand_action_tags</span></code> — states, actions, valid_frame_ids, joints</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">video_camera_pose_tags</span></code> — <code class="docutils literal notranslate"><span class="pre">cam_c2w</span></code> array</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">hand_reconstruction_hawor_tags</span></code> — frame_ids converted to global</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">video_frames</span></code> — per-clip frame path lists merged into one global list</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">camera_calibration_moge_tags</span></code> — per-clip depth/intrinsics merged</p></li>
+<li><p><code class="docutils literal notranslate"><span class="pre">clips</span></code> — replaced with the original video path</p></li>
+</ul>
+<p>Clip global offsets are determined automatically by <strong>pixel-matching</strong>
+overlapping frames between consecutive clips, rather than assuming an
+ideal step size.  This handles ffmpeg keyframe-alignment drift that
+causes actual clip boundaries to differ from the nominal
+<code class="docutils literal notranslate"><span class="pre">(split_duration</span> <span class="pre">-</span> <span class="pre">overlap_duration)</span> <span class="pre">*</span> <span class="pre">fps</span></code> calculation.</p>
+<dl class="simple">
+<dt>Reference (paper §3.1):</dt><dd><p>&quot;To enhance efficiency, we chop long videos into overlapping
+20-second clips in this stage and recompose their results.&quot;</p>
+</dd>
+</dl>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hand_action_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hand_action_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">camera_pose_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_camera_pose_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">hand_reconstruction_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'hand_reconstruction_hawor_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">frame_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'video_frames'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">moge_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'camera_calibration_moge_tags'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">clip_field</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'clips'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">video_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'videos'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">split_duration</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overlap_duration</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fps</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">float</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_clip_reassembly_mapper.html#VideoClipReassemblyMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Base class that conducts data editing.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>text_key</strong> -- the key name of field that stores sample texts
+to be processed.</p></li>
+<li><p><strong>image_key</strong> -- the key name of field that stores sample image list
+to be processed</p></li>
+<li><p><strong>audio_key</strong> -- the key name of field that stores sample audio list
+to be processed</p></li>
+<li><p><strong>video_key</strong> -- the key name of field that stores sample video list
+to be processed</p></li>
+<li><p><strong>image_bytes_key</strong> -- the key name of field that stores sample image bytes list
+to be processed</p></li>
+<li><p><strong>query_key</strong> -- the key name of field that stores sample queries</p></li>
+<li><p><strong>response_key</strong> -- the key name of field that stores responses</p></li>
+<li><p><strong>history_key</strong> -- the key name of field that stores history of
+queries and responses</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper.process_single">
+<span class="sig-name descname"><span class="pre">process_single</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">sample</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/video_clip_reassembly_mapper.html#VideoClipReassemblyMapper.process_single"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper.process_single" title="链接到此定义。">¶</a></dt>
+<dd><p>For sample level, sample --&gt; sample</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>sample</strong> -- sample to process</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>processed sample</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +557,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_clip_reassembly_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.video_clip_reassembly_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper"><code class="docutils literal notranslate"><span class="pre">VideoClipReassemblyMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper.__init__"><code class="docutils literal notranslate"><span class="pre">VideoClipReassemblyMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.video_clip_reassembly_mapper.VideoClipReassemblyMapper.process_single"><code class="docutils literal notranslate"><span class="pre">VideoClipReassemblyMapper.process_single()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

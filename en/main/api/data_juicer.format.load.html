@@ -469,8 +469,30 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-format-load-module">
-<h1>data_juicer.format.load module<a class="headerlink" href="#data-juicer-format-load-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.format.load">
+<span id="data-juicer-format-load-module"></span><h1>data_juicer.format.load module<a class="headerlink" href="#module-data_juicer.format.load" title="Link to this heading">¶</a></h1>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.format.load.load_formatter">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.format.load.</span></span><span class="sig-name descname"><span class="pre">load_formatter</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset_path</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">text_keys</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">suffixes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">add_suffix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><a class="reference internal" href="data_juicer.format.formatter.html#data_juicer.format.formatter.BaseFormatter" title="data_juicer.format.formatter.BaseFormatter"><span class="pre">BaseFormatter</span></a></span></span><a class="reference internal" href="../_modules/data_juicer/format/load.html#load_formatter"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.format.load.load_formatter" title="Link to this definition">¶</a></dt>
+<dd><p>Load the appropriate formatter for different types of data formats.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>dataset_path</strong> – Path to dataset file or dataset directory</p></li>
+<li><p><strong>text_keys</strong> – key names of field that stores sample text.
+Default: None</p></li>
+<li><p><strong>suffixes</strong> – the suffix of files that will be read.
+Default: None</p></li>
+<li><p><strong>add_suffix</strong> – whether to add the file suffix to dataset meta.
+Default: False</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>a dataset formatter.</p>
+</dd>
+</dl>
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +501,10 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.format.load module</a></li>
+<li><a class="reference internal" href="#">data_juicer.format.load module</a><ul>
+<li><a class="reference internal" href="#data_juicer.format.load.load_formatter"><code class="docutils literal notranslate"><span class="pre">load_formatter()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

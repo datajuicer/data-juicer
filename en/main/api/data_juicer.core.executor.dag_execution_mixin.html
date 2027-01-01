@@ -469,8 +469,86 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-core-executor-dag-execution-mixin-module">
-<h1>data_juicer.core.executor.dag_execution_mixin module<a class="headerlink" href="#data-juicer-core-executor-dag-execution-mixin-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.core.executor.dag_execution_mixin">
+<span id="data-juicer-core-executor-dag-execution-mixin-module"></span><h1>data_juicer.core.executor.dag_execution_mixin module<a class="headerlink" href="#module-data_juicer.core.executor.dag_execution_mixin" title="Link to this heading">¶</a></h1>
+<p>DAG Execution Mixin for Data-Juicer Executors</p>
+<p>This mixin provides DAG execution planning and monitoring that can be integrated
+into existing executors to provide intelligent pipeline analysis and execution tracking.</p>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.executor.dag_execution_mixin.</span></span><span class="sig-name descname"><span class="pre">DAGExecutionMixin</span></span><a class="reference internal" href="../_modules/data_juicer/core/executor/dag_execution_mixin.html#DAGExecutionMixin"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<p>Mixin that provides DAG-based execution planning and monitoring.</p>
+<p>This mixin can be integrated into any executor to provide:
+- DAG execution planning
+- Execution monitoring tied to DAG nodes
+- Event logging with DAG context</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/executor/dag_execution_mixin.html#DAGExecutionMixin.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.__init__" title="Link to this definition">¶</a></dt>
+<dd><p>Initialize the DAG execution mixin.</p>
+</dd></dl>
+
+<dl class="py property">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.current_dag_node">
+<span class="property"><span class="k"><span class="pre">property</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">current_dag_node</span></span><span class="property"><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.current_dag_node" title="Link to this definition">¶</a></dt>
+<dd><p>Return the current DAG node for the calling partition thread.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.get_dag_execution_status">
+<span class="sig-name descname"><span class="pre">get_dag_execution_status</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span></span></span><a class="reference internal" href="../_modules/data_juicer/core/executor/dag_execution_mixin.html#DAGExecutionMixin.get_dag_execution_status"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.get_dag_execution_status" title="Link to this definition">¶</a></dt>
+<dd><p>Get DAG execution status.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.visualize_dag_execution_plan">
+<span class="sig-name descname"><span class="pre">visualize_dag_execution_plan</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/executor/dag_execution_mixin.html#DAGExecutionMixin.visualize_dag_execution_plan"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.visualize_dag_execution_plan" title="Link to this definition">¶</a></dt>
+<dd><p>Get visualization of the DAG execution plan.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.get_dag_execution_plan_path">
+<span class="sig-name descname"><span class="pre">get_dag_execution_plan_path</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/executor/dag_execution_mixin.html#DAGExecutionMixin.get_dag_execution_plan_path"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.get_dag_execution_plan_path" title="Link to this definition">¶</a></dt>
+<dd><p>Get the path to the saved DAG execution plan.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.reconstruct_dag_state_from_events">
+<span class="sig-name descname"><span class="pre">reconstruct_dag_state_from_events</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">job_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Dict</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">,</span></span><span class="w"> </span><span class="pre">Any</span><span class="p"><span class="pre">]</span></span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/executor/dag_execution_mixin.html#DAGExecutionMixin.reconstruct_dag_state_from_events"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.reconstruct_dag_state_from_events" title="Link to this definition">¶</a></dt>
+<dd><p>Reconstruct DAG execution state from event logs.</p>
+<p>This method has been decomposed into smaller, focused methods for better
+maintainability and testability.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>job_id</strong> – The job ID to analyze</p>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>Dictionary containing reconstructed DAG state and resumption information</p>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.resume_dag_execution">
+<span class="sig-name descname"><span class="pre">resume_dag_execution</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">job_id</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">ops</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">bool</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/executor/dag_execution_mixin.html#DAGExecutionMixin.resume_dag_execution"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.resume_dag_execution" title="Link to this definition">¶</a></dt>
+<dd><p>Resume DAG execution from the last known state.</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>job_id</strong> – The job ID to resume</p></li>
+<li><p><strong>dataset</strong> – The dataset to process</p></li>
+<li><p><strong>ops</strong> – List of operations to execute</p></li>
+</ul>
+</dd>
+<dt class="field-even">Returns<span class="colon">:</span></dt>
+<dd class="field-even"><p>True if resumption was successful, False otherwise</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +557,19 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.executor.dag_execution_mixin module</a></li>
+<li><a class="reference internal" href="#">data_juicer.core.executor.dag_execution_mixin module</a><ul>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.__init__"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.current_dag_node"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin.current_dag_node</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.get_dag_execution_status"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin.get_dag_execution_status()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.visualize_dag_execution_plan"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin.visualize_dag_execution_plan()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.get_dag_execution_plan_path"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin.get_dag_execution_plan_path()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.reconstruct_dag_state_from_events"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin.reconstruct_dag_state_from_events()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.executor.dag_execution_mixin.DAGExecutionMixin.resume_dag_execution"><code class="docutils literal notranslate"><span class="pre">DAGExecutionMixin.resume_dag_execution()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

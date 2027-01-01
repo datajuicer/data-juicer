@@ -477,8 +477,61 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-selector-tags-specified-field-selector-module">
-<h1>data_juicer.ops.selector.tags_specified_field_selector module<a class="headerlink" href="#data-juicer-ops-selector-tags-specified-field-selector-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.selector.tags_specified_field_selector">
+<span id="data-juicer-ops-selector-tags-specified-field-selector-module"></span><h1>data_juicer.ops.selector.tags_specified_field_selector module<a class="headerlink" href="#module-data_juicer.ops.selector.tags_specified_field_selector" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.selector.tags_specified_field_selector.</span></span><span class="sig-name descname"><span class="pre">TagsSpecifiedFieldSelector</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/selector/tags_specified_field_selector.html#TagsSpecifiedFieldSelector"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Selector" title="data_juicer.ops.base_op.Selector"><code class="xref py py-class docutils literal notranslate"><span class="pre">Selector</span></code></a></p>
+<p>Selector to filter samples based on the tags of a specified field.</p>
+<p>This operator selects samples where the value of the specified field matches one of the
+target tags. The field can be multi-level, with levels separated by dots (e.g.,
+'level1.level2'). The operator checks if the specified field exists in the dataset and
+if the field value is a string, number, or None. If the field value matches any of the
+target tags, the sample is kept. A list-valued field matches when any element
+matches a target tag; empty lists do not match. List elements must also be
+strings, numbers, or None. The selection is case-sensitive.</p>
+<ul class="simple">
+<li><p>The <cite>field_key</cite> parameter specifies the field to check.</p></li>
+<li><p>The <cite>target_tags</cite> parameter is a list of tags to match against the field value.</p></li>
+<li><p>If the dataset has fewer than two samples or if <cite>field_key</cite> is empty, the dataset is
+returned unchanged.</p></li>
+</ul>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">field_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">''</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">target_tags</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">str</span><span class="p"><span class="pre">]</span></span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/selector/tags_specified_field_selector.html#TagsSpecifiedFieldSelector.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>field_key</strong> -- Selector based on the specified value
+corresponding to the target key. The target key
+corresponding to multi-level field information need to be
+separated by '.'.</p></li>
+<li><p><strong>target_tags</strong> -- Target tags to be select.</p></li>
+<li><p><strong>args</strong> -- extra args</p></li>
+<li><p><strong>kwargs</strong> -- extra args</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector.process">
+<span class="sig-name descname"><span class="pre">process</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">dataset</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/selector/tags_specified_field_selector.html#TagsSpecifiedFieldSelector.process"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector.process" title="链接到此定义。">¶</a></dt>
+<dd><p>Dataset --&gt; dataset.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><p><strong>dataset</strong> -- input dataset</p>
+</dd>
+<dt class="field-even">返回<span class="colon">:</span></dt>
+<dd class="field-even"><p>selected dataset.</p>
+</dd>
+</dl>
+</dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +540,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.selector.tags_specified_field_selector module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.selector.tags_specified_field_selector module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector"><code class="docutils literal notranslate"><span class="pre">TagsSpecifiedFieldSelector</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector.__init__"><code class="docutils literal notranslate"><span class="pre">TagsSpecifiedFieldSelector.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.selector.tags_specified_field_selector.TagsSpecifiedFieldSelector.process"><code class="docutils literal notranslate"><span class="pre">TagsSpecifiedFieldSelector.process()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

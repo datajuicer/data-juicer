@@ -510,7 +510,9 @@
 <span class="sd">    - If `tokenization` is True, the text is tokenized using a Hugging Face</span>
 <span class="sd">    tokenizer, and words are filtered based on the specified substrings.</span>
 <span class="sd">    - If `tokenization` is False, the text is split into sentences and words,</span>
-<span class="sd">    and words are filtered based on the specified substrings.</span>
+<span class="sd">    and words are filtered based on the specified substrings. Unicode spaces such as</span>
+<span class="sd">    non-breaking spaces also separate words around a match. The remaining words in</span>
+<span class="sd">    that span are joined with a single space.</span>
 <span class="sd">    - The filtered text is then merged back into a single string.</span>
 
 <span class="sd">    The operator processes samples in batches and updates the text in place."""</span>
@@ -549,6 +551,31 @@
         <span class="k">return</span> <span class="n">should_keep</span></div>
 
 
+    <span class="k">def</span><span class="w"> </span><span class="nf">_filter_words</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">words</span><span class="p">,</span> <span class="n">candidates</span><span class="p">):</span>
+        <span class="n">kept</span> <span class="o">=</span> <span class="p">[]</span>
+        <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">words</span><span class="p">:</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">(</span><span class="n">word</span><span class="p">):</span>
+                <span class="n">kept</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">word</span><span class="p">)</span>
+                <span class="k">continue</span>
+            <span class="n">stripped</span> <span class="o">=</span> <span class="n">strip</span><span class="p">(</span><span class="n">word</span><span class="p">,</span> <span class="n">SPECIAL_CHARACTERS</span><span class="p">)</span>
+            <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">(</span><span class="n">stripped</span><span class="p">):</span>
+                <span class="n">kept</span><span class="o">.</span><span class="n">append</span><span class="p">(</span><span class="n">word</span><span class="p">)</span>
+                <span class="k">continue</span>
+
+            <span class="c1"># The shared splitter only separates ASCII spaces, tabs and newlines.</span>
+            <span class="c1"># Check Unicode word boundaries before discarding the whole span.</span>
+            <span class="k">if</span> <span class="n">word</span><span class="o">.</span><span class="n">isascii</span><span class="p">():</span>
+                <span class="k">continue</span>
+            <span class="n">parts</span> <span class="o">=</span> <span class="n">word</span><span class="o">.</span><span class="n">split</span><span class="p">()</span>
+            <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="o">&lt;</span> <span class="mi">2</span><span class="p">:</span>
+                <span class="k">continue</span>
+            <span class="c1"># Preserve explicit matches spanning a separator.</span>
+            <span class="k">if</span> <span class="nb">any</span><span class="p">(</span><span class="n">value</span> <span class="ow">in</span> <span class="n">stripped</span> <span class="ow">and</span> <span class="nb">any</span><span class="p">(</span><span class="n">c</span><span class="o">.</span><span class="n">isspace</span><span class="p">()</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">value</span><span class="p">)</span> <span class="k">for</span> <span class="n">value</span> <span class="ow">in</span> <span class="bp">self</span><span class="o">.</span><span class="n">substrings</span><span class="p">):</span>
+                <span class="k">continue</span>
+            <span class="n">remaining</span> <span class="o">=</span> <span class="p">[</span><span class="n">part</span> <span class="k">for</span> <span class="n">part</span> <span class="ow">in</span> <span class="n">parts</span> <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">(</span><span class="n">strip</span><span class="p">(</span><span class="n">part</span><span class="p">,</span> <span class="n">SPECIAL_CHARACTERS</span><span class="p">))]</span>
+            <span class="n">kept</span><span class="o">.</span><span class="n">extend</span><span class="p">(</span><span class="n">remaining</span> <span class="k">if</span> <span class="nb">len</span><span class="p">(</span><span class="n">remaining</span><span class="p">)</span> <span class="o">&lt;</span> <span class="nb">len</span><span class="p">(</span><span class="n">parts</span><span class="p">)</span> <span class="k">else</span> <span class="p">[</span><span class="n">word</span><span class="p">])</span>
+        <span class="k">return</span> <span class="n">kept</span>
+
 <div class="viewcode-block" id="RemoveWordsWithIncorrectSubstringsMapper.process_batched">
 <a class="viewcode-back" href="../../../../api/data_juicer.ops.mapper.remove_words_with_incorrect_substrings_mapper.html#data_juicer.ops.mapper.remove_words_with_incorrect_substrings_mapper.RemoveWordsWithIncorrectSubstringsMapper.process_batched">[文档]</a>
     <span class="k">def</span><span class="w"> </span><span class="nf">process_batched</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">samples</span><span class="p">):</span>
@@ -570,18 +597,9 @@
                     <span class="n">text</span> <span class="o">=</span> <span class="s2">" "</span><span class="o">.</span><span class="n">join</span><span class="p">(</span><span class="n">text</span><span class="o">.</span><span class="n">replace</span><span class="p">(</span><span class="s2">"▁"</span><span class="p">,</span> <span class="s2">" "</span><span class="p">)</span><span class="o">.</span><span class="n">split</span><span class="p">())</span>
             <span class="k">else</span><span class="p">:</span>
                 <span class="n">sentences</span> <span class="o">=</span> <span class="n">split_on_newline_tab_whitespace</span><span class="p">(</span><span class="n">text</span><span class="p">)</span>
-                <span class="c1"># Stripping the ends of a word cannot introduce a substring.</span>
-                <span class="c1"># Only possible matches need the original stripping check.</span>
                 <span class="k">if</span> <span class="n">candidates</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">candidates</span><span class="p">(</span><span class="n">text</span><span class="p">):</span>
                     <span class="n">sentences</span> <span class="o">=</span> <span class="p">[</span>
-                        <span class="p">[</span>
-                            <span class="p">[</span>
-                                <span class="n">word</span>
-                                <span class="k">for</span> <span class="n">word</span> <span class="ow">in</span> <span class="n">subsentence</span>
-                                <span class="k">if</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">(</span><span class="n">word</span><span class="p">)</span> <span class="ow">or</span> <span class="ow">not</span> <span class="n">candidates</span><span class="p">(</span><span class="n">strip</span><span class="p">(</span><span class="n">word</span><span class="p">,</span> <span class="n">SPECIAL_CHARACTERS</span><span class="p">))</span>
-                            <span class="p">]</span>
-                            <span class="k">for</span> <span class="n">subsentence</span> <span class="ow">in</span> <span class="n">sentence</span>
-                        <span class="p">]</span>
+                        <span class="p">[</span><span class="bp">self</span><span class="o">.</span><span class="n">_filter_words</span><span class="p">(</span><span class="n">subsentence</span><span class="p">,</span> <span class="n">candidates</span><span class="p">)</span> <span class="k">for</span> <span class="n">subsentence</span> <span class="ow">in</span> <span class="n">sentence</span><span class="p">]</span>
                         <span class="k">for</span> <span class="n">sentence</span> <span class="ow">in</span> <span class="n">sentences</span>
                     <span class="p">]</span>
                 <span class="n">text</span> <span class="o">=</span> <span class="n">merge_on_whitespace_tab_newline</span><span class="p">(</span><span class="n">sentences</span><span class="p">)</span>

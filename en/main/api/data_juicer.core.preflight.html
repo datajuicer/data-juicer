@@ -469,8 +469,102 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-core-preflight-module">
-<h1>data_juicer.core.preflight module<a class="headerlink" href="#data-juicer-core-preflight-module" title="Link to this heading">¶</a></h1>
+  <section id="module-data_juicer.core.preflight">
+<span id="data-juicer-core-preflight-module"></span><h1>data_juicer.core.preflight module<a class="headerlink" href="#module-data_juicer.core.preflight" title="Link to this heading">¶</a></h1>
+<p>Preflight checks for Data-Juicer pipelines.</p>
+<p>Two-stage validation that catches configuration errors before expensive
+computation begins:</p>
+<ol class="arabic simple">
+<li><p>pre_instantiation_check: validates op names, param names, param types
+(runs before load_ops)</p></li>
+<li><p>post_instantiation_check: validates schema compatibility, environment
+readiness (runs after load_ops, before dataset.process)</p></li>
+</ol>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.PreflightError">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">PreflightError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">message</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">suggestions</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">code</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">severity</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'error'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#PreflightError"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.PreflightError" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">object</span></code></p>
+<p>A preflight diagnostic with its location and severity.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.PreflightError.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">message</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">suggestions</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">code</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">path</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">severity</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'error'</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#PreflightError.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.PreflightError.__init__" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.PreflightError.as_issue">
+<span class="sig-name descname"><span class="pre">as_issue</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#PreflightError.as_issue"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.PreflightError.as_issue" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py exception">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.PipelineConfigError">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">PipelineConfigError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">errors</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#data_juicer.core.preflight.PreflightError" title="data_juicer.core.preflight.PreflightError"><span class="pre">PreflightError</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#PipelineConfigError"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.PipelineConfigError" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
+<p>Raised when pre-instantiation checks find errors.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.PipelineConfigError.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">errors</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#data_juicer.core.preflight.PreflightError" title="data_juicer.core.preflight.PreflightError"><span class="pre">PreflightError</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#PipelineConfigError.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.PipelineConfigError.__init__" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py exception">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.PipelineRuntimeError">
+<span class="property"><span class="k"><span class="pre">exception</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">PipelineRuntimeError</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">errors</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#data_juicer.core.preflight.PreflightError" title="data_juicer.core.preflight.PreflightError"><span class="pre">PreflightError</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#PipelineRuntimeError"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.PipelineRuntimeError" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <code class="xref py py-class docutils literal notranslate"><span class="pre">Exception</span></code></p>
+<p>Raised when post-instantiation checks find errors.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.PipelineRuntimeError.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">errors</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="#data_juicer.core.preflight.PreflightError" title="data_juicer.core.preflight.PreflightError"><span class="pre">PreflightError</span></a><span class="p"><span class="pre">]</span></span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#PipelineRuntimeError.__init__"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.PipelineRuntimeError.__init__" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.iter_config_fields">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">iter_config_fields</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">mapping</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">names</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">prefix</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">''</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#iter_config_fields"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.iter_config_fields" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.has_class_reference">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">has_class_reference</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">value</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#has_class_reference"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.has_class_reference" title="Link to this definition">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.process_issues">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">process_issues</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">process</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">custom_paths</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">overrides</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">resolve_classes</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">analysis</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">executor_type</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#process_issues"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.process_issues" title="Link to this definition">¶</a></dt>
+<dd><p>Check one effective process list. No operators or plugins are instantiated.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.pre_instantiation_check">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">pre_instantiation_check</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">process_list</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><span class="pre">Dict</span><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="Keyword-only parameters separator (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">executor_type</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">analysis</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#pre_instantiation_check"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.pre_instantiation_check" title="Link to this definition">¶</a></dt>
+<dd><p>Log non-blocking diagnostics and raise collected errors before loading operators.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.preflight.post_instantiation_check">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.preflight.</span></span><span class="sig-name descname"><span class="pre">post_instantiation_check</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ops</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">List</span><span class="p"><span class="pre">[</span></span><a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.OP" title="data_juicer.ops.base_op.OP"><span class="pre">OP</span></a><span class="p"><span class="pre">]</span></span></span></em>, <em class="sig-param"><span class="n"><span class="pre">dataset_schema</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><a class="reference internal" href="data_juicer.core.data.schema.html#data_juicer.core.data.schema.Schema" title="data_juicer.core.data.schema.Schema"><span class="pre">Schema</span></a></span></em>, <em class="sig-param"><span class="n"><span class="pre">cfg</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Any</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/preflight.html#post_instantiation_check"><span class="viewcode-link"><span class="pre">[source]</span></span></a><a class="headerlink" href="#data_juicer.core.preflight.post_instantiation_check" title="Link to this definition">¶</a></dt>
+<dd><p>Validate pipeline state after operator instantiation.</p>
+<p>Checks:
+- Each op’s text_key exists in the dataset schema (non-default only)
+- Op type is supported by the configured executor (Ray mode restrictions)
+- Export path accessibility (if cfg provided)</p>
+<dl class="field-list simple">
+<dt class="field-odd">Parameters<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>ops</strong> – list of instantiated OP objects</p></li>
+<li><p><strong>dataset_schema</strong> – Schema object from the dataset</p></li>
+<li><p><strong>cfg</strong> – optional global config namespace</p></li>
+</ul>
+</dd>
+<dt class="field-even">Raises<span class="colon">:</span></dt>
+<dd class="field-even"><p><a class="reference internal" href="#data_juicer.core.preflight.PipelineRuntimeError" title="data_juicer.core.preflight.PipelineRuntimeError"><strong>PipelineRuntimeError</strong></a> – if any errors are found</p>
+</dd>
+</dl>
+</dd></dl>
+
 </section>
 
 
@@ -479,7 +573,27 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.preflight module</a></li>
+<li><a class="reference internal" href="#">data_juicer.core.preflight module</a><ul>
+<li><a class="reference internal" href="#data_juicer.core.preflight.PreflightError"><code class="docutils literal notranslate"><span class="pre">PreflightError</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.preflight.PreflightError.__init__"><code class="docutils literal notranslate"><span class="pre">PreflightError.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.PreflightError.as_issue"><code class="docutils literal notranslate"><span class="pre">PreflightError.as_issue()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.PipelineConfigError"><code class="docutils literal notranslate"><span class="pre">PipelineConfigError</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.preflight.PipelineConfigError.__init__"><code class="docutils literal notranslate"><span class="pre">PipelineConfigError.__init__()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.PipelineRuntimeError"><code class="docutils literal notranslate"><span class="pre">PipelineRuntimeError</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.core.preflight.PipelineRuntimeError.__init__"><code class="docutils literal notranslate"><span class="pre">PipelineRuntimeError.__init__()</span></code></a></li>
+</ul>
+</li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.iter_config_fields"><code class="docutils literal notranslate"><span class="pre">iter_config_fields()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.has_class_reference"><code class="docutils literal notranslate"><span class="pre">has_class_reference()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.process_issues"><code class="docutils literal notranslate"><span class="pre">process_issues()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.pre_instantiation_check"><code class="docutils literal notranslate"><span class="pre">pre_instantiation_check()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.preflight.post_instantiation_check"><code class="docutils literal notranslate"><span class="pre">post_instantiation_check()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

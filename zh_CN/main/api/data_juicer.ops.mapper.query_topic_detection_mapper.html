@@ -477,8 +477,55 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-ops-mapper-query-topic-detection-mapper-module">
-<h1>data_juicer.ops.mapper.query_topic_detection_mapper module<a class="headerlink" href="#data-juicer-ops-mapper-query-topic-detection-mapper-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.ops.mapper.query_topic_detection_mapper">
+<span id="data-juicer-ops-mapper-query-topic-detection-mapper-module"></span><h1>data_juicer.ops.mapper.query_topic_detection_mapper module<a class="headerlink" href="#module-data_juicer.ops.mapper.query_topic_detection_mapper" title="链接到此标题。">¶</a></h1>
+<dl class="py class">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">data_juicer.ops.mapper.query_topic_detection_mapper.</span></span><span class="sig-name descname"><span class="pre">QueryTopicDetectionMapper</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="o"><span class="pre">*</span></span><span class="n"><span class="pre">args</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/query_topic_detection_mapper.html#QueryTopicDetectionMapper"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper" title="链接到此定义。">¶</a></dt>
+<dd><p>基类：<a class="reference internal" href="data_juicer.ops.base_op.html#data_juicer.ops.base_op.Mapper" title="data_juicer.ops.base_op.Mapper"><code class="xref py py-class docutils literal notranslate"><span class="pre">Mapper</span></code></a></p>
+<p>Predicts the topic label and its corresponding score for a given query. The input is
+taken from the specified query key. The output, which includes the predicted topic label
+and its score, is stored in the 'query_topic_label' and 'query_topic_label_score' fields
+of the Data-Juicer meta field. This operator uses a Hugging Face model for topic
+classification. If a Chinese to English translation model is provided, it will first
+translate the query from Chinese to English before predicting the topic.</p>
+<ul class="simple">
+<li><p>Uses a Hugging Face model for topic classification.</p></li>
+<li><p>Optionally translates Chinese queries to English using another Hugging Face</p></li>
+</ul>
+<p>model.
+- Stores the predicted topic label in 'query_topic_label'.
+- Stores the corresponding score in 'query_topic_label_score'.</p>
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper.__init__">
+<span class="sig-name descname"><span class="pre">__init__</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">hf_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'dstefa/roberta-base_topic_classification_nyt_news'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">zh_to_en_hf_model</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'Helsinki-NLP/opus-mt-zh-en'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">model_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">zh_to_en_model_params</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">Dict</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">{}</span></span></em>, <em class="sig-param"><span class="keyword-only-separator o"><abbr title="仅关键字参数分隔符 (PEP 3102)"><span class="pre">*</span></abbr></span></em>, <em class="sig-param"><span class="n"><span class="pre">label_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'query_topic_label'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">score_key</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span><span class="w"> </span><span class="o"><span class="pre">=</span></span><span class="w"> </span><span class="default_value"><span class="pre">'query_topic_label_score'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/query_topic_detection_mapper.html#QueryTopicDetectionMapper.__init__"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper.__init__" title="链接到此定义。">¶</a></dt>
+<dd><p>Initialization method.</p>
+<dl class="field-list simple">
+<dt class="field-odd">参数<span class="colon">:</span></dt>
+<dd class="field-odd"><ul class="simple">
+<li><p><strong>hf_model</strong> -- Huggingface model ID to predict topic label.</p></li>
+<li><p><strong>zh_to_en_hf_model</strong> -- Translation model from Chinese to English.
+If not None, translate the query from Chinese to English.</p></li>
+<li><p><strong>model_params</strong> -- model param for hf_model.</p></li>
+<li><p><strong>zh_to_en_model_params</strong> -- model param for zh_to_hf_model.</p></li>
+<li><p><strong>label_key</strong> -- The key name in the meta field to store the
+output label. It is 'query_topic_label' in default.</p></li>
+<li><p><strong>score_key</strong> -- The key name in the meta field to store the
+corresponding label score. It is 'query_topic_label_score'
+in default.</p></li>
+<li><p><strong>kwargs</strong> -- Extra keyword arguments.</p></li>
+</ul>
+</dd>
+</dl>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper.process_batched">
+<span class="sig-name descname"><span class="pre">process_batched</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">samples</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">rank</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em><span class="sig-paren">)</span><a class="reference internal" href="../_modules/data_juicer/ops/mapper/query_topic_detection_mapper.html#QueryTopicDetectionMapper.process_batched"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper.process_batched" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +534,14 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.ops.mapper.query_topic_detection_mapper module</a></li>
+<li><a class="reference internal" href="#">data_juicer.ops.mapper.query_topic_detection_mapper module</a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper"><code class="docutils literal notranslate"><span class="pre">QueryTopicDetectionMapper</span></code></a><ul>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper.__init__"><code class="docutils literal notranslate"><span class="pre">QueryTopicDetectionMapper.__init__()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.ops.mapper.query_topic_detection_mapper.QueryTopicDetectionMapper.process_batched"><code class="docutils literal notranslate"><span class="pre">QueryTopicDetectionMapper.process_batched()</span></code></a></li>
+</ul>
+</li>
+</ul>
+</li>
 </ul>
 
           </div>

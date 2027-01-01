@@ -477,8 +477,50 @@
     <main class="main-content">
       <div class="content-wrapper">
         <article class="article" role="main">
-  <section id="data-juicer-core-elasticjuicer-stage-identity-module">
-<h1>data_juicer.core.elasticjuicer.stage_identity module<a class="headerlink" href="#data-juicer-core-elasticjuicer-stage-identity-module" title="链接到此标题。">¶</a></h1>
+  <section id="module-data_juicer.core.elasticjuicer.stage_identity">
+<span id="data-juicer-core-elasticjuicer-stage-identity-module"></span><h1>data_juicer.core.elasticjuicer.stage_identity module<a class="headerlink" href="#module-data_juicer.core.elasticjuicer.stage_identity" title="链接到此标题。">¶</a></h1>
+<p>Deterministic, restart-stable stage identities for ElasticJuicer.</p>
+<p>The identity of a topology stage must survive process restarts, checkpoint
+resume (where already-completed operators are skipped), and repeated
+operators of the same class. It therefore cannot depend on <code class="docutils literal notranslate"><span class="pre">id(op)</span></code> or on
+first-seen allocation order. Identities are derived once from the complete
+prepared operator list (before checkpoint grouping) and stamped onto each
+operator object; every later consumer reads the stamp.</p>
+<p>An identity is composed of:</p>
+<ul class="simple">
+<li><p>the original operator index in the full pipeline,</p></li>
+<li><p>the occurrence counter among operators sharing the same fingerprint,</p></li>
+<li><p>the operator/config fingerprint (class, name, and normalized init kwargs),</p></li>
+<li><p>the operator name (kept as a readable <code class="docutils literal notranslate"><span class="pre">:{op_name}</span></code> suffix).</p></li>
+</ul>
+<p>The pipeline fingerprint over the ordered operator fingerprints is recorded
+alongside so a resumed job can verify it is talking about the same pipeline.</p>
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_identity.operator_fingerprint">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.stage_identity.</span></span><span class="sig-name descname"><span class="pre">operator_fingerprint</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_identity.html#operator_fingerprint"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_identity.operator_fingerprint" title="链接到此定义。">¶</a></dt>
+<dd><p>Hash the operator class, registered name, and normalized config.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_identity.build_stage_id">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.stage_identity.</span></span><span class="sig-name descname"><span class="pre">build_stage_id</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op_index</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">occurrence</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">int</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fingerprint</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">op_name</span></span><span class="p"><span class="pre">:</span></span><span class="w"> </span><span class="n"><span class="pre">str</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_identity.html#build_stage_id"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_identity.build_stage_id" title="链接到此定义。">¶</a></dt>
+<dd></dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_identity.assign_stage_identities">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.stage_identity.</span></span><span class="sig-name descname"><span class="pre">assign_stage_identities</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">ops</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">Dict</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_identity.html#assign_stage_identities"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_identity.assign_stage_identities" title="链接到此定义。">¶</a></dt>
+<dd><p>Stamp every operator and return a persistable identity manifest.</p>
+<p>Must be called with the complete prepared operator list (after fusion,
+before resource probing or checkpoint grouping) so indices and occurrences
+are stable across fresh runs and checkpoint resumes of the same recipe.</p>
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="data_juicer.core.elasticjuicer.stage_identity.stamped_stage_identity">
+<span class="sig-prename descclassname"><span class="pre">data_juicer.core.elasticjuicer.stage_identity.</span></span><span class="sig-name descname"><span class="pre">stamped_stage_identity</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">op</span></span></em><span class="sig-paren">)</span> <span class="sig-return"><span class="sig-return-icon">&#x2192;</span> <span class="sig-return-typehint"><span class="pre">str</span><span class="w"> </span><span class="p"><span class="pre">|</span></span><span class="w"> </span><span class="pre">None</span></span></span><a class="reference internal" href="../_modules/data_juicer/core/elasticjuicer/stage_identity.html#stamped_stage_identity"><span class="viewcode-link"><span class="pre">[源代码]</span></span></a><a class="headerlink" href="#data_juicer.core.elasticjuicer.stage_identity.stamped_stage_identity" title="链接到此定义。">¶</a></dt>
+<dd><p>Return the executor-assigned identity, or None when never stamped.</p>
+</dd></dl>
+
 </section>
 
 
@@ -487,7 +529,13 @@
           <div class="toc-sidebar-inner">
             <p class="toc-title">On this page</p>
             <ul>
-<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.stage_identity module</a></li>
+<li><a class="reference internal" href="#">data_juicer.core.elasticjuicer.stage_identity module</a><ul>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_identity.operator_fingerprint"><code class="docutils literal notranslate"><span class="pre">operator_fingerprint()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_identity.build_stage_id"><code class="docutils literal notranslate"><span class="pre">build_stage_id()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_identity.assign_stage_identities"><code class="docutils literal notranslate"><span class="pre">assign_stage_identities()</span></code></a></li>
+<li><a class="reference internal" href="#data_juicer.core.elasticjuicer.stage_identity.stamped_stage_identity"><code class="docutils literal notranslate"><span class="pre">stamped_stage_identity()</span></code></a></li>
+</ul>
+</li>
 </ul>
 
           </div>

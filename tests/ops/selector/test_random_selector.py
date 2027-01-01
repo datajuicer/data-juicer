@@ -67,6 +67,13 @@ class RandomSelectorTest(DataJuicerTestCaseBase):
                 expected = dataset.shuffle(seed=7).select(range(count)).to_list()
                 self.assertEqual(RandomSelector(seed=7, **config).process(dataset).to_list(), expected)
 
+    def test_ratio_float_error_does_not_drop_a_row(self):
+        dataset = self._seed_dataset()
+        for ratio, count in ((0.29, 29), (0.57, 57), (0.58, 58)):
+            with self.subTest(ratio=ratio):
+                expected = dataset.shuffle(seed=42).select(range(count)).to_list()
+                self.assertEqual(RandomSelector(select_ratio=ratio).process(dataset).to_list(), expected)
+
     def test_seeded_oversampling(self):
         dataset = self._seed_dataset()
         expected = dataset.shuffle(seed=7).select(list(range(100)) + list(range(25))).to_list()

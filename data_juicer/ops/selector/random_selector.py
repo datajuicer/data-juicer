@@ -4,7 +4,7 @@ from pydantic import Field, NonNegativeInt, PositiveInt
 from typing_extensions import Annotated
 
 from data_juicer.ops.base_op import OPERATORS, Selector
-from data_juicer.utils.sample import random_sample
+from data_juicer.utils.sample import random_sample, ratio_to_count
 
 
 @OPERATORS.register_module("random_selector")
@@ -60,7 +60,7 @@ class RandomSelector(Selector):
         if self.select_ratio is None:
             select_num = self.select_num
         else:
-            select_num = int(self.select_ratio * len(dataset))
+            select_num = ratio_to_count(self.select_ratio, len(dataset))
             if self.select_num and self.select_num < select_num:
                 select_num = self.select_num
 

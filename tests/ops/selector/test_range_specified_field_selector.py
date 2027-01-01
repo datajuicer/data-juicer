@@ -30,6 +30,11 @@ class RangeSpecifiedFieldSelectorTest(DataJuicerTestCaseBase):
                 nested = RangeSpecifiedFieldSelector(field_key='meta.stats.score', upper_rank=rank)
                 self.assertEqual(list(nested.process(dataset)['id']), list(plain.process(dataset)['id']))
 
+    def test_decimal_percentiles_do_not_shift_the_rank_interval(self):
+        dataset = Dataset.from_dict({"score": list(reversed(range(100)))})
+        op = RangeSpecifiedFieldSelector(field_key="score", lower_percentile=0.29, upper_percentile=0.57)
+        self.assertEqual(list(op.process(dataset)["score"]), list(range(56, 28, -1)))
+
     def test_adjacent_large_integers_keep_their_ranks(self):
         for low in (2**53, -(2**53) - 1):
             dataset = Dataset.from_list([

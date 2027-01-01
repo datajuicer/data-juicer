@@ -1,6 +1,30 @@
+import math
 from itertools import chain, repeat
 
 import numpy as np
+
+
+def ratio_to_count(ratio, total, round_up=False):
+    """
+    Convert ``ratio * total`` to a whole number of samples.
+
+    Most decimal ratios have no exact binary float, so the product can land
+    just beside the whole number it stands for: ``0.29 * 100`` is
+    ``28.999999999999996`` and ``0.07 * 100`` is ``7.000000000000001``.
+    A product within two units in the last place of a whole number is taken
+    as that number. Other products are rounded down, or up when ``round_up``
+    is set.
+
+    :param ratio: ratio of the samples to keep
+    :param total: number of available samples
+    :param round_up: round a fractional product up instead of down
+    :return: number of samples
+    """
+    product = float(ratio) * total
+    nearest = round(product)
+    if abs(product - nearest) <= 2 * math.ulp(product):
+        return int(nearest)
+    return math.ceil(product) if round_up else math.floor(product)
 
 
 def random_sample(dataset, weight=1.0, sample_number=0, seed=None):
@@ -19,7 +43,7 @@ def random_sample(dataset, weight=1.0, sample_number=0, seed=None):
 
     ds_samples = dataset.num_rows
     if sample_number <= 0:
-        sample_number = int(np.ceil(ds_samples * weight))
+        sample_number = ratio_to_count(weight, ds_samples, round_up=True)
 
     if sample_number == ds_samples:
         return dataset

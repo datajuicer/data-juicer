@@ -205,6 +205,17 @@ class DocumentLineDeduplicatorTest(DataJuicerTestCaseBase):
         result = dataset.map(op.compute_hash)
         self.assertEqual(result[0][HashKeys.line_hashes], ["pre", "existing"])
 
+    def test_trace_counts_one_occurrence_per_document(self):
+        rows = [
+            {"text": "Alpha\nBoilerplate\nBoilerplate"},
+            {"text": "Beta\nBoilerplate"},
+        ]
+        op = DocumentLineDeduplicator(frequency_threshold=1, num_proc=1)
+        pairs = self._run_line_dedup(
+            Dataset.from_list(rows), [{"text": "Alpha"}, {"text": "Beta"}], op, show_num=1
+        )
+        self.assertEqual(list(pairs.values()), [[row["text"] for row in rows]])
+
     def test_show_num(self):
         """show_num returns duplicate pair information."""
         ds_list = [

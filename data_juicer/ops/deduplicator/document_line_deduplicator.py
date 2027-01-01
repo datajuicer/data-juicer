@@ -189,13 +189,14 @@ class DocumentLineDeduplicator(Deduplicator):
             text = sample[self.text_key]
             lines = text.split("\n")
             kept_lines = []
+            traced = set() if dup_pairs else None
 
             for line, h in zip(lines, line_hashes):
                 if h and h in high_freq:
-                    # collect tracing info
-                    if show_num > 0 and h in dup_pairs:
-                        if len(dup_pairs[h]) < 2:
-                            dup_pairs[h].append(sample[self.text_key])
+                    # Match document frequency: repeated lines in one row provide only one example.
+                    if h in dup_pairs and len(dup_pairs[h]) < 2 and h not in traced:
+                        dup_pairs[h].append(text)
+                        traced.add(h)
                 else:
                     kept_lines.append(line)
 

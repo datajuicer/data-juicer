@@ -668,5 +668,41 @@ class ExporterNoSuffixTest(DataJuicerTestCaseBase):
         self.assertEqual(exp.suffix, 'jsonl')
 
 
+class ExporterCacheCleanupTest(DataJuicerTestCaseBase):
+
+    def setUp(self):
+        super().setUp()
+        self.tmp_dir = tempfile.mkdtemp(prefix="dj_exporter_cleanup_")
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp_dir, ignore_errors=True)
+        super().tearDown()
+
+    def _build_dataset(self):
+        from datasets import disable_caching, enable_caching, is_caching_enabled
+        from data_juicer.core.data import NestedDataset
+
+        src = os.path.join(self.tmp_dir, "in.jsonl")
+        with open(src, "w") as f:
+            for i in range(50):
+                f.write(json.dumps({"text": f"t{i}", Fields.stats: json.dumps({"n": i})}) + "\n")
+        was_enabled = is_caching_enabled()
+        self.addCleanup(enable_caching if was_enabled else disable_caching)
+        ds = Dataset.from_json(src, cache_dir=os.path.join(self.tmp_dir, "hf"))
+        disable_caching()
+        # With the cache off, a multiprocess op leaves its result in temporary
+        # arrow files, like the filters of a real run.
+        ds = NestedDataset(ds).filter(lambda x: True, num_proc=2)
+        return ds
+
+    def test_stats_preparation_keeps_dataset_files(self):
+        ds = self._build_dataset()
+        files = [c["filename"] for c in ds.cache_files]
+        self.assertTrue(files)
+        Exporter._ensure_meta_stats_dicts_for_export(ds.select_columns([Fields.stats]))
+        for f in files:
+            self.assertTrue(os.path.exists(f), f)
+
+
 if __name__ == '__main__':
     unittest.main()

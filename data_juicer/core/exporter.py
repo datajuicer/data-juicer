@@ -271,7 +271,17 @@ class Exporter:
                         pass
             return out
 
-        return dataset.map(_parse_if_string, desc="Preparing meta/stats for UTF-8 export")
+        # The input shares its cache files with the dataset to export. Do not let
+        # map() clean them up when the cache is off, or the export would read
+        # files that no longer exist.
+        prev_state = getattr(dataset, "need_to_cleanup_caches", False)
+        if prev_state:
+            dataset.need_to_cleanup_caches = False
+        try:
+            return dataset.map(_parse_if_string, desc="Preparing meta/stats for UTF-8 export")
+        finally:
+            if prev_state:
+                dataset.need_to_cleanup_caches = prev_state
 
     def _encrypt_local_file(self, path):
         """Encrypt a local file in-place if encrypt_before_export is enabled."""

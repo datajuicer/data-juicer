@@ -289,6 +289,7 @@ class NestedDataset(Dataset, DJDataset):
 
         dataset = self
         op_num = len(operators)
+        pass_op_args = _accepts_op_args(observe_op) if observe_op else False
         try:
             for idx, op in enumerate(operators, start=1):
                 mp_context = ["forkserver", "spawn"] if (op.use_cuda() or op._name in unforkable_operators) else None
@@ -302,7 +303,13 @@ class NestedDataset(Dataset, DJDataset):
                     "tracer": tracer,
                 }
                 # Keep the observer on the driver, outside the objects sent to worker processes.
-                observation = observe_op(op._name, idx - 1, op_num, len(dataset)) if observe_op else nullcontext()
+                if observe_op:
+                    if pass_op_args:
+                        observation = observe_op(op._name, idx - 1, op_num, len(dataset), op_args=_extract_op_args(op))
+                    else:
+                        observation = observe_op(op._name, idx - 1, op_num, len(dataset))
+                else:
+                    observation = nullcontext()
                 with observation as metrics:
                     if open_monitor:
                         dataset, resource_util_per_op = Monitor.monitor_func(
@@ -563,6 +570,44 @@ def nested_query(root_obj: Union[NestedDatasetDict, NestedDataset, NestedQueryDi
                 return None
 
     return None
+
+
+def _extract_op_args(op) -> dict:
+    """Extract operator arguments from ``_op_cfg`` (single or fused) with ``_init_kwargs`` fallback."""
+    op_cfg = getattr(op, "_op_cfg", None)
+    if isinstance(op_cfg, dict) and len(op_cfg) == 1:
+        _, raw_args = next(iter(op_cfg.items()))
+        if isinstance(raw_args, dict):
+            return dict(raw_args)
+        if isinstance(raw_args, list):
+            return {"fused_ops": list(raw_args)}
+        if raw_args is None:
+            return {}
+        return {"value": raw_args}
+    if isinstance(op_cfg, dict) and op_cfg:
+        op_name = getattr(op, "_name", None)
+        if op_name in op_cfg and isinstance(op_cfg[op_name], dict):
+            return dict(op_cfg[op_name])
+        return dict(op_cfg)
+    init_kwargs = getattr(op, "_init_kwargs", None)
+    if isinstance(init_kwargs, dict):
+        return dict(init_kwargs)
+    return {}
+
+
+def _accepts_op_args(observe_op) -> bool:
+    """Return True when ``observe_op`` accepts an ``op_args`` keyword argument."""
+    try:
+        params = inspect.signature(observe_op).parameters
+    except (TypeError, ValueError):
+        return False
+    if any(p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()):
+        return True
+    param = params.get("op_args")
+    return param is not None and param.kind in (
+        inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        inspect.Parameter.KEYWORD_ONLY,
+    )
 
 
 def add_same_content_to_new_column(sample, new_column_name, initial_value=None):

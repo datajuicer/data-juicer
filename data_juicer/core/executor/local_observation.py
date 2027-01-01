@@ -6,6 +6,8 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic
 
+from data_juicer.utils.job.manifest import redact_config
+
 from .event_logging_mixin import EventLoggingMixin, EventType
 
 
@@ -38,7 +40,7 @@ class LocalObservationMixin(EventLoggingMixin):
         self.log_job_complete(monotonic() - started, result.get("output_path"), result=result)
 
     @contextmanager
-    def _observe_op(self, name, index, total, input_rows):
+    def _observe_op(self, name, index, total, input_rows, op_args=None):
         """Record actual local steps, including fused operators and resumed pipelines."""
         node = (
             self._get_dag_node_for_operation(name, index, partition_id=0)
@@ -48,7 +50,10 @@ class LocalObservationMixin(EventLoggingMixin):
         metadata = {"total_operators": total, "input_rows": input_rows}
         if node:
             self._mark_dag_node_started(node)
-        self.log_op_start(0, name, index, {}, metadata=metadata)
+        redacted_args = redact_config(op_args) if op_args is not None else {}
+        if not isinstance(redacted_args, dict):
+            redacted_args = {"value": redacted_args}
+        self.log_op_start(0, name, index, redacted_args, metadata=metadata)
         start = monotonic()
         try:
             yield metadata

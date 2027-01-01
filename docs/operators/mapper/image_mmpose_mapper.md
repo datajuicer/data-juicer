@@ -25,7 +25,7 @@ Tags 标签: gpu, image
 | `model_cfg` | <class 'str'> | `None` | MMPose model config file. |
 | `model_files` | typing.Union[str, typing.Sequence[str], NoneType] | `None` | Path to the model weight files. |
 | `pose_key` | <class 'str'> | `'pose_info'` | Key to store pose information. |
-| `visualization_dir` | <class 'str'> | `None` | Directory to save visualization results. |
+| `visualization_dir` | <class 'str'> | `None` | Directory to save visualization results. Each file is named `<image-name>_<image-path-hash>.png`. |
 | `args` |  | `''` | extra args |
 | `kwargs` |  | `''` | extra args |
 

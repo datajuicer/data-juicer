@@ -67,6 +67,11 @@ import jsonlines as jl
 from loguru import logger
 from tqdm import tqdm
 
+if __package__:
+    from ._dialog_fields import dialogue_fields, extra_fields
+else:
+    from _dialog_fields import dialogue_fields, extra_fields
+
 
 def dj_to_llama_factory_sharegpt(
     sample,
@@ -78,42 +83,46 @@ def dj_to_llama_factory_sharegpt(
     system_role: str = "system",
     instruction_role: str = "instruction",
 ):
-    modified_keys = {"query", "response", "history", "system", "instruction"}
-    new_sample = {key: sample[key] for key in sample if key not in modified_keys and sample[key]}
+    query, response, history = dialogue_fields(sample)
+    system = sample.get("system")
+    instruction = sample.get("instruction")
+    new_sample = extra_fields(sample, {"query", "response", "history", "system", "instruction"})
 
     # construct conversations
     conversations = []
     # add system prompt and instruction
-    if "system" in sample and sample["system"] != "":
-        conversations.append({from_key: system_role, value_key: sample["system"]})
-    if "instruction" in sample and sample["instruction"] != "":
-        conversations.append({from_key: instruction_role, value_key: sample["instruction"]})
+    if system:
+        conversations.append({from_key: system_role, value_key: system})
+    if instruction:
+        conversations.append({from_key: instruction_role, value_key: instruction})
 
     # add dialogs
-    for query, response in sample["history"]:
+    for h_query, h_response in history:
+        if h_query is not None:
+            conversations.append(
+                {
+                    from_key: human_role,
+                    value_key: h_query,
+                }
+            )
+        conversations.append(
+            {
+                from_key: assistant_role,
+                value_key: h_response,
+            }
+        )
+    if query is not None and (query != "" or response):
         conversations.append(
             {
                 from_key: human_role,
                 value_key: query,
             }
         )
+    if response:
         conversations.append(
             {
                 from_key: assistant_role,
                 value_key: response,
-            }
-        )
-    conversations.append(
-        {
-            from_key: human_role,
-            value_key: sample["query"],
-        }
-    )
-    if "response" in sample and sample["response"] != "":
-        conversations.append(
-            {
-                from_key: assistant_role,
-                value_key: sample["response"],
             }
         )
 
@@ -160,7 +169,7 @@ def main(
         os.makedirs(os.path.dirname(tgt_ds_path))
 
     samples = []
-    with jl.open(src_ds_path, "r") as reader:
+    with jl.open(src_ds_path, "r", loads=json.loads) as reader:
         for sample in tqdm(reader):
             converted_sample = dj_to_llama_factory_sharegpt(
                 sample,

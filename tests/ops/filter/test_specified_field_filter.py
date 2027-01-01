@@ -3,6 +3,7 @@ import unittest
 from data_juicer.core.data import NestedDataset as Dataset
 
 from data_juicer.ops.filter.specified_field_filter import SpecifiedFieldFilter
+from data_juicer.ops.mapper.replace_content_mapper import ReplaceContentMapper
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
@@ -147,6 +148,37 @@ class SpecifiedFieldFilterTest(DataJuicerTestCaseBase):
         op = SpecifiedFieldFilter(field_key='meta.path.test',
                                   target_value=['pdf', 'txt', 'json'])
         self._run_specified_field_filter(dataset, tgt_list, op)
+
+    def test_filter_after_category_change(self):
+        dataset = Dataset.from_list([{'status': 'draft'}, {'status': 'published'}])
+        params = dict(field_key='status', auto_op_parallelism=False)
+        first = SpecifiedFieldFilter(target_value=['draft', 'published'], **params)
+        mapper = ReplaceContentMapper(text_key='status', pattern='^draft$', repl='published',
+                                      auto_op_parallelism=False)
+        updated = mapper.run(first.run(dataset))
+        for reverse in (False, True):
+            with self.subTest(reverse=reverse):
+                op = SpecifiedFieldFilter(target_value=['published'], reversed_range=reverse, **params)
+                rows = list(op.run(updated))
+                self.assertEqual(len(rows), 0 if reverse else 2)
+                self.assertEqual([r[Fields.stats]['status'] for r in rows], [r['status'] for r in rows])
+
+    def test_nested_lists_refresh_sparse_stats(self):
+        dataset = Dataset.from_list([
+            {'meta': {'tags': ['news']}, Fields.stats: {'meta.tags': ['sports'], 'other': 7}},
+            {'meta': {'tags': ['news', 'docs']}, Fields.stats: {'other': 8}},
+            {'meta': {'tags': ['sports']}, Fields.stats: {'meta.tags': ['news']}},
+        ])
+        op = SpecifiedFieldFilter(field_key='meta.tags', target_value=['news', 'docs'],
+                                  auto_op_parallelism=False)
+        rows = list(op.run(dataset))
+        self.assertEqual([r[Fields.stats]['other'] for r in rows], [7, 8])
+        self.assertEqual([r[Fields.stats]['meta.tags'] for r in rows], [['news'], ['news', 'docs']])
+
+    def test_missing_stats_parent(self):
+        op = SpecifiedFieldFilter(field_key='status', target_value=['published'])
+        for row in ({'status': 'published'}, {'status': 'published', Fields.stats: None}):
+            self.assertEqual(op.compute_stats_single(row)[Fields.stats], {'status': 'published'})
 
     def test_empty_field_key_keeps_all(self):
 

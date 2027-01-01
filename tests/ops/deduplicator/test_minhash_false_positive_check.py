@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import Mock, call
 
 import numpy as np
 
@@ -96,6 +97,29 @@ class MinhashFalsePositiveCheckTest(unittest.TestCase):
         result, pairs = op.process(Dataset.from_list(rows), show_num=5)
         self.assertEqual(result.to_list(), [{"id": 0}, {"id": 1}])
         self.assertEqual(pairs, {1: [{"id": 1}, {"id": 2}]})
+
+    def test_large_bucket_preserves_order_threshold_and_partial_block(self):
+        op = DocumentMinhashDeduplicator(
+            window_size=1, num_permutations=4, num_bands=4, num_rows_per_band=1,
+            check_false_positive=True, jaccard_threshold=0.75,
+        )
+        op._reset_hash_tables()
+        query = bands(signature(1, 2, 3, 4), 1)
+        # Even keys meet the threshold exactly. Multiple bands point to
+        # the same candidates, including the final incomplete block.
+        bucket = [
+            b"".join(bands(signature(1, 2, 3 + i % 2, i + 10), 1))
+            for i in range(515)
+        ]
+        signatures = {raw: i for i, raw in enumerate(bucket)}
+        for index in (0, 1):
+            op.hash_tables[index][query[index]] = bucket.copy()
+        unions = Mock()
+        op._union_verified_candidates([query, query], [515, 516], signatures, unions)
+        self.assertEqual(
+            unions.union.call_args_list,
+            [call(515, i) for i in range(0, 515, 2)] + [call(516, 515)],
+        )
 
     def test_matching_signature_can_bridge_two_groups(self):
         # Each endpoint matches three of the bridge's four permutations,

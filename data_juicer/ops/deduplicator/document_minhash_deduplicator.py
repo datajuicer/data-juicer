@@ -425,8 +425,8 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 union_find.union(key, signatures[raw])
                 continue
             signatures[raw] = key
-            signature = np.frombuffer(raw, dtype=np.uint64)
-            seen = set()
+            # Deduplicate by first encounter so batching preserves union order.
+            candidates = {}
             for band, table in zip(bands, self.hash_tables):
                 bucket = table.get(band)
                 if bucket is None:
@@ -435,13 +435,27 @@ class DocumentMinhashDeduplicator(Deduplicator):
                 if isinstance(bucket, bytes):
                     bucket = table[band] = [bucket]
                 for other in bucket:
-                    if other in seen:
-                        continue
-                    seen.add(other)
+                    candidates[other] = None
+                bucket.append(raw)
+
+            if not candidates:
+                continue
+            signature = np.frombuffer(raw, dtype=np.uint64)
+            if len(candidates) < 8:
+                for other in candidates:
                     values = np.frombuffer(other, dtype=np.uint64)
                     if np.count_nonzero(values == signature) / signature.size >= self.jaccard_threshold:
                         union_find.union(key, signatures[other])
-                bucket.append(raw)
+                continue
+
+            # Limit the packed buffer to 256 KiB (or one wide signature).
+            block_size = max(1, min(512, (256 * 1024) // len(raw)))
+            remaining = iter(candidates)
+            while block := list(islice(remaining, block_size)):
+                values = np.frombuffer(b"".join(block), dtype=np.uint64).reshape(len(block), signature.size)
+                scores = np.count_nonzero(values == signature, axis=1) / signature.size
+                for index in np.flatnonzero(scores >= self.jaccard_threshold):
+                    union_find.union(key, signatures[block[index]])
 
     def process(self, dataset, show_num=0):
         """

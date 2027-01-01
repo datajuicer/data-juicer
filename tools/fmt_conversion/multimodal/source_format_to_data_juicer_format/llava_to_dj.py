@@ -94,7 +94,8 @@ def main(
         conversation pair into a single chunk. Default: False.
     :param image_broadcast: whether to broadcast the image token to all
         conversation rounds. If it's True, an image_special_token will be added
-        to the human question in each conversation round. Default: False.
+        to each human question that does not already contain one. Each
+        emitted image token maps to the same image path. Default: False.
     :param image_broadcast_pos: the position to add the broadcast
         image_special_token. Should be one of ["before", "after", "random",
         "follow"], which means add this token before/after the human sentence,
@@ -201,8 +202,6 @@ def main(
                     f"might be a fine-tuning dataset."
                 )
 
-            # image list
-            images = []
             # record the image token position in the first conversation round
             image_token_pos_in_first_round = ""
             # save the formatted conversations
@@ -238,11 +237,10 @@ def main(
                             f"image_special_token in this sample. Please "
                             f"check and fix the dataset and retry."
                         )
-                    images.append(image)
                 else:
                     # whether broadcast image special token to following
                     # conversation rounds
-                    if image_broadcast:
+                    if image_broadcast and image_special_token not in sent_human:
                         # broadcast image to each conversation round
                         if image_broadcast_pos == "before":
                             sent_human = image_special_token + sent_separator + sent_human
@@ -261,11 +259,10 @@ def main(
                                 sent_human = image_special_token + sent_separator + sent_human
                             else:
                                 sent_human += sent_separator + image_special_token
-                        images.append(image)
 
                 # combine these texts together
                 if only_keep_caption:
-                    new_sent = image_special_token + sent_separator + sent_robot
+                    new_sent = image_special_token + sent_separator + sent_robot if image else sent_robot
                 else:
                     new_sent = role_human + sent_human + sent_separator + role_robot + sent_robot
                 formatted_conversations.append(new_sent)
@@ -279,7 +276,8 @@ def main(
                 # add an extra eoc token after the whole sample text
                 text += f" {eoc_special_token}"
 
-            # get the new sample with Data-Juicer format
+            # LLaVA has one image per sample, but Data-Juicer needs one path per occurrence.
+            images = [image] * text.count(image_special_token) if image and image_special_token else []
             new_sample = {
                 "id": id,
                 text_key: text,

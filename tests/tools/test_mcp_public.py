@@ -148,3 +148,48 @@ def test_inline_recipe_returns_a_queryable_job(tmp_path, monkeypatch):
                 assert status.structuredContent["result"]["output_rows"] == (1 if action == "run" else 2)
 
     asyncio.run(run())
+
+
+def test_recipe_validation_matches_python_for_sampled_inputs(tmp_path, monkeypatch):
+    monkeypatch.delenv("DJ_OPS_LIST_PATH", raising=False)
+    server = mcp_server.create_mcp_server(job_root=tmp_path)
+    source = {"text_keys": ["title", "body.text"], "keep_hashes_in_res_ds": True}
+    columns = [[], ["title", "body"], ["body.text"], ["title"]]
+
+    async def check():
+        async with client_session(server._mcp_server) as client:
+            tools = {tool.name: tool for tool in (await client.list_tools()).tools}
+            schema = tools["recipe_validate"].inputSchema
+            assert {"input_columns", "include_details"} <= schema["properties"].keys()
+            assert schema["required"] == ["source"]
+            for args in [
+                {"source": source},
+                {"source": source, "input_columns": columns, "include_details": True},
+                {"source": source, "operation": "analysis", "input_columns": columns, "include_details": True},
+                {"source": {"np": 0}, "include_details": True},
+                {"source": {"text_keys": []}, "input_columns": [["image"]]},
+            ]:
+                result = await client.call_tool("recipe_validate", args)
+                assert not result.isError, result.content
+                assert result.structuredContent == dj.recipe.validate(**args)
+
+    asyncio.run(check())
+
+
+def test_recipe_validation_keeps_server_scope_with_details(tmp_path, monkeypatch):
+    allowed = tmp_path / "allowed.txt"
+    allowed.write_text("text_length_filter\n")
+    monkeypatch.setenv("DJ_OPS_LIST_PATH", str(allowed))
+    server = mcp_server.create_mcp_server(job_root=tmp_path)
+
+    async def check():
+        async with client_session(server._mcp_server) as client:
+            for source in [
+                {"process": [{"document_deduplicator": {}}]},
+                {"custom_operator_paths": ["plugin.py"]},
+                "recipe.yaml",
+            ]:
+                args = {"source": source, "input_columns": [["text"]], "include_details": True}
+                assert (await client.call_tool("recipe_validate", args)).isError
+
+    asyncio.run(check())

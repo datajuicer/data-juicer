@@ -94,10 +94,21 @@ def create_mcp_server(port=8080, *, job_root="outputs"):
     server.add_tool(dj.config.describe, name="config_describe")
 
     @server.tool()
-    def recipe_validate(source: dict, operation: Literal["processing", "analysis"] = "processing") -> dict[str, object]:
-        """Check an inline recipe without reading a recipe file or starting a job."""
+    def recipe_validate(
+        source: dict,
+        operation: Literal["processing", "analysis"] = "processing",
+        input_columns: list[list[str]] | None = None,
+        include_details: bool = False,
+    ) -> dict[str, object]:
+        """Check an inline recipe without reading a recipe file or starting a job.
+
+        Pass sampled column names per input in binding order, using [] for unknown inputs.
+        Missing text keys produce warnings. Set include_details to inspect processing export settings.
+        """
         check_source(source)
-        return dj.recipe.validate(source, operation=operation)
+        return dj.recipe.validate(
+            source, operation=operation, input_columns=input_columns, include_details=include_details
+        )
 
     @server.tool()
     def recipe_dependencies(source: dict) -> dict[str, object]:

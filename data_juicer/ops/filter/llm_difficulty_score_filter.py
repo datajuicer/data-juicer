@@ -80,21 +80,21 @@ json
 
     def compute_stats_single(self, sample, rank=None, context=False):
         # check if it's computed already
-        if StatsKeys.llm_difficulty_score in sample[Fields.stats]:
+        if self._stats_key(StatsKeys.llm_difficulty_score) in sample[Fields.stats]:
             return sample
 
         score, record, tags = self.generate_llm_analysis(sample, rank)
 
-        sample[Fields.stats][StatsKeys.llm_difficulty_score] = score
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_difficulty_score)] = score
         # Normalize record to ensure stable Arrow schema (handles nested None values)
-        sample[Fields.stats][StatsKeys.llm_difficulty_record] = self._normalize_record(record)
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_difficulty_record)] = self._normalize_record(record)
 
         # Store all tags under a single fixed key to avoid dynamic key schema conflicts.
-        sample[Fields.stats][StatsKeys.llm_difficulty_tags] = self._normalize_tags_to_str(tags)
+        sample[Fields.stats][self._stats_key(StatsKeys.llm_difficulty_tags)] = self._normalize_tags_to_str(tags)
 
         return sample
 
     def process_single(self, sample, rank=None):
-        itm_score = sample[Fields.stats][StatsKeys.llm_difficulty_score]
+        itm_score = sample[Fields.stats][self._stats_key(StatsKeys.llm_difficulty_score)]
 
         return self.get_keep_boolean(itm_score, self.min_score, self.max_score)

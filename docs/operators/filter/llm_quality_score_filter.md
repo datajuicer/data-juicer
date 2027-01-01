@@ -31,6 +31,7 @@ Tags 标签: gpu, vllm, hf, api
 | `model_params` | typing.Dict | `{}` | Parameters for initializing the API model. |
 | `sampling_params` | typing.Dict | `{}` | Extra parameters passed to the API call. e.g {'temperature': 0.9, 'top_p': 0.95} |
 | `dim_required_keys` | typing.Optional[typing.List[str]] | `None` | Keys in dimension_scores to average before dividing by 5; defaults to accuracy, grammar, informativeness, coherence. 在dimension_scores中选择参与平均后除以5的维度；默认使用accuracy、grammar、informativeness、coherence。 |
+| `judge_name` | typing.Optional[str] | `None` | Optional name of this judge. If set, the results are stored under stats keys with the suffix '__{judge_name}', such as 'llm_analysis_score__a', so that several judges can score the same sample. Only letters, digits and underscores are allowed. |
 | `kwargs` |  | `''` | Extra keyword arguments. |
 
 ### YAML example 配置示例

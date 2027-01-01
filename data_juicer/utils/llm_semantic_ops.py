@@ -267,10 +267,13 @@ def _parse_usage_from_response(response: Any, is_api: bool) -> LLMCallUsage:
         elif isinstance(response, dict):
             u = response.get("usage", response)
             if isinstance(u, dict):
+                pt = int(u.get("prompt_tokens", u.get("input_tokens")) or 0)
+                ct = int(u.get("completion_tokens", u.get("output_tokens")) or 0)
+                total = u.get("total_tokens")
                 usage = LLMCallUsage(
-                    prompt_tokens=u.get("prompt_tokens", u.get("input_tokens", 0)),
-                    completion_tokens=u.get("completion_tokens", u.get("output_tokens", 0)),
-                    total_tokens=u.get("total_tokens", 0),
+                    prompt_tokens=pt,
+                    completion_tokens=ct,
+                    total_tokens=pt + ct if total is None else int(total),
                 )
     except Exception as e:
         logger.debug("Could not parse LLM usage: %s", e)

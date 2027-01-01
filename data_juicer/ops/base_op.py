@@ -114,6 +114,19 @@ def sample_to_dict(sample):
         raise ValueError(f"Unknown sample type: {type(sample)}")
 
 
+def is_batched_sample(sample):
+    """
+    Whether a sample holds a batch of rows, i.e. all of its values are lists
+    of the same length. Non-batched OPs receive one-row batches in this form.
+    """
+    val_iter = iter(sample.values())
+    first_val = next(val_iter, None)
+    if not isinstance(first_val, list):
+        return False
+    first_len = len(first_val)
+    return all(isinstance(val, list) and len(val) == first_len for val in val_iter)
+
+
 def wrap_mapper_with_tracer(process_method, op_name, text_key, tracer, is_batched_op):
     """
     Wrap a mapper's process method to collect sample-level changes.
@@ -143,7 +156,8 @@ def wrap_mapper_with_tracer(process_method, op_name, text_key, tracer, is_batche
 
         sample_dict = sample_to_dict(sample)
 
-        if is_batched_op:
+        # Non-batched mappers also run on one-row batches, except in turbo mode
+        if is_batched_op or is_batched_sample(sample_dict):
             # Batched processing: sample is dict of lists
             import copy
 
@@ -221,22 +235,24 @@ def wrap_filter_with_tracer(process_method, op_name, tracer, is_batched_op):
         if check_tracer_collect_complete(tracer, op_name):
             return process_method(sample, *args, **kwargs)
 
-        if is_batched_op:
+        # Non-batched filters return a one-element list for a one-row batch
+        sample_dict = sample_to_dict(sample)
+        if is_batched_op or is_batched_sample(sample_dict):
             # Batched processing: process returns iterable of booleans
             results = process_method(sample, *args, **kwargs)
             results_list = list(results) if not isinstance(results, (list, tuple)) else results
 
             # Collect filtered samples
-            keys = list(sample.keys())
-            num_samples = len(sample[keys[0]])
+            keys = list(sample_dict.keys())
+            num_samples = len(sample_dict[keys[0]])
             for i in range(num_samples):
                 if check_tracer_collect_complete(tracer, op_name):
                     break
 
                 should_keep = results_list[i] if i < len(results_list) else True
                 if not should_keep:
-                    sample_dict = {key: sample[key][i] for key in keys}
-                    collect_for_filter(tracer, op_name, sample_dict, should_keep)
+                    row = {key: sample_dict[key][i] for key in keys}
+                    collect_for_filter(tracer, op_name, row, should_keep)
 
             # return the results_list because the map object results
             # has been calculated and empty when getting results_list
@@ -262,18 +278,10 @@ def catch_map_single_exception(method, return_sample=True, skip_op_error=False, 
     if op_name is None:
         op_name = method.__name__
 
-    def is_batched(sample):
-        val_iter = iter(sample.values())
-        first_val = next(val_iter)
-        if not isinstance(first_val, list):
-            return False
-        first_len = len(first_val)
-        return all(isinstance(val, list) and len(val) == first_len for val in val_iter)
-
     @wraps(method)
     @convert_arrow_to_python
     def wrapper(sample, *args, **kwargs):
-        if is_batched(sample):
+        if is_batched_sample(sample):
             try:
                 sample = convert_dict_list_to_list_dict(sample)[0]
                 res = method(sample, *args, **kwargs)

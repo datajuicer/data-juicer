@@ -161,7 +161,7 @@ class ExtractEventMapper(Mapper):
         if all(cached):
             if self.drop_text:
                 remove_text_from_sample(samples, self.text_key)
-            return samples
+            return dict(samples)
 
         texts = read_text_from_sample(samples, self.text_key)
         new_samples = []
@@ -187,7 +187,7 @@ class ExtractEventMapper(Mapper):
 
         if not generated_events:
             logger.warning("Extract Not event in the batch of samples!")
-            return samples
+            return dict(samples)
 
         res_samples = {}
         keys = new_samples[0].keys()

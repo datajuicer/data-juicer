@@ -5,6 +5,7 @@ from functools import cache, wraps
 
 import numpy as np
 import pyarrow as pa
+from datasets.formatting.formatting import LazyBatch, PythonFormatter
 
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.mm_utils import size_to_bytes
@@ -71,6 +72,35 @@ def convert_arrow_to_python(method):
     return wrapper
 
 
+def pass_through_untouched_columns(method):
+    """Give batched ops the LazyBatch that ``Dataset.map`` gives them locally.
+
+    Input Arrow columns the op neither reads nor writes are returned as they are.
+    """
+
+    @wraps(method)
+    def wrapper(samples, *args, **kwargs):
+        if not isinstance(samples, pa.Table):
+            return method(samples, *args, **kwargs)
+        result = method(LazyBatch(samples, PythonFormatter()), *args, **kwargs)
+        if not isinstance(result, LazyBatch):
+            return result
+        untouched = result.keys_to_format
+        if not untouched:
+            return dict(result)
+        table = samples.select([name for name in samples.column_names if name in untouched])
+        touched = {key: value for key, value in result.data.items() if key not in untouched}
+        if touched:
+            from ray.data.block import BlockAccessor
+
+            block = BlockAccessor.for_block(BlockAccessor.batch_to_block(touched)).to_arrow()
+            for field in block.schema:
+                table = table.append_column(field, block[field.name])
+        return table.select(list(result))
+
+    return wrapper
+
+
 def catch_map_batches_exception(method, skip_op_error=False, op_name=None):
     """
     For batched-map sample-level fault tolerance.
@@ -80,7 +110,7 @@ def catch_map_batches_exception(method, skip_op_error=False, op_name=None):
         op_name = method.__name__
 
     @wraps(method)
-    @convert_arrow_to_python
+    @pass_through_untouched_columns
     def wrapper(samples, *args, **kwargs):
         try:
             return method(samples, *args, **kwargs)
@@ -790,6 +820,8 @@ class Mapper(OP):
 
     @staticmethod
     def _arrow_result(result, schema):
+        if isinstance(result, pa.Table):
+            result = dict(zip(result.column_names, result.columns))
         num_rows = len(next(iter(result.values()), []))
         if num_rows == 0:
             return schema.empty_table()

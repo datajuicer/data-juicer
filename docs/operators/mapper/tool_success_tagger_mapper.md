@@ -18,10 +18,23 @@ Tags 标签: cpu
 | `messages_key` | <class 'str'> | `'messages'` |  |
 | `tool_role_names` | typing.Optional[typing.List[str]] | `None` |  |
 | `success_patterns` | typing.Optional[typing.List[str]] | `None` |  |
-| `error_patterns` | typing.Optional[typing.List[str]] | `None` |  |
+| `error_patterns` | typing.Optional[typing.List[str]] | `None` | Regular expressions that mark a tool result as failed. Custom patterns replace the default rules for JSON results. 判定工具结果失败的正则表达式。自定义规则会替代 JSON 结果的默认判定规则。 |
 | `store_per_tool_results` | <class 'bool'> | `True` |  |
 | `tool_error_flag_key` | typing.Optional[str] | `None` | Top-level boolean error field on a tool message. 消息顶层表示本次调用是否失败的布尔字段。 |
 | `kwargs` |  | `` |  |
+
+### JSON tool results JSON 工具结果
+
+With the default error patterns, a JSON object counts as a failure if its top-level `success` or `ok` is `false`, or if its top-level `error` is `true`, a non-empty object or list, or text other than `none` or `null`. A numeric `error` is not a failure because it may be a measurement. The patterns are then applied without fields that are null, false, zero or empty, so `"failed": 0` and `"exception": null` do not count as failures. Setting `error_patterns` turns these rules off and matches the original text.
+
+使用默认错误规则时，JSON 对象顶层的 `success` 或 `ok` 为 `false`，或顶层 `error` 为 `true`、非空对象或列表、`none` 和 `null` 以外的文本，均判为失败。数值型 `error` 可能是测量误差，不据此判为失败。随后匹配文本规则时会忽略值为 null、false、0 或空的字段，因此 `"failed": 0` 和 `"exception": null` 不会判为失败。设置 `error_patterns` 后不再使用这些规则，直接匹配原始文本。
+
+| Result 结果 | Label 标签 |
+|--------|------|
+| `{"changed": true, "failed": false}` | success |
+| `{"_shards": {"successful": 5, "failed": 0}}` | success |
+| `{"_shards": {"successful": 3, "failed": 2}}` | error |
+| `{"ok": false, "error": "channel_not_found"}` | error |
 
 ### Use a runtime error flag 使用运行时错误标志
 

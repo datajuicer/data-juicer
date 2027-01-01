@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 from contextlib import ExitStack, contextmanager, nullcontext
 from copy import copy
 from datetime import date
@@ -104,10 +105,26 @@ class Exporter:
             Falls back to the ``DJ_ENCRYPTION_KEY`` environment variable when
             ``None``. Only used when ``encrypt_before_export`` is True.
         """
+        export_path = os.fspath(export_path)
+        if (export_type or "").lower() == "lance" or (
+            export_type is None and export_path.rstrip("/\\").lower().endswith(".lance")
+        ):
+            from data_juicer.utils.lance_utils import (
+                local_lance_path,
+                normalize_lance_path,
+            )
+
+            export_path = local_lance_path(export_path) or normalize_lance_path(export_path)
+            export_type = "lance"
+            if export_shard_size > 0:
+                raise ValueError("Lance does not support export_shard_size. Use max_rows_per_file instead.")
+            if encrypt_before_export:
+                raise ValueError("Lance does not support encrypt_before_export")
         self.export_path = export_path
         self.export_shard_size = export_shard_size
         self.export_in_parallel = export_in_parallel
         self.export_ds = export_ds
+        self.artifacts = []
         self.keep_stats_in_res_ds = keep_stats_in_res_ds
         self.keep_hashes_in_res_ds = keep_hashes_in_res_ds
         self.export_stats = export_stats
@@ -140,6 +157,10 @@ class Exporter:
         # Check if export_path is S3 and create storage_options if needed
         self.storage_options = None
         export_scheme = urlparse(export_path).scheme.lower()
+        if self.suffix == "lance" and export_scheme:
+            # Route remote stats sidecars through HF instead of local open().
+            # Lance storage options belong to the native writer, not fsspec.
+            self.storage_options = {}
         if export_scheme == "s3":
             # Extract AWS credentials from kwargs (if provided)
             s3_config = {}
@@ -181,12 +202,24 @@ class Exporter:
                 logger.info("Using default AWS credential chain for S3 export")
 
             # Allow explicit anonymous access via kwargs
-            if kwargs.get("anon"):
+            if kwargs.pop("anon", False):
                 storage_options["anon"] = True
                 logger.info("Anonymous access for public S3 bucket enabled via config.")
 
             self.storage_options = storage_options
             logger.info(f"Detected S3 export path: {export_path}. S3 storage_options configured.")
+
+        if self.suffix == "lance":
+            from data_juicer.utils.lance_utils import validate_lance_write_options
+
+            self._lance_write_kwargs = validate_lance_write_options(kwargs)
+            if export_scheme == "s3" and s3_config:
+                # Native object_store options take precedence over executor defaults.
+                native_options = dict(self._lance_write_kwargs.get("storage_options", {}))
+                for key, value in s3_config.items():
+                    if value is not None:
+                        native_options.setdefault("aws_endpoint" if key == "endpoint_url" else key, value)
+                self._lance_write_kwargs["storage_options"] = native_options
 
         # Check if export_path is HDFS. Wrap PyArrow HadoopFileSystem via
         # fsspec ArrowFSWrapper so that dataset.to_json/parquet(path)
@@ -280,6 +313,42 @@ class Exporter:
 
             encrypt_file(path, path, self._fernet)
 
+    @staticmethod
+    def _write_local_lance_stats(dataset, stats_file, *, append):
+        """Stage the complete sidecar on the same filesystem for atomic replacement."""
+        parent_dir = os.path.dirname(os.path.abspath(stats_file))
+        os.makedirs(parent_dir, exist_ok=True)
+        with TemporaryDirectory(dir=parent_dir) as directory:
+            staged = os.path.join(directory, "stats.jsonl")
+            if append and os.path.exists(stats_file):
+                with open(stats_file, "rb") as source, open(staged, "wb") as target:
+                    shutil.copyfileobj(source, target)
+                    if source.tell():
+                        source.seek(-1, os.SEEK_END)
+                        if source.read(1) != b"\n":
+                            target.write(b"\n")
+            Exporter._write_jsonl_utf8(dataset, staged, append=append)
+            os.replace(staged, stats_file)
+
+    def _export_stats(self, dataset, export_path, *, lance_mode=None):
+        """Write and register the stats and metadata columns when present."""
+        logger.info("Exporting computed stats into a single file...")
+        columns = [key for key in (Fields.stats, Fields.meta) if key in dataset.features]
+        if not columns:
+            return
+        ds_stats = self._ensure_meta_stats_dicts_for_export(dataset.select_columns(columns))
+        # An explicit export_type need not match the path extension.
+        stats_file = os.path.splitext(export_path)[0] + "_stats.jsonl"
+        if lance_mode is not None and self.storage_options is None:
+            self._write_local_lance_stats(ds_stats, stats_file, append=lance_mode == "append")
+        else:
+            export_kwargs = {"num_proc": self.num_proc if self.export_in_parallel else 1}
+            if self.storage_options is not None:
+                export_kwargs["storage_options"] = self.storage_options
+            Exporter.to_jsonl(ds_stats, stats_file, **export_kwargs)
+            self._encrypt_local_file(stats_file)
+        self.artifacts.append({"kind": "statistics", "path": stats_file})
+
     def _export_impl(self, dataset, export_path, suffix, export_stats=True):
         """
         Export a dataset to specific path.
@@ -291,31 +360,10 @@ class Exporter:
         :return:
         """
         self.artifacts = []
-        if export_stats:
-            # export stats of datasets into a single file.
-            logger.info("Exporting computed stats into a single file...")
-            export_columns = []
-            if Fields.stats in dataset.features:
-                export_columns.append(Fields.stats)
-            if Fields.meta in dataset.features:
-                export_columns.append(Fields.meta)
-            if len(export_columns):
-                ds_stats = dataset.select_columns(export_columns)
-                # If meta/stats were serialized as JSON strings (e.g. \\uXXXX),
-                # parse back to dict so to_json(force_ascii=False) writes UTF-8.
-                ds_stats = Exporter._ensure_meta_stats_dicts_for_export(ds_stats)
-                # strip the extension rather than replacing "." + suffix: with
-                # export_type set, the path may not end in that suffix, and the
-                # stats file would then take the export path itself and be
-                # overwritten by the dataset
-                stats_file = os.path.splitext(export_path)[0] + "_stats.jsonl"
-                export_kwargs = {"num_proc": self.num_proc if self.export_in_parallel else 1}
-                # Add storage_options if available (for S3/HDFS export)
-                if self.storage_options is not None:
-                    export_kwargs["storage_options"] = self.storage_options
-                Exporter.to_jsonl(ds_stats, stats_file, **export_kwargs)
-                self._encrypt_local_file(stats_file)
-                self.artifacts.append({"kind": "statistics", "path": stats_file})
+        # Keep the original columns for Lance stats until the dataset commits.
+        stats_dataset = dataset
+        if export_stats and (suffix != "lance" or not self.export_ds):
+            self._export_stats(stats_dataset, export_path)
 
         if self.export_ds:
             # fetch the corresponding export method according to the suffix
@@ -337,6 +385,12 @@ class Exporter:
                 dataset = dataset.remove_columns(removed_fields)
             export_method = Exporter._router()[suffix]
             if self.export_shard_size <= 0:
+                if suffix == "lance":
+                    result = export_method(dataset, export_path, **self._lance_write_kwargs)
+                    self.artifacts.append({"kind": "output", "path": str(export_path)})
+                    if export_stats:
+                        self._export_stats(stats_dataset, export_path, lance_mode=self._lance_write_kwargs["mode"])
+                    return result
                 # export the whole dataset into one single file.
                 logger.info("Export dataset into a single file...")
                 export_kwargs = {"num_proc": self.num_proc if self.export_in_parallel else 1}
@@ -455,8 +509,15 @@ class Exporter:
         """
         keep_stats_in_res_ds = self.keep_stats_in_res_ds
         self.keep_stats_in_res_ds = True
-        self._export_impl(dataset, export_path, self.suffix, export_stats=False)
-        self.keep_stats_in_res_ds = keep_stats_in_res_ds
+        try:
+            suffix = self.suffix
+            if suffix == "lance":
+                extension = os.path.splitext(export_path)[1].lower().lstrip(".")
+                if extension in self._router():
+                    suffix = extension
+            self._export_impl(dataset, export_path, suffix, export_stats=False)
+        finally:
+            self.keep_stats_in_res_ds = keep_stats_in_res_ds
 
     @staticmethod
     def _row_to_json_serializable(obj):
@@ -476,7 +537,7 @@ class Exporter:
         return obj
 
     @staticmethod
-    def _write_jsonl_utf8(dataset, export_path, storage_options=None):
+    def _write_jsonl_utf8(dataset, export_path, storage_options=None, *, append=False):
         """
         Write dataset to JSONL with UTF-8 text (no \\uXXXX escape).
         HuggingFace's to_json(force_ascii=False) can still escape in some paths;
@@ -487,7 +548,7 @@ class Exporter:
         batch_size = 1000
         total = len(dataset)
         os.makedirs(os.path.dirname(os.path.abspath(export_path)), exist_ok=True)
-        with open(export_path, "w", encoding="utf-8") as f:
+        with open(export_path, "a" if append else "w", encoding="utf-8") as f:
             for start in range(0, total, batch_size):
                 end = min(start + batch_size, total)
                 batch = HFDataset.__getitem__(dataset, slice(start, end))
@@ -544,6 +605,25 @@ class Exporter:
             dataset.to_json(export_path, force_ascii=False, num_proc=num_proc, lines=False)
 
     @staticmethod
+    def to_lance(dataset, export_path, **kwargs):
+        """Commit the Lance dataset. This low-level writer only writes the table.
+
+        ``Exporter.export`` registers the output in ``artifacts`` after the commit,
+        then writes and registers ``_stats.jsonl`` when stats or metadata are
+        requested and present. A failed commit (including ``create`` on an
+        existing dataset) leaves the sidecar untouched and the artifact list empty.
+
+        Successful ``create`` and ``overwrite`` exports replace the sidecar. Local
+        ``append`` preserves existing rows and adds this batch, creating the file
+        if absent. Local replacements are atomic. Object stores receive only
+        the current batch even in ``append`` mode. A sidecar failure leaves
+        the committed dataset registered as the sole output.
+        """
+        from data_juicer.utils.lance_utils import write_lance_dataset
+
+        return write_lance_dataset(dataset, export_path, **kwargs)
+
+    @staticmethod
     def to_parquet(dataset, export_path, **kwargs):
         """
         Export method for parquet target files.
@@ -569,6 +649,7 @@ class Exporter:
         :return: A dict router.
         """
         return {
+            "lance": Exporter.to_lance,
             "jsonl": Exporter.to_jsonl,
             "json": Exporter.to_json,
             "parquet": Exporter.to_parquet,

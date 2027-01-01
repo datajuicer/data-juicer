@@ -49,6 +49,7 @@ from .extract_tables_from_html_mapper import ExtractTablesFromHtmlMapper
 from .fix_unicode_mapper import FixUnicodeMapper
 from .generate_qa_from_examples_mapper import GenerateQAFromExamplesMapper
 from .generate_qa_from_text_mapper import GenerateQAFromTextMapper
+from .group_split_mapper import GroupSplitMapper
 from .harden_choice_mapper import HardenChoiceMapper
 from .image_blur_mapper import ImageBlurMapper
 from .image_captioning_mapper import ImageCaptioningMapper
@@ -230,6 +231,7 @@ __all__ = [
     "FixUnicodeMapper",
     "GenerateQAFromExamplesMapper",
     "GenerateQAFromTextMapper",
+    "GroupSplitMapper",
     "HardenChoiceMapper",
     "HumanPreferenceAnnotationMapper",
     "ImageBlurMapper",

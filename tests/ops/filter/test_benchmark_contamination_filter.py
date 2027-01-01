@@ -111,6 +111,26 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         copy_ds = [{"text": BENCH_EN}]
         self.assertEqual(self._run_filter(copy_ds, loose), [])
 
+    def test_threshold_range_options(self):
+        # Word unigrams give distinct overlap ratios of 0, 0.5 and 1.
+        rows = [{"text": text} for text in ("unrelated", "Natalia unrelated", "Natalia")]
+        for reverse, closed, expected in [
+            (False, True, rows[:2]),
+            (False, False, rows[:1]),
+            (True, True, rows[1:]),
+            (True, False, rows[2:]),
+        ]:
+            with self.subTest(reversed_range=reverse, max_closed_interval=closed):
+                op = BenchmarkContaminationFilter(
+                    benchmark_path=self.bench_path,
+                    tokenization="word",
+                    ngram_size=1,
+                    threshold=0.5,
+                    reversed_range=reverse,
+                    max_closed_interval=closed,
+                )
+                self.assertEqual(self._run_filter(rows, op), expected)
+
     def test_stats_are_recorded(self):
         partial = BENCH_EN + " " + LONG_TAIL
         dataset = Dataset.from_list([{"text": partial}])
@@ -264,6 +284,27 @@ class BenchmarkContaminationFilterTest(DataJuicerTestCaseBase):
         op = BenchmarkContaminationFilter(benchmark_path=None)
         ds_list = [{"text": BENCH_EN}, {"text": UNRELATED_EN}]
         self.assertEqual(self._run_filter(ds_list, op), ds_list)
+
+    def test_range_options_keep_samples_when_index_is_empty(self):
+        rows = [{"text": BENCH_EN}, {"text": UNRELATED_EN}]
+        for path in (None, self.bench_path):
+            with self.subTest(path=path):
+                # No reference document is long enough for a 1000-gram.
+                op = BenchmarkContaminationFilter(benchmark_path=path, ngram_size=1000, max_closed_interval=False)
+                self.assertEqual(self._run_filter(rows, op), rows)
+
+    def test_precomputed_ratios_with_and_without_benchmark(self):
+        rows = [{"text": str(ratio), Fields.stats: {"cached_ratio": ratio}} for ratio in (0.0, 0.25, 0.5, 1.0)]
+        for path, expected in [(None, rows[:3]), (self.bench_path, rows[3:])]:
+            with self.subTest(path=path):
+                op = BenchmarkContaminationFilter(
+                    benchmark_path=path,
+                    contamination_ratio_key="cached_ratio",
+                    threshold=0.5,
+                    reversed_range=True,
+                    max_closed_interval=False,
+                )
+                self.assertEqual(self._run_filter(rows, op), [{"text": row["text"]} for row in expected])
 
     def test_unsupported_format_raises(self):
         bad_path = os.path.join(self.tmp_dir, "bench.csv")

@@ -382,4 +382,8 @@ class BenchmarkContaminationFilter(Filter):
         return sample
 
     def process_single(self, sample):
-        return sample[Fields.stats][self.contamination_ratio_key] <= self.threshold
+        ratio = sample[Fields.stats][self.contamination_ratio_key]
+        # Without a usable benchmark, keep newly scored rows and preserve the old cutoff for cached ratios.
+        if self._index.size == 0:
+            return ratio <= self.threshold
+        return self.get_keep_boolean(ratio, max_val=self.threshold)

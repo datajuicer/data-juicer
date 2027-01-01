@@ -1,7 +1,9 @@
 """A LazyLoader class for on-demand module loading with uv integration."""
 
 import importlib
+import importlib.metadata
 import inspect
+import re
 import subprocess
 import sys
 import traceback
@@ -44,6 +46,7 @@ class LazyLoader(types.ModuleType):
         "sklearn": "scikit-learn",
         "yaml": "PyYAML",
         "git": "gitpython",
+        "lance": "pylance",
     }
 
     @classmethod
@@ -169,6 +172,79 @@ class LazyLoader(types.ModuleType):
             return cls._dependencies
 
     @classmethod
+    def _is_package_installed(cls, package_spec: str) -> bool:
+        """Check whether a package spec is already satisfied in the current environment."""
+        spec = package_spec.strip()
+        if not spec:
+            return False
+
+        dist_name = None
+        specifier = None
+        try:
+            from packaging.requirements import InvalidRequirement, Requirement
+
+            try:
+                req = Requirement(spec)
+                dist_name = req.name
+                specifier = req.specifier if len(req.specifier) > 0 else None
+            except InvalidRequirement:
+                pass
+        except ImportError:
+            pass
+
+        if dist_name is None:
+            raw = spec
+            if raw.startswith(("git+", "http://", "https://")):
+                raw = raw.rsplit("/", 1)[-1]
+                if "@" in raw:
+                    raw = raw.split("@", 1)[0]
+                if raw.endswith(".git"):
+                    raw = raw[:-4]
+            else:
+                if "@" in raw:
+                    raw = raw.split("@", 1)[0]
+                if "[" in raw:
+                    raw = raw.split("[", 1)[0]
+                if "/" in raw:
+                    raw = raw.rsplit("/", 1)[-1]
+                if raw.endswith(".git"):
+                    raw = raw[:-4]
+            dist_name = re.split(r"[<>=!~;]", raw, maxsplit=1)[0].strip()
+
+        if not dist_name:
+            return False
+
+        # Prefer installed distribution metadata so distributions whose import name
+        # differs from their PyPI name (e.g. pylance -> lance, scikit-image -> skimage)
+        # and versioned specs (e.g. pkg==1.2.3) are detected without triggering reinstalls.
+        candidate_dists = [dist_name]
+        mapped_dist = cls.get_package_name(dist_name)
+        if mapped_dist != dist_name:
+            candidate_dists.append(mapped_dist)
+
+        for candidate in candidate_dists:
+            try:
+                installed_version = importlib.metadata.version(candidate)
+            except importlib.metadata.PackageNotFoundError:
+                continue
+            if specifier is None:
+                return True
+            try:
+                return specifier.contains(installed_version, prereleases=True)
+            except Exception:
+                return False
+
+        # Do not satisfy an explicit version constraint via an unversioned import probe.
+        if specifier is not None:
+            return False
+
+        try:
+            importlib.import_module(dist_name)
+            return True
+        except ImportError:
+            return False
+
+    @classmethod
     def check_packages(cls, package_specs, pip_args=None):
         """
         Check if packages are installed and install them if needed.
@@ -179,27 +255,12 @@ class LazyLoader(types.ModuleType):
             pip_args: Optional list of additional arguments to pass to pip install command
                      (e.g., ['--no-deps', '--upgrade'])
         """
-
-        def _is_package_installed(package_name):
-            """Check if a package is installed by attempting to import it."""
-            if "@" in package_name:
-                package_name = package_name.split("@")[0]
-            if "[" in package_name:
-                package_name = package_name.split("[")[0]
-            if "/" in package_name:  # Handle GitHub URLs
-                package_name = package_name.split("/")[-1].replace(".git", "")
-            try:
-                importlib.import_module(package_name.strip())
-                return True
-            except ImportError:
-                return False
-
         # Convert pip_args to list if it's a string
         if isinstance(pip_args, str):
             pip_args = [pip_args]
 
         for package_spec in package_specs:
-            if not _is_package_installed(package_spec):
+            if not cls._is_package_installed(package_spec):
                 logger.info(f"Package [{package_spec}] not found, installing...")
                 try:
                     cls._install_package(package_spec, pip_args)

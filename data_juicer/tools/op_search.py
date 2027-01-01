@@ -236,6 +236,12 @@ class OPRecord:
             "parameters": describe_operator_parameters(self.name, self._op_cls, include_common=include_common),
         }
         cls = self._op_cls
+        constraints = getattr(cls, "_parameter_constraints", {})
+        if constraints:
+            detail["parameter_constraints"] = [
+                {"parameters": list(names), "description": inspect.getdoc(check) or ""}
+                for names, check in constraints.items()
+            ]
         detail["accepts_kwargs"] = any(p.kind == p.VAR_KEYWORD for p in self.sig.parameters.values())
         if issubclass(cls, OP):
             from data_juicer.ops.op_fusion import _filter_fusion_group

@@ -113,6 +113,19 @@ def check_band_params(num_bands: int, num_rows_per_band: int, num_perm: int):
         )
 
 
+def _check_manual_bands(num_bands, num_rows_per_band, num_permutations):
+    """Set num_bands and num_rows_per_band together or omit both for automatic selection.
+    Their product must not exceed num_permutations.
+    """
+    if (num_bands is None) != (num_rows_per_band is None):
+        raise ValueError(
+            "`num_bands` and `num_rows_per_band` must be set together, "
+            f"got num_bands={num_bands} and num_rows_per_band={num_rows_per_band}."
+        )
+    if num_bands is not None:
+        check_band_params(num_bands, num_rows_per_band, num_permutations)
+
+
 def optimal_param(
     threshold: float,
     num_perm: int,
@@ -210,6 +223,10 @@ class DocumentMinhashDeduplicator(Deduplicator):
     - LSH band collisions are only candidates. Set `check_false_positive` to merge a
       candidate pair only when its estimated Jaccard similarity reaches the threshold."""
 
+    _parameter_constraints = {
+        ("num_bands", "num_rows_per_band", "num_permutations"): _check_manual_bands,
+    }
+
     def __init__(
         self,
         tokenization: str = "space",
@@ -299,21 +316,13 @@ class DocumentMinhashDeduplicator(Deduplicator):
         self.check_false_positive = check_false_positive
 
         # initialize deduplication parameters
-        # check number of bands and rows
-        if (self.num_bands is None) != (self.num_rows_per_band is None):
-            # Otherwise a lone num_bands / num_rows_per_band would be
-            # silently overwritten by the optimal params computation.
-            raise ValueError(
-                "`num_bands` and `num_rows_per_band` must be set together, "
-                f"got num_bands={self.num_bands} and "
-                f"num_rows_per_band={self.num_rows_per_band}."
-            )
+        _check_manual_bands(self.num_bands, self.num_rows_per_band, self.num_permutation)
         if self.num_bands is None:
             self.num_bands, self.num_rows_per_band = optimal_param(
                 self.jaccard_threshold,
                 self.num_permutation,
             )
-        check_band_params(self.num_bands, self.num_rows_per_band, self.num_permutation)
+            check_band_params(self.num_bands, self.num_rows_per_band, self.num_permutation)
 
         # compute hash ranges and create hash tables
         self.hash_ranges = [

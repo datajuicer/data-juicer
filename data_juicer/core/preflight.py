@@ -215,6 +215,7 @@ def process_issues(
                 selected = fields.get(selector, action.default)
                 if isinstance(selected, str):
                     extra_keys.update(action.extra_params_by_value.get(selected, ()))
+        validation_start = len(issues)
         for key, value in fields.items():
             dest = f"{path}.{key}"
             if key not in actions:
@@ -256,6 +257,16 @@ def process_issues(
                 issues.append(
                     PreflightError(name, "Required operator parameter.", code="missing_parameter", path=f"{path}.{key}")
                 )
+        # Check effective values only after individual fields have passed.
+        invalid = {issue.path for issue in issues[validation_start:] if issue.severity == "error"}
+        for names, check in getattr(cls, "_parameter_constraints", {}).items():
+            if any(key not in actions or f"{path}.{key}" in invalid for key in names):
+                continue
+            values = [fields.get(key, actions[key].default) for key in names]
+            try:
+                check(*values)
+            except (TypeError, ValueError) as exc:
+                issues.append(PreflightError(name, str(exc), code="invalid_combination", path=path))
     return issues
 
 

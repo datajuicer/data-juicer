@@ -142,6 +142,48 @@ class TestVideoReader(DataJuicerTestCaseBase):
                 with AVReader(output) as reader:
                     self.assertEqual(len(list(reader.extract_frames())), 10)
 
+    def _write_keyframe_video(self, timestamps):
+        import av
+
+        path = Path(self.temp_output_path) / "keyframes.mkv"
+        with av.open(str(path), "w") as container:
+            stream = container.add_stream("ffv1", rate=10)
+            stream.width = stream.height = 16
+            stream.pix_fmt = "yuv420p"
+            stream.codec_context.gop_size = 2
+            for index, pts in enumerate(timestamps):
+                pixels = np.full((16, 16, 3), 40 * index, dtype=np.uint8)
+                frame = av.VideoFrame.from_ndarray(pixels, format="rgb24")
+                frame.pts = pts
+                frame.time_base = Fraction(1, 10)
+                container.mux(stream.encode(frame))
+            container.mux(stream.encode())
+        return path
+
+    def test_av_keyframe_indices_at_constant_rate(self):
+        with AVReader(self._write_keyframe_video(range(5))) as reader:
+            keys = reader.extract_keyframes(0.1, 0.4)
+            self.assertEqual(keys.indices, [2])
+            self.assertEqual(keys.pts_time, [0.2])
+            self.assertEqual(len(keys.frames), 1)
+            with self.assertRaises(ValueError):
+                reader.extract_keyframes(0.4, 0.1)
+
+    def test_av_keyframe_indices_follow_decoded_order_across_gaps(self):
+        with AVReader(self._write_keyframe_video([2, 3, 7, 8, 9])) as reader:
+            decoded = list(reader.extract_frames())
+            keys = reader.extract_keyframes()
+            self.assertEqual(keys.pts_time, [0.0, 0.5, 0.7])
+            self.assertEqual(keys.indices, [0, 2, 4])
+            self.assertEqual(len(keys.frames), 3)
+            for index, frame in zip(keys.indices, keys.frames):
+                np.testing.assert_array_equal(frame, decoded[index])
+
+            window = reader.extract_keyframes(0.5, 0.7, return_meta_only=True)
+            self.assertEqual(window.frames, [])
+            self.assertEqual(window.pts_time, [0.5])
+            self.assertEqual(window.indices, [2])
+
     def test_av_metadata_uses_container_duration_only_for_single_stream(self):
         reader = AVReader.__new__(AVReader)
         reader.video_stream_index = 0

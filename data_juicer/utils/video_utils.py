@@ -309,11 +309,11 @@ class AVReader(VideoReader):
 
         :return: Iterator of numpy objects within the specified time range.
         """
-        for frame, _ in self._decode_frames_in_span(start_time, end_time):
+        for _, frame, _ in self._decode_frames_in_span(start_time, end_time):
             yield frame.reformat(format=self.frame_format).to_ndarray()
 
-    def _decode_frames_in_span(self, start_time, end_time):
-        """Seek using stream PTS and yield timestamps relative to the first frame."""
+    def _decode_frames_in_span(self, start_time, end_time, *, from_stream_start=False):
+        """Yield decode index since seek, frame and time relative to stream start."""
         self.check_time_span(start_time, end_time)
         duration = self.metadata.duration
         end_time = duration if end_time is None else min(end_time, duration)
@@ -323,17 +323,17 @@ class AVReader(VideoReader):
         stream = self.video_stream
         time_base = stream.time_base
         origin_pts = stream.start_time or 0
-        seek_pts = origin_pts + math.floor(start_time / time_base)
+        seek_pts = origin_pts if from_stream_start else origin_pts + math.floor(start_time / time_base)
         self.container.seek(seek_pts, stream=stream)
 
-        for frame in self.container.decode(video=self.video_stream_index):
+        for index, frame in enumerate(self.container.decode(video=self.video_stream_index)):
             if frame.pts is None:
                 continue
             frame_time = float((frame.pts - origin_pts) * time_base)
             if frame_time >= end_time:
                 break
             if frame_time >= start_time:
-                yield frame, frame_time
+                yield index, frame, frame_time
 
     def extract_keyframes(
         self, start_time: float = 0, end_time: Optional[float] = None, return_meta_only: bool = False
@@ -347,14 +347,15 @@ class AVReader(VideoReader):
         :return: Return a Frames object.
         """
         key_frames = []
+        frame_indices = []
         pts_time = []
-        for frame, frame_time in self._decode_frames_in_span(start_time, end_time):
+        # Count the decoded prefix for absolute indices. Average FPS cannot recover them on variable-rate streams.
+        for index, frame, frame_time in self._decode_frames_in_span(start_time, end_time, from_stream_start=True):
             if frame.key_frame:
                 if not return_meta_only:
                     key_frames.append(frame.reformat(format=self.frame_format).to_ndarray())
+                frame_indices.append(index)
                 pts_time.append(frame_time)
-
-        frame_indices = [int(t * self.metadata.fps) for t in pts_time]
 
         return Frames(frames=key_frames, indices=frame_indices, pts_time=pts_time)
 

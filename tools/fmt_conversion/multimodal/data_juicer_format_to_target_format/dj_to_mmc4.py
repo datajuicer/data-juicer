@@ -84,7 +84,9 @@
 # https://github.com/allenai/mmc4#documents
 
 import os
+from collections import Counter
 from copy import deepcopy
+from pathlib import Path
 
 import fire
 import jsonlines as jl
@@ -92,6 +94,51 @@ from loguru import logger
 from tqdm import tqdm
 
 from data_juicer.utils.mm_utils import SpecialTokens
+
+
+def _image_indices(images, original):
+    """Return the source index of each current image, or None for uncertain matches."""
+    if not original:
+        return [None] * len(images)
+
+    # mmc4_to_dj stably sorts by sentence, then joins each name to one image_dir.
+    # Check the entire sequence before resolving repeated or nested names.
+    names = [info["image_name"] for info in original]
+    if len(images) == len(names):
+        order = sorted(range(len(names)), key=lambda i: original[i].get("matched_text_index", 0))
+        directory = ""
+        for path, i in zip(images, order):
+            if not os.path.isabs(names[i]):
+                directory = path[: -len(names[i])]
+                break
+        if images == [os.path.join(directory, names[i]) for i in order]:
+            return order
+
+    # After edits, intersect possible directories across surviving paths.
+    # Absolute source names are unaffected by image_dir.
+    by_name = {}
+    for i, name in enumerate(names):
+        parts = Path(name).parts
+        by_name[parts] = i if parts not in by_name else None
+    paths = list(map(Path, images))
+    candidates = []
+    directories = None
+    for path in paths:
+        parts = path.parts
+        matches = {parts[:n]: parts[n:] for n in range(len(parts)) if parts[n:] in by_name}
+        if matches and not (path.is_absolute() and () in matches):
+            directories = set(matches) if directories is None else directories.intersection(matches)
+        candidates.append(list(matches.values()))
+
+    if directories and len(directories) == 1:
+        directory = Path(*directories.pop())
+        candidates = [
+            [name for name in options if directory.joinpath(*name) == path] for path, options in zip(paths, candidates)
+        ]
+
+    # Require a unique match in both directions, even when one occurrence was removed.
+    uses = Counter(name for options in candidates for name in options)
+    return [by_name[options[0]] if len(options) == 1 and uses[options[0]] == 1 else None for options in candidates]
 
 
 @logger.catch(reraise=True)
@@ -109,6 +156,10 @@ def main(
     be restored to the original correlation and could be with wrong shape due
     to some images or text sentences might be removed. So this tool will do
     nothing to the similarity matrix.
+
+    Images without unique source metadata still receive an image name and a
+    matched text index. Preserve the original entry order when possible,
+    keeping images that share a sentence in their current sequence.
 
     :param dj_ds_path: path to the input dataset in Data-Juicer format.
     :param target_mmc4_ds_path: path to store the converted dataset in MMC4
@@ -163,30 +214,12 @@ def main(
                 if len(text) == 0:
                     continue
 
-                # image_infos are kept or not?
-                image_infos = []
-                ori_image_infos = []
-                if "image_info" in sample:
-                    ori_image_infos = sample["image_info"]
-
-                # Only keep those image_infos that are still contained by
-                # processed images.
-                for processed_img in images:
-                    found = False
-                    for img in ori_image_infos:
-                        img_name = img["image_name"]
-                        if processed_img.endswith(img_name):
-                            found = True
-                            # update to new image name
-                            img["image_name"] = processed_img
-                            image_infos.append(img)
-                            break
-                    if not found:
-                        image_infos.append(
-                            {
-                                "image_name": processed_img,
-                            }
-                        )
+                original = sample.get("image_info", [])
+                original_indices = _image_indices(images, original)
+                image_infos = [
+                    {**(original[i] if i is not None else {}), "image_name": image}
+                    for image, i in zip(images, original_indices)
+                ]
 
                 # split text into a list of several sentences (chunks)
                 # remove empty chunks (e.g. the last chunk '' after eoc)
@@ -233,19 +266,15 @@ def main(
                                     f"check and retry if needed."
                                 )
 
-                # reorder image_info to the same order as the original dataset
-                final_image_info = []
-                for img in ori_image_infos:
-                    img_name = img["image_name"]
-                    for processed_img in image_infos:
-                        processed_img_name = processed_img["image_name"]
-                        if processed_img_name.endswith(img_name):
-                            final_image_info.append(processed_img)
-                            break
+                # Restore the source order only if reimporting it preserves the token order.
+                if None not in original_indices:
+                    source_order = [info for _, info in sorted(zip(original_indices, image_infos))]
+                    if sorted(source_order, key=lambda info: info.get("matched_text_index", 0)) == image_infos:
+                        image_infos = source_order
 
                 # construct the new sample structure
                 new_sample = deepcopy(sample)
-                new_sample["image_info"] = final_image_info
+                new_sample["image_info"] = image_infos
                 new_sample["text_list"] = sentences
                 if not keep_dj_fields:
                     _ = new_sample.pop(image_key)

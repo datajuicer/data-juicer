@@ -14,6 +14,10 @@ stats = LazyLoader("scipy.stats")
 NoEvidenceResult = namedtuple("NoEvidenceResult", ["statistic", "pvalue"])
 
 
+def _is_missing(value):
+    return value is None or (isinstance(value, (float, np.floating)) and bool(np.isnan(value)))
+
+
 class Measure(object):
     """Base class for Measure distribution."""
 
@@ -224,9 +228,10 @@ class RelatedTTestMeasure(Measure):
             chi-square test (`Chi2ContingencyResult`). If the test is
             undefined, e.g. an input is empty or both inputs are the same
             constant, it's a `NoEvidenceResult` with statistic 0 and pvalue 1.
+            Missing values (`None` and `NaN`) are ignored before testing.
         """
-        p = self.flatten_list(p)
-        q = self.flatten_list(q)
+        p = [val for val in self.flatten_list(p) if not _is_missing(val)]
+        q = [val for val in self.flatten_list(q) if not _is_missing(val)]
         if len(p) == 0 or len(q) == 0:
             return NoEvidenceResult(statistic=0.0, pvalue=1.0)
 

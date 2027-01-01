@@ -329,6 +329,35 @@ class AdapterTest(DataJuicerTestCaseBase):
             self.assertTrue(res['1_mapper'][feat]['significant'])
             self.assertFalse(res['2_filter'][feat]['significant'])
 
+    def test_insight_mining_ignores_missing_values(self):
+        rng = np.random.default_rng(0)
+        base_len = [float(v) for v in rng.normal(100, 10, 200)]
+        base_lang = ['en'] * 180 + ['zh'] * 20
+        state_rows = {
+            '0_original': ([None] + base_len, [None] + base_lang),
+            '1_mapper': ([v + 20.0 for v in base_len], ['en'] * 20 + ['zh'] * 180),
+            '2_all_missing': ([None] * 10, [None] * 10),
+        }
+        work_dir = os.path.join(self.tmp_dir, 'test_insight_mining_missing')
+        for state, (stats, tags) in state_rows.items():
+            state_dir = os.path.join(work_dir, 'insight_mining', state)
+            os.makedirs(state_dir)
+            datasets.Dataset.from_dict({
+                Fields.stats: [{'text_len': v} for v in stats],
+                Fields.meta: [{'lang': t} for t in tags],
+            }).to_json(os.path.join(state_dir, f'{state}_stats.jsonl'))
+
+        adapter = Adapter(Namespace(work_dir=work_dir, open_insight_mining=True))
+        adapter.insight_mining()
+
+        with open(os.path.join(work_dir, 'insight_mining', 'insight_mining.json')) as fin:
+            res = json.load(fin)
+        for feat in [f'{Fields.stats}.text_len', f'{Fields.meta}.lang']:
+            self.assertTrue(res['1_mapper'][feat]['significant'])
+            self.assertFalse(res['2_all_missing'][feat]['significant'])
+            self.assertEqual(res['2_all_missing'][feat]['t-statistic (standardized mean difference)'], 0.0)
+            self.assertEqual(res['2_all_missing'][feat]['p-value'], 1.0)
+
 
     def test_insight_mining_with_a_stage_without_stats(self):
         # a stage gets no stats file when nothing produced stats or meta there,

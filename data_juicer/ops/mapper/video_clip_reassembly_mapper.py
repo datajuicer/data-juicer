@@ -28,7 +28,8 @@ class VideoClipReassemblyMapper(Mapper):
     * ``video_camera_pose_tags`` — ``cam_c2w`` array
     * ``hand_reconstruction_hawor_tags`` — frame_ids converted to global
     * ``video_frames`` — per-clip frame path lists merged into one global list
-    * ``camera_calibration_moge_tags`` — per-clip depth/intrinsics merged
+    * ``camera_calibration_moge_tags`` — merge depth, intrinsics, HFOV, VFOV,
+      points and masks by frame. Keep the first value of other metadata.
     * ``clips`` — replaced with the original video path
 
     Clip global offsets are determined automatically by **pixel-matching**
@@ -413,33 +414,31 @@ class VideoClipReassemblyMapper(Mapper):
         offsets: list[int],
     ) -> dict:
         """Merge per-clip MoGe calibration results into one global result."""
+        # Each MoGe output is optional and can contain a single frame.
+        frame_fields = {
+            CameraCalibrationKeys.depth,
+            CameraCalibrationKeys.hfov,
+            CameraCalibrationKeys.intrinsics,
+            CameraCalibrationKeys.vfov,
+            CameraCalibrationKeys.points,
+            CameraCalibrationKeys.mask,
+        }
         total_frames = 0
+        per_frame_keys = set()
+        merged = {}
         for ci, m in enumerate(moge_list):
             if not m or not isinstance(m, dict):
                 continue
-            for k in ("depth", "hfov", "intrinsics", "vfov"):
-                v = m.get(k)
-                if isinstance(v, list) and len(v) > 0:
-                    end = offsets[ci] + len(v)
-                    if end > total_frames:
-                        total_frames = end
-                    break
+            for k, v in m.items():
+                if k in frame_fields and isinstance(v, list) and v:
+                    per_frame_keys.add(k)
+                    total_frames = max(total_frames, offsets[ci] + len(v))
+                else:
+                    merged.setdefault(k, v)
 
         if total_frames == 0:
             return moge_list[0] if moge_list else {}
 
-        per_frame_keys = set()
-        scalar_fields = {}
-        for m in moge_list:
-            if not m or not isinstance(m, dict):
-                continue
-            for k, v in m.items():
-                if isinstance(v, list) and len(v) > 1:
-                    per_frame_keys.add(k)
-                elif k not in scalar_fields:
-                    scalar_fields[k] = v
-
-        merged = dict(scalar_fields)
         for key in per_frame_keys:
             arr = [None] * total_frames
             for ci, m in enumerate(moge_list):

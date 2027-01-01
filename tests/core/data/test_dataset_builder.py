@@ -557,6 +557,19 @@ class DatasetBuilderTest(DataJuicerTestCaseBase):
             self.assertIn('should be a positive integer', 
                           str(context.exception))
 
+    def test_max_sample_num_largest_remainders(self):
+        for weights, budget, expected in [
+            ([1, 1, 1, 1], 5, [2, 1, 1, 1]),
+            ([1, 1, 98], 2, [0, 0, 2]),
+            ([0.3, 0.1], 2, [2, 0]),
+        ]:
+            with self.subTest(weights=weights, budget=budget):
+                self.base_cfg.dataset = {
+                    "configs": [{"type": "local", "path": "test_data/sample.jsonl", "weight": w} for w in weights],
+                    "max_sample_num": budget,
+                }
+                self.assertEqual(DatasetBuilder(self.base_cfg).sample_numbers, expected)
+
     def test_max_sample_num_zero_share(self):
         """Test max_sample_num with datasets allotted 0 samples"""
         cfg = Namespace()

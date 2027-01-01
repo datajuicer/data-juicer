@@ -77,6 +77,10 @@ class DataMixtureTest(DataJuicerTestCaseBase):
     def test_export_weighted_undersampling(self):
         self._check_export(8, {"a": 2, "b": 6})
 
+    def test_export_weighted_fractional_shares(self):
+        # The shares are 1.25 and 3.75, so the extra row belongs to b.
+        self._check_export(5, {"a": 1, "b": 4})
+
     def test_export_weighted_oversampling(self):
         self._check_export(20, {"a": 5, "b": 15})
 

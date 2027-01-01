@@ -8,7 +8,7 @@ from data_juicer.utils.mm_utils import av, close_video, load_video
 from ..base_op import OPERATORS, Deduplicator
 from ..op_fusion import LOADED_VIDEOS
 from .document_deduplicator import DocumentDeduplicator
-from .image_deduplicator import _load_media_slots, _media_hash_dispatch
+from .media_dedup_utils import _load_media_slots, _media_hash_dispatch
 
 OP_NAME = "video_deduplicator"
 

@@ -51,6 +51,17 @@ class VideoDeduplicatorTest(DataJuicerTestCaseBase):
         self.assertEqual(res_list, target_list)
         return dup_pairs
     
+    def test_multi_worker_deduplication(self):
+        rows = [
+            {"id": 1, "text": "first", "videos": [self.video1_path]},
+            {"id": 2, "text": "second", "videos": [self.video1_path]},
+        ]
+        for num_proc in (1, 2):
+            with self.subTest(num_proc=num_proc):
+                op = VideoDeduplicator(num_proc=num_proc, auto_op_parallelism=False)
+                result = op.run(Dataset.from_list(rows))
+                self.assertEqual(result["id"][:], [1])
+
     def test_0(self):
         
         ds_list = [{

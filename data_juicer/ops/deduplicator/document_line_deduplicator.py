@@ -49,7 +49,7 @@ class DocumentLineDeduplicator(Deduplicator):
             appearing in **more than** this many documents are removed.
         :param lowercase: whether to lower-case a line before hashing.
         :param ignore_special_character: whether to strip whitespace, digits,
-            and punctuation before hashing.
+            and punctuation before hashing. Skip lines that become empty.
         :param min_line_length: lines whose stripped length is below this
             value are skipped (never considered for dedup).
         :param skip_brackets: skip lines consisting solely of bracket /
@@ -127,8 +127,9 @@ class DocumentLineDeduplicator(Deduplicator):
                     norm = norm.lower()
                 if self.ignore_special_character:
                     norm = SPECIAL_CHAR_RE.sub("", norm)
-                md5 = hashlib.md5(norm.strip().encode("utf-8")).hexdigest()
-                line_hashes.append(md5)
+                norm = norm.strip()
+                # An empty normalized line has no content to compare. Keep its position.
+                line_hashes.append(hashlib.md5(norm.encode("utf-8")).hexdigest() if norm else "")
 
         sample[HashKeys.line_hashes] = line_hashes
         return sample

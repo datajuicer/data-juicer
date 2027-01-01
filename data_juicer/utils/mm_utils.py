@@ -1077,6 +1077,23 @@ def parse_string_to_roi(roi_string, roi_type="pixel"):
         return None
 
 
+def get_video_display_size(video_stream: "av.video.stream.VideoStream"):
+    """
+    Get the size of a video as players show it. Phones usually store portrait
+    videos sideways and add a display matrix that tells players to turn them, so
+    the stored width and height have to be swapped for quarter turns.
+
+    :param video_stream: the video stream of an opened container.
+    :return: a tuple of the displayed (width, height) in pixels.
+    """
+    width, height = video_stream.codec_context.width, video_stream.codec_context.height
+    # the rotation in degrees within [-180, 180], or NaN for an invalid matrix
+    rotation = video_stream.side_data.get("DISPLAYMATRIX", 0)
+    if 45 < abs(rotation) < 135:
+        return height, width
+    return width, height
+
+
 def close_video(container: "av.container.InputContainer"):
     """
     Close the video stream and container to avoid memory leak.

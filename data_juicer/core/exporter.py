@@ -348,12 +348,16 @@ class Exporter:
                 self.artifacts.append({"kind": "output", "path": str(export_path)})
             else:
                 # compute the dataset size and number of shards to split
-                if dataset._indices is not None:
-                    dataset_nbytes = dataset.data.nbytes * len(dataset._indices) / len(dataset.data)
+                if len(dataset) == 0:
+                    if suffix != "parquet":
+                        return
+                    num_shards = 1
                 else:
-                    dataset_nbytes = dataset.data.nbytes
-                num_shards = int(dataset_nbytes / self.export_shard_size) + 1
-                num_shards = min(num_shards, len(dataset))
+                    if dataset._indices is not None:
+                        dataset_nbytes = dataset.data.nbytes * len(dataset._indices) / len(dataset.data)
+                    else:
+                        dataset_nbytes = dataset.data.nbytes
+                    num_shards = min(int(dataset_nbytes / self.export_shard_size) + 1, len(dataset))
 
                 # split the dataset into multiple shards
                 logger.info(
@@ -361,8 +365,6 @@ class Exporter:
                     f"shards. Size of each shard <= "
                     f"{self.max_shard_size_str}"
                 )
-                if not num_shards:
-                    return
                 len_num = len(str(num_shards)) + 1
                 num_fmt = f"%0{len_num}d"
 

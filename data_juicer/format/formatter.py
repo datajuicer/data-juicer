@@ -52,6 +52,9 @@ class LocalFormatter(BaseFormatter):
         self.data_files = find_files_with_suffix(dataset_path, suffixes)
         self.add_suffix = add_suffix
 
+    def _load_files(self, data_files, num_proc):
+        return load_dataset(self.type, data_files=data_files, num_proc=num_proc, **self.kwargs)
+
     def load_dataset(self, num_proc: Optional[int] = None, global_cfg=None) -> Dataset:
         """
         Load a dataset from dataset file or dataset directory, and unify its
@@ -95,12 +98,7 @@ class LocalFormatter(BaseFormatter):
                         tmp_file_paths.append(tmp.name)
                 decrypted_data_files[ext.strip(".")] = tmp_file_paths
             try:
-                datasets = load_dataset(
-                    self.type,
-                    data_files=decrypted_data_files,
-                    num_proc=num_proc,
-                    **self.kwargs,
-                )
+                datasets = self._load_files(decrypted_data_files, num_proc)
             finally:
                 for tp in tmp_paths:
                     try:
@@ -108,12 +106,7 @@ class LocalFormatter(BaseFormatter):
                     except OSError:
                         pass
         else:
-            datasets = load_dataset(
-                self.type,
-                data_files={key.strip("."): self.data_files[key] for key in self.data_files},
-                num_proc=num_proc,
-                **self.kwargs,
-            )
+            datasets = self._load_files({key.strip("."): paths for key, paths in self.data_files.items()}, num_proc)
         if self.add_suffix:
             logger.info("Add suffix info into dataset...")
             datasets = add_suffixes(datasets, num_proc)

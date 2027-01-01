@@ -68,6 +68,11 @@ def test_tool_discovery_and_scope(tmp_path, monkeypatch):
                 ("config_list", {"group": "analysis"}, dj.config.list("analysis")),
                 ("config_describe", {"key": "executor_type"}, dj.config.describe("executor_type")),
                 ("recipe_validate", {"source": {"process": []}}, dj.recipe.validate({"process": []})),
+                (
+                    "recipe_validate",
+                    {"source": {"export_path": "batch.csv"}},
+                    dj.recipe.validate({"export_path": "batch.csv"}),
+                ),
                 ("recipe_dependencies", {"source": {"process": []}}, dj.recipe.dependencies({"process": []})),
                 ("job_status", {"work_dir": "one"}, dj.job.status(job)),
                 ("job_events", {"work_dir": "one", "limit": 1}, dj.job.events(job, limit=1)),

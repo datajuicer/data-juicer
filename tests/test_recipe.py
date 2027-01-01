@@ -10,6 +10,38 @@ from data_juicer.core.executor import ExecutorFactory
 
 
 class RecipeTest(unittest.TestCase):
+    def test_null_export_path_is_a_structured_error(self):
+        result = recipe.validate({"export_path": None})
+        self.assertEqual(result["status"], "invalid")
+        self.assertIn("export_path", [issue["path"] for issue in result["issues"]])
+
+    def test_processing_checks_export_format_for_selected_backend(self):
+        for executor, path, fmt, error in [
+            ("default", "batch.csv", None, "export_path"),
+            ("default", "batch", None, "export_path"),
+            ("default", "batch.JSONL", None, None),
+            ("default", "batch.csv", "jsonl", None),
+            ("default", "batch.jsonl", "csv", "export_type"),
+            ("ray", "batch.csv", None, None),
+            ("ray_partitioned", "batch.csv", None, None),
+            ("ray", "batch", None, None),
+            ("ray", "batch.csv", "unknown", "export_type"),
+        ]:
+            with self.subTest(executor=executor, path=path, fmt=fmt):
+                source = {"executor_type": executor, "export_path": path}
+                if fmt is not None:
+                    source["export_type"] = fmt
+                result = recipe.validate(source, include_details=True)
+                if error:
+                    self.assertEqual(result["status"], "invalid")
+                    self.assertNotIn("export", result)
+                    self.assertNotIn(str(Path.cwd()), str(result["issues"]))
+                    self.assertIn(("invalid_export_format", error), [(i["code"], i["path"]) for i in result["issues"]])
+                else:
+                    self.assertEqual(result["status"], "valid", result)
+
+        self.assertEqual(recipe.validate({"export_path": "batch.csv"}, operation="analysis")["status"], "valid")
+
     def test_invalid_recipe_sources_report_root_issues(self):
         with TemporaryDirectory() as tmp:
             path = Path(tmp) / "recipe.yaml"

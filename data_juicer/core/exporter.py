@@ -111,13 +111,7 @@ class Exporter:
         self.keep_stats_in_res_ds = keep_stats_in_res_ds
         self.keep_hashes_in_res_ds = keep_hashes_in_res_ds
         self.export_stats = export_stats
-        self.suffix = self._get_suffix(export_path) if export_type is None else export_type
-        support_dict = self._router()
-        if self.suffix not in support_dict:
-            raise NotImplementedError(
-                f"Suffix of export path [{export_path}] or specified export_type [{export_type}] is not supported "
-                f"for now. Only support {list(support_dict.keys())}."
-            )
+        self.suffix = self.resolve_format(export_path, export_type)
         self.num_proc = num_proc
         self.max_shard_size_str = ""
 
@@ -219,7 +213,20 @@ class Exporter:
                 f"slower."
             )
 
-    def _get_suffix(self, export_path):
+    @classmethod
+    def resolve_format(cls, export_path, export_type=None):
+        """Resolve and validate the output format without constructing an exporter."""
+        fmt = cls._get_suffix(export_path) if export_type is None else export_type
+        support_dict = cls._router()
+        if fmt not in support_dict:
+            raise NotImplementedError(
+                f"Suffix of export path [{export_path}] or specified export_type [{export_type}] is not supported "
+                f"for now. Only support {list(support_dict.keys())}."
+            )
+        return fmt
+
+    @staticmethod
+    def _get_suffix(export_path):
         """
         Get the suffix of export path and check if it's supported.
 

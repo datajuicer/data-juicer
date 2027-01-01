@@ -86,3 +86,7 @@ auto_eval:
     answer_file: <str>    # path to generated answer file
     result_file: <str>    # path to generated review file
 ```
+
+With `--eval-type gpt`, `answer_file` and `result_file` always hold the latest evaluated checkpoint. A copy of both is kept for every checkpoint, with the iteration added to the file name, e.g., `result_iter_0002000.jsonl` for `result.jsonl`.
+
+The evaluator stops at the first checkpoint whose inference or evaluation fails. Rerun it with `--begin-iteration` set to that checkpoint to continue. The output of Megatron-LM is written to `log_path` in the `megatron` section, which defaults to `megatron.log` in `cache_dir`.

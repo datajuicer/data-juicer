@@ -87,3 +87,7 @@ auto_eval:
     result_file: <str>    # 生成的评价文件的路径
 
 ```
+
+使用 `--eval-type gpt` 时，`answer_file` 和 `result_file` 始终保存最近一次评测的 checkpoint。每个 checkpoint 的这两个文件都会另存一份，文件名中带有迭代数，例如 `result.jsonl` 对应 `result_iter_0002000.jsonl`。
+
+某个 checkpoint 推理或评测失败时，评测会就此停止。将 `--begin-iteration` 设为该 checkpoint 后重新运行即可继续。Megatron-LM 的输出写入 `megatron` 配置中的 `log_path`，默认为 `cache_dir` 下的 `megatron.log`。

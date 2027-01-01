@@ -1,5 +1,6 @@
 import numbers
 import sys
+from typing import Union
 
 from data_juicer.utils.constant import Fields
 
@@ -33,7 +34,12 @@ class SpecifiedNumericFieldFilter(Filter):
     - Returns False for non-numeric or out-of-range values, filtering the sample."""
 
     def __init__(
-        self, field_key: str = "", min_value: float = -sys.maxsize, max_value: float = sys.maxsize, *args, **kwargs
+        self,
+        field_key: str = "",
+        min_value: Union[int, float] = -sys.maxsize,
+        max_value: Union[int, float] = sys.maxsize,
+        *args,
+        **kwargs,
     ):
         """
         Initialization method.

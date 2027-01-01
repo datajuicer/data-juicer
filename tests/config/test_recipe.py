@@ -449,6 +449,45 @@ def test_operator_overrides_share_parser_fields_and_step_precedence(tmp_path, mo
     assert not process_issues(steps)
 
 
+@pytest.mark.parametrize("source", ["step", "top_level", "cli"])
+@pytest.mark.parametrize("bound", ["min_value", "max_value"])
+def test_exact_numeric_filter_overrides(tmp_path, source, bound):
+    from data_juicer.config.config import init_configs
+    from data_juicer.ops.load import load_ops
+    from data_juicer.utils.constant import Fields
+
+    op = "specified_numeric_field_filter"
+    cutoff = 1_700_000_000_000_000_001
+    step = {"field_key": "timestamp_ns"}
+    data = {"process": [{op: step}]}
+    path = tmp_path / "recipe.yaml"
+    args = ["--config", str(path)]
+    if source == "step":
+        step[bound] = cutoff
+    elif source == "top_level":
+        data[op] = {bound: cutoff}
+    else:
+        args += [f"--{op}.{bound}", str(cutoff)]
+    path.write_text(yaml.safe_dump(data), encoding="utf-8")
+    cfg = init_configs(args, load_configs_only=True)
+    numeric_filter = load_ops(cfg.process)[0]
+    stats = [{"timestamp_ns": cutoff + offset} for offset in (-1, 0, 1)]
+    keep = list(numeric_filter.process_batched({Fields.stats: stats}))
+    assert keep == ([False, True, True] if bound == "min_value" else [True, True, False])
+
+
+def test_numeric_filter_bounds_keep_fractional_values_and_reject_step_strings(tmp_path):
+    from data_juicer.config.config import init_configs
+
+    op = "specified_numeric_field_filter"
+    path = tmp_path / "recipe.yaml"
+    path.write_text(f"process:\n  - {op}: {{field_key: score}}\n", encoding="utf-8")
+    args = ["--config", str(path), f"--{op}.min_value=-0.25", f"--{op}.max_value=1.2e3"]
+    params = init_configs(args, load_configs_only=True).process[0][op]
+    assert (params["min_value"], params["max_value"]) == (-0.25, 1200.0)
+    assert recipe.validate({"process": [{op: {"min_value": "5"}}]})["status"] == "invalid"
+
+
 @pytest.mark.parametrize(
     ("backend", "fields", "path"),
     [

@@ -58,6 +58,9 @@ def operator_scalar_type(cls, key, action):
     scalars = (int, str, bool, float)
     if hint in scalars:
         return hint
+    if hint == (int | float):
+        # Step values reach operators unchanged. Reject strings the parser would coerce to numbers.
+        return float
     inherited = getattr(cls, "_BASE_PARAMS", {}).get(key, (None, None))[0]
     return inherited if inherited in scalars else None
 

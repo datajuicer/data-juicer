@@ -22,6 +22,8 @@ def check_dict_non_nan(obj):
     for key, value in obj.items():
         if isinstance(value, dict):
             no_nan = no_nan & check_dict_non_nan(value)
+        elif isinstance(value, list):
+            no_nan = no_nan & check_dict_non_nan(dict(enumerate(value)))
         elif pd.isna(value) or pd.isnull(value):
             return False
     return no_nan
@@ -33,13 +35,16 @@ def get_non_nan_features(src_dir):
     :param src_dir: path which stores jsonl files.
     :return: reference feature of dataset.
     """
+    fallback = None
     for fp in fp_iter(src_dir):
         with jsonlines.open(fp, "r") as reader:
             for obj in reader:
                 if check_dict_non_nan(obj):
-                    ds = Dataset.from_list([obj])
-                    return ds.features
-    return None
+                    # an empty list gives no element type, so prefer a record without one
+                    if [] not in obj.values():
+                        return Dataset.from_list([obj]).features
+                    fallback = fallback or obj
+    return Dataset.from_list([fallback]).features if fallback else None
 
 
 def reformat_jsonl(fp, jsonl_fp, features):

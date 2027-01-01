@@ -135,7 +135,6 @@ class LLMConditionFilter(Filter):
             model = get_model(self.model_key, rank, self.use_cuda())
 
         result = False
-        usage = None
         for _ in range(self.try_num):
             try:
                 result, usage = condition_filter_one(
@@ -148,20 +147,17 @@ class LLMConditionFilter(Filter):
                     enable_vllm=self.enable_vllm,
                     is_hf_model=self.is_hf_model,
                     sampling_params=self.sampling_params,
+                    return_none_on_failure=True,
                 )
-                break
             except Exception as e:
-                logger.warning("LLMConditionFilter attempt failed: %s", e)
-        sample[Fields.stats][StatsKeys.llm_condition_filter_result] = result
-        if usage is not None:
-            prev_usage = sample[Fields.stats].get(StatsKeys.llm_semantic_usage, {})
-            curr_usage = usage.to_dict()
-            sample[Fields.stats][StatsKeys.llm_semantic_usage] = {
-                "prompt_tokens": prev_usage.get("prompt_tokens", 0) + curr_usage.get("prompt_tokens", 0),
-                "completion_tokens": prev_usage.get("completion_tokens", 0) + curr_usage.get("completion_tokens", 0),
-                "total_tokens": prev_usage.get("total_tokens", 0) + curr_usage.get("total_tokens", 0),
-                "cost_estimate": prev_usage.get("cost_estimate", 0) + curr_usage.get("cost_estimate", 0),
-            }
+                logger.warning("LLMConditionFilter attempt failed: {}", e)
+                continue
+            if usage is not None:
+                values = sample[Fields.stats]
+                values[StatsKeys.llm_semantic_usage] = usage.accumulate(values.get(StatsKeys.llm_semantic_usage))
+            if result is not None:
+                break
+        sample[Fields.stats][StatsKeys.llm_condition_filter_result] = bool(result)
         return sample
 
     def process_single(self, sample: dict, rank: Optional[int] = None) -> bool:

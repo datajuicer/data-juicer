@@ -31,6 +31,18 @@ class CleanCopyrightMapperTest(DataJuicerTestCaseBase):
         ]
         self._run_clean_copyright([{"text": text, "target": target} for text, target in cases])
 
+    def test_line_comment_header_with_later_block_comment(self):
+        cases = [
+            ("// Copyright 2025 A\n// License B\n\nint x; /* note */\n", "int x; /* note */\n"),
+            ("# copyright 2025 A\nbody\n/* note */", "body\n/* note */"),
+            ("-- Copyright 2025 A /* note */", ""),
+            # leading lines without a copyright notice are kept
+            ("#include <a.h>\nint x; /* note */\n", "#include <a.h>\nint x; /* note */\n"),
+            ("// note /* a */", "// note /* a */"),
+            ("// note\nbody /* a */ // Copyright 2025 A\n", "// note\nbody /* a */ // Copyright 2025 A\n"),
+        ]
+        self._run_clean_copyright([{"text": text, "target": target} for text, target in cases])
+
     def test_clean_copyright(self):
 
         samples = [{

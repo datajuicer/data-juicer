@@ -32,15 +32,9 @@ class CleanCopyrightMapper(Mapper):
 
     def _process_single_sample(self, sample):
         r = self.pat.search(sample)
-        if r:
-            # found one, now see if it contains "copyright", if so strip it
-            span = r.span()
-            sub = sample[span[0] : span[1]]
-            if self.cpat.search(sub):
-                # cut it
-                sample = sample[: span[0]] + sample[span[1] :]
-
-            return sample
+        if r and self.cpat.search(r.group()):
+            # the block comment contains "copyright", cut it
+            return sample[: r.start()] + sample[r.end() :]
 
         # Skip leading empty or comment lines without splitting the file body.
         start = 0
@@ -49,11 +43,14 @@ class CleanCopyrightMapper(Mapper):
                 start += 1
             elif sample.startswith(("//", "#", "--"), start):
                 newline = sample.find("\n", start)
-                if newline == -1:
-                    return ""
-                start = newline + 1
+                start = len(sample) if newline == -1 else newline + 1
             else:
                 break
+
+        # With another block comment in the text, only cut the leading lines
+        # if they are a copyright header.
+        if r and not self.cpat.search(sample, 0, start):
+            return sample
         return sample[start:]
 
     def process_batched(self, samples):

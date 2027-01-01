@@ -222,7 +222,7 @@ class JobUtils:
                     checkpoint_info = {
                         "operation_name": event.get("operation_name", "Unknown"),
                         "operation_idx": event.get("operation_idx", 0),
-                        "checkpoint_path": event.get("checkpoint_path", ""),
+                        "checkpoint_path": _checkpoint_path(event) or "",
                         "timestamp": event["timestamp"],
                     }
                     partition_status[partition_id]["checkpoints"].append(checkpoint_info)
@@ -302,6 +302,11 @@ class JobUtils:
             return []
 
 
+def _checkpoint_path(event):
+    """Local saves use the event field, partitioned saves put the path in metadata."""
+    return event.get("checkpoint_path") or (event.get("metadata") or {}).get("checkpoint_path")
+
+
 def _partition_state(event):
     """A partition_complete event can also report a failed attempt."""
     kind = event.get("event_type")
@@ -345,6 +350,8 @@ def _records(path, offset=0):
     for pos, event in _json_lines(path, offset, allow_final_line=path.name == "events.jsonl"):
         if not isinstance(event.get("event_type"), str) or not isinstance(event.get("metadata") or {}, dict):
             raise ValueError(f"Invalid event in {path.name} ending at byte {pos}")
+        if event["event_type"] in ("checkpoint_save", "checkpoint_load") and (path_value := _checkpoint_path(event)):
+            event["checkpoint_path"] = path_value
         yield pos, event
 
 

@@ -221,6 +221,9 @@ class ProcessingSnapshotAnalyzer:
                     }
                 if kind == "checkpoint_save":
                     snapshot.last_checkpoint_time = timestamp
+                    # Standalone saves have a path but no per-operation identity.
+                    if event.get("checkpoint_path"):
+                        snapshot.resumable = True
                 self._update_operation(snapshot, event)
 
         partitions, operations = snapshot.partition_statuses, snapshot.operation_statuses
@@ -230,7 +233,7 @@ class ProcessingSnapshotAnalyzer:
             setattr(snapshot, key, count)
         if snapshot.planned_partitions is not None:
             snapshot.total_partitions = snapshot.planned_partitions
-        snapshot.resumable = snapshot.checkpointed_operations > 0
+        snapshot.resumable = snapshot.resumable or snapshot.checkpointed_operations > 0
         if (
             snapshot.total_duration is None
             and snapshot.job_start_time is not None

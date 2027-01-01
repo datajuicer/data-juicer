@@ -137,7 +137,7 @@ class _DialogQualityLLMMapperBase(Mapper):
             meta[mk] = {"error": "empty_llm_response"}
             return sample
 
-        parsed = extract_json_object(raw)
+        parsed = extract_json_object(raw, ("score", "reason"))
         if parsed is None:
             meta[mk] = {"error": "json_parse_failed", "raw": raw[:8000]}
             return sample

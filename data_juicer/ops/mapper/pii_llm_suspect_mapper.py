@@ -16,6 +16,7 @@ from pydantic import PositiveInt
 
 from data_juicer.ops.base_op import OPERATORS, TAGGING_OPS, Mapper
 from data_juicer.ops.mapper.dialog_llm_input_utils import clip_text_for_dialog_prompt
+from data_juicer.ops.mapper.dialog_quality_llm_utils import extract_json_object
 from data_juicer.utils.agent_output_locale import normalize_preferred_output_lang
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
@@ -122,21 +123,7 @@ DEFAULT_SYSTEM_PROMPT_EN = (
 
 
 def _extract_json_object(text: str) -> Optional[dict]:
-    if not text or not isinstance(text, str):
-        return None
-    s = text.strip()
-    if s.startswith("```"):
-        s = re.sub(r"^```(?:json)?\s*", "", s, flags=re.IGNORECASE)
-        s = re.sub(r"\s*```\s*$", "", s)
-    start = s.find("{")
-    end = s.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        frag = s[start : end + 1]  # noqa: E203
-        return json.loads(frag)
-    except json.JSONDecodeError:
-        return None
+    return extract_json_object(text, ("suspected",))
 
 
 def _heuristic_trigger(text: str) -> bool:

@@ -1,5 +1,6 @@
 """Unit tests for AgentInsightLLMMapper (no live API)."""
 
+import json
 import unittest
 
 from data_juicer.ops.mapper.agent_insight_llm_mapper import (
@@ -82,6 +83,13 @@ class TestAgentInsightLLMMapper(DataJuicerTestCaseBase):
         self.assertIsNone(_parse_llm_json(""))
         self.assertIsNone(_parse_llm_json("not json"))
         self.assertEqual(_parse_llm_json("prefix\n{\"headline\": \"ok\"}"), {"headline": "ok"})
+
+    def test_parse_llm_json_with_text_around_object(self):
+        answer = {"headline": "ok", "root_causes": [{"factor": "tool"}]}
+        raw = json.dumps(answer)
+        for reply in (f"```json\n{raw}\n```", f"{raw}\nDone.", f"Prints {{name}}.\n{raw}", f"<think>{{}}</think>\n{raw}"):
+            with self.subTest(reply=reply):
+                self.assertEqual(_parse_llm_json(reply), answer)
 
     def test_evidence_pack_truncates_lists_and_records(self):
         sample = {

@@ -329,9 +329,9 @@ class TestPiiLlmSuspectMapper(DataJuicerTestCaseBase):
         out = m.process_single(sample)
         self.assertEqual(out["query"], DEFAULT_REDACTION_PLACEHOLDER)
 
-    def _redact(self, sample, suspected, **kwargs):
+    def _redact(self, sample, suspected, prefix="", **kwargs):
         """Run the mapper in a redaction mode with a fixed LLM reply."""
-        reply = json.dumps({"suspected": suspected, "likely_clean": False})
+        reply = prefix + json.dumps({"suspected": suspected, "likely_clean": False})
         with patch("data_juicer.ops.mapper.pii_llm_suspect_mapper.prepare_model"), patch(
             "data_juicer.ops.mapper.pii_llm_suspect_mapper.get_model",
             return_value=lambda messages, **kw: reply,
@@ -401,6 +401,13 @@ class TestPiiLlmSuspectMapper(DataJuicerTestCaseBase):
         suspected = [{"field": "query", "category": "secret", "evidence": token}]
         out = self._redact({"query": f"use {token} now"}, suspected, redaction_mode="evidence")
         self.assertEqual(out["query"], f"use {DEFAULT_REDACTION_PLACEHOLDER} now")
+
+    def test_redaction_when_reply_has_extra_braces(self):
+        suspected = [{"field": "query", "category": "name", "evidence": "Zhang San"}]
+        for prefix in ("The text contains {name}.\n", '<think>Maybe {"suspected": []}?</think>\n'):
+            with self.subTest(prefix=prefix):
+                out = self._redact({"query": "Contact Zhang San"}, suspected, prefix=prefix, redaction_mode="evidence")
+                self.assertEqual(out["query"], f"Contact {DEFAULT_REDACTION_PLACEHOLDER}")
 
     def test_redaction_ignores_missing_evidence(self):
         suspected = [{"field": "query", "category": "name", "evidence": None}, "not a finding"]

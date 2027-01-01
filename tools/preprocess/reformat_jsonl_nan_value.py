@@ -50,7 +50,11 @@ def reformat_jsonl(fp, jsonl_fp, features):
     :param features: reference feature to use for dataset.
     """
     with jsonlines.open(fp, "r") as reader:
-        objs = [obj for obj in reader]
+        try:
+            objs = list(reader)
+        except jsonlines.InvalidLineError as exc:
+            # The pool cannot unpickle InvalidLineError because its args omit the line and line number.
+            raise ValueError(f"Invalid JSONL in {fp} at line {exc.lineno}") from None
     ds = Dataset.from_list(objs, features=features)
     ds.to_json(jsonl_fp, force_ascii=False)
 
@@ -81,15 +85,14 @@ def main(src_dir, target_dir, num_proc=1):
     if not os.path.exists(target_dir):
         os.makedirs(target_dir, exist_ok=True)
 
-    pool = Pool(num_proc)
     features = get_non_nan_features(src_dir)
+    jobs = []
     for fp in fp_iter(src_dir):
         print(fp)
-        jsonl_fp = os.path.join(target_dir, fp.name)
-        pool.apply_async(reformat_jsonl, args=(str(fp), jsonl_fp, features))
+        jobs.append((str(fp), os.path.join(target_dir, fp.name), features))
 
-    pool.close()
-    pool.join()
+    with Pool(num_proc) as pool:
+        pool.starmap(reformat_jsonl, jobs, chunksize=1)
 
 
 if __name__ == "__main__":

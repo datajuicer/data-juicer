@@ -42,7 +42,8 @@ class HuggingfaceGenerator(AbstractGenerator):
     def generate(self, texts, max_tokens, temperature):
         texts = [format_question(text) for text in texts]
         inputs = self.tokenizer(texts, return_tensors="pt", padding=True).to(self.model.device)
-        outputs = self.model.generate(**inputs, max_new_tokens=max_tokens, do_sample=True, temperature=temperature)
+        sampling = {"do_sample": False} if temperature == 0 else {"do_sample": True, "temperature": temperature}
+        outputs = self.model.generate(**inputs, max_new_tokens=max_tokens, **sampling)
         return [
             self.tokenizer.decode(output[inputs.input_ids.shape[1] :], skip_special_tokens=True) for output in outputs
         ]

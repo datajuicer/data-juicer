@@ -1385,6 +1385,15 @@ process:
   - image_deduplicator:                                     # deduplicator to deduplicate samples at document-level using exact matching of images between documents.
       method: phash                                           # hash method for image. One of [phash, dhash, whash, ahash]
       consider_text: false                                    # whether to consider text hash together with image hash when applying deduplication.
+  - substring_deduplicator:                                 # find exact text spans repeated across documents
+      min_length: 50                                          # minimum match length in Unicode code points
+      action: audit                                           # audit or rewrite
+      replacement_separator: ""                               # insert once per merged span in rewrite mode
+      audit_field: substring_dedup_audit                      # output column, or null to disable in rewrite mode
+      source_id_key: null                                     # optional column of non-null string or integer IDs
+      max_memory_bytes: 67108864                              # posting buffer budget in bytes
+      num_spill_partitions: 64                                # number of disk partitions (1 to 256)
+      temp_dir: null                                          # use the system temporary directory by default
   - video_deduplicator:                                     # deduplicator to deduplicate samples at document-level using exact matching of videos between documents.
       consider_text: false                                    # whether to consider text hash together with video hash when applying deduplication.
   - ray_video_deduplicator:                                 # the simple video deduplicator that can run on multi-nodes using md5 hashing exact matching method

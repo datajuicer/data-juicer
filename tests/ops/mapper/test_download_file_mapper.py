@@ -7,6 +7,9 @@ import threading
 import numpy as np
 from functools import partial
 from http.server import HTTPServer, SimpleHTTPRequestHandler
+from unittest.mock import patch
+
+from aiohttp import StreamReader
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.utils.mm_utils import load_image, load_image_byte
@@ -83,6 +86,42 @@ class DownloadFileMapperTest(DataJuicerTestCaseBase):
                         res[save_field][j],
                         load_image_byte(os.path.join(self.data_path, fname))
                     )
+
+    def test_save_dir_only_reads_in_chunks_and_returns_no_bytes(self):
+        op = DownloadFileMapper(download_field='images', save_dir=self.temp_dir)
+        read = StreamReader.read
+        sizes = []
+
+        async def record_read(stream, n=-1):
+            sizes.append(n)
+            return await read(stream, n)
+
+        with patch.object(StreamReader, 'read', record_read):
+            (result,) = op.download_files_async([self.img1_url], [False], self.temp_dir)
+
+        _, path, status, _, content = result
+        self.assertEqual(status, 'success')
+        self.assertIsNone(content, "A path-only download should not retain the body")
+        self.assertTrue(sizes)
+        self.assertGreater(min(sizes), 0)
+        self.assertLess(max(sizes), osp.getsize(self.img1_path))
+        self.assertEqual(load_image_byte(path), load_image_byte(self.img1_path))
+
+    def test_interrupted_download_is_not_cached(self):
+        op = DownloadFileMapper(download_field='images', save_dir=self.temp_dir)
+
+        def truncate(handler, source, output):
+            # Send less than the advertised Content-Length.
+            output.write(source.read(1024))
+
+        with patch.object(SimpleHTTPRequestHandler, 'copyfile', truncate):
+            failed = op.process_batched({'images': [[self.img1_url]]})
+        self.assertEqual(failed['images'], [[self.img1_url]])
+        self.assertEqual(os.listdir(self.temp_dir), [])
+
+        retried = op.process_batched({'images': [[self.img1_url]]})
+        path = retried['images'][0][0]
+        self.assertEqual(load_image_byte(path), load_image_byte(self.img1_path))
 
     def test_image_download(self):
         ds_list = [{

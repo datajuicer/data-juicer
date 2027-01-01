@@ -55,4 +55,5 @@ class AgentToolRelevanceMapper(_DialogQualityLLMMapperBase):
             primary_tool_key=self.primary_tool_key,
             max_query_chars=self.max_query_chars_for_prompt,
             max_response_chars=self.max_response_chars_for_prompt,
+            truncation_mode=self.truncation_mode,
         )

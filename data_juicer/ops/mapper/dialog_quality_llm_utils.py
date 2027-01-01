@@ -65,6 +65,7 @@ def build_dialog_turn_eval_user_content(
     max_round: int,
     max_query_chars: int,
     max_response_chars: int,
+    truncation_mode: str = "head",
 ) -> str:
     """Earlier turns + last user message + assistant span to score."""
     turns = _normalize_dialog_tail(
@@ -84,6 +85,7 @@ def build_dialog_turn_eval_user_content(
             a,
             max_query_chars,
             max_response_chars,
+            truncation_mode,
         )
         chunks.append(f"[User]\n{qu}\n[Assistant]\n{au}\n")
     lu, lr = clip_query_response_pair(
@@ -91,6 +93,7 @@ def build_dialog_turn_eval_user_content(
         last[1],
         max_query_chars,
         max_response_chars,
+        truncation_mode,
     )
     early = "".join(chunks)
     return (
@@ -105,12 +108,13 @@ def build_agent_trace_eval_user_content(
     *,
     text_key: str,
     max_chars: int,
+    truncation_mode: str = "head",
 ) -> str:
     """Flattened session text (e.g. after agent_dialog_normalize_mapper)."""
     t = sample.get(text_key)
     if not isinstance(t, str) or not t.strip():
         return ""
-    clipped = clip_text_for_dialog_prompt(t, max_chars, "text truncated")
+    clipped = clip_text_for_dialog_prompt(t, max_chars, "text truncated", truncation_mode)
     return f"### Session trace excerpt (may include tool output)\n{clipped}\n"
 
 
@@ -123,6 +127,7 @@ def build_agent_tool_fit_user_content(
     primary_tool_key: str,
     max_query_chars: int,
     max_response_chars: int,
+    truncation_mode: str = "head",
 ) -> str:
     q = sample.get(query_key) or ""
     r = sample.get(response_key) or ""
@@ -131,6 +136,7 @@ def build_agent_tool_fit_user_content(
         r,
         max_query_chars,
         max_response_chars,
+        truncation_mode,
     )
     meta = sample.get(Fields.meta) or {}
     if not isinstance(meta, dict):

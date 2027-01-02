@@ -231,6 +231,7 @@ class DialogIntentDetectionMapper(Mapper):
                 },
             ]
 
+            analysis, labels = "", ""
             for _ in range(self.try_num):
                 try:
                     response = client(messages, **self.sampling_params)

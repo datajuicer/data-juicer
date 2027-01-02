@@ -101,6 +101,8 @@ Use a trusted environment. Recipes run with the server user's file and network a
 4. Call `recipe_dependencies` with the same inline object to inspect direct dependencies in the server interpreter. This tool cannot install packages.
 5. Pass the same `source` to `recipe_run` or `recipe_analyze`. Each call runs in a separate interpreter and waits for completion.
 
+If the worker fails, check `isError` and read `stage`, `error_type` and `error` from `structuredContent`. For `configuration`, correct the recipe and validate again. For `execution`, pass the returned `work_dir` to `job_status` before retrying. The response also includes `job_id`. Status can be `unknown` if no events were recorded. For `worker`, check `exit_code` and the server log. Do not assume that no output was written. Errors rejected before a worker starts may only have text.
+
 ```json
 {"source":{"dataset_path":"input.jsonl","process":[{"text_length_filter":{"min_len":10}}]}}
 ```

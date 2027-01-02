@@ -32,11 +32,26 @@ async def _execute(operation, source):
                 process.terminate()
                 await process.wait()
             raise
-        if not reply.is_file():
-            raise RuntimeError(f"Recipe worker exited with code {process.returncode}. Check the server log.")
-        result = json.loads(reply.read_text(encoding="utf-8"))
-        if process.returncode:
-            raise RuntimeError(result["error"])
+        try:
+            result = json.loads(reply.read_text(encoding="utf-8"))
+        except (FileNotFoundError, UnicodeDecodeError, json.JSONDecodeError):
+            # The worker may exit before writing a complete reply.
+            result = {}
+        if not result or (process.returncode and "error" not in result):
+            result = {
+                "stage": "worker",
+                "error_type": "InvalidWorkerReply",
+                "exit_code": process.returncode,
+                "error": f"Recipe worker exited with code {process.returncode}. Check the server log.",
+            }
+        if "error" in result:
+            from mcp.types import CallToolResult, TextContent
+
+            return CallToolResult(
+                isError=True,
+                content=[TextContent(type="text", text=result["error"])],
+                structuredContent=result,
+            )
         return result
 
 
@@ -126,12 +141,12 @@ def create_mcp_server(port=8080, *, job_root="outputs"):
 
     @server.tool()
     async def recipe_run(source: dict) -> dict[str, object]:
-        """Run an inline processing recipe. Use the returned work_dir with the job tools."""
+        """Run an inline processing recipe. On failure inspect stage and use work_dir if available."""
         return await execute("run", source)
 
     @server.tool()
     async def recipe_analyze(source: dict) -> dict[str, object]:
-        """Analyze statistics and tags for an inline recipe. Return the resolved job directory."""
+        """Analyze statistics and tags for an inline recipe. On failure inspect stage and use work_dir if available."""
         return await execute("analyze", source)
 
     for name in readers.__all__:

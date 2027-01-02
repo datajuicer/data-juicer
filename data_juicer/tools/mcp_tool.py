@@ -69,12 +69,20 @@ if __name__ == "__main__":
     from pathlib import Path
 
     operation, reply = sys.argv[1:]
+    cfg = None
     try:
         cfg = init_recipe_mapping(json.load(sys.stdin), allow_auto=operation == "analyze")
         entry = {"run": recipe.run, "analyze": recipe.analyze}[operation]
         entry(cfg)
         result = {"job_id": cfg.job_id, "work_dir": cfg.work_dir, "export_path": cfg.export_path}
     except Exception as exc:
-        Path(reply).write_text(json.dumps({"error": str(exc)}), encoding="utf-8")
+        failure = {
+            "error": str(exc),
+            "error_type": type(exc).__name__,
+            "stage": "configuration" if cfg is None else "execution",
+        }
+        if cfg is not None:
+            failure.update(job_id=cfg.job_id, work_dir=cfg.work_dir)
+        Path(reply).write_text(json.dumps(failure), encoding="utf-8")
         raise
     Path(reply).write_text(json.dumps(result), encoding="utf-8")

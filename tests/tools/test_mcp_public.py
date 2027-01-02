@@ -148,3 +148,47 @@ def test_inline_recipe_returns_a_queryable_job(tmp_path, monkeypatch):
                 assert status.structuredContent["result"]["output_rows"] == (1 if action == "run" else 2)
 
     asyncio.run(run())
+
+
+def test_failed_recipe_reports_stage_and_resolved_job(tmp_path, monkeypatch):
+    monkeypatch.delenv("DJ_OPS_LIST_PATH", raising=False)
+    server = mcp_server.create_mcp_server(job_root=tmp_path)
+
+    async def run():
+        async with client_session(server._mcp_server) as client:
+            invalid = await client.call_tool("recipe_run", {"source": {"np": 0}})
+            assert invalid.isError
+            assert invalid.structuredContent["stage"] == "configuration"
+            assert "work_dir" not in invalid.structuredContent
+            assert "job_id" not in invalid.structuredContent
+
+            for tool in ("recipe_run", "recipe_analyze"):
+                source = {"dataset_path": str(tmp_path / "missing.jsonl"), "process": [{"text_length_filter": {}}]}
+                response = await client.call_tool(tool, {"source": source})
+                assert response.isError
+                failure = response.structuredContent
+                assert failure["stage"] == "execution"
+                assert failure["error_type"] == "ValueError"
+                assert failure["error"] == response.content[0].text
+                assert Path(failure["work_dir"]) == tmp_path / failure["job_id"]
+                status = await client.call_tool("job_status", {"work_dir": failure["work_dir"]})
+                assert not status.isError
+
+    asyncio.run(run())
+
+
+def test_worker_exit_without_complete_reply(monkeypatch):
+    from unittest.mock import AsyncMock, Mock
+
+    async def start(*args, **kwargs):
+        if partial:
+            Path(args[-1]).write_bytes(b'{"job_id":')
+        return Mock(returncode=1, communicate=AsyncMock())
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", start)
+    for partial in (False, True):
+        response = asyncio.run(mcp_server._execute("run", {}))
+        assert response.isError
+        assert response.structuredContent["stage"] == "worker"
+        assert response.structuredContent["exit_code"] == 1
+        assert "work_dir" not in response.structuredContent

@@ -107,6 +107,8 @@ Use a trusted environment. Recipes run with the server user's file and network a
 
 The response includes `job_id` and `work_dir`. Use that directory with `job_status`, `job_events`, `job_logs`, `job_metrics` and `job_traces`. Use a known job ID to query while it runs. For analysis, check the status artifacts for reports. A recorded event alone cannot establish process liveness.
 
+With local event logging enabled, a dataset setup error is recorded as `failed` even before the first operator runs. If the client supplied a job ID, query that directory with `job_status`, correct the input and submit again. Reusing an ID does not request checkpoint resume.
+
 Set `open_tracer: true` before processing to inspect rejected filter samples with `job_traces`. The default `trace_num` caps collection at 10 samples per operator. Sample counts do not measure total removals. Ray deduplication does not emit duplicate pairs.
 
 Job directories are relative to `--job-root` (default `outputs`). Absolute job directories must be inside it. The default export path is `<root>/{job_id}/processed_data.jsonl`, with one process by default. The root limits job queries. Explicit recipe inputs and exports can use other server paths.

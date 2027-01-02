@@ -70,7 +70,8 @@ class DefaultExecutor(ExecutorBase, DAGExecutionMixin, LocalObservationMixin):
 
         # setup dataset builder
         logger.info("Setting up dataset builder...")
-        self.dataset_builder = DatasetBuilder(self.cfg, executor_type=self.executor_type)
+        with self._observe_dataset_setup("process"):
+            self.dataset_builder = DatasetBuilder(self.cfg, executor_type=self.executor_type)
 
         # whether to use checkpoint mechanism. If it's true, Executor will
         # check if there are existing checkpoints first and try to load the

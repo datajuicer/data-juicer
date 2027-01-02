@@ -58,7 +58,8 @@ class Analyzer(LocalObservationMixin):
 
         # setup dataset builder
         logger.info("Setting up dataset builder...")
-        self.dataset_builder = DatasetBuilder(self.cfg, executor_type=self.executor_type)
+        with self._observe_dataset_setup("analyze"):
+            self.dataset_builder = DatasetBuilder(self.cfg, executor_type=self.executor_type)
 
         # prepare exporter and check export path suffix
         # NOTICE: no need to export dataset texts for analyzer

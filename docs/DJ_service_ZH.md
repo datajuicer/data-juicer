@@ -101,6 +101,8 @@ dj-mcp
 4. 调用 `recipe_dependencies` 查看服务端解释器中的直接依赖。此工具只读，无法远程安装依赖。
 5. 将同一份 `source` 传给 `recipe_run` 或 `recipe_analyze`。每次调用在独立解释器中运行，完成后返回结果。
 
+工作进程失败时，检查 `isError`，从 `structuredContent` 读取 `stage`、`error_type` 和 `error`。若阶段为 `configuration`，修正配方后重新校验。若为 `execution`，响应包含 `job_id` 和 `work_dir`，重试前可用该目录查询 `job_status`。尚未记录事件时状态可能为 `unknown`。若为 `worker`，检查 `exit_code` 和服务日志，确认是否已写入部分输出。启动工作进程前拒绝的请求可能只有文本错误。
+
 ```json
 {"source":{"dataset_path":"input.jsonl","process":[{"text_length_filter":{"min_len":10}}]}}
 ```

@@ -161,6 +161,7 @@ from .video_normal_map_mapper import VideoNormalMapMapper
 from .video_object_segmenting_mapper import VideoObjectSegmentingMapper
 from .video_optical_flow_mapper import VideoOpticalFlowMapper
 from .video_prediction_window_mapper import VideoPredictionWindowMapper
+from .video_prediction_window_quality_mapper import VideoPredictionWindowQualityMapper
 from .video_remove_watermark_mapper import VideoRemoveWatermarkMapper
 from .video_resize_aspect_ratio_mapper import VideoResizeAspectRatioMapper
 from .video_resize_resolution_mapper import VideoResizeResolutionMapper
@@ -335,4 +336,5 @@ __all__ = [
     "AgentToolLatencyMapper",
     "RobotValidSegmentMapper",
     "RobotEpisodeQualityMapper",
+    "VideoPredictionWindowQualityMapper",
 ]

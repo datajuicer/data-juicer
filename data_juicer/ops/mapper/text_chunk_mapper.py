@@ -1,9 +1,11 @@
 import re
+from copy import deepcopy
 from itertools import chain
 from typing import Union
 
 from pydantic import NonNegativeInt, PositiveInt
 
+from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
 
 from ..base_op import OPERATORS, Mapper
@@ -165,16 +167,30 @@ class TextChunkMapper(Mapper):
 
         return chunks
 
+    @staticmethod
+    def _chunk_stats(parent, chunk):
+        if not parent:
+            return {}
+        stats = deepcopy(parent)
+        if StatsKeys.text_len in stats:
+            stats[StatsKeys.text_len] = len(chunk)
+        return stats
+
     def process_batched(self, samples, rank=None):
-        sample_num = len(samples[self.text_key])
+        chunks = [self.get_text_chunks(text, rank=rank) for text in samples[self.text_key]]
+        samples[self.text_key] = list(chain.from_iterable(chunks))
 
-        samples[self.text_key] = [self.get_text_chunks(text, rank=rank) for text in samples[self.text_key]]
-
-        for key in samples:
-            if key != self.text_key:
-                samples[key] = [[samples[key][i]] * len(samples[self.text_key][i]) for i in range(sample_num)]
-
-        for key in samples:
-            samples[key] = list(chain(*samples[key]))
+        # Fused filters write stats and cache intermediate results in place.
+        for key, values in samples.items():
+            if key == self.text_key:
+                continue
+            if key == Fields.stats:
+                samples[key] = [
+                    self._chunk_stats(parent, chunk) for parent, parts in zip(values, chunks) for chunk in parts
+                ]
+            elif key == Fields.context:
+                samples[key] = [{} for _ in samples[self.text_key]]
+            else:
+                samples[key] = [value for value, parts in zip(values, chunks) for _ in parts]
 
         return samples

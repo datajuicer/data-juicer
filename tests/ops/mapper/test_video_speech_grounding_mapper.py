@@ -27,6 +27,17 @@ class VideoSpeechGroundingMapperTest(unittest.TestCase):
             "visual_intervals": [interval(0, 50, 100), interval(0, 0, 50), interval(1, 0, 30)],
         }
 
+    def test_regression_decimal_overlap_threshold(self):
+        mapper = VideoSpeechGroundingMapper(min_speech_overlap=0.5)
+        for end, expected in [(0.29999, 0), (0.3, 1), (0.30001, 1)]:
+            sample = {
+                "videos": ["clip.mp4"],
+                "speech_segments": [interval(0, 0.1, 0.5, "hello")],
+                "visual_intervals": [interval(0, 0.1, end)],
+            }
+            result = mapper.process_single(sample)["speech_grounding"]
+            self.assertEqual(result["retained_segment_count"], expected)
+
     def test_exact_intersections_without_cross_video_matches(self):
         result = VideoSpeechGroundingMapper(min_speech_overlap=0.5).process_single(self.sample)["speech_grounding"]
         matches = result["matches"]

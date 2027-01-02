@@ -42,7 +42,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | Type 类型 | Number 数量 | Description 描述 |
 |------|:------:|-------------|
 | [aggregator](#aggregator) | 4 | Aggregate for batched samples, such as summary or conclusion. 对批量样本进行汇总，如得出总结或结论。 |
-| [deduplicator](#deduplicator) | 11 | Detects and removes duplicate samples. 识别、删除重复样本。 |
+| [deduplicator](#deduplicator) | 13 | Detects and removes duplicate samples. 识别、删除重复样本。 |
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
@@ -92,7 +92,9 @@ All the specific operators are listed below, each featured with several capabili
 | ray_bts_minhash_deduplicator | 🔤Text 💻CPU 🟡Beta | A MinhashLSH deduplicator that operates in Ray distributed mode. 在Ray分布式模式下运行的MinhashLSH重复数据删除程序。 | [info](operators/deduplicator/ray_bts_minhash_deduplicator.md) | [BTS Union-Find](https://ieeexplore.ieee.org/document/10598116) |
 | ray_document_deduplicator | 🔤Text 💻CPU 🟡Beta | Deduplicates samples at the document level using exact matching in Ray distributed mode. 在Ray分布式模式下使用精确匹配在文档级别删除重复的样本。 | [info](operators/deduplicator/ray_document_deduplicator.md) | - |
 | ray_image_deduplicator | 🏞Image 💻CPU 🟡Beta | Deduplicates samples at the document level using exact matching of images in Ray distributed mode. 在光线分布模式下使用图像的精确匹配在文档级别删除重复样本。 | [info](operators/deduplicator/ray_image_deduplicator.md) | - |
+| ray_semantic_deduplicator | 🔮Multimodal 🚀GPU 🧩HF 🟡Beta | Remove semantic duplicates across Ray Data blocks using text, image or video embeddings. 使用文本、图像或视频向量跨 Ray Data 数据块去除语义重复样本。 | [info](operators/deduplicator/ray_semantic_deduplicator.md) | - |
 | ray_video_deduplicator | 🎬Video 💻CPU 🟡Beta | Deduplicates samples at document-level using exact matching of videos in Ray distributed mode. 在Ray分布式模式下使用视频的精确匹配在文档级删除重复样本。 | [info](operators/deduplicator/ray_video_deduplicator.md) | - |
+| semantic_deduplicator | 🔮Multimodal 🚀GPU 🧩HF 🟡Beta | Remove semantic duplicates using cosine similarity between text, image or video embeddings. 根据文本、图像或视频向量的余弦相似度去除语义重复样本。 | [info](operators/deduplicator/semantic_deduplicator.md) | - |
 | video_deduplicator | 🎬Video 💻CPU 🟢Stable | Deduplicates samples at the document level using exact matching of videos. 使用视频的精确匹配在文档级别删除重复的样本。 | [info](operators/deduplicator/video_deduplicator.md) | - |
 
 ## filter <a name="filter"/>

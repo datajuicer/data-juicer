@@ -52,6 +52,8 @@ class RayImageDeduplicator(RayBasicDeduplicator):
         :param args: extra args
         :param kwargs: extra args
         """
+        # Keep batched backend calls without bundling 1,000 rows of inline media.
+        kwargs.setdefault("batch_size", 64)
         super().__init__(backend=backend, redis_address=redis_address, *args, **kwargs)
         if method not in HASH_METHOD:
             raise ValueError(f"Keep strategy [{method}] is not supported. " f"Can only be one of {HASH_METHOD}.")

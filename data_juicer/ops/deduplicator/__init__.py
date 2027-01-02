@@ -1,3 +1,4 @@
+from .audio_overlap_deduplicator import AudioOverlapDeduplicator
 from .document_deduplicator import DocumentDeduplicator
 from .document_line_deduplicator import DocumentLineDeduplicator
 from .document_minhash_deduplicator import (
@@ -22,6 +23,7 @@ from .ray_video_deduplicator import RayVideoDeduplicator
 from .video_deduplicator import VideoDeduplicator
 
 __all__ = [
+    "AudioOverlapDeduplicator",
     "DocumentDeduplicator",
     "DocumentLineDeduplicator",
     "DocumentMinhashDeduplicator",

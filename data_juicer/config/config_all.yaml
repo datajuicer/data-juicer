@@ -160,6 +160,10 @@ process:
       trajectory_field: "trajectory"
       timestamp_key: "timestamp_ms"
       output_field: "tool_latency"
+  - agent_repeated_tool_call_mapper:
+      messages_field: "messages"
+      trajectory_field: "trajectory"
+      output_field: "repeated_tool_calls"
   - agent_trace_to_trajectory_mapper:
       messages_field: messages
       trajectory_field: trajectory

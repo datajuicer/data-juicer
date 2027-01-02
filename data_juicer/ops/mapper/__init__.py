@@ -1,6 +1,7 @@
 from .agent_bad_case_signal_mapper import AgentBadCaseSignalMapper
 from .agent_dialog_normalize_mapper import AgentDialogNormalizeMapper
 from .agent_insight_llm_mapper import AgentInsightLLMMapper
+from .agent_repeated_tool_call_mapper import AgentRepeatedToolCallMapper
 from .agent_skill_insight_mapper import AgentSkillInsightMapper
 from .agent_tool_latency_mapper import AgentToolLatencyMapper
 from .agent_tool_relevance_mapper import AgentToolRelevanceMapper
@@ -184,6 +185,7 @@ __all__ = [
     "AgentBadCaseSignalMapper",
     "AgentDialogNormalizeMapper",
     "AgentInsightLLMMapper",
+    "AgentRepeatedToolCallMapper",
     "AgentSkillInsightMapper",
     "AgentToolTypeMapper",
     "AgentToolRelevanceMapper",

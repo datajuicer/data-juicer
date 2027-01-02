@@ -2,11 +2,13 @@ import asyncio
 import copy
 import os
 import os.path as osp
+from tempfile import TemporaryDirectory
 from typing import List, Union
 
 from loguru import logger
 
 from data_juicer.ops.base_op import OPERATORS, Mapper
+from data_juicer.utils.file_utils import download_filename
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.s3_utils import get_aws_credentials
 
@@ -53,7 +55,7 @@ class S3DownloadFileMapper(Mapper):
         Initialization method.
 
         :param download_field: The field name to get the URL/path to download.
-        :param save_dir: The directory to save downloaded files.
+        :param save_dir: Saved names include a hash of the endpoint and full S3 URL.
         :param save_field: The field name to save the downloaded file content.
         :param resume_download: Whether to resume download. If True, skip the sample if it exists.
         :param timeout: (Deprecated) Kept for backward compatibility, not used for S3 downloads.
@@ -172,15 +174,15 @@ class S3DownloadFileMapper(Mapper):
                 if save_dir:
                     os.makedirs(save_dir, exist_ok=True)
 
-                # Download to file
-                self.s3_client.download_file(bucket, key, save_path)
-                logger.debug(f"Downloaded S3 file: {s3_url} -> {save_path}")
-
-                # Read content if needed
-                content = None
-                if return_content:
-                    with open(save_path, "rb") as f:
-                        content = f.read()
+                # Read and publish only a completed transfer, even on refresh.
+                with TemporaryDirectory(dir=save_dir or ".") as staging:
+                    path = osp.join(staging, "download")
+                    self.s3_client.download_file(bucket, key, path)
+                    content = None
+                    if return_content:
+                        with open(path, "rb") as f:
+                            content = f.read()
+                    os.replace(path, save_path)
 
                 return "success", None, content, save_path
 
@@ -222,11 +224,11 @@ class S3DownloadFileMapper(Mapper):
                     # Handle S3 URLs (synchronous operation in async context)
                     if self._is_s3_url(url):
                         if save_dir:
-                            filename = os.path.basename(self._parse_s3_url(url)[1])
+                            filename = download_filename(url, (self.s3_config or {}).get("endpoint_url"))
                             save_path = osp.join(save_dir, filename)
 
                             # Check if file exists and resume is enabled
-                            if os.path.exists(save_path) and self.resume_download:
+                            if self.resume_download and osp.isfile(save_path):
                                 if return_content:
                                     with open(save_path, "rb") as f:
                                         content = f.read()
@@ -263,14 +265,26 @@ class S3DownloadFileMapper(Mapper):
                 return idx, save_path, status, response, content
 
         semaphore = asyncio.Semaphore(self.max_concurrent)
-        tasks = [
-            _download_file(semaphore, idx, url, save_dir, return_contents[idx], **kwargs)
-            for idx, url in enumerate(urls)
-        ]
-        results = await asyncio.gather(*tasks)
-        results.sort(key=lambda x: x[0])
+        # Group repeated destinations before taking semaphore slots. A repeated
+        # URL may need bytes for only some of its rows.
+        pending = {}
+        tasks = []
+        need_bytes = {url for url, want in zip(urls, return_contents) if want and isinstance(url, str)}
+        for idx, url in enumerate(urls):
+            if save_dir and isinstance(url, str) and self._is_s3_url(url):
+                if url not in pending:
+                    pending[url] = asyncio.create_task(
+                        _download_file(semaphore, idx, url, save_dir, url in need_bytes, **kwargs)
+                    )
+                tasks.append(pending[url])
+            else:
+                tasks.append(_download_file(semaphore, idx, url, save_dir, return_contents[idx], **kwargs))
 
-        return results
+        results = await asyncio.gather(*tasks)
+        return [
+            (idx, path, status, response, content if return_contents[idx] else None)
+            for idx, (_, path, status, response, content) in enumerate(results)
+        ]
 
     def _flat_urls(self, nested_urls):
         """Flatten nested URLs while preserving structure information."""

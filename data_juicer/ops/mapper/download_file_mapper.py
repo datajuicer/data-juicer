@@ -2,13 +2,17 @@ import asyncio
 import copy
 import os
 import os.path as osp
+from tempfile import TemporaryDirectory
 from typing import List, Union
-from urllib.parse import urlparse
 
 import aiohttp
 from loguru import logger
 
-from data_juicer.utils.file_utils import download_file, is_remote_path
+from data_juicer.utils.file_utils import (
+    download_file,
+    download_filename,
+    is_remote_path,
+)
 
 from ..base_op import OPERATORS, Mapper
 
@@ -44,7 +48,7 @@ class DownloadFileMapper(Mapper):
         """
         Initialization method.
 
-        :param save_dir: The directory to save downloaded files.
+        :param save_dir: Saved names include a hash of the URL. Only matching names are reused on resume.
         :param download_field: The filed name to get the url to download.
         :param save_field: The filed name to save the downloaded file content.
         :param resume_download: Whether to resume download. if True, skip the sample if it exists.
@@ -73,6 +77,18 @@ class DownloadFileMapper(Mapper):
 
     def download_files_async(self, urls, return_contents, save_dir=None, **kwargs):
 
+        pending = {}
+
+        async def fetch(session, semaphore, url, destination):
+            async with semaphore:
+                with TemporaryDirectory(dir=save_dir) as staging:
+                    path = osp.join(staging, "download")
+                    result = await download_file(
+                        session, url, path, return_content=True, timeout=self.timeout, **kwargs
+                    )
+                    os.replace(path, destination)
+                    return result
+
         async def _download_file(
             session: aiohttp.ClientSession,
             semaphore: asyncio.Semaphore,
@@ -99,18 +115,21 @@ class DownloadFileMapper(Mapper):
                     return idx, save_path, status, response, content
 
                 if save_dir:
-                    filename = os.path.basename(urlparse(url).path)
-                    save_path = osp.join(save_dir, filename)
-                    if os.path.exists(save_path):
+                    save_path = osp.join(save_dir, download_filename(url))
+                    if self.resume_download and osp.isfile(save_path):
                         if return_content:
                             with open(save_path, "rb") as f:
                                 content = f.read()
                         return idx, save_path, status, response, content
 
-                async with semaphore:
-                    response, content = await download_file(
-                        session, url, save_path, return_content=True, timeout=self.timeout, **kwargs
-                    )
+                    if url not in pending:
+                        pending[url] = asyncio.create_task(fetch(session, semaphore, url, save_path))
+                    response, content = await pending[url]
+                else:
+                    async with semaphore:
+                        response, content = await download_file(
+                            session, url, None, return_content=True, timeout=self.timeout, **kwargs
+                        )
             except Exception as e:
                 status = "failed"
                 response = str(e)

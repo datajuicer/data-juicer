@@ -26,7 +26,8 @@ class S3UploadFileMapper(Mapper):
     - Skipping already uploaded files (based on S3 key)
 
     The operator processes nested lists of paths, maintaining the original structure
-    in the output."""
+    in the output. Different local files targeting the same key in a batch are
+    left in place and reported as failed. Repeated paths share one upload."""
 
     _batched_op = True
 
@@ -222,12 +223,35 @@ class S3UploadFileMapper(Mapper):
                     return idx, "failed", path, error_msg
 
         semaphore = asyncio.Semaphore(self.max_concurrent)
-        tasks = [_upload_file(semaphore, idx, path) for idx, path in enumerate(paths)]
-        results = await asyncio.gather(*tasks)
-        results = list(results)
-        results.sort(key=lambda x: x[0])
+        # A bucket and prefix are shared by the batch. Plan each destination
+        # before starting any transfers, including those that remove local files.
+        owners = {}
+        conflicts = set()
+        indices = []
+        for idx, path in enumerate(paths):
+            if not isinstance(path, str) or self._is_s3_url(path):
+                indices.append(idx)
+                continue
+            name = os.path.basename(path)
+            first = owners.setdefault(name, idx)
+            if path != paths[first] and os.path.realpath(path) != os.path.realpath(paths[first]):
+                conflicts.add(first)
+            indices.append(first)
 
-        return results
+        tasks = [
+            _upload_file(semaphore, idx, paths[idx])
+            for idx, first in enumerate(indices)
+            if idx == first and first not in conflicts
+        ]
+        results = {result[0]: result for result in await asyncio.gather(*tasks)}
+        ordered = []
+        for idx, first in enumerate(indices):
+            if first in conflicts:
+                ordered.append((idx, "failed", paths[idx], "Different files target the same S3 key in this batch"))
+            else:
+                _, status, url, error = results[first]
+                ordered.append((idx, status, paths[idx] if status == "failed" else url, error))
+        return ordered
 
     def _flat_paths(self, nested_paths):
         """Flatten nested paths while preserving structure information."""

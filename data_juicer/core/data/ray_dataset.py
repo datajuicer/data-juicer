@@ -329,6 +329,11 @@ class RayDataset(DJDataset):
             batch_size = getattr(op, "batch_size", 1) if op.is_batched_op() else 1
             resource_kwargs = _build_ray_resource_kwargs(op)
             if isinstance(op, Mapper):
+                if callable(getattr(op, "run_ray", None)):
+                    self.data = op.run_ray(self.data)
+                    output_columns = getattr(op, "_terminal_output_columns", None)
+                    return set(output_columns()) if callable(output_columns) else set(self.data.columns() or ())
+
                 fn_kwargs = None
                 if op._requires_shared_arrow_schema:
                     # Read the physical block schemas. Dataset.schema() can report

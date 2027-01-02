@@ -112,6 +112,7 @@ from .scaffold_question_mapper import ScaffoldQuestionMapper
 from .sdxl_prompt2prompt_mapper import SDXLPrompt2PromptMapper
 from .sentence_augmentation_mapper import SentenceAugmentationMapper
 from .sentence_split_mapper import SentenceSplitMapper
+from .sequence_packing_mapper import SequencePackingMapper
 from .text_chunk_mapper import TextChunkMapper
 from .text_tagging_by_prompt_mapper import TextTaggingByPromptMapper
 from .tool_success_tagger_mapper import ToolSuccessTaggerMapper
@@ -286,6 +287,7 @@ __all__ = [
     "SDXLPrompt2PromptMapper",
     "SentenceAugmentationMapper",
     "SentenceSplitMapper",
+    "SequencePackingMapper",
     "TextChunkMapper",
     "TextTaggingByPromptMapper",
     "ToolSuccessTaggerMapper",

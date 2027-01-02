@@ -199,7 +199,6 @@ class VideoSplitBySceneMapper(Mapper):
 
     def _process_videos(self, sample, loaded_videos, temp_dir):
         output_video_keys = {}
-        scene_counts = {}
 
         for video_idx, loaded_video in enumerate(loaded_videos):
             # skip duplicate
@@ -215,20 +214,17 @@ class VideoSplitBySceneMapper(Mapper):
             # detect scenes
             detector = self.detector_class(self.threshold, self.min_scene_len, **self.detector_kwargs)
             try:
-                scene_list, output_keys = self._detect_scenes_and_split_video(
+                _, output_keys = self._detect_scenes_and_split_video(
                     loaded_video, detector, is_video_path, redirected_video_key
                 )
                 output_video_keys[video_idx] = output_keys
-                scene_counts[video_idx] = len(scene_list)
             except _SceneSplitError:
                 raise
             except Exception as e:
-                if temp_dir is not None and not is_video_path:
+                if not is_video_path or not os.path.isfile(loaded_video):
                     raise
-                # Log or handle the error gracefully
-                output_video_keys[video_idx] = [redirected_video_key]
-                scene_counts[video_idx] = 0
-                logger.error(f"Error processing video {loaded_video}: {e}")
+                output_video_keys[video_idx] = [loaded_video]
+                logger.error(f"Keeping the original video at index {video_idx} after scene detection failed: {e}")
 
             if self.output_format == "bytes":
                 from data_juicer.utils.mm_utils import load_file_byte
@@ -237,7 +233,7 @@ class VideoSplitBySceneMapper(Mapper):
 
         # replace split video tokens
         if self.text_key in sample:
-            scene_counts_iter = iter([scene_counts[key] for key in range(len(loaded_videos))])
+            scene_counts_iter = (len(paths) for paths in output_video_keys.values())
             sample[self.text_key] = re.sub(
                 re.escape(SpecialTokens.video),
                 lambda match: replace_func(match, scene_counts_iter),

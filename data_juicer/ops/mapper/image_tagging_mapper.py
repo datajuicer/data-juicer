@@ -4,11 +4,11 @@ import numpy as np
 
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.lazy_loader import LazyLoader
-from data_juicer.utils.mm_utils import load_data_with_context, load_image
 from data_juicer.utils.model_utils import get_model, prepare_model, ram, torch
 
 from ..base_op import OPERATORS, TAGGING_OPS, UNFORKABLE, Mapper
 from ..op_fusion import LOADED_IMAGES
+from .image_detection_yolo_mapper import _load_image_slots
 
 OP_NAME = "image_tagging_mapper"
 
@@ -58,25 +58,18 @@ class ImageTaggingMapper(Mapper):
             sample[Fields.meta][self.tag_field_name] = np.array([[]], dtype=np.str_)
             return sample
 
-        # load images
-        loaded_image_keys = sample[self.image_key]
-        sample, images = load_data_with_context(
-            sample, context, loaded_image_keys, load_image, mm_bytes_key=self.image_bytes_key
-        )
+        with _load_image_slots(sample, context, self.image_key, self.image_bytes_key) as (keys, images):
+            model = get_model(self.model_key, rank, self.use_cuda())
+            image_tags = {}
+            for key, image in images.items():
+                image_tensor = torch.unsqueeze(self.transform(image), dim=0).to(next(model.parameters()).device)
+                with torch.no_grad():
+                    tags, _ = model.generate_tag(image_tensor)
 
-        model = get_model(self.model_key, rank, self.use_cuda())
-        image_tags = []
-        for _, value in enumerate(loaded_image_keys):
-            image = images[value]
+                words = [word.strip() for word in tags[0].split("|")]
+                word_count = Counter(words)
+                sorted_word_list = [item for item, _ in word_count.most_common()]
+                image_tags[key] = np.array(sorted_word_list, dtype=np.str_)
 
-            image_tensor = torch.unsqueeze(self.transform(image), dim=0).to(next(model.parameters()).device)
-            with torch.no_grad():
-                tags, _ = model.generate_tag(image_tensor)
-
-            words = [word.strip() for word in tags[0].split("|")]
-            word_count = Counter(words)
-            sorted_word_list = [item for item, _ in word_count.most_common()]
-            image_tags.append(np.array(sorted_word_list, dtype=np.str_))
-
-        sample[Fields.meta][self.tag_field_name] = image_tags
+            sample[Fields.meta][self.tag_field_name] = [image_tags[key].copy() for key in keys]
         return sample

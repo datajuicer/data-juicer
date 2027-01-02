@@ -77,7 +77,10 @@ class VideoFFmpegWrappedMapper(Mapper):
                 continue
 
             output_key = transfer_filename(video_key, OP_NAME, self.save_dir, **self._init_parameters)
-            stream = ffmpeg.input(video_key).filter(self.filter_name, **self.filter_kwargs).output(output_key)
+            source = ffmpeg.input(video_key)
+            filtered = source.video.filter(self.filter_name, **self.filter_kwargs)
+            # A complex filter graph disables automatic audio selection. Map audio only when present.
+            stream = ffmpeg.output(filtered, source["a?"], output_key, acodec="copy")
             if self.global_args is not None:
                 stream = stream.global_args(*self.global_args)
             run_ffmpeg(stream, capture_stderr=self.capture_stderr, overwrite_output=self.overwrite_output)

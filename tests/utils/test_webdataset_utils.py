@@ -157,6 +157,49 @@ class WebDatasetUtilsTest(DataJuicerTestCaseBase):
         np.testing.assert_array_equal(decoded["array.npy"], array)
         np.testing.assert_array_equal(decoded["image.png"], image)
 
+    def test_jpeg_round_trips_like_jpg(self):
+        jpeg = self._image_bytes(fmt="JPEG")
+        path = self._write_bytes("image.jpeg", jpeg)
+        array = self._image_array()
+
+        for value in (path, jpeg, Image.fromarray(array), array):
+            with self.subTest(input_type=type(value).__name__):
+                encoded = _custom_default_encoder({"jpg": value, "jpeg": value, "image.jpeg": value})
+                decoded = _custom_default_decoder(encoded, format="PIL")
+
+                self.assertEqual(encoded["jpg"], jpeg)
+                for key in ("jpeg", "image.jpeg"):
+                    self.assertIsInstance(encoded[key], bytes)
+                    self.assertEqual(encoded[key], encoded["jpg"])
+                    self.assertIsInstance(decoded[key], Image.Image)
+                    self.assertEqual(decoded[key].size, (5, 4))
+                    self.assertEqual(decoded[key].mode, "RGB")
+                    np.testing.assert_array_equal(decoded[key], decoded["jpg"])
+
+    def test_jpegs_round_trip_like_jpgs_in_order(self):
+        images = [self._image_bytes(value, fmt="JPEG") for value in (10, 220)]
+        paths = [self._write_bytes(f"{i}.jpeg", data) for i, data in enumerate(images)]
+        expected = [_load_image(data) for data in images]
+
+        for values in (paths, images):
+            with self.subTest(input_type=type(values[0]).__name__):
+                encoded = _custom_default_encoder({"jpgs": values, "jpegs": values, "images.jpegs": values})
+                decoded = _custom_default_decoder(encoded, format="PIL")
+
+                self.assertEqual(pickle.loads(encoded["jpgs"]), images)
+                self.assertEqual(decoded["jpgs"], expected)
+                for key in ("jpegs", "images.jpegs"):
+                    self.assertEqual(encoded[key], encoded["jpgs"])
+                    self.assertEqual(decoded[key], decoded["jpgs"])
+
+    def test_unknown_extensions_and_metadata_are_unchanged(self):
+        keys = ("unknown.bin", "other.jpe", "__key__", "__jpeg__", "__meta.jpeg")
+        paths = dict.fromkeys(keys, "image.jpeg")
+        payloads = dict.fromkeys(keys, b"opaque")
+
+        self.assertEqual(_custom_default_encoder(paths), paths)
+        self.assertEqual(_custom_default_decoder(payloads, format="PIL"), payloads)
+
     def test_custom_encoder_decoder_handle_msgpack_and_audio_lists(self):
         import msgpack
 

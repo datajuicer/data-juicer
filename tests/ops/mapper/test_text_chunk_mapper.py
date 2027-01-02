@@ -456,6 +456,30 @@ class TextChunkMapperTest(DataJuicerTestCaseBase):
             op = TextChunkMapper(max_len=5, overlap_len=2, split_pattern=r'\|', tokenizer='test')
             self.assertEqual(op.get_text_chunks('abcd|efghijkl'), ['abcd', 'efghi', 'hijkl'])
 
+    def test_byte_level_tokenizer_does_not_split_characters(self):
+        # Byte-level BPE tokenizers spend several tokens on a character that
+        # has no token of its own; a chunk must not end or start between them.
+        class ByteTokenizer:
+            def encode(self, value):
+                return list(value.encode('utf-8'))
+
+            def decode(self, tokens):
+                return bytes(tokens).decode('utf-8', errors='replace')
+
+        text = 'بسم الله الرحمن الرحيم'
+        module = 'data_juicer.ops.mapper.text_chunk_mapper'
+        cases = [
+            (dict(split_pattern=None), ['بسم ', 'الل', 'ه ال', 'رحم', 'ن ال', 'رحي', 'م']),
+            (dict(split_pattern=None, overlap_len=2),
+             ['بسم ', 'م ال', 'لله ', 'ه ال', 'لرح', 'حمن ', 'ن ال', 'لرح', 'حيم']),
+            (dict(split_pattern=r'\n\n'), ['بسم ', 'الل', 'ه ال', 'رحم', 'ن ال', 'رحي', 'م']),
+        ]
+        with patch(f'{module}.prepare_model'), patch(f'{module}.get_model', return_value=(None, ByteTokenizer())):
+            for kwargs, chunks in cases:
+                with self.subTest(**kwargs):
+                    op = TextChunkMapper(max_len=7, tokenizer='test', **kwargs)
+                    self.assertEqual(op.get_text_chunks(text), chunks)
+
     def test_split_pattern_empty_match_at_start_raises(self):
         """A split_pattern whose only match is an empty string at the start
         raises instead of looping forever on the same text."""

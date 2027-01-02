@@ -10,6 +10,33 @@ from ..base_op import OPERATORS, Mapper
 
 OP_NAME = "text_chunk_mapper"
 
+# Longest UTF-8 sequence, i.e. the most tokens a byte-level tokenizer can spend
+# on a single character.
+_MAX_CHAR_TOKENS = 4
+
+
+def _is_clean_cut(tokenizer, tokens, idx):
+    """Whether cutting ``tokens`` before ``idx`` keeps every character whole.
+
+    Byte-level BPE tokenizers (GPT-2, Qwen, Llama 3, tiktoken...) encode a
+    character they have no token for as several byte tokens; decoding only
+    part of them yields U+FFFD instead of the character.
+    """
+    if idx <= 0 or idx >= len(tokens):
+        return True
+    lo, hi = max(0, idx - _MAX_CHAR_TOKENS), idx + _MAX_CHAR_TOKENS
+    left = tokenizer.decode(tokens[lo:idx])
+    right = tokenizer.decode(tokens[idx:hi])
+    return left.count("\ufffd") + right.count("\ufffd") == tokenizer.decode(tokens[lo:hi]).count("\ufffd")
+
+
+def _clean_cut(tokenizer, tokens, idx, lower):
+    """Move the cut ``idx`` back, but not to ``lower``, so that it does not split a character."""
+    for cut in range(idx, max(lower, idx - _MAX_CHAR_TOKENS), -1):
+        if _is_clean_cut(tokenizer, tokens, cut):
+            return cut
+    return idx
+
 
 @OPERATORS.register_module(OP_NAME)
 class TextChunkMapper(Mapper):
@@ -120,16 +147,17 @@ class TextChunkMapper(Mapper):
         while True:
             _, tokenizer = get_model(self.model_key)
             tokens = tokenizer.encode(text)
-            sub_text = tokenizer.decode(tokens[: self.max_len])
-
             if len(tokens) <= self.max_len:
                 chunks.append(text)
                 return chunks
 
+            end = _clean_cut(tokenizer, tokens, self.max_len, 0)
+            sub_text = tokenizer.decode(tokens[:end])
             last_match = self._last_split_match(sub_text)
             if last_match is None:
                 cur_text = sub_text
-                left_text = tokenizer.decode(tokens[self.max_len - self.overlap_len :])
+                left_start = _clean_cut(tokenizer, tokens, max(end - self.overlap_len, 1), 0)
+                left_text = tokenizer.decode(tokens[left_start:])
             else:
                 cur_text = sub_text[: last_match.start()]
                 left_text = text[last_match.end() :]
@@ -152,14 +180,21 @@ class TextChunkMapper(Mapper):
             if total_len <= self.max_len:
                 return [text]
             chunks = []
-            for start in range(0, total_len, self.max_len - self.overlap_len):
-                cur = tokens[start : start + self.max_len]
-                if self.tokenizer_name is not None:
-                    cur = tokenizer.decode(cur)
-                chunks.append(cur)
+            start = 0
+            while True:
+                end = min(start + self.max_len, total_len)
+                if self.tokenizer_name is None:
+                    chunks.append(tokens[start:end])
+                else:
+                    end = _clean_cut(tokenizer, tokens, end, start)
+                    chunks.append(tokenizer.decode(tokens[start:end]))
                 # The rest of the text is already in this chunk
-                if start + self.max_len >= total_len:
+                if end >= total_len:
                     break
+                next_start = max(end - self.overlap_len, start + 1)
+                if self.tokenizer_name is not None:
+                    next_start = _clean_cut(tokenizer, tokens, next_start, start)
+                start = next_start
         else:
             chunks = self.recursively_chunk(text)
 

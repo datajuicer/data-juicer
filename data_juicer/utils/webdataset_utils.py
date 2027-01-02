@@ -9,7 +9,7 @@ from data_juicer.utils.mm_utils import load_audio
 
 _VIDEO_EXTENTIONS = ["mp4", "mov", "avi", "mkv"]
 _AUDIO_EXTENTIONS = ["flac", "mp3", "sox", "wav", "m4a", "ogg", "wma"]
-_IMAGE_EXTENTIONS = ["jpg", "png", "ppm", "pgm", "pbm", "pnm"]
+_IMAGE_EXTENTIONS = ["jpg", "jpeg", "png", "ppm", "pgm", "pbm", "pnm"]
 
 
 def read_file_as_bytes(file_path):

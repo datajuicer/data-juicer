@@ -122,6 +122,13 @@ checkpoint:
 
 # only for data analysis
 percentiles: [0.25, 0.5, 0.75]                              # percentiles to analyze the dataset distribution
+summary_only: false                                         # stream numeric summaries, skip plots and correlations
+streaming_quantile_k: 800                                   # KLL sketch size parameter (at least 8)
+streaming_quantile_backend: auto                            # auto, builtin or datasketches
+streaming_quantile_chunk_size: 65536                        # maximum rows per Arrow chunk
+streaming_quantile_fields: null                             # optional numeric field names, e.g. [stats.text_len]
+streaming_quantile_seed: 42                                 # built-in KLL random seed
+streaming_quantile_fan_in: 8                                # bounded fan-in (>= 2) for Ray quantile reduction
 export_original_dataset: false                              # whether to export the original dataset with stats. If you only need the stats of the dataset, setting it to false could speed up the exporting.
 save_stats_in_one_file: false                               # whether to store all stats result into one file
 

@@ -78,6 +78,7 @@ class RayAnalyzer:
         )
 
         self.overall_result = None
+        self.streaming_quantile_result = None
         self.analysis_path = os.path.join(self.cfg.work_dir, "analysis")
 
     def run(
@@ -140,6 +141,32 @@ class RayAnalyzer:
         if not skip_export:
             logger.info("Exporting dataset to disk...")
             self.exporter.export(dataset.data)
+
+        if getattr(self.cfg, "summary_only", False):
+            from data_juicer.analysis.ray_streaming_quantiles import (
+                DEFAULT_STREAMING_QUANTILE_FAN_IN,
+                RayStreamingQuantileAnalysis,
+            )
+            from data_juicer.analysis.streaming_quantiles import (
+                DEFAULT_STREAMING_QUANTILE_CHUNK_SIZE,
+                DEFAULT_STREAMING_QUANTILE_K,
+            )
+
+            analysis = RayStreamingQuantileAnalysis(
+                dataset,
+                self.analysis_path,
+                k=getattr(self.cfg, "streaming_quantile_k", DEFAULT_STREAMING_QUANTILE_K),
+                backend=getattr(self.cfg, "streaming_quantile_backend", "auto"),
+                chunk_size=getattr(self.cfg, "streaming_quantile_chunk_size", DEFAULT_STREAMING_QUANTILE_CHUNK_SIZE),
+                fields=getattr(self.cfg, "streaming_quantile_fields", None),
+                seed=getattr(self.cfg, "streaming_quantile_seed", 42),
+                fan_in=getattr(self.cfg, "streaming_quantile_fan_in", DEFAULT_STREAMING_QUANTILE_FAN_IN),
+            )
+            summary = analysis.analyze(
+                percentiles=getattr(self.cfg, "percentiles", None) or None, skip_export=skip_export
+            )
+            self.streaming_quantile_result = self.overall_result = summary
+            return None if skip_return else dataset
 
         logger.info("Computing overall analysis via Ray aggregation...")
         self.overall_result = self._compute_overall(dataset)

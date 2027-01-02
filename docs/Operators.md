@@ -42,7 +42,7 @@ Data-Juicer 中的算子分为以下 8 种类型。
 | Type 类型 | Number 数量 | Description 描述 |
 |------|:------:|-------------|
 | [aggregator](#aggregator) | 4 | Aggregate for batched samples, such as summary or conclusion. 对批量样本进行汇总，如得出总结或结论。 |
-| [deduplicator](#deduplicator) | 11 | Detects and removes duplicate samples. 识别、删除重复样本。 |
+| [deduplicator](#deduplicator) | 13 | Detects and removes duplicate samples. 识别、删除重复样本。 |
 | [filter](#filter) | 60 | Filters out low-quality samples. 过滤低质量样本。 |
 | [formatter](#formatter) | 8 | Discovers, loads, and canonicalizes source data. 发现、加载、规范化原始数据。 |
 | [grouper](#grouper) | 3 | Group samples to batched samples. 将样本分组，每一组组成一个批量样本。 |
@@ -83,11 +83,13 @@ All the specific operators are listed below, each featured with several capabili
 
 | Operator 算子 | Tags 标签 | Description 描述 | Details 详情 | Reference 参考 |
 |----------|------|-------------|-------------|-------------|
+| audio_overlap_deduplicator | 📣Audio 💻CPU 🟡Beta | Detects time-shifted audio excerpts across samples and audits their aligned spans. 检测不同样本间存在时间偏移的相同音频片段，记录两段音频中的对应时间范围。 | [info](operators/deduplicator/audio_overlap_deduplicator.md) | - |
 | document_deduplicator | 🔤Text 💻CPU 🟢Stable | Deduplicates samples at the document level using exact matching. 使用完全匹配在文档级别删除重复的样本。 | [info](operators/deduplicator/document_deduplicator.md) | - |
 | document_line_deduplicator | 🔤Text 💻CPU 🟡Beta | Deduplicates at the line level across documents. 在文档间按行级别去重。 | [info](operators/deduplicator/document_line_deduplicator.md) | - |
 | document_minhash_deduplicator | 🔤Text 💻CPU 🟢Stable | Deduplicates samples at the document level using MinHash LSH. 使用MinHash LSH在文档级别删除重复样本。 | [info](operators/deduplicator/document_minhash_deduplicator.md) | - |
 | document_simhash_deduplicator | 🔤Text 💻CPU 🟢Stable | Deduplicates samples at the document level using SimHash. 使用SimHash在文档级别删除重复的样本。 | [info](operators/deduplicator/document_simhash_deduplicator.md) | - |
 | image_deduplicator | 🏞Image 💻CPU 🟢Stable | Deduplicates samples at the document level by exact matching of images. 通过图像的精确匹配在文档级别删除重复的样本。 | [info](operators/deduplicator/image_deduplicator.md) | - |
+| ray_audio_overlap_deduplicator | 📣Audio 💻CPU 🟡Beta | Detects time-shifted audio excerpts across Ray blocks and audits their aligned spans. 检测不同 Ray 数据块中存在时间偏移的相同音频片段，记录两段音频中的对应时间范围。 | [info](operators/deduplicator/ray_audio_overlap_deduplicator.md) | - |
 | ray_bts_image_minhash_deduplicator | 🏞Image 🚀GPU 🧩HF 🟡Beta | A distributed image deduplicator using MinHash LSH and BTS Union-Find on Ray. 使用MinHash LSH和BTS Union-Find on Ray的分布式图像去重器。 | [info](operators/deduplicator/ray_bts_image_minhash_deduplicator.md) | [BTS Union-Find](https://ieeexplore.ieee.org/document/10598116) |
 | ray_bts_minhash_deduplicator | 🔤Text 💻CPU 🟡Beta | A MinhashLSH deduplicator that operates in Ray distributed mode. 在Ray分布式模式下运行的MinhashLSH重复数据删除程序。 | [info](operators/deduplicator/ray_bts_minhash_deduplicator.md) | [BTS Union-Find](https://ieeexplore.ieee.org/document/10598116) |
 | ray_document_deduplicator | 🔤Text 💻CPU 🟡Beta | Deduplicates samples at the document level using exact matching in Ray distributed mode. 在Ray分布式模式下使用精确匹配在文档级别删除重复的样本。 | [info](operators/deduplicator/ray_document_deduplicator.md) | - |

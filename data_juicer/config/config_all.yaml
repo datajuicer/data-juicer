@@ -1352,6 +1352,25 @@ process:
       max_ratio: 0.5                                          # the max ratio of filter range
 
   # Deduplicator ops
+  - audio_overlap_deduplicator:                             # detect time-shifted excerpts across rows on CPU
+      action: audit                                           # audit keeps all rows, remove drops covered single-audio rows
+      audit_field: audio_overlap_audit                         # output column, null disables annotations
+      source_id_key: null                                     # optional original source ID column
+      sample_rate: 8000                                       # analysis rate in Hz
+      n_fft: 512                                              # Hann window size in samples
+      hop_length: 256                                         # samples between frames
+      min_overlap_seconds: 10.0                               # minimum continuous overlap
+      min_full_coverage_ratio: 0.95                           # target coverage required for removal
+      silence_rms_threshold: 0.001                            # absolute frame RMS floor
+      max_landmark_df: null                                   # optional absolute track frequency cap
+      max_landmark_df_ratio: 0.10                             # automatic cap ratio with a floor of 20 tracks
+      min_matched_landmarks: 10                               # minimum distinct aligned anchor pairs
+      max_gap_seconds: 3.0                                    # largest allowed gap between anchors
+      offset_tolerance_frames: 2                              # offset jitter allowed in either direction
+      min_spectral_correlation: 0.50                          # minimum band correlation
+      max_candidates_per_target: 32                           # source candidates verified per target
+      num_index_partitions: 16                                # posting and vote partitions
+      temp_dir: null                                          # scratch parent, null uses system temporary storage
   - document_deduplicator:                                  # deduplicate text samples using md5 hashing exact matching method
       lowercase: false                                        # whether to convert text to lower case
       ignore_non_character: false                             # whether to ignore non-alphabet characters, including whitespaces, digits, and punctuations
@@ -1387,6 +1406,26 @@ process:
       consider_text: false                                    # whether to consider text hash together with image hash when applying deduplication.
   - video_deduplicator:                                     # deduplicator to deduplicate samples at document-level using exact matching of videos between documents.
       consider_text: false                                    # whether to consider text hash together with video hash when applying deduplication.
+  - ray_audio_overlap_deduplicator:                         # detect overlapping audio excerpts across Ray blocks on CPU
+      order_key: __dj__uid                                    # required unique non-null integer or string, earlier keys own matches
+      action: audit                                           # audit keeps all rows, remove drops covered single-audio rows
+      audit_field: audio_overlap_audit                         # output column, null disables annotations
+      source_id_key: null                                     # optional original source ID column
+      sample_rate: 8000                                       # analysis rate in Hz
+      n_fft: 512                                              # Hann window size in samples
+      hop_length: 256                                         # samples between frames
+      min_overlap_seconds: 10.0                               # minimum continuous overlap
+      min_full_coverage_ratio: 0.95                           # target coverage required for removal
+      silence_rms_threshold: 0.001                            # absolute frame RMS floor
+      max_landmark_df: null                                   # optional absolute track frequency cap
+      max_landmark_df_ratio: 0.10                             # automatic cap ratio with a floor of 20 tracks
+      min_matched_landmarks: 10                               # minimum distinct aligned anchor pairs
+      max_gap_seconds: 3.0                                    # largest allowed gap between anchors
+      offset_tolerance_frames: 2                              # offset jitter allowed in either direction
+      min_spectral_correlation: 0.50                          # minimum band correlation
+      max_candidates_per_target: 32                           # source candidates verified per target
+      num_partitions: 16                                      # number of landmark shards and target buckets (1 to 4096)
+      num_workers: null                                       # concurrent tasks per stage, defaults to num_proc or cluster CPUs
   - ray_video_deduplicator:                                 # the simple video deduplicator that can run on multi-nodes using md5 hashing exact matching method
       backend: 'ray_actor'                                    # the backend for dedup, either 'ray_actor' or 'redis'
       redis_address: 'redis://localhost:6379'                 # the address of redis server

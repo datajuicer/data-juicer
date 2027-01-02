@@ -75,6 +75,11 @@ export DATA_JUICER_MODELS_CACHE=/models/dj-models
 dj-process --config config.yaml
 ```
 
+For offline jobs, copy the model files required by your recipe to a directory accessible to the workers, then set
+`DATA_JUICER_EXTERNAL_MODELS_HOME` to that directory. For example, `language_id_score_filter` looks for
+`lid.176.bin` there before checking the writable download cache. Operators that load Hugging Face repositories may
+need their own local model path or pre-populated Hugging Face cache.
+
 ## Cache Compression
 
 For large-scale datasets (tens of GB or more), cache files can consume significant disk space. Cache compression reduces storage requirements by compressing intermediate cache files after each operator completes.

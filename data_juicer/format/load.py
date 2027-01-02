@@ -2,6 +2,10 @@ import os
 
 from data_juicer.format.formatter import FORMATTERS, BaseFormatter
 from data_juicer.utils.file_utils import find_files_with_suffix
+from data_juicer.utils.lance_utils import (
+    is_lance_dataset_path,
+    matches_lance_suffix_filter,
+)
 
 
 def load_formatter(dataset_path, text_keys=None, suffixes=None, add_suffix=False, **kwargs) -> BaseFormatter:
@@ -17,6 +21,13 @@ def load_formatter(dataset_path, text_keys=None, suffixes=None, add_suffix=False
         Default: False
     :return: a dataset formatter.
     """
+
+    if is_lance_dataset_path(dataset_path):
+        from data_juicer.format.lance_formatter import LanceFormatter
+
+        if not matches_lance_suffix_filter(suffixes):
+            raise IOError("Unable to find files matching the suffix for Lance dataset")
+        return LanceFormatter(dataset_path, text_keys=text_keys, suffixes=suffixes, add_suffix=add_suffix, **kwargs)
 
     if suffixes is None:
         suffixes = []

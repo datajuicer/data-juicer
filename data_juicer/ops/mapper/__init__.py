@@ -144,6 +144,7 @@ from .video_captioning_from_video_mapper import VideoCaptioningFromVideoMapper
 from .video_captioning_from_vlm_mapper import VideoCaptioningFromVLMMapper
 from .video_clip_reassembly_mapper import VideoClipReassemblyMapper
 from .video_depth_estimation_mapper import VideoDepthEstimationMapper
+from .video_disjoint_window_mapper import VideoDisjointWindowMapper
 from .video_extract_frames_mapper import VideoExtractFramesMapper
 from .video_face_blur_mapper import VideoFaceBlurMapper
 from .video_face_keypoints_mapper import VideoFaceKeypointsMapper
@@ -310,6 +311,7 @@ __all__ = [
     "VideoClipReassemblyMapper",
     "VideoAtomicActionSegmentMapper",
     "VideoTrajectoryOverlayMapper",
+    "VideoDisjointWindowMapper",
     "VideoFaceBlurMapper",
     "VideoObjectSegmentingMapper",
     "VideoRemoveWatermarkMapper",

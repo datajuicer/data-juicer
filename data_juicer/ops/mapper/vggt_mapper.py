@@ -149,13 +149,14 @@ class VggtMapper(Mapper):
 
         dataset = data_juicer.core.data.NestedDataset.from_list(ds_list)
         dataset = self.fused_ops[0].run(dataset)
+        # These mappers consume the first video, in the order chosen by the extractor.
+        groups = dataset[0][MetaKeys.video_frames]
+        if not groups or not groups[0]:
+            raise ValueError("No frames were extracted for the first video.")
+        frames_path = groups[0]
+        frames_root = os.path.dirname(frames_path[0])
 
         vggt_model = get_model(self.model_key, rank, self.use_cuda())
-
-        frames_root = os.path.join(self.frame_dir, os.path.splitext(os.path.basename(sample[self.video_key][0]))[0])
-        frame_names = os.listdir(frames_root)
-        frames_path = sorted([os.path.join(frames_root, frame_name) for frame_name in frame_names])
-
         if rank is not None:
             images = self.load_and_preprocess_images(frames_path).to(f"cuda:{str(rank)}" if self.use_cuda() else "cpu")
         else:

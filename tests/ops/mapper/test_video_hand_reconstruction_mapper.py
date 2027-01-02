@@ -43,12 +43,13 @@ class VideoHandReconstructionMapperTest(DataJuicerTestCaseBase):
         self.op.recursive_to = Mock(side_effect=lambda batch, device: batch)
 
     def _extract_frame(self, dataset):
-        frame_dir = Path(self.op.frame_dir) / "clip"
+        frame_dir = Path(self.op.frame_dir) / "frame-hash"
         frame_dir.mkdir()
         self.assertTrue(cv2.imwrite(str(frame_dir / "frame_0.jpg"), np.zeros((8, 8, 3), dtype=np.uint8)))
-        return dataset
+        (frame_dir / "unused.jpg").touch()
+        return dataset.add_column(MetaKeys.video_frames, [[[str(frame_dir / "frame_0.jpg")]]])
 
-    def _process(self, rank, device, detected=True):
+    def _process(self, rank, device, detected=True, renderer=None):
         boxes = SimpleNamespace(data=torch.tensor([[0, 0, 8, 8]]), cls=torch.tensor([1]))
         detector = Mock(return_value=[[SimpleNamespace(boxes=boxes)] if detected else []])
         cfg = SimpleNamespace(EXTRA=SimpleNamespace(FOCAL_LENGTH=8), MODEL=SimpleNamespace(IMAGE_SIZE=8))
@@ -60,12 +61,12 @@ class VideoHandReconstructionMapperTest(DataJuicerTestCaseBase):
             }
         )
         model.parameters.return_value = iter([SimpleNamespace(device=device)])
-        sample = {Fields.meta: {}, self.op.video_key: ["clip.mp4"]}
+        sample = {Fields.meta: {}, self.op.video_key: ["clip.mp4", "second.mp4"] if renderer else ["clip.mp4"]}
         with (
             TemporaryDirectory() as frame_dir,
             patch(
                 "data_juicer.ops.mapper.video_hand_reconstruction_mapper.get_model",
-                return_value=(model, detector, cfg, None),
+                return_value=(model, detector, cfg, renderer),
             ),
         ):
             self.op.frame_dir = frame_dir
@@ -82,6 +83,40 @@ class VideoHandReconstructionMapperTest(DataJuicerTestCaseBase):
         self.assertEqual(tags["if_right_hand"][0][0], 1)
         np.testing.assert_allclose(tags["joints"][0][0], [[0, 1, 1]])
         np.testing.assert_allclose(tags["keypoints"][0][0], [[8, 4]])
+
+    def test_first_video_order_and_artifact_paths(self):
+        def extract(dataset):
+            root = Path(self.op.frame_dir)
+            (root / "clip").mkdir()
+            current = root / "current"
+            current.mkdir()
+            paths = [str(current / name) for name in ("2.jpg", "10.jpg")]
+            for path in paths:
+                self.assertTrue(cv2.imwrite(path, np.zeros((8, 8, 3), dtype=np.uint8)))
+            return dataset.add_column(MetaKeys.video_frames, [[paths, ["other.jpg"]]])
+
+        renderer = Mock()
+        renderer.render_rgba_multiple.return_value = np.zeros((8, 8, 4), dtype=np.float32)
+        self.op.if_save_mesh = self.op.if_save_visualization = True
+        self.op.fused_ops[0].run = extract
+        with TemporaryDirectory() as root:
+            self.op.save_visualization_dir = str(Path(root) / "vis")
+            self.op.save_mesh_dir = str(Path(root) / "mesh")
+            self._process(None, torch.device("cpu"), renderer=renderer)
+            exports = renderer.vertices_to_trimesh.return_value.export.call_args_list
+            self.assertEqual(
+                [Path(call.args[0]) for call in exports],
+                [Path(root) / "mesh" / "current" / name for name in ("2_0.obj", "10_0.obj")],
+            )
+            for name in ("2.jpg", "10.jpg"):
+                self.assertTrue((Path(root) / "vis" / "current" / name).is_file())
+
+    def test_empty_first_video_does_not_use_later_frames(self):
+        self.op.fused_ops[0].run = Mock(return_value=[{MetaKeys.video_frames: [[], ["other.jpg"]]}])
+        with patch("data_juicer.ops.mapper.video_hand_reconstruction_mapper.get_model") as get_model:
+            with self.assertRaisesRegex(ValueError, "first video"):
+                self.op.process_single({Fields.meta: {}, "videos": ["a.mp4", "b.mp4"]})
+            get_model.assert_not_called()
 
     def test_rank_above_device_count(self):
         self._check_placement(5, torch.device("cuda:1"))

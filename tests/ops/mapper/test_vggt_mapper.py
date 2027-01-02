@@ -1,5 +1,7 @@
 import os
 import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import MagicMock, Mock, patch
 import numpy as np
 
 from data_juicer.core.data import NestedDataset as Dataset
@@ -8,6 +10,51 @@ from data_juicer.utils.mm_utils import SpecialTokens
 from data_juicer.utils.constant import Fields, MetaKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 from data_juicer.utils.cache_utils import DATA_JUICER_ASSETS_CACHE
+
+
+class VggtFramePathsTest(unittest.TestCase):
+    def _mapper(self):
+        op = VggtMapper.__new__(VggtMapper)
+        op.video_key = "videos"
+        op.tag_field_name = "geometry"
+        op.model_key = "vggt"
+        op.dtype = None
+        op.use_cuda = Mock(return_value=False)
+        op.fused_ops = [Mock()]
+        op.load_and_preprocess_images = MagicMock()
+        op.if_output_camera_parameters = op.if_output_depth_maps = False
+        op.if_output_point_maps_from_projection = op.if_output_point_maps_from_unprojection = False
+        op.if_output_point_tracks = False
+        return op
+
+    def test_empty_frames_fail_before_inference(self):
+        op = self._mapper()
+        op.fused_ops[0].run.return_value = [{MetaKeys.video_frames: [[]]}]
+        with patch("data_juicer.ops.mapper.vggt_mapper.get_model") as get_model:
+            with self.assertRaisesRegex(ValueError, "first video"):
+                op.process_single({"videos": ["clip.mp4"]})
+            get_model.assert_not_called()
+
+    def test_extractor_paths_take_precedence_over_stale_stem_directory(self):
+        op = self._mapper()
+        with TemporaryDirectory() as root:
+            op.frame_dir = root
+            os.mkdir(os.path.join(root, "clip"))
+            folder = os.path.join(root, "current")
+            os.mkdir(folder)
+            paths = [os.path.join(folder, name) for name in ("2.jpg", "10.jpg")]
+            op.fused_ops[0].run.return_value = [{MetaKeys.video_frames: [paths, ["other.jpg"]]}]
+            sample = {"videos": ["a/clip.mp4", "b/clip.mp4"]}
+            with (
+                patch("data_juicer.ops.mapper.vggt_mapper.torch"),
+                patch("data_juicer.ops.mapper.vggt_mapper.get_model") as get_model,
+            ):
+                get_model.return_value.aggregator.return_value = (None, None)
+                result = op.process_single(sample)
+            op.load_and_preprocess_images.assert_called_once_with(paths)
+            tags = result[Fields.meta]["geometry"]
+            self.assertEqual(tags["frames_folder"], folder)
+            self.assertEqual(tags["frames_path"], paths)
 
 
 class VggtMapperTest(DataJuicerTestCaseBase):

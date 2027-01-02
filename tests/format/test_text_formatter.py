@@ -1,7 +1,8 @@
-import io
 import os
 import tempfile
 import unittest
+from contextlib import contextmanager
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -92,8 +93,9 @@ class TextFormatterTest(DataJuicerTestCaseBase):
         except ImportError:
             self.skipTest("python-docx not installed")
 
-        with tempfile.TemporaryDirectory() as tmp, patch(
-            "data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")),
         ):
             for rel_path, text in docs:
                 path = os.path.join(tmp, rel_path)
@@ -114,8 +116,9 @@ class TextFormatterTest(DataJuicerTestCaseBase):
         except ImportError:
             self.skipTest("python-docx not installed")
 
-        with tempfile.TemporaryDirectory() as tmp, patch(
-            "data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("data_juicer.format.text_formatter.DATA_JUICER_CACHE_HOME", os.path.join(tmp, "cache")),
         ):
             docs_dir = os.path.join(tmp, "docs")
             os.makedirs(docs_dir)
@@ -184,9 +187,11 @@ class TextFormatterTest(DataJuicerTestCaseBase):
         self.assertEqual(texts_a, ["dataset a"])
         self.assertEqual(texts_b, ["dataset b"])
 
+
 # ---------------------------------------------------------------------------
 # Tests for the decrypt_after_reading multiprocessing path
 # ---------------------------------------------------------------------------
+
 
 class TextFormatterDecryptTest(DataJuicerTestCaseBase):
     """Tests for the encrypted-read path added to TextFormatter.
@@ -204,9 +209,7 @@ class TextFormatterDecryptTest(DataJuicerTestCaseBase):
         # Generate a fresh Fernet key for every test so tests are independent.
         self.fernet = Fernet.generate_key()
         self.f = Fernet(self.fernet)
-        self._text_path = os.path.join(
-            os.path.dirname(os.path.realpath(__file__)), "data", "text"
-        )
+        self._text_path = os.path.join(os.path.dirname(os.path.realpath(__file__)), "data", "text")
 
     # ------------------------------------------------------------------
     # Helper utilities
@@ -268,7 +271,7 @@ class TextFormatterDecryptTest(DataJuicerTestCaseBase):
     def test_decrypt_and_extract_pdf(self):
         """_decrypt_and_extract correctly decrypts a .pdf and writes .txt."""
         try:
-            import pdfplumber
+            import pdfplumber  # noqa: F401
             from reportlab.pdfgen import canvas as rl_canvas
         except ImportError:
             self.skipTest("pdfplumber or reportlab not installed")
@@ -325,6 +328,106 @@ class TextFormatterDecryptTest(DataJuicerTestCaseBase):
     # TextFormatter.load_dataset — plain .txt decrypt path
     # ------------------------------------------------------------------
 
+    @contextmanager
+    def _encrypted_txt_files(self, *texts):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = _make_global_cfg(self._write_key_file(tmp))
+            stage_dir = Path(tmp) / "stage"
+            stage_dir.mkdir()
+            sources = {Path(tmp) / f"{i}.txt": self.f.encrypt(text.encode()) for i, text in enumerate(texts)}
+            for path, ciphertext in sources.items():
+                path.write_bytes(ciphertext)
+            formatter = TextFormatter(tmp, suffixes=[".txt"])
+            with patch("data_juicer.utils.encryption_utils.get_secure_tmpdir", return_value=stage_dir):
+                yield formatter, cfg, stage_dir
+            for path, ciphertext in sources.items():
+                self.assertEqual(path.read_bytes(), ciphertext)
+
+    def test_decrypt_cleans_up_when_next_file_is_missing(self):
+        with self._encrypted_txt_files("secret row A") as (formatter, cfg, stage_dir):
+            (enc_a,) = formatter.data_files[".txt"]
+            missing_b = os.path.join(formatter.dataset_path, "missing.txt")
+            formatter.data_files = {".txt": [enc_a, missing_b]}
+            with patch("data_juicer.format.text_formatter.load_dataset") as loader:
+                with self.assertRaises(FileNotFoundError) as error:
+                    formatter.load_dataset(num_proc=1, global_cfg=cfg)
+            self.assertEqual(error.exception.filename, missing_b)
+            loader.assert_not_called()
+            self.assertEqual(os.listdir(stage_dir), [])
+
+    def test_decrypt_cleans_up_after_write_failure(self):
+        named_tempfile = tempfile.NamedTemporaryFile
+        remove = os.remove
+        created = []
+
+        def failing_tempfile(**kwargs):
+            tmp = named_tempfile(**kwargs)
+            created.append(tmp)
+            write = tmp.write
+
+            def fail_write(data):
+                write(data[:1])
+                raise OSError("simulated write failure")
+
+            tmp.write = fail_write
+            return tmp
+
+        def remove_closed(path):
+            self.assertEqual(path, created[0].name)
+            self.assertTrue(created[0].closed)
+            remove(path)
+
+        with self._encrypted_txt_files("secret row A") as (formatter, cfg, stage_dir):
+            with (
+                patch("tempfile.NamedTemporaryFile", side_effect=failing_tempfile),
+                patch("os.remove", side_effect=remove_closed) as cleanup,
+                patch("data_juicer.format.text_formatter.load_dataset") as loader,
+                self.assertRaisesRegex(OSError, "simulated write failure"),
+            ):
+                formatter.load_dataset(num_proc=1, global_cfg=cfg)
+            loader.assert_not_called()
+            self.assertEqual(os.listdir(stage_dir), [])
+            cleanup.assert_called_once_with(created[0].name)
+
+    def test_decrypt_cleans_up_after_loader_failure(self):
+        with self._encrypted_txt_files("secret row A", "secret row B") as (formatter, cfg, stage_dir):
+            with (
+                patch(
+                    "data_juicer.format.text_formatter.load_dataset", side_effect=RuntimeError("loader failed")
+                ) as loader,
+                self.assertRaisesRegex(RuntimeError, "loader failed"),
+            ):
+                formatter.load_dataset(num_proc=1, global_cfg=cfg)
+            loader.assert_called_once()
+            self.assertEqual(os.listdir(stage_dir), [])
+
+    def test_decrypt_cleanup_continues_without_masking_loader_failure(self):
+        remove = os.remove
+        attempts = []
+
+        def fail_first_remove(path):
+            attempts.append(path)
+            if len(attempts) == 1:
+                raise OSError("simulated removal failure")
+            remove(path)
+
+        with self._encrypted_txt_files("secret row A", "secret row B") as (formatter, cfg, stage_dir):
+            with (
+                patch("os.remove", side_effect=fail_first_remove),
+                patch("data_juicer.format.text_formatter.load_dataset", side_effect=RuntimeError("loader failed")),
+                self.assertRaisesRegex(RuntimeError, "loader failed"),
+            ):
+                formatter.load_dataset(num_proc=1, global_cfg=cfg)
+            self.assertEqual(len(attempts), 2)
+            self.assertEqual(os.listdir(stage_dir), [os.path.basename(attempts[0])])
+
+    def test_decrypt_cleans_up_after_loading_multiple_files(self):
+        texts = ["secret row A", "secret row B"]
+        with self._encrypted_txt_files(*texts) as (formatter, cfg, stage_dir):
+            dataset = formatter.load_dataset(num_proc=1, global_cfg=cfg)
+            self.assertCountEqual(dataset["text"], texts)
+            self.assertEqual(os.listdir(stage_dir), [])
+
     def test_load_dataset_decrypt_txt_files(self):
         """load_dataset decrypts .txt files in-memory and loads them correctly."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -333,11 +436,7 @@ class TextFormatterDecryptTest(DataJuicerTestCaseBase):
             # Encrypt all sample .txt files into tmp/
             enc_dir = os.path.join(tmp, "enc_txt")
             os.makedirs(enc_dir)
-            src_files = [
-                os.path.join(self._text_path, f)
-                for f in os.listdir(self._text_path)
-                if f.endswith(".txt")
-            ]
+            src_files = [os.path.join(self._text_path, f) for f in os.listdir(self._text_path) if f.endswith(".txt")]
             for src in src_files:
                 self._encrypt_text_file(src, enc_dir)
 

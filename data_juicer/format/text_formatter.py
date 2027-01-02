@@ -289,21 +289,21 @@ class TextFormatter(LocalFormatter):
             decrypted_data_files = {}
             tmp_paths = []
             tmp_dir = get_secure_tmpdir()
-            for ext, paths in data_files.items():
-                # PDF/DOCX paths now point to plaintext extracted above.
-                if ext in (".docx", ".pdf"):
-                    decrypted_data_files[ext.strip(".")] = paths
-                    continue
-                tmp_file_paths = []
-                for p in paths:
-                    data = decrypt_file_to_bytes(p, fernet)
-                    suffix = os.path.splitext(p)[-1]
-                    with tempfile.NamedTemporaryFile(suffix=suffix, delete=False, dir=tmp_dir) as tmp:
-                        tmp.write(data)
-                        tmp_paths.append(tmp.name)
-                        tmp_file_paths.append(tmp.name)
-                decrypted_data_files[ext.strip(".")] = tmp_file_paths
             try:
+                for ext, paths in data_files.items():
+                    # PDF/DOCX paths now point to plaintext extracted above.
+                    if ext in (".docx", ".pdf"):
+                        decrypted_data_files[ext.strip(".")] = paths
+                        continue
+                    tmp_file_paths = []
+                    for p in paths:
+                        data = decrypt_file_to_bytes(p, fernet)
+                        suffix = os.path.splitext(p)[-1]
+                        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False, dir=tmp_dir) as tmp:
+                            tmp_paths.append(tmp.name)
+                            tmp.write(data)
+                        tmp_file_paths.append(tmp.name)
+                    decrypted_data_files[ext.strip(".")] = tmp_file_paths
                 datasets = load_dataset(
                     "text",
                     data_files=decrypted_data_files,

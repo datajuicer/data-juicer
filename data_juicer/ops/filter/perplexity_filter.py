@@ -2,6 +2,8 @@
 # https://huggingface.co/spaces/huggingface/text-data-filtering
 # --------------------------------------------------------
 
+import re
+
 from data_juicer.utils.constant import Fields, InterVars, StatsKeys
 from data_juicer.utils.model_utils import get_model, prepare_model
 
@@ -10,6 +12,46 @@ from ..common import get_words_from_document
 from ..op_fusion import INTER_WORDS
 
 OP_NAME = "perplexity_filter"
+_BLOCK_SIZE = 64 * 1024
+_LINE_BREAKS = "\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029"
+_LINE_END = re.compile(r"\r\n|[" + _LINE_BREAKS + "]")
+
+
+def _line_blocks(text: str):
+    """End each block at a line boundary so KenLM sees complete sentences."""
+    # Joined SentencePiece tokens usually form one long line.
+    if len(text) > _BLOCK_SIZE and not any(c in text for c in _LINE_BREAKS):
+        yield text
+        return
+    start = 0
+    while start + _BLOCK_SIZE < len(text):
+        boundary = _LINE_END.search(text, start + _BLOCK_SIZE)
+        if boundary is None:
+            break
+        yield text[start : boundary.end()]
+        start = boundary.end()
+    yield text[start:]
+
+
+def _long_line_word_count(line: str) -> int:
+    """Count str.split() words without retaining a second full token list."""
+    count = 0
+    for start in range(0, len(line), _BLOCK_SIZE):
+        count += len(line[start : start + _BLOCK_SIZE].split())
+        # A word spanning a boundary appears in both adjacent blocks.
+        if start and not line[start - 1].isspace() and not line[start].isspace():
+            count -= 1
+    return count
+
+
+def _perplexity(text: str, model) -> float:
+    logits, length = 0, 0
+    for block in _line_blocks(text):
+        for line in block.splitlines():
+            logits += model.score(line)
+            count = len(line.split()) if len(line) <= _BLOCK_SIZE else _long_line_word_count(line)
+            length += count + 1
+    return 10.0 ** (-logits / length) if length else 0.0
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -62,13 +104,9 @@ class PerplexityFilter(Filter):
                 if context:
                     samples[Fields.context][idx][words_key] = words
             text = " ".join(words)
-            # compute perplexity
-            logits, length = 0, 0
-            kenlm_model = get_model(self.kl_model_key)
-            for line in text.splitlines():
-                logits += kenlm_model.score(line)
-                length += len(line.split()) + 1
-            ppl = (10.0 ** (-logits / length)) if length != 0 else 0.0
+            del words  # Fused runs retain their copy in the shared context.
+            ppl = _perplexity(text, get_model(self.kl_model_key))
+            del text
             samples_stats[idx][StatsKeys.perplexity] = round(ppl, 1)
 
         return samples

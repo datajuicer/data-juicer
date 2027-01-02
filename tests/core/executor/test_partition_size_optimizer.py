@@ -361,6 +361,72 @@ class PartitionSizeOptimizerTest(DataJuicerTestCaseBase):
                 self.assertEqual(characteristics.primary_modality,
                                  ModalityType.MULTIMODAL if keys else ModalityType.IMAGE)
 
+    def test_sparse_media_characteristics(self):
+        from datasets import Dataset
+
+        from data_juicer.core.executor.partition_size_optimizer import (
+            ModalityType,
+            PartitionSizeOptimizer,
+        )
+
+        custom = Namespace(image_key="pictures", audio_key="sounds", video_key="clips")
+        for cfg in (self.cfg, custom):
+            image, audio, video = cfg.image_key, cfg.audio_key, cfg.video_key
+            rows = [
+                {"text": "x" * 1024, image: None, audio: None, video: None},
+                {"text": "x", image: ["a", "b"], audio: []},
+                {"text": "x", audio: ["c"], video: []},
+                {"text": "x", video: ["d", "e", "f"], image: []},
+            ]
+            optimizer = PartitionSizeOptimizer(cfg)
+            # The largest row determines p90 and must be measured with its original nulls.
+            expected_size = optimizer.estimate_sample_size_mb(rows[0])
+            for build in (MockDataset, Dataset.from_list):
+                with self.subTest(image_key=image, backend=build.__name__):
+                    stats = optimizer.analyze_dataset_characteristics(build(rows))
+                    self.assertEqual(stats.sample_size_analyzed, 4)
+                    self.assertEqual(stats.avg_images_per_sample, 0.5)
+                    self.assertEqual(stats.avg_audio_per_sample, 0.25)
+                    self.assertEqual(stats.avg_video_per_sample, 0.75)
+                    self.assertEqual(stats.primary_modality, ModalityType.MULTIMODAL)
+                    self.assertEqual(stats.memory_per_sample_mb, expected_size)
+
+    def test_null_media_matches_empty_list_recommendations(self):
+        from datasets import Dataset
+
+        from data_juicer.core.executor.partition_size_optimizer import (
+            LocalResources,
+            PartitionSizeOptimizer,
+            ResourceDetector,
+            auto_configure_resources,
+        )
+
+        self.cfg.partition = Namespace(target_size_mb=32)
+        optimizer = PartitionSizeOptimizer(self.cfg)
+        resources = LocalResources(cpu_cores=8, available_memory_gb=16, total_memory_gb=32, gpu_count=0)
+        row = {"payload": b"x" * 32768}
+        with (
+            patch.object(ResourceDetector, "detect_local_resources", return_value=resources),
+            patch.object(ResourceDetector, "detect_ray_cluster", return_value=None),
+        ):
+            for key, modality in (("images", "image"), ("audios", "audio"), ("videos", "video")):
+                with self.subTest(key=key):
+                    rows = [{**row, key: [name]} for name in ("a", "b", "c")]
+                    sparse = Dataset.from_list(rows + [{**row, key: None}, row])
+                    control = Dataset.from_list(rows + [{**row, key: []}, {**row, key: []}])
+                    actual = auto_configure_resources(self.cfg, sparse, [])
+                    expected = optimizer.get_partition_recommendations(control, [])
+                    self.assertEqual(actual["primary_modality"], modality)
+                    for field in ("avg_images_per_sample", "avg_audio_per_sample", "avg_video_per_sample"):
+                        self.assertEqual(actual["data_characteristics"][field], expected["data_characteristics"][field])
+                    for field in (
+                        "primary_modality",
+                        "recommended_partition_size",
+                        "recommended_max_size_mb",
+                        "recommended_worker_count",
+                    ):
+                        self.assertEqual(actual[field], expected[field], field)
+
     def test_analyze_dataset_characteristics_text(self):
         """Test dataset analysis for text data."""
         from data_juicer.core.executor.partition_size_optimizer import (

@@ -399,9 +399,12 @@ class PartitionSizeOptimizer:
             text_lengths.append(text_length)
 
             # Count media files
-            image_count = len(sample.get(self.image_key, []))
-            audio_count = len(sample.get(self.audio_key, []))
-            video_count = len(sample.get(self.video_key, []))
+            images = sample.get(self.image_key)
+            audios = sample.get(self.audio_key)
+            videos = sample.get(self.video_key)
+            image_count = 0 if images is None else len(images)
+            audio_count = 0 if audios is None else len(audios)
+            video_count = 0 if videos is None else len(videos)
 
             image_counts.append(image_count)
             audio_counts.append(audio_count)

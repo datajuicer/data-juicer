@@ -73,7 +73,7 @@ class TokenNumFilter(Filter):
         indices = []
         texts = []
         for idx, stat in enumerate(samples_stats):
-            if StatsKeys.num_token not in stat:
+            if stat is None or stat.get(StatsKeys.num_token) is None:
                 indices.append(idx)
                 texts.append(samples_list[idx])
 
@@ -88,6 +88,8 @@ class TokenNumFilter(Filter):
                     token_counts.append(len(input_ids[index]))
                 del input_ids, encoded, text_batch
             for idx, token_count in zip(indices, token_counts):
+                if samples_stats[idx] is None:
+                    samples_stats[idx] = {}
                 samples_stats[idx][StatsKeys.num_token] = token_count
 
         return samples

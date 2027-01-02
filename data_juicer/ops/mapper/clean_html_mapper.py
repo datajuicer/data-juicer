@@ -2,6 +2,8 @@
 # https://github.com/togethercomputer/RedPajama-Data/tree/rp_v1/
 # --------------------------------------------------------
 
+import re
+
 from loguru import logger
 
 from data_juicer.utils.lazy_loader import LazyLoader
@@ -11,6 +13,12 @@ from ..base_op import OPERATORS, Mapper
 selectolax = LazyLoader("selectolax")
 
 OP_NAME = "clean_html_mapper"
+
+# <li> and <ol> tags in any letter case and with any attributes, but not
+# other tags that start with the same letters, such as <link>. Stopping at the
+# next "<" or ">" keeps the search linear on broken markup
+LIST_START_TAG = re.compile(r"""<(?:li|ol)(?:[\s/](?:[^<>"']|"[^<>"]*"|'[^<>']*')*)?>""", re.IGNORECASE)
+LIST_END_TAG = re.compile(r"</(?:li|ol)\s*>", re.IGNORECASE)
 
 
 @OPERATORS.register_module(OP_NAME)
@@ -39,10 +47,8 @@ class CleanHtmlMapper(Mapper):
             if not isinstance(raw_html, str):
                 logger.warning("Invalid input text! Expected a string.")
                 return raw_html
-            raw_html = raw_html.replace("<li>", "\n*")
-            raw_html = raw_html.replace("</li>", "")
-            raw_html = raw_html.replace("<ol>", "\n*")
-            raw_html = raw_html.replace("</ol>", "")
+            raw_html = LIST_START_TAG.sub("\n*", raw_html)
+            raw_html = LIST_END_TAG.sub("", raw_html)
             parser = selectolax.lexbor.LexborHTMLParser(raw_html)
             # the content of these tags is code, not text of the page
             parser.strip_tags(["script", "style"])

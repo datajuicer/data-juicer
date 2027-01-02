@@ -155,6 +155,13 @@ debug: false                                               # enable debug loggin
 # process schedule: a list of several process operators with their arguments
 process:
   # Mapper ops. Most of these ops need no arguments.
+  - action_conditioned_video_window_mapper:
+      camera_name: wrist
+      history_length: 2
+      prediction_length: 1
+      stride: 1
+      steps_field: steps
+      output_field: action_video_windows
   - agent_tool_latency_mapper:
       messages_field: "messages"
       trajectory_field: "trajectory"

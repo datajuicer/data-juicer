@@ -1,4 +1,6 @@
 import unittest
+from pathlib import Path
+from unittest.mock import patch
 import os
 import os.path as osp
 import shutil
@@ -9,6 +11,7 @@ from functools import partial
 from http.server import HTTPServer, SimpleHTTPRequestHandler
 
 from data_juicer.core.data import NestedDataset as Dataset
+from data_juicer.utils.file_utils import download_filename
 from data_juicer.utils.mm_utils import load_image, load_image_byte
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 from data_juicer.ops.mapper.download_file_mapper import DownloadFileMapper
@@ -67,7 +70,7 @@ class DownloadFileMapperTest(DataJuicerTestCaseBase):
             for j in range(len(source[op.image_key])):
                 s_path, r_path = source[op.image_key][j], res[op.image_key][j]
                 fname = os.path.basename(s_path)
-                self.assertEqual(fname, os.path.basename(r_path))
+                self.assertEqual(osp.splitext(fname)[1], osp.splitext(r_path)[1])
                 if s_path.startswith('http'):
                     self.assertEqual(os.path.dirname(r_path), self.temp_dir)
                 else:
@@ -83,6 +86,51 @@ class DownloadFileMapperTest(DataJuicerTestCaseBase):
                         res[save_field][j],
                         load_image_byte(os.path.join(self.data_path, fname))
                     )
+
+    def test_distinct_sources_and_repeated_urls(self):
+        urls = ["https://example.org/a/1.jpg", "https://example.org/b/1.jpg",
+                "https://example.org/image?id=1", "https://example.org/image?id=2",
+                "https://example.org/folder/"]
+        op = DownloadFileMapper(download_field="images", save_dir=self.temp_dir, save_field="bytes")
+        version = b"first"
+        calls = []
+
+        async def fetch(session, url, path, **kwargs):
+            calls.append(url)
+            data = version + url.encode()
+            Path(path).write_bytes(data)
+            return None, data
+
+        with patch("data_juicer.ops.mapper.download_file_mapper.download_file", fetch):
+            result = op.process_batched({"images": [urls, [urls[0]]]})
+            paths = result["images"][0]
+            self.assertEqual(len(set(paths)), len(urls))
+            self.assertEqual(result["images"][1], [paths[0]])
+            self.assertCountEqual(calls, urls)
+            for url, path, data in zip(urls, paths, result["bytes"][0]):
+                self.assertNotIn("?id=", path)
+                self.assertEqual(Path(path).read_bytes(), version + url.encode())
+                self.assertEqual(data, version + url.encode())
+            version = b"second"
+            op.resume_download = True
+            op.process_batched({"images": [urls]})
+            self.assertCountEqual(calls, urls)
+            op.resume_download = False
+            op.process_batched({"images": [urls]})
+            self.assertEqual(Path(paths[0]).read_bytes(), version + urls[0].encode())
+
+    def test_partial_download_is_not_reused(self):
+        async def fail(session, url, path, **kwargs):
+            Path(path).write_bytes(b"incomplete")
+            raise OSError("interrupted")
+
+        op = DownloadFileMapper(download_field="images", save_dir=self.temp_dir, resume_download=True)
+        with patch("data_juicer.ops.mapper.download_file_mapper.download_file", fail):
+            result = op.process_batched({"images": [self.img1_url]})
+        self.assertEqual(result["images"], [self.img1_url])
+        self.assertEqual(os.listdir(self.temp_dir), [])
+        result = op.process_batched({"images": [self.img1_url]})
+        self.assertEqual(Path(result["images"][0]).read_bytes(), Path(self.img1_path).read_bytes())
 
     def test_image_download(self):
         ds_list = [{
@@ -140,7 +188,7 @@ class DownloadFileMapperTest(DataJuicerTestCaseBase):
             source, res = ds_list[i], res_list[i]
             s_path, r_path = source[op.image_key], res[op.image_key]
             fname = os.path.basename(s_path)
-            self.assertEqual(fname, os.path.basename(r_path))
+            self.assertEqual(osp.splitext(fname)[1], osp.splitext(r_path)[1])
             if s_path.startswith('http') and 'failed_test' not in s_path:
                 self.assertEqual(os.path.dirname(r_path), self.temp_dir)
             else:
@@ -174,7 +222,7 @@ class DownloadFileMapperTest(DataJuicerTestCaseBase):
             source, res = ds_list[i], res_list[i]
             s_path, r_path = source[op.image_key], res[op.image_key]
             fname = os.path.basename(s_path)
-            self.assertEqual(fname, os.path.basename(r_path))
+            self.assertEqual(osp.splitext(fname)[1], osp.splitext(r_path)[1])
             if s_path.startswith('http'):
                 self.assertEqual(os.path.dirname(r_path), self.temp_dir)
             else:
@@ -320,7 +368,7 @@ class DownloadFileMapperTest(DataJuicerTestCaseBase):
     def test_image_with_savefield_and_resume_and_savedir(self):
 
         def _to_tmp_path(img_path):
-            return osp.join(self.temp_dir, osp.basename(img_path))
+            return osp.join(self.temp_dir, download_filename(img_path))
 
         ds_list = [{
             'images': [self.img1_url],

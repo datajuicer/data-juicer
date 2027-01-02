@@ -10,6 +10,7 @@ import warnings
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import AsyncGenerator, Dict, List, Optional, Union
+from urllib.parse import urlsplit
 
 import aiohttp
 import pandas as pd
@@ -480,6 +481,21 @@ def get_all_files_paths_under(root, recurse_subdirectories=True, followlinks=Fal
 
     file_ls.sort()
     return file_ls
+
+
+def download_filename(url: str, endpoint: str = None) -> str:
+    """Keep the extension, but key saved files by the source, including the query or S3 bucket."""
+    identity = dict_to_hash({"endpoint": endpoint, "url": url}, hash_length=32)
+    filename = urlsplit(url).path.replace("\\", "/").rsplit("/", 1)[-1]
+    stem, ext = os.path.splitext(filename)
+    if not re.fullmatch(r"\.[a-zA-Z0-9]+", ext):
+        ext = ""
+    if not stem or stem in (".", "..") or re.search(r'[<>:"|?*\x00-\x1f]', stem):
+        stem = "download"
+    name = f"{stem}_{identity}{ext}"
+    if len(os.fsencode(name)) > 240:
+        return identity + ext if len(ext) <= 32 else identity
+    return name
 
 
 async def download_file(

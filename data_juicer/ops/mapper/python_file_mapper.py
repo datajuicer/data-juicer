@@ -42,6 +42,10 @@ class PythonFileMapper(Mapper):
             self.func = lambda sample: sample
         else:
             self.func = self._load_function()
+            # The cache fingerprint of an OP leaves out functions, so keep the
+            # source: an edited file must not get the results of the old one.
+            with open(file_path, "rb") as f:
+                self.source = f.read()
 
     def _load_function(self):
         if not os.path.isfile(self.file_path):

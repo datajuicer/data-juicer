@@ -52,6 +52,31 @@ class VideoSplitBySceneMapperTest(DataJuicerTestCaseBase):
         res_list = self.get_res_list(dataset)
         self.assertEqual(res_list, target_list)
 
+    def test_unsplit_video_keeps_its_text_position(self):
+        from data_juicer.ops.mapper import video_split_by_scene_mapper as mod
+        from data_juicer.utils.constant import Fields
+
+        token = SpecialTokens.video
+        with tempfile.TemporaryDirectory() as clips:
+            op = VideoSplitBySceneMapper(save_dir=clips)
+            for first in ([], ValueError('detector failed')):
+                sample = {'videos': [self.vid1_path, self.vid2_path], 'text': f'A{token} B{token}'}
+                with self.subTest(first=first), patch.object(mod.scenedetect, 'detect', side_effect=[first, [1, 2]]), \
+                        patch.object(op, '_split_video', return_value=['left.mp4', 'right.mp4']):
+                    result = op.process_single(sample)
+                    self.assertEqual(result['videos'], [self.vid1_path, 'left.mp4', 'right.mp4'])
+                    self.assertEqual(result['text'], f'A{token} B{token}{token}')
+                    self.assertEqual(result[Fields.source_file], [self.vid1_path, self.vid2_path, self.vid2_path])
+
+    def test_failed_byte_detection_does_not_publish_an_unwritten_path(self):
+        from data_juicer.ops.mapper import video_split_by_scene_mapper as mod
+
+        with tempfile.TemporaryDirectory() as clips:
+            op = VideoSplitBySceneMapper(save_dir=clips)
+            with patch.object(mod.scenedetect, 'detect', side_effect=ValueError('detector failed')):
+                with self.assertRaisesRegex(ValueError, 'detector failed'):
+                    op.process_single({'videos': [b'video'], 'text': SpecialTokens.video})
+
     def test_ContentDetector(self):
         ds_list = [
             {

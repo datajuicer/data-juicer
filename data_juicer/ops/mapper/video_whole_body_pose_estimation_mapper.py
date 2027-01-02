@@ -43,6 +43,9 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         frame_dir: str = DATA_JUICER_ASSETS_CACHE,
         if_save_visualization: bool = False,
         save_visualization_dir: str = DATA_JUICER_ASSETS_CACHE,
+        backend: str = "onnxruntime",
+        precision: str = None,
+        inference_threads: PositiveInt = None,
         *args,
         **kwargs,
     ):
@@ -66,12 +69,24 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         :param frame_dir: Output directory to save extracted frames.
         :param if_save_visualization: Whether to save visualization results.
         :param save_visualization_dir: The path for saving visualization results.
+        :param backend: 'onnxruntime' (default) or 'openvino' with accelerator='cpu'.
+        :param precision: OpenVINO CPU precision hint: 'f32' (default) or 'bf16'.
+        :param inference_threads: Positive thread count per session. Defaults to runtime settings.
         :param args: extra args
         :param kwargs: extra args
 
         """
 
         super().__init__(*args, **kwargs)
+
+        if backend not in ("onnxruntime", "openvino"):
+            raise ValueError("backend must be 'onnxruntime' or 'openvino'.")
+        if backend == "openvino" and self.accelerator != "cpu":
+            raise ValueError("OpenVINO requires accelerator='cpu'.")
+        if precision is not None and (backend != "openvino" or precision not in ("bf16", "f32")):
+            raise ValueError("precision must be 'bf16' or 'f32' and requires backend='openvino'.")
+        if inference_threads is not None and (type(inference_threads) is not int or inference_threads < 1):
+            raise ValueError("inference_threads must be a positive integer.")
 
         self.video_extract_frames_mapper_args = {
             "frame_sampling_method": "uniform",
@@ -87,7 +102,12 @@ class VideoWholeBodyPoseEstimationMapper(Mapper):
         self.fused_ops = load_ops([{"video_extract_frames_mapper": self.video_extract_frames_mapper_args}])
 
         self.model_key = prepare_model(
-            model_type="dwpose", onnx_det_model=onnx_det_model, onnx_pose_model=onnx_pose_model
+            model_type="dwpose",
+            onnx_det_model=onnx_det_model,
+            onnx_pose_model=onnx_pose_model,
+            backend=backend,
+            precision=precision,
+            inference_threads=inference_threads,
         )
 
         self.frame_num = frame_num

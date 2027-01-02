@@ -870,7 +870,7 @@ def prepare_dwpose_model(onnx_det_model, onnx_pose_model, **model_params):
     onnx_det_model = _get_model_path(onnx_det_model, "yolox_l.onnx", "dwpose_onnx_det_model")
     onnx_pose_model = _get_model_path(onnx_pose_model, "dw-ll_ucoco_384.onnx", "dwpose_onnx_pose_model")
 
-    dwpose_model = DWposeDetector(onnx_det_model, onnx_pose_model, device)
+    dwpose_model = DWposeDetector(onnx_det_model, onnx_pose_model, device, **model_params)
     return dwpose_model
 
 

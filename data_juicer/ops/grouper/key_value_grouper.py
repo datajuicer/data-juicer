@@ -4,12 +4,7 @@ import pyarrow
 
 from data_juicer.utils.common_utils import dict_to_hash, nested_access
 
-from ..base_op import (
-    DEFAULT_BATCH_SIZE,
-    OPERATORS,
-    Grouper,
-    convert_list_dict_to_dict_list,
-)
+from ..base_op import DEFAULT_BATCH_SIZE, OPERATORS, Grouper
 from .naive_grouper import NaiveGrouper
 
 
@@ -60,17 +55,17 @@ class KeyValueGrouper(Grouper):
         if len(dataset) == 0:
             return dataset
 
-        sample_map = {}
+        grouped_samples = {}
         for sample in dataset:
             sample_key = self._group_key(sample)
-            if sample_key in sample_map:
-                sample_map[sample_key].append(sample)
+            group = grouped_samples.get(sample_key)
+            if group is None:
+                grouped_samples[sample_key] = {key: [value] for key, value in sample.items()}
             else:
-                sample_map[sample_key] = [sample]
+                for key, values in group.items():
+                    values.append(sample[key])
 
-        batched_samples = [convert_list_dict_to_dict_list(sample_map[k]) for k in sample_map]
-
-        return batched_samples
+        return list(grouped_samples.values())
 
     def run_ray(self, dataset):
         """Group across Ray blocks. Each group must fit in memory on one worker."""

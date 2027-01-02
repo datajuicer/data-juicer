@@ -1,4 +1,5 @@
 import unittest
+import weakref
 from unittest.mock import Mock, patch
 
 import pyarrow
@@ -9,6 +10,60 @@ from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
 
 
 class KeyValueGrouperTest(DataJuicerTestCaseBase):
+
+    def test_process_releases_rows_in_one_pass(self):
+        class Row(dict):
+            pass
+
+        class Rows:
+            used = False
+
+            def __len__(self):
+                return 4096
+
+            def __iter__(self):
+                if self.used:
+                    raise AssertionError("Dataset read more than once")
+                self.used = True
+                refs = []
+                for i in range(len(self)):
+                    row = Row(group=i % 2, id=i)
+                    refs.append(weakref.ref(row))
+                    yield row
+                # Count before the grouper can release any buffered rows on return.
+                self.live_rows = sum(ref() is not None for ref in refs)
+
+        rows = Rows()
+        groups = KeyValueGrouper(["group"]).process(rows)
+        self.assertEqual(groups, [{"group": [g] * 2048, "id": list(range(g, 4096, 2))} for g in (0, 1)])
+        self.assertLessEqual(rows.live_rows, 2)
+
+    def test_process_returns_empty_dataset_unchanged(self):
+        op = KeyValueGrouper(["group"])
+        dataset = Dataset.from_dict({"group": []})
+        self.assertEqual(op.process(dataset).to_dict(), {"group": []})
+        empty = ()
+        self.assertIs(op.process(empty), empty)
+
+    def test_process_preserves_order_for_literal_and_nested_keys(self):
+        rows = [
+            {"meta.lang": "z", "meta": {"lang": "a"}, "id": 0},
+            {"meta": {"lang": "a"}, "id": 1},
+            {"meta.lang": "z", "meta": {"lang": "b"}, "id": 2},
+            {"meta": {"lang": "b"}, "id": 3},
+            {"meta": {"lang": "a"}, "id": 4},
+        ]
+        groups = KeyValueGrouper(["meta.lang"]).process(rows)
+        self.assertEqual([group["id"] for group in groups], [[0, 2], [1, 4], [3]])
+
+    def test_process_uses_first_row_schema_per_group(self):
+        op = KeyValueGrouper(["group"])
+        # Tuples keep plain dict lookups. The nested-access wrapper converts lists of dicts.
+        rows = ({"group": 0}, {"group": 1, "id": 1}, {"group": 0, "id": 2})
+        self.assertEqual(op.process(rows), [{"group": [0, 0]}, {"group": [1], "id": [1]}])
+        with self.assertRaisesRegex(KeyError, "id"):
+            op.process(({"group": 1, "id": 1}, {"group": 1}))
+        self.assertEqual(op.process(({}, {}, {"extra": 1})), [{}])
 
     def _run_helper(self, op, samples, target):
         dataset = Dataset.from_list(samples)

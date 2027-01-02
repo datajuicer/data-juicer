@@ -490,6 +490,55 @@ class ImageDeduplicatorTest(DataJuicerTestCaseBase):
         self.assertEqual(result[HashKeys.imagehash], expected * 2)
         self.assertEqual(result[Fields.context]["a"].getpixel((0, 0)), (0, 0, 0))
 
+    def test_hash_matches_full_resolution_input(self):
+        with Image.open(self.img2_path) as image:
+            large = np.array(image)
+        small = large[:5, :7].copy()
+        for method in ("phash", "dhash", "ahash", "whash"):
+            with self.subTest(method=method):
+                op = ImageDeduplicator(method=method)
+                expected = "".join(op.hasher.encode_image(image_array=pixels) for pixels in (large, small))
+                images = [Image.fromarray(large), Image.fromarray(small)]
+                with patch("data_juicer.ops.deduplicator.image_deduplicator.load_image", side_effect=images):
+                    result = op.compute_hash({"images": ["large", "small"]})
+                self.assertEqual(result[HashKeys.imagehash], expected)
+
+    def test_release_image_before_loading_next_source(self):
+        op = ImageDeduplicator()
+        opened = []
+
+        def load(source):
+            if opened:
+                with self.assertRaises(ValueError):
+                    opened[-1].getpixel((0, 0))
+            image = Image.new("RGB", (8, 8))
+            self.addCleanup(image.close)
+            opened.append(image)
+            return image
+
+        sample = {"images": ["a", "a", "a", "a"], "image_bytes": [b"x", None, b"y", b"x"]}
+        with patch("data_juicer.ops.deduplicator.image_deduplicator.load_image", side_effect=load) as loader:
+            with patch.object(op.hasher, "encode_image", side_effect=["x" * 16, "a" * 16, "y" * 16]) as encode:
+                result = op.compute_hash(sample)
+        self.assertEqual([call.args[0] for call in loader.call_args_list], [b"x", "a", b"y"])
+        self.assertEqual(encode.call_count, 3)
+        self.assertEqual(result[HashKeys.imagehash], "x" * 16 + "a" * 16 + "y" * 16 + "x" * 16)
+        with self.assertRaises(ValueError):
+            opened[-1].getpixel((0, 0))
+
+    def test_load_error_takes_precedence_over_encoding_error(self):
+        op = ImageDeduplicator()
+        image = Image.new("RGB", (8, 8))
+        self.addCleanup(image.close)
+        with patch(
+            "data_juicer.ops.deduplicator.image_deduplicator.load_image", side_effect=[image, OSError("missing")]
+        ):
+            with patch.object(op.hasher, "encode_image", side_effect=ValueError("corrupt")):
+                with self.assertRaisesRegex(OSError, "missing"):
+                    op.compute_hash({"images": ["a", "b"]})
+        with self.assertRaises(ValueError):
+            image.getpixel((0, 0))
+
     def test_image_cleanup(self):
         op = ImageDeduplicator()
         for failure in (None, "load", "encode"):

@@ -1,5 +1,5 @@
 from collections import Counter
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, closing, contextmanager
 from functools import wraps
 
 import numpy as np
@@ -49,6 +49,16 @@ def _media_hash_dispatch(op, media_key):
     return compute_hash
 
 
+def _media_sources(sample, paths, bytes_key):
+    for index, path in enumerate(paths):
+        payload = load_mm_bytes_from_sample(sample, index, bytes_key)
+        # A path can be a placeholder shared by unrelated byte payloads.
+        if payload is None:
+            yield path, path
+        else:
+            yield (bytes_key, payload), payload
+
+
 @contextmanager
 def _load_media_slots(sample, context, paths, bytes_key, load, close):
     """Preserve slot order while loading each distinct source once."""
@@ -56,16 +66,13 @@ def _load_media_slots(sample, context, paths, bytes_key, load, close):
     slots = []
     media = {}
     with ExitStack() as cleanup:
-        for index, path in enumerate(paths):
-            payload = load_mm_bytes_from_sample(sample, index, bytes_key)
-            # A path can be a placeholder shared by unrelated byte payloads.
-            key = path if payload is None else (bytes_key, payload)
+        for key, source in _media_sources(sample, paths, bytes_key):
             slots.append(key)
             if key in media:
                 continue
             item = cache.get(key)
             if item is None:
-                item = load(path if payload is None else payload)
+                item = load(source)
                 cleanup.callback(close, item)
             media[key] = item
 
@@ -77,7 +84,47 @@ def _load_media_slots(sample, context, paths, bytes_key, load, close):
             cleanup.pop_all()
 
 
+def _encode_image(hasher, image):
+    # Avoid full-resolution NumPy copies when the encoder downsizes.
+    # Use imagededup's own RGB resize and leave grayscale conversion to it.
+    size = getattr(hasher, "target_size", None)
+    if size and image.width * image.height > size[0] * size[1]:
+        from imagededup.utils.image_utils import preprocess_image
+
+        return hasher.encode_image(image_array=preprocess_image(image, target_size=size))
+    return hasher.encode_image(image_array=np.asarray(image))
+
+
+def _hash_uncached_images(sample, op, loader):
+    """Keep only the digests, releasing each decoded image before the next load."""
+    hashes = {}
+    slots = []
+
+    def unique_images():
+        for key, source in _media_sources(sample, sample[op.image_key], op.image_bytes_key):
+            slots.append(key)
+            if key not in hashes:
+                hashes[key] = None
+                yield key, loader(source)
+
+    images = unique_images()
+    try:
+        for key, image in images:
+            with closing(image):
+                hashes[key] = _encode_image(op.hasher, image)
+    except Exception:
+        # Previously all loads preceded encoding. A later load error
+        # still takes precedence over an earlier encoding failure.
+        for _, image in images:
+            image.close()
+        raise
+    return "".join(hashes[key] for key in slots)
+
+
 def _hash_images(sample, context, op, loader):
+    if not context:
+        return _hash_uncached_images(sample, op, loader)
+
     with _load_media_slots(
         sample, context, sample[op.image_key], op.image_bytes_key, loader, lambda img: img.close()
     ) as (slots, images):

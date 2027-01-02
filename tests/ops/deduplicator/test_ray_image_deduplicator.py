@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from data_juicer.ops.deduplicator.image_deduplicator import ImageDeduplicator
+from data_juicer.ops.deduplicator.ray_basic_deduplicator import DedupSet
 from data_juicer.ops.deduplicator.ray_image_deduplicator import RayImageDeduplicator
 from data_juicer.utils.constant import Fields, HashKeys
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
@@ -95,6 +96,23 @@ class RayImageDeduplicatorTest(DataJuicerTestCaseBase):
                     else:
                         with self.assertRaises(ValueError):
                             image.getpixel((0, 0))
+
+    @TEST_TAG("ray")
+    def test_failed_image_does_not_claim_a_partial_hash(self):
+        op = RayImageDeduplicator(skip_op_error=True)
+        op.backend = Mock(wraps=DedupSet())
+        a, b = self.img1_path, self.img2_path
+        samples = {
+            "id": [0, 1, 2, 3],
+            "images": [[a, b], [a, b], [a], [a, b]],
+            "image_bytes": [[], [None, b"broken"], [], []],
+        }
+        result = op.compute_stats(samples)
+        self.assertEqual(result["id"], [0, 2, 3])
+        self.assertEqual(op.process(result), [True, True, False])
+        op.backend.is_unique_batch.assert_called_once()
+        expected = [op.calculate_hash({"images": paths}) for paths in ([a, b], [a])]
+        self.assertEqual(op.backend.is_unique_batch.call_args.args[0], expected)
 
     @TEST_TAG("ray")
     def test_missing_images_bypass_backend(self):

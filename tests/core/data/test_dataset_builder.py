@@ -1,6 +1,7 @@
 import os
 import unittest
 from unittest.mock import patch
+import pytest
 from jsonargparse import Namespace
 from contextlib import redirect_stdout
 from io import StringIO
@@ -796,37 +797,30 @@ class DatasetLoadingOptionsTest(DataJuicerTestCaseBase):
             self.assertEqual(overridden.to_list(), [{'text': 'one', 'extra': 1}, {'text': 'two', 'extra': 2}])
             self.assertEqual(cfg.load_dataset_kwargs, {'columns': ['text']})
 
+    @pytest.mark.usefixtures('ray_cluster')
     @TEST_TAG('ray')
     def test_ray_global_read_options_and_call_override(self):
         import json
-        import ray
 
-        started_ray = not ray.is_initialized()
-        if started_ray:
-            ray.init(num_cpus=2, include_dashboard=False)
-        try:
-            with tempfile.TemporaryDirectory(dir=WORK_DIR) as tmp:
-                path = os.path.join(tmp, 'data.jsonl')
-                records = [{'text': 'x' * 2048, 'index': i} for i in range(4)]
-                with open(path, 'w') as stream:
-                    for row in records:
-                        stream.write(json.dumps(row) + '\n')
-                cfg = Namespace(dataset_path=path, text_keys=['text'], process=[])
-                self.assertEqual(DatasetBuilder(cfg, 'ray').load_dataset().data.take_all(), records)
+        with tempfile.TemporaryDirectory(dir=WORK_DIR) as tmp:
+            path = os.path.join(tmp, 'data.jsonl')
+            records = [{'text': 'x' * 2048, 'index': i} for i in range(4)]
+            with open(path, 'w') as stream:
+                for row in records:
+                    stream.write(json.dumps(row) + '\n')
+            cfg = Namespace(dataset_path=path, text_keys=['text'], process=[])
+            self.assertEqual(DatasetBuilder(cfg, 'ray').load_dataset().data.take_all(), records)
 
-                cfg.read_options = {'block_size': 16}
-                cfg.override_num_blocks = 2
-                with self.assertRaises(Exception) as caught:
-                    DatasetBuilder(cfg, 'ray').load_dataset().data.take_all()
-                self.assertIn('block', str(caught.exception).lower())
+            cfg.read_options = {'block_size': 16}
+            cfg.override_num_blocks = 2
+            with self.assertRaises(Exception) as caught:
+                DatasetBuilder(cfg, 'ray').load_dataset().data.take_all()
+            self.assertIn('block', str(caught.exception).lower())
 
-                loaded = DatasetBuilder(cfg, 'ray').load_dataset(read_options={'block_size': 65536})
-                self.assertEqual(loaded.data.take_all(), records)
-                self.assertEqual(loaded.data.materialize().num_blocks(), 2)
-                self.assertEqual(cfg.read_options, {'block_size': 16})
-        finally:
-            if started_ray:
-                ray.shutdown()
+            loaded = DatasetBuilder(cfg, 'ray').load_dataset(read_options={'block_size': 65536})
+            self.assertEqual(loaded.data.take_all(), records)
+            self.assertEqual(loaded.data.materialize().num_blocks(), 2)
+            self.assertEqual(cfg.read_options, {'block_size': 16})
 
     def test_num_proc_precedence(self):
         """np is the default, load_dataset_kwargs overrides it, callers win."""
@@ -889,4 +883,6 @@ class DatasetLoadingOptionsTest(DataJuicerTestCaseBase):
 
 
 if __name__ == '__main__':
-    unittest.main()
+    import sys
+
+    raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))

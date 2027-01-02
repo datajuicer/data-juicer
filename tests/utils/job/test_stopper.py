@@ -11,11 +11,9 @@ import psutil
 from data_juicer.utils.job.stopper import JobStopper, main, stop_job
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
 
-from . import isolate_job_logging
+from . import job_logging_hooks
 
-
-def setUpModule():
-    isolate_job_logging()
+setUpModule, tearDownModule = job_logging_hooks()
 
 
 class JobStopperTest(DataJuicerTestCaseBase):

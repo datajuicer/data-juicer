@@ -8,6 +8,8 @@ from data_juicer.core.elasticjuicer.compute_flow import (
     ComputeFlowOptions,
 )
 
+pytestmark = pytest.mark.ray_resources(num_cpus=6, num_gpus=2, object_store_memory=160 * 1024**2)
+
 
 def node(cpus, gpus):
     return {"Alive": True, "Resources": {"CPU": cpus, "GPU": gpus}}
@@ -127,9 +129,8 @@ def test_last_donor_with_visible_followup_can_wait_until_return_is_worthwhile():
 
 
 @pytest.mark.parametrize("checkpoint", [False, True])
+@pytest.mark.usefixtures("isolated_ray_cluster")
 def test_public_executor_uses_measured_plan_and_preserves_rows(tmp_path, monkeypatch, checkpoint):
-    import ray
-
     from data_juicer.core.executor.gpu_memory_probe import GPUMemoryProbe
     from data_juicer.core.executor.ray_executor_partitioned import (
         PartitionedRayExecutor,
@@ -149,17 +150,13 @@ def test_public_executor_uses_measured_plan_and_preserves_rows(tmp_path, monkeyp
     cfg.process = [{name: next(iter(item.values()))} for name, item in zip(names, cfg.process)]
     cfg.elastic_juicer_adaptive_batching = False
     cfg.compute_flow = dict(enabled=True, max_gpus=1, probe_policy="always")
-    ray.init(address="local", num_cpus=6, num_gpus=2, object_store_memory=160 * 1024**2, include_dashboard=False)
-    try:
-        result = PartitionedRayExecutor(cfg).run()
-        assert_rows(result)
-        flow = cfg._resolved_compute_flow_summary
-        assert flow["executed_intervals"] > 0 and not flow["fallbacks"]
-        assert all(p["workers"] == 1 for p in flow["pools"])
-        if not checkpoint:
-            assert all(p["controller"]["reassignments"] > 0 for p in flow["pools"])
-    finally:
-        ray.shutdown()
+    result = PartitionedRayExecutor(cfg).run()
+    assert_rows(result)
+    flow = cfg._resolved_compute_flow_summary
+    assert flow["executed_intervals"] > 0 and not flow["fallbacks"]
+    assert all(p["workers"] == 1 for p in flow["pools"])
+    if not checkpoint:
+        assert all(p["controller"]["reassignments"] > 0 for p in flow["pools"])
 
 
 def test_short_transports_can_amortize_switches_without_raising_model_batch():

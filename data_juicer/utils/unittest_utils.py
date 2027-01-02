@@ -1,9 +1,11 @@
+import ast
 import functools
 import gc
 import os
 import shutil
 import subprocess
 import unittest
+from pathlib import Path
 from typing import Dict, List
 
 import numpy
@@ -231,24 +233,9 @@ class DataJuicerTestCaseBase(unittest.TestCase):
         return self.assertEqual(process_list_of_dict(first), process_list_of_dict(second))
 
 
-# for partial unittest
-def get_diff_files(prefix_filter=["data_juicer/", "tests/"]):
-    """Get git diff files in target dirs except the __init__.py files"""
-    changed_files = (
-        subprocess.check_output(
-            ["git", "diff", "--name-only", "--diff-filter=ACMRT", "origin/main...HEAD"],
-            universal_newlines=True,
-        )
-        .strip()
-        .split("\n")
-    )
-    return [
-        f
-        for f in changed_files
-        if any([f.startswith(prefix) for prefix in prefix_filter])
-        and f.endswith(".py")
-        and not f.endswith("__init__.py")
-    ]
+def get_diff_files():
+    changed_files = subprocess.check_output(["git", "diff", "--name-only", "--no-renames", "-z", "origin/main...HEAD"])
+    return [os.fsdecode(path) for path in changed_files.split(b"\0") if path]
 
 
 def find_corresponding_test_file(file_path):
@@ -258,24 +245,105 @@ def find_corresponding_test_file(file_path):
     if not basename.startswith("test_") and basename != "run.py":
         basename = "test_" + basename
     test_file = os.path.join(dir, basename)
-    if os.path.exists(test_file):
+    if os.path.isfile(test_file):
         return test_file
     else:
         return None
 
 
+_CONFIG_EXECUTION_TESTS = (
+    "tests/core/executor/test_ray_executor.py",
+    "tests/core/elasticjuicer/test_ray_compute_flow.py",
+)
+_PARTIAL_TEST_DEPENDENCIES = {
+    "scripts/ci/seed_standalone.sh": ("tests/utils/test_standalone_cache.py",),
+    ".github/workflows/docker/docker-compose.standalone.yml": ("tests/utils/test_standalone_cache.py",),
+    "data_juicer/config/config.py": _CONFIG_EXECUTION_TESTS,
+    "data_juicer/config/config_min.yaml": _CONFIG_EXECUTION_TESTS,
+    "data_juicer/ops/__init__.py": ("tests/ops/test_load_op_plugins.py",),
+    "data_juicer/ops/base_op.py": ("tests/core/executor/test_default_executor.py",),
+    "data_juicer/ops/op_fusion.py": (
+        "tests/ops/test_mapper_fusion.py",
+        "tests/core/executor/test_ray_executor.py",
+    ),
+}
+
+
+def _has_external_test_imports(directory):
+    """Check whether any other test subtree imports this package or its helpers."""
+    package = directory.parts
+    for source in Path("tests").rglob("*.py"):
+        if directory in source.parents:
+            continue
+        try:
+            tree = ast.parse(source.read_bytes(), filename=str(source))
+        except (OSError, SyntaxError, ValueError):
+            return True
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                imports = [tuple(alias.name.split(".")) for alias in node.names]
+            elif isinstance(node, ast.ImportFrom):
+                prefix = ()
+                if node.level:
+                    prefix = source.parents[node.level - 1].parts if node.level <= len(source.parents) else ()
+                base = (*prefix, *node.module.split(".")) if node.module else prefix
+                imports = [(*base, alias.name) for alias in node.names]
+            else:
+                continue
+            # tests/run.py adds both the repository root and tests/ to sys.path.
+            for parts in imports:
+                if parts[0] != "tests":
+                    parts = ("tests", *parts)
+                if parts[: len(package)] == package:
+                    return True
+    return False
+
+
 def get_partial_test_cases():
-    must_run = {"tests/config/test_config.py"}
-    diff_files = get_diff_files()
-    test_files = [find_corresponding_test_file(file_path) for file_path in diff_files]
-    if None in test_files:
-        # can't find corresponding test files for some changed files: run all
-        no_test_diff_files = [file_path for i, file_path in enumerate(diff_files) if test_files[i] is None]
-        logger.warning(
-            f"Can't find corresponding test files for {len(no_test_diff_files)} files: {no_test_diff_files}."
-            f" Will run all test cases."
-        )
+    """Select direct tests and explicit dependencies; None requests full collection."""
+    test_files = {"tests/config/test_config.py"}
+    suites = set()
+    helper_dirs = set()
+    unmapped = []
+    changed_files = get_diff_files()
+
+    for path in changed_files:
+        test_files.update(_PARTIAL_TEST_DEPENDENCIES.get(path, ()))
+        if path in {"data_juicer/utils/config_utils.py", "data_juicer/ops/base_op.py"}:
+            suites.add("tests/core/elasticjuicer")
+        if path.startswith("tests/") and path.endswith(".py"):
+            source = Path(path)
+            if source.name.startswith("test_"):
+                if source.is_file():
+                    test_files.add(path)
+            elif source.name.endswith("_test.py") and not source.exists():
+                continue
+            elif source.parent == Path("tests"):
+                return None
+            elif source.name == "conftest.py":
+                suites.add(source.parent)
+            else:
+                helper_dirs.add(source.parent)
+        elif path.startswith("data_juicer/config/"):
+            suites.add("tests/config")
+        elif path.startswith("data_juicer/core/"):
+            suites.add("tests/core")
+        elif path.startswith("data_juicer/ops/") and path.endswith("/__init__.py"):
+            # Verify that the operators in config_all.yaml are still registered.
+            test_files.add("tests/config/test_config_all_params.py")
+        elif path.startswith("data_juicer/") and path.endswith(".py"):
+            test_file = find_corresponding_test_file(path)
+            if test_file is not None:
+                test_files.add(test_file)
+            elif path not in _PARTIAL_TEST_DEPENDENCIES:
+                unmapped.append(path)
+    if unmapped:
+        logger.warning(f"No partial-test mapping for {sorted(unmapped)}. Running the full suite.")
         return None
-    # add test cases that must be run
-    test_files = list(must_run.union(set(test_files)))
-    return test_files
+    for directory in helper_dirs:
+        if _has_external_test_imports(directory):
+            return None
+        suites.add(directory)
+    for suite in suites:
+        test_files.update(test.as_posix() for test in Path(suite).rglob("test_*.py") if test.is_file())
+    return sorted(test_files)

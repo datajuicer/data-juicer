@@ -7,6 +7,11 @@ on:
   workflow_dispatch:
   pull_request:
 
+# Supersede older commits on the same PR. Keep manual runs independent.
+concurrency:
+  group: unittest-partial-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -109,13 +114,9 @@ jobs:
         else
           docker compose exec -e OPENAI_BASE_URL=${{ secrets.OPENAI_BASE_URL }} -e OPENAI_API_KEY=${{ secrets.OPENAI_API_KEY }} ray-head bash -c 'python tests/run.py --tag ray --mode partial'
         fi
+        docker compose exec -T ray-head python tests/run.py --tag ray-isolated --mode partial --from-fork "${{ github.event.pull_request.head.repo.full_name != github.repository && 'True' || 'False' }}"
         docker compose exec ray-head bash -c 'coverage combine'
         docker compose exec ray-head bash -c 'mv .coverage .coverage.ray'
-
-    - name: Run ElasticJuicer pytest contracts and local Ray recovery
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      run: |
-        docker compose exec -e PYTHONPATH=.:tests -e RAY_ADDRESS=local -e CUDA_VISIBLE_DEVICES=0,1 -e COVERAGE_FILE=.coverage.ray ray-head python -m pytest -q --cov=data_juicer --cov-append --cov-report= tests/core/elasticjuicer
 
     - name: Upload coverage report of ray
       uses: actions/upload-artifact@v4
@@ -137,55 +138,38 @@ jobs:
 
   combine-coverage:
     needs: [unittest-single, unittest-dist]
-    runs-on: [GPU, unittest]
+    runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v4
       with:
-        path: dj-${{ github.run_id }}
-        fetch-depth: 0
+        persist-credentials: false
 
-    - name: Setup docker compose
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      run: |
-        docker compose up -d
+    - uses: actions/setup-python@v5
+      with:
+        python-version: "3.11"
 
     - name: Install coverage
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      run: |
-        docker compose exec ray-head bash -c 'uv pip install --system coverage'
+      run: python -m pip install coverage==7.14.1
 
     - name: Download Coverage Report Standalone
       uses: actions/download-artifact@v4
       with:
         name: coverage_report_standalone
-        path: dj-${{ github.run_id }}
 
     - name: Download Coverage Report Ray
       uses: actions/download-artifact@v4
       with:
         name: coverage_report_ray
-        path: dj-${{ github.run_id }}
 
     - name: Combine Coverage Reports
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
       run: |
-        docker compose exec ray-head bash -c 'coverage combine'
-        docker compose exec ray-head bash -c 'coverage report -m'
+        coverage combine .coverage.standalone .coverage.ray
+        coverage report -m
 
     - name: Upload Overall Coverage Report
       uses: actions/upload-artifact@v4
       with:
         name: coverage_report_all
         include-hidden-files: true
-        path: dj-${{ github.run_id }}/.coverage
-
-    - name: Remove docker compose
-      working-directory: dj-${{ github.run_id }}/.github/workflows/docker
-      if: always()
-      run: |
-        docker compose down --remove-orphans
-
-    - name: Cleanup workspace
-      if: always()
-      run: |
-        rm -rf  dj-${{ github.run_id }}
+        path: .coverage
+        if-no-files-found: error

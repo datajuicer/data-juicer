@@ -3,6 +3,7 @@ dynamic_context = test_function
 concurrency = multiprocessing
 sigterm = True
 parallel = True
+source = data_juicer
 
 omit =
     # avoid measuring strange non-existing files

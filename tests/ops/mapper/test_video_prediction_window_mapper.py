@@ -6,11 +6,16 @@ from tempfile import TemporaryDirectory
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.ops import load_ops
 from data_juicer.ops.mapper import VideoPredictionWindowMapper
 from data_juicer.utils.mm_utils import av
+
+
+# Workers must see the driver's temporary files.
+pytestmark = pytest.mark.ray_resources(num_cpus=2, object_store_memory=256 * 1024**2)
 
 
 class VideoPredictionWindowMapperTest(unittest.TestCase):
@@ -131,20 +136,11 @@ class VideoPredictionWindowMapperTest(unittest.TestCase):
         self.assertEqual([len(row["targets"]) for row in result], [0, 0, 2, 2])
         self.assertEqual(self._indices(result[-1]["targets"]), [(0, [0, 1], [2, 3]), (0, [4, 5], [6, 7])])
 
+    @pytest.mark.usefixtures("isolated_ray_cluster")
     def test_independent_ray_blocks_can_be_read_as_one_parquet_dataset(self):
         import ray
 
         from data_juicer.core.data.ray_dataset import RayDataset
-
-        if not ray.is_initialized():
-            ray.init(
-                address="local",
-                num_cpus=2,
-                include_dashboard=False,
-                object_store_memory=256 * 1024**2,
-                log_to_driver=False,
-            )
-            self.addCleanup(ray.shutdown)
 
         rows = [{"id": 0, "videos": [self.short]}, {"id": 1, "videos": [self.video]}]
         blocks = [pa.Table.from_pylist([row]) for row in rows]
@@ -162,4 +158,6 @@ class VideoPredictionWindowMapperTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    import sys
+
+    raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))

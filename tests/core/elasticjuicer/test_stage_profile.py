@@ -4,7 +4,7 @@ from unittest.mock import Mock
 
 import pyarrow as pa
 import pytest
-from core.elasticjuicer.test_ray_adaptive_mapper import ThresholdMapper, make_batch
+from .test_ray_adaptive_mapper import ThresholdMapper, make_batch
 from jsonargparse import Namespace
 
 from data_juicer.config.config import build_base_parser, init_setup_from_cfg

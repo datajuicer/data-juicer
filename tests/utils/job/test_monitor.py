@@ -10,11 +10,9 @@ from unittest.mock import MagicMock, patch
 from data_juicer.utils.job.monitor import JobProgressMonitor, main, show_job_progress
 from data_juicer.utils.unittest_utils import TEST_TAG, DataJuicerTestCaseBase
 
-from . import isolate_job_logging
+from . import job_logging_hooks
 
-
-def setUpModule():
-    isolate_job_logging()
+setUpModule, tearDownModule = job_logging_hooks()
 
 
 class JobProgressMonitorTest(DataJuicerTestCaseBase):

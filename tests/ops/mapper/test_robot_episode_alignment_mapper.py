@@ -5,6 +5,7 @@ from tempfile import TemporaryDirectory
 
 import pyarrow as pa
 import pyarrow.parquet as pq
+import pytest
 
 from data_juicer.core.data import NestedDataset
 from data_juicer.ops import load_ops
@@ -157,6 +158,7 @@ class RobotEpisodeAlignmentMapperTest(unittest.TestCase):
 
         self.assertEqual(result, [mapper(row) for row in rows])
 
+    @pytest.mark.usefixtures("ray_cluster")
     def test_ray_blocks_share_schema_when_stream_types_are_inferred_independently(self):
         import ray
 
@@ -166,15 +168,6 @@ class RobotEpisodeAlignmentMapperTest(unittest.TestCase):
         blocks = [pa.Table.from_pylist([row]) for row in rows]
         self.assertNotEqual(blocks[0].schema, blocks[-1].schema)
         self.assertNotEqual(blocks[1].schema, blocks[-1].schema)
-        if not ray.is_initialized():
-            ray.init(
-                address="local",
-                num_cpus=2,
-                include_dashboard=False,
-                object_store_memory=256 * 1024**2,
-                log_to_driver=False,
-            )
-            self.addCleanup(ray.shutdown)
 
         for mode in ("task", "actor"):
             with self.subTest(mode=mode), TemporaryDirectory() as directory:
@@ -220,4 +213,6 @@ class RobotEpisodeAlignmentMapperTest(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    import sys
+
+    raise SystemExit(pytest.main([__file__, *sys.argv[1:]]))

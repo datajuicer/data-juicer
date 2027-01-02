@@ -35,6 +35,8 @@ from data_juicer.utils.constant import Fields
 
 from .test_compute_flow_ops import ComputeFlowTestMapper
 
+pytestmark = pytest.mark.ray_resources(num_cpus=6, num_gpus=2, object_store_memory=128 * 1024**2)
+
 
 def options(**kw):
     return ComputeFlowOptions.parse(dict(enabled=True, workers=2, batch_size=4, **kw))
@@ -138,7 +140,7 @@ def test_single_resident_model_requires_lazy_contract_and_accounts_for_all_proce
     assert "co-residency" in segment_rejection(ops, options(actors_per_gpu=5, max_resident_models=1))
 
 
-def test_fractional_resident_pool_runs_more_actors_than_gpus(cluster, measured_probe, tmp_path):
+def test_fractional_resident_pool_runs_more_actors_than_gpus(isolated_ray_cluster, measured_probe, tmp_path):
     cfg = recipe(tmp_path)
     cfg.compute_flow.update(workers=4, actors_per_gpu=2)
     result = PartitionedRayExecutor(cfg).run()
@@ -148,21 +150,6 @@ def test_fractional_resident_pool_runs_more_actors_than_gpus(cluster, measured_p
     pool = summary["pools"][0]
     assert pool["workers"] == 4 and pool["actors_per_gpu"] == 2 and pool["gpu_per_worker"] == 0.5
     assert len(pool["instances"]) == 4
-
-
-@pytest.fixture(scope="module")
-def cluster():
-    assert not ray.is_initialized()
-    ray.init(
-        address="local",
-        num_cpus=6,
-        num_gpus=2,
-        include_dashboard=False,
-        object_store_memory=128 * 1024**2,
-        log_to_driver=False,
-    )
-    yield
-    ray.shutdown()
 
 
 @pytest.fixture
@@ -244,7 +231,9 @@ def wait_for_gpus():
     assert ray.available_resources().get("GPU", 0) == 2
 
 
-def test_public_run_reuses_workers_and_preserves_checkpoints(cluster, measured_probe, tmp_path, monkeypatch):
+def test_public_run_reuses_workers_and_preserves_checkpoints(
+    isolated_ray_cluster, measured_probe, tmp_path, monkeypatch
+):
     cfg = recipe(tmp_path)
     executor = PartitionedRayExecutor(cfg)
     result = executor.run()
@@ -277,7 +266,7 @@ def test_public_run_reuses_workers_and_preserves_checkpoints(cluster, measured_p
 
 @pytest.mark.parametrize("pool_starts", [True, False])
 def test_shared_pool_can_run_when_ordinary_actor_minimums_do_not_fit(
-    cluster, measured_probe, tmp_path, monkeypatch, pool_starts
+    isolated_ray_cluster, measured_probe, tmp_path, monkeypatch, pool_starts
 ):
     cfg = recipe(tmp_path, checkpoint=False)
     for item in cfg.process:
@@ -303,7 +292,7 @@ def test_shared_pool_can_run_when_ordinary_actor_minimums_do_not_fit(
         assert cfg._resolved_compute_flow_summary["failure"]["type"] == "ComputeFlowError"
 
 
-def test_every_op_barriers_and_disabled_path_match(cluster, measured_probe, tmp_path):
+def test_every_op_barriers_and_disabled_path_match(isolated_ray_cluster, measured_probe, tmp_path):
     enabled = tmp_path / "enabled"
     disabled = tmp_path / "disabled"
     enabled.mkdir()
@@ -320,7 +309,7 @@ def test_every_op_barriers_and_disabled_path_match(cluster, measured_probe, tmp_
     wait_for_gpus()
 
 
-def test_missing_joint_memory_falls_back_before_resident_execution(cluster, tmp_path, monkeypatch):
+def test_missing_joint_memory_falls_back_before_resident_execution(isolated_ray_cluster, tmp_path, monkeypatch):
     monkeypatch.setattr(GPUMemoryProbe, "resolve", lambda *args: None)
     cfg = recipe(tmp_path, checkpoint=False)
     assert_rows(PartitionedRayExecutor(cfg).run())
@@ -332,7 +321,7 @@ def test_missing_joint_memory_falls_back_before_resident_execution(cluster, tmp_
 
 @pytest.mark.parametrize("failure", ["ordinary", "row_order", "partition"])
 def test_failure_releases_workers_and_does_not_retry_on_legacy_path(
-    cluster, measured_probe, tmp_path, monkeypatch, failure
+    isolated_ray_cluster, measured_probe, tmp_path, monkeypatch, failure
 ):
     cfg = recipe(tmp_path, failure=failure)
 
@@ -347,7 +336,9 @@ def test_failure_releases_workers_and_does_not_retry_on_legacy_path(
 
 
 @pytest.mark.parametrize("mixed_progress", [False, True])
-def test_public_resume_after_partial_checkpoint_commit(cluster, measured_probe, tmp_path, monkeypatch, mixed_progress):
+def test_public_resume_after_partial_checkpoint_commit(
+    isolated_ray_cluster, measured_probe, tmp_path, monkeypatch, mixed_progress
+):
     failure_file = tmp_path / "transient_failure"
     audit = tmp_path / "mapper_calls"
     recipe(tmp_path)
@@ -418,7 +409,7 @@ def test_public_resume_after_partial_checkpoint_commit(cluster, measured_probe, 
     wait_for_gpus()
 
 
-def test_public_resume_skips_empty_filtered_partition(cluster, measured_probe, tmp_path):
+def test_public_resume_skips_empty_filtered_partition(isolated_ray_cluster, measured_probe, tmp_path):
     (tmp_path / "input.jsonl").write_text(
         "".join(
             json.dumps({"id": i, "value": i + 1, "text": "x" if i < 4 else "keep", Fields.meta: {"calls": 0}}) + "\n"
@@ -461,7 +452,7 @@ def test_public_resume_skips_empty_filtered_partition(cluster, measured_probe, t
     assert exported_rows(cfg.export_path) == expected
 
 
-def test_restored_empty_checkpoint_finishes_next_boundary(cluster, tmp_path):
+def test_restored_empty_checkpoint_finishes_next_boundary(isolated_ray_cluster, tmp_path):
     executor = PartitionedRayExecutor(recipe(tmp_path, every_op=True))
     executor._plan_on_resume = True
     executor._compute_flow_session = Mock(spec=RayComputeFlowSession)
@@ -489,7 +480,7 @@ def test_restored_empty_checkpoint_finishes_next_boundary(cluster, tmp_path):
     save.assert_called_once_with(result, 1, ops[1]._name, 0, cfg=executor.cfg)
 
 
-def test_empty_and_reserved_input_do_not_create_pool(cluster, tmp_path):
+def test_empty_and_reserved_input_do_not_create_pool(isolated_ray_cluster, tmp_path):
     session = RayComputeFlowSession(options(), tmp_path)
     try:
         empty = ray.data.from_arrow(pa.table({"id": [], "value": []}))
@@ -503,7 +494,7 @@ def test_empty_and_reserved_input_do_not_create_pool(cluster, tmp_path):
 
 
 @pytest.mark.parametrize("limit", ["bytes", "timeout"])
-def test_runtime_limits_close_owned_pool(cluster, tmp_path, limit):
+def test_runtime_limits_close_owned_pool(isolated_ray_cluster, tmp_path, limit):
     ops = [operator(threshold=8, delay=0.1)]
     assign_stage_identities(ops)
     kw = {"max_batch_bytes": 1} if limit == "bytes" else {"task_timeout_seconds": 0.01}
@@ -518,7 +509,7 @@ def test_runtime_limits_close_owned_pool(cluster, tmp_path, limit):
     wait_for_gpus()
 
 
-def test_tagging_mapper_metadata_setup_matches_ray_data(cluster, measured_probe, tmp_path):
+def test_tagging_mapper_metadata_setup_matches_ray_data(isolated_ray_cluster, measured_probe, tmp_path):
     source = tmp_path / "input.jsonl"
     source.write_text("".join(json.dumps({"id": i, "value": i + 1, "text": str(i)}) + "\n" for i in range(36)))
     cfg = recipe(tmp_path, checkpoint=False)
@@ -532,7 +523,9 @@ def exported_rows(path):
 
 
 @pytest.mark.parametrize("enabled", [False, True])
-def test_no_checkpoint_preserves_partition_layout_and_order(cluster, measured_probe, tmp_path, monkeypatch, enabled):
+def test_no_checkpoint_preserves_partition_layout_and_order(
+    isolated_ray_cluster, measured_probe, tmp_path, monkeypatch, enabled
+):
     cfg = recipe(tmp_path, checkpoint=False, enabled=enabled)
     executor = PartitionedRayExecutor(cfg)
     load = executor.datasetbuilder.load_dataset
@@ -556,7 +549,9 @@ def test_no_checkpoint_preserves_partition_layout_and_order(cluster, measured_pr
     wait_for_gpus()
 
 
-def test_ray_data_fallback_validates_minimums_before_mapper_work(cluster, measured_probe, tmp_path, monkeypatch):
+def test_ray_data_fallback_validates_minimums_before_mapper_work(
+    isolated_ray_cluster, measured_probe, tmp_path, monkeypatch
+):
     cfg = recipe(tmp_path, checkpoint=False)
     for entry in cfg.process:
         entry["compute_flow_test_mapper"].update(num_proc=2, num_gpus=1, adaptive_batching=False)
@@ -565,7 +560,7 @@ def test_ray_data_fallback_validates_minimums_before_mapper_work(cluster, measur
         PartitionedRayExecutor(cfg).run()
 
 
-def test_mixed_ray_data_and_resident_intervals_collect_handles(cluster, measured_probe, tmp_path):
+def test_mixed_ray_data_and_resident_intervals_collect_handles(isolated_ray_cluster, measured_probe, tmp_path):
     cfg = recipe(tmp_path)
     base = dict(cfg.process[0]["compute_flow_test_mapper"], threshold=64, delay=0)
     cfg.process = [
@@ -630,7 +625,7 @@ def test_resource_wait_respects_configured_timeout_beyond_five_seconds(tmp_path,
 
 
 @pytest.mark.parametrize("reason", ["capacity", "busy", "readiness"])
-def test_pool_admission_failure_uses_ray_data(cluster, measured_probe, tmp_path, monkeypatch, reason):
+def test_pool_admission_failure_uses_ray_data(isolated_ray_cluster, measured_probe, tmp_path, monkeypatch, reason):
     cfg = recipe(tmp_path)
     if reason == "capacity":
         cfg.compute_flow["workers"] = 3
@@ -679,7 +674,7 @@ def test_pool_admission_failure_uses_ray_data(cluster, measured_probe, tmp_path,
 
 
 @pytest.mark.parametrize("failure", [RuntimeError("injected initializer failure"), KeyboardInterrupt()])
-def test_pool_creation_errors_are_not_silently_replayed(cluster, tmp_path, monkeypatch, failure):
+def test_pool_creation_errors_are_not_silently_replayed(isolated_ray_cluster, tmp_path, monkeypatch, failure):
     def failed_get(*args, **kwargs):
         raise failure
 
@@ -709,7 +704,9 @@ def test_pool_creation_errors_are_not_silently_replayed(cluster, tmp_path, monke
 
 
 @pytest.mark.parametrize("configured_batch", [None, 32])
-def test_transport_batch_preserves_operator_caps_by_default(cluster, tmp_path, monkeypatch, configured_batch):
+def test_transport_batch_preserves_operator_caps_by_default(
+    isolated_ray_cluster, tmp_path, monkeypatch, configured_batch
+):
     settings = {"enabled": True, "workers": 2}
     if configured_batch is not None:
         settings["batch_size"] = configured_batch

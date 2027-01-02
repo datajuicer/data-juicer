@@ -21,7 +21,8 @@ class PerplexityFilter(Filter):
     a KenLM language model. It keeps samples with perplexity scores within the specified
     minimum and maximum values. The perplexity is calculated character-based by default. If
     the perplexity is already computed, it will be reused from the 'perplexity' field in the
-    sample's stats. The operator supports batched operations for efficiency."""
+    sample's stats. Missing and null scores are computed from the text. The
+    operator supports batched operations for efficiency."""
 
     _batched_op = True
 
@@ -49,8 +50,10 @@ class PerplexityFilter(Filter):
         tokenizer = get_model(self.sp_model_key)
 
         for idx, stat in enumerate(samples_stats):
-            # check if it's computed already
-            if StatsKeys.perplexity in stat:
+            if stat is None:
+                stat = {}
+                samples_stats[idx] = stat
+            if stat.get(StatsKeys.perplexity) is not None:
                 continue
             # tokenization
             if context and words_key in samples[Fields.context][idx]:
@@ -69,7 +72,7 @@ class PerplexityFilter(Filter):
                 logits += kenlm_model.score(line)
                 length += len(line.split()) + 1
             ppl = (10.0 ** (-logits / length)) if length != 0 else 0.0
-            samples_stats[idx][StatsKeys.perplexity] = round(ppl, 1)
+            stat[StatsKeys.perplexity] = round(ppl, 1)
 
         return samples
 

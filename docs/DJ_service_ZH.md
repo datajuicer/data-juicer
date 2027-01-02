@@ -107,6 +107,8 @@ dj-mcp
 
 返回值含 `job_id` 和 `work_dir`。用该目录调用 `job_status`、`job_events`、`job_logs`、`job_metrics` 和 `job_traces`。事先指定作业 ID 后也可以在运行中查询。分析报告见状态结果的 `artifacts`。进程是否存活需在执行环境确认。
 
+启用本地事件日志时，数据集初始化错误会在首个算子运行前记录为 `failed`。如果客户端指定了任务 ID，可用 `job_status` 查询对应目录，修正输入后重新提交。复用任务 ID 不会自动从检查点恢复。
+
 处理前在配方中设置 `open_tracer: true`，可用 `job_traces` 查看过滤器丢弃的样本。`trace_num` 默认每个算子最多记录 10 条。样本数不能用作过滤总数。Ray 去重步骤不会生成重复样本对。
 
 作业目录相对于 `--job-root` 解析，默认根目录为 `outputs`。绝对作业目录必须位于根目录内。默认使用单进程，导出到 `<root>/{job_id}/processed_data.jsonl`。根目录限制作业查询范围，配方显式指定的输入和导出路径仍可访问其他位置。

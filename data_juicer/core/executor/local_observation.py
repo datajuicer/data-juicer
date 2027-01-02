@@ -6,10 +6,31 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 from time import monotonic
 
+from loguru import logger
+
 from .event_logging_mixin import EventLoggingMixin, EventType
 
 
 class LocalObservationMixin(EventLoggingMixin):
+    @contextmanager
+    def _observe_dataset_setup(self, task):
+        """Record failures before run(), without starting a job on successful construction."""
+        started = monotonic()
+        try:
+            yield
+        except Exception as exc:
+            if self.event_logger is not None:
+                try:
+                    # Start a fresh attempt so an earlier result cannot survive a failed retry.
+                    metadata = {"task": task, "open_monitor": False, "open_tracer": False}
+                    self._log_event(EventType.PROCESSING_START, "Preparing dataset", metadata=metadata)
+                    # Loader exceptions may contain input URLs or sample data.
+                    message = f"Dataset setup failed ({type(exc).__name__}). Check the input configuration and source."
+                    self.log_job_failed(message, monotonic() - started)
+                except Exception:
+                    logger.exception("Unable to record dataset setup failure")
+            raise
+
     @contextmanager
     def _observe_run(self, task):
         started = monotonic()

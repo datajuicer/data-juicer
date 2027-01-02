@@ -135,6 +135,15 @@ def test_inline_recipe_returns_a_queryable_job(tmp_path, monkeypatch):
                     "process": [{"text_length_filter": {"min_len": 3}}],
                     "job_id": action,
                 }
+                missing = dict(source, dataset_path=str(tmp_path / "missing.jsonl"))
+                failed = await client.call_tool("recipe_" + action, {"source": missing})
+                assert failed.isError
+                state = await client.call_tool("job_status", {"work_dir": action})
+                assert state.structuredContent["status"] == "failed"
+                assert state.structuredContent["job_id"] == action
+                assert "Dataset setup failed" in state.structuredContent["error_message"]
+
+                # Correct the input and retry with the same job ID.
                 response = await client.call_tool("recipe_" + action, {"source": source})
                 assert not response.isError, response.content
                 result = response.structuredContent
@@ -145,6 +154,7 @@ def test_inline_recipe_returns_a_queryable_job(tmp_path, monkeypatch):
                     ] == ["hello"]
                 status = await client.call_tool("job_status", {"work_dir": result["work_dir"]})
                 assert status.structuredContent["status"] == "completed"
+                assert status.structuredContent["error_message"] is None
                 assert status.structuredContent["result"]["output_rows"] == (1 if action == "run" else 2)
 
     asyncio.run(run())

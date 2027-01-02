@@ -11,6 +11,58 @@ from data_juicer.utils.constant import Fields, StatsKeys
 from data_juicer.utils.unittest_utils import DataJuicerTestCaseBase
 
 
+class FilterOrderTest(DataJuicerTestCaseBase):
+
+    def test_stats_condition_runs_after_its_producer(self):
+        steps = [
+            {'average_line_length_filter': {'min_len': 1, 'num_proc': 1}},
+            {'general_field_filter': {
+                'filter_condition': f'{Fields.stats}.avg_line_length >= 5',
+                'num_proc': 1,
+            }},
+        ]
+
+        def kept_ids(ops):
+            dataset = NestedDataset.from_dict({
+                'id': [0, 1, 2, 3],
+                'text': ['short', 'x', 'longer', 'short'],
+            })
+            return list(dataset.process(ops, open_monitor=False)['id'])
+
+        expected = kept_ids(load_ops(steps))
+        self.assertEqual(expected, [0, 2, 3])
+        for speeds in (None, [{'speed': 1}, {'speed': 100}]):
+            with self.subTest(probe=speeds):
+                self.assertEqual(kept_ids(fuse_operators(load_ops(steps), speeds)), expected)
+
+    def test_fusion_stays_on_each_side_of_stats_condition(self):
+        lines = [{'average_line_length_filter': {}}, {'maximum_line_length_filter': {}}]
+        condition = {'general_field_filter': {
+            'filter_condition': f'active and {Fields.stats}.avg_line_length >= 5',
+        }}
+        ops = load_ops([*lines, condition, *lines])
+        for speeds in (None, [{'speed': s} for s in (1, 1, 10, 100, 100)]):
+            with self.subTest(probe=speeds):
+                plan = fuse_operators(ops, speeds)
+                self.assertEqual(len(plan), 3)
+                before, check, after = plan
+                self.assertEqual(list(before.fused_filters), ops[:2])
+                self.assertIs(check, ops[2])
+                self.assertEqual(list(after.fused_filters), ops[3:])
+
+    def test_plain_condition_still_allows_fusion(self):
+        for condition in ('', f'text != "{Fields.stats}"'):
+            with self.subTest(condition=condition):
+                ops = load_ops([
+                    {'average_line_length_filter': {}},
+                    {'general_field_filter': {'filter_condition': condition}},
+                    {'maximum_line_length_filter': {}},
+                ])
+                check, fused = fuse_operators(ops)
+                self.assertIs(check, ops[1])
+                self.assertEqual(list(fused.fused_filters), [ops[0], ops[2]])
+
+
 class OpFusionTest(DataJuicerTestCaseBase):
 
     def test_fused_line_filters_do_not_require_pyav(self):

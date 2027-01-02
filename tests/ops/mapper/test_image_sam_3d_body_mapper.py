@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 import tempfile
 import shutil
+from unittest.mock import patch
 
 from data_juicer.core.data import NestedDataset as Dataset
 from data_juicer.ops.mapper.image_sam_3d_body_mapper import \
@@ -22,6 +23,38 @@ def _is_egl_available():
 
 
 EGL_AVAILABLE = _is_egl_available()
+
+
+class VisualizationTest(DataJuicerTestCaseBase):
+    def test_same_name_images_remain_distinct(self):
+        import cv2
+        from data_juicer.ops.mapper import image_sam_3d_body_mapper as mapper
+
+        op = ImageSAM3DBodyMapper.__new__(ImageSAM3DBodyMapper)
+        op.tag_field_name = "body"
+        op.image_key = "images"
+        op.model_key = "body"
+        op.bbox_thresh = 0.5
+        op.use_mask = False
+        op.use_cuda = lambda: False
+        with tempfile.TemporaryDirectory() as root:
+            op._sam_3d_body_repo_path = root
+            op.visualization_dir = os.path.join(root, "out")
+            images = []
+            for folder, name, value in [
+                ("a", "1.jpg", 20), ("b", "1.jpg", 80), ("a", "1.png", 160), ("a", "x" * 240 + ".jpg", 210)
+            ]:
+                os.makedirs(os.path.join(root, folder), exist_ok=True)
+                path = os.path.join(root, folder, name)
+                self.assertTrue(cv2.imwrite(path, np.full((8, 8, 3), value, dtype=np.uint8)))
+                images.append(path)
+            with patch.object(mapper, "get_model"), patch.object(mapper, "importlib") as loader:
+                vis = loader.util.module_from_spec.return_value
+                vis.visualize_sample_together.side_effect = lambda img, output, faces: img
+                op.process_single({Fields.meta: {}, "images": images[:2]})
+                op.process_single({Fields.meta: {}, "images": images[2:] + [images[0]]})
+            paths = [os.path.join(op.visualization_dir, name) for name in os.listdir(op.visualization_dir)]
+            self.assertEqual(sorted(int(cv2.imread(path)[0, 0, 0]) for path in paths), [20, 80, 160, 210])
 
 
 @unittest.skip(
@@ -80,7 +113,10 @@ class ImageSAM3DBodyMapperTest(DataJuicerTestCaseBase):
             res_list = dataset.to_list()
 
         if visualization_dir:
-            self.assertEqual(sorted(os.listdir(visualization_dir)), ['img7_vis.jpg', 'img8_vis.jpg'])
+            names = sorted(os.listdir(visualization_dir))
+            self.assertEqual(len(names), 2)
+            for name, stem in zip(names, ["img7", "img8"]):
+                self.assertTrue(name.startswith(stem + "_") and name.endswith("_vis.jpg"))
 
         for sample in res_list:
             body_outputs = sample[Fields.meta]["sam_3d_body_data"][0]  # only one image data

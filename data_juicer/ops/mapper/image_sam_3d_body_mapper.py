@@ -7,6 +7,7 @@ import numpy as np
 from loguru import logger
 
 from data_juicer.utils.cache_utils import DATA_JUICER_ASSETS_CACHE
+from data_juicer.utils.common_utils import dict_to_hash
 from data_juicer.utils.constant import Fields
 from data_juicer.utils.lazy_loader import LazyLoader
 from data_juicer.utils.model_utils import get_model, prepare_model
@@ -57,7 +58,8 @@ class ImageSAM3DBodyMapper(Mapper):
         :param fov_name: FOV estimation model for demo (Default `moge2`, add your favorite fov estimator if needed).
         :param bbox_thresh: Bounding box detection threshold.
         :param use_mask:Use mask-conditioned prediction (segmentation mask is automatically generated from bbox).
-        :param visualization_dir: Directory to save visualization results. If None, no visualization will be saved.
+        :param visualization_dir: Directory for visualizations. Names include a hash of the absolute image path.
+            If None, no visualization will be saved.
         :param tag_field_name: Field name for storing the results.
         """
 
@@ -211,9 +213,13 @@ class ImageSAM3DBodyMapper(Mapper):
                         raise ImportError(f"Could not load spec from {module_path}")
                     vis_utils = importlib.util.module_from_spec(spec)
                     spec.loader.exec_module(vis_utils)
-                    img_name = os.path.basename(image_path)
+                    stem = os.path.splitext(os.path.basename(image_path))[0]
+                    image_id = dict_to_hash({"path": os.path.abspath(image_path)}, hash_length=16)
+                    name = f"{stem}_{image_id}_vis.jpg"
+                    if len(os.fsencode(name)) > 255:
+                        name = f"{image_id}_vis.jpg"
                     os.makedirs(self.visualization_dir, exist_ok=True)
-                    vis_path = os.path.join(self.visualization_dir, os.path.splitext(img_name)[0] + "_vis.jpg")
+                    vis_path = os.path.join(self.visualization_dir, name)
                     img = cv2.imread(image_path)
                     try:
                         rend_img = vis_utils.visualize_sample_together(img, output, estimator.faces)

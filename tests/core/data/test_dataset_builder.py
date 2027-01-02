@@ -36,6 +36,53 @@ class DatasetBuilderTest(DataJuicerTestCaseBase):
         super().tearDown()
         os.chdir(self._original_cwd)
 
+    def test_media_paths_are_relative_to_each_local_source(self):
+        import json
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            for name in ('small', 'large'):
+                folder = root / name
+                folder.mkdir()
+                row = {'text': name, 'images': ['photo.jpg']}
+                (folder / 'input.jsonl').write_text(json.dumps(row) + '\n', encoding='utf-8')
+
+            sources = [
+                {'type': 'local', 'path': str(root / 'small' / 'input.jsonl')},
+                {'type': 'local', 'path': str(root / 'large')},
+            ]
+            for cwd in (root / 'small', root / 'large'):
+                for configs in (sources, sources[::-1]):
+                    with self.subTest(cwd=cwd, configs=configs):
+                        self.base_cfg.dataset = {'configs': configs}
+                        try:
+                            os.chdir(cwd)
+                            rows = DatasetBuilder(self.base_cfg).load_dataset().to_list()
+                        finally:
+                            os.chdir(WORK_DIR)
+                        self.assertIsNone(self.base_cfg.dataset_path)
+                        self.assertEqual(len(rows), 2)
+                        for row in rows:
+                            self.assertEqual(row['images'], [str(root / row['text'] / 'photo.jpg')])
+
+    def test_weighted_paths_preserve_media_keys_and_absolute_paths(self):
+        import json
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory(dir=WORK_DIR) as tmp:
+            folder = Path(tmp)
+            absolute = str(folder / 'shared.jpg')
+            remote = 'https://example.com/photo.jpg'
+            row = {'text': 'sample', 'pictures': ['photo.jpg', absolute, remote]}
+            source = folder / 'input.jsonl'
+            source.write_text(json.dumps(row) + '\n', encoding='utf-8')
+            paths = f'1.0 "{os.path.relpath(source)}"'
+            cfg = Namespace(dataset_path=paths, image_key='pictures')
+            dataset = DatasetBuilder(cfg).load_dataset()
+            self.assertEqual(dataset[0]['pictures'], [str(folder / 'photo.jpg'), absolute, remote])
+            self.assertEqual(cfg.dataset_path, paths)
+
     def test_rewrite_cli_datapath_local_single_file(self):
         dataset_path = os.path.join(WORK_DIR, "test_data/sample.txt")
         ans = rewrite_cli_datapath(dataset_path)

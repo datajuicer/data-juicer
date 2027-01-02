@@ -364,8 +364,10 @@ class DefaultLocalDataLoadStrategy(DefaultDataLoadStrategy):
         formatter = load_formatter(
             dataset_path=self.ds_config["path"], text_keys=text_keys, suffixes=suffixes, add_suffix=add_suffix, **kwargs
         )
-        # TODO more sophiscated localformatter routing
-        return formatter.load_dataset(load_data_np, self.cfg)
+        # Each local source has its own base for relative media paths. Keep the shared recipe intact.
+        source_cfg = Namespace(self.cfg or {})
+        source_cfg.dataset_path = os.path.abspath(self.ds_config["path"])
+        return formatter.load_dataset(load_data_np, source_cfg)
 
 
 def validate_limit(limit: Optional[int]) -> None:
